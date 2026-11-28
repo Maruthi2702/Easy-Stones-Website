@@ -255,7 +255,7 @@ export default function ProjectLeadsPage({ sidebarToggle = null, currentUser = n
           <span className="prj-grow" />
           <label className="prj-search">
             <Search size={16} aria-hidden="true" />
-            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={companies ? 'Company, contact, phone, email or project' : 'Project, address, company or contact'}
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={companies ? 'Search company, contact or project' : 'Search project, address or company'}
               aria-label="Search multifamily leads" />
             {search ? <button type="button" className="prj-x" onClick={() => setSearch('')} aria-label="Clear search"><X size={14} /></button> : null}
           </label>
@@ -319,24 +319,33 @@ export default function ProjectLeadsPage({ sidebarToggle = null, currentUser = n
         </div>
 
         {companies ? (
-          <div className="prj-tabs prj-roles" role="tablist" aria-label="Companies by role">
-            <button type="button" role="tab" className="prj-tab" aria-selected={!role} onClick={() => setRole('')}>All<span className="prj-cnt">{cdata?.roleCounts.all ?? 0}</span></button>
-            {COMPANY_ROLES.map((r) => (
-              <button key={r} type="button" role="tab" className="prj-tab" aria-selected={role === r} onClick={() => setRole(r)}>
-                {COMPANY_ROLE_TABS[r]}<span className="prj-cnt">{cdata?.roleCounts[r] ?? 0}</span>
+          <div className="prj-tabrow">
+            <div className="prj-tabs prj-roles" role="tablist" aria-label="Companies by role">
+              <button type="button" role="tab" className="prj-tab" aria-selected={!role} onClick={() => setRole('')}>All<span className="prj-cnt">{cdata?.roleCounts.all ?? 0}</span></button>
+              {COMPANY_ROLES.map((r) => (
+                <button key={r} type="button" role="tab" className="prj-tab" aria-selected={role === r} onClick={() => setRole(r)}>
+                  {COMPANY_ROLE_TABS[r]}<span className="prj-cnt">{cdata?.roleCounts[r] ?? 0}</span>
+                </button>
+              ))}
+            </div>
+            <label className="prj-statusfield">
+              <span>Status</span>
+              <select className="prj-select" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
+                <option value="">All ({allCount})</option>
+                {LEAD_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]} ({counts[s] ?? 0})</option>)}
+              </select>
+            </label>
+          </div>
+        ) : (
+          <div className="prj-tabs" role="tablist" aria-label="Leads by status">
+            <button type="button" role="tab" className="prj-tab" aria-selected={!status} onClick={() => setStatus('')}>All<span className="prj-cnt">{allCount}</span></button>
+            {LEAD_STATUSES.map((s) => (
+              <button key={s} type="button" role="tab" className="prj-tab" aria-selected={status === s} onClick={() => setStatus(s)}>
+                {STATUS_LABELS[s]}<span className="prj-cnt">{counts[s] ?? 0}</span>
               </button>
             ))}
           </div>
-        ) : null}
-
-        <div className="prj-tabs" role="tablist" aria-label="Leads by status">
-          <button type="button" role="tab" className="prj-tab" aria-selected={!status} onClick={() => setStatus('')}>All<span className="prj-cnt">{allCount}</span></button>
-          {LEAD_STATUSES.map((s) => (
-            <button key={s} type="button" role="tab" className="prj-tab" aria-selected={status === s} onClick={() => setStatus(s)}>
-              {STATUS_LABELS[s]}<span className="prj-cnt">{counts[s] ?? 0}</span>
-            </button>
-          ))}
-        </div>
+        )}
 
         {error ? (
           <div className="prj-error" role="alert">

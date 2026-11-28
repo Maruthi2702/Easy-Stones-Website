@@ -11,7 +11,7 @@ import { eq, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../copy/plan.ts';
 import { appDb } from '../appDb.ts';
 import { projectLeadCompanyWork as work } from '../schema/projectLeads.ts';
-import { isLeadStatus, type LeadStatus } from '../../utils/projectLeads.ts';
+import { isLeadStatus, decodeEntities, type LeadStatus } from '../../utils/projectLeads.ts';
 import {
   COMPANY_ROLES, type CompanyRole, type CompanySort, type CompanyItem, type CompaniesPage, type CompanyDetail,
   type CompanyPerson, type CompanyProject, type HistoryEntry
@@ -123,11 +123,12 @@ type GroupedRow = {
 const rolesOf = (groups: string[]): CompanyRole[] => COMPANY_ROLES.filter((r) => groups.includes(r));
 const iso = (v: Date | string | null) => (v ? new Date(v).toISOString() : '');
 
+// Rows saved before the import decoded ConstructConnect's HTML-escaped text still hold "&amp;"; read them as typed.
 const shape = (r: GroupedRow): CompanyItem => ({
-  key: r.key, name: r.name, roles: rolesOf(r.groups), projects: r.projects, lastUpdated: r.last_updated ?? '',
-  topValue: r.top_value == null ? null : Number(r.top_value), latestProject: r.latest_title,
-  contact: { firstName: r.first_name, lastName: r.last_name, phone: r.phone, email: r.email },
-  address: r.address, city: r.city, state: r.state, zip: r.zip,
+  key: r.key, name: decodeEntities(r.name), roles: rolesOf(r.groups), projects: r.projects, lastUpdated: r.last_updated ?? '',
+  topValue: r.top_value == null ? null : Number(r.top_value), latestProject: decodeEntities(r.latest_title),
+  contact: { firstName: decodeEntities(r.first_name), lastName: decodeEntities(r.last_name), phone: r.phone, email: r.email },
+  address: decodeEntities(r.address), city: decodeEntities(r.city), state: r.state, zip: r.zip,
   status: isLeadStatus(r.status) ? r.status : 'new', assignedTo: r.assigned_to, assignedToId: r.assigned_to_id, note: r.note,
   statusBy: r.status_by, statusAt: iso(r.status_at)
 });
@@ -182,7 +183,7 @@ export async function getCompany(key: string, db?: Db): Promise<CompanyDetail | 
   const personProjects = new Map<string, Set<string>>();
   for (const r of rows) {
     const p = projects.get(r.project_id) ?? {
-      id: r.project_id, title: r.title, city: r.p_city, state: r.p_state, value: r.value == null ? null : Number(r.value),
+      id: r.project_id, title: decodeEntities(r.title), city: decodeEntities(r.p_city), state: r.p_state, value: r.value == null ? null : Number(r.value),
       stage: r.stage, subcategory: r.subcategory, units: r.units, updatedOn: r.updated_on ?? '', roles: []
     };
     if (r.role && !p.roles.includes(r.role)) p.roles.push(r.role);
@@ -190,7 +191,7 @@ export async function getCompany(key: string, db?: Db): Promise<CompanyDetail | 
     const k = `${r.first_name}|${r.last_name}|${r.phone}|${r.email}`.toLowerCase();
     const person = people.get(k) ?? {
       firstName: r.first_name, lastName: r.last_name, phone: r.phone, email: r.email, roles: [], projects: 0,
-      latest: { id: r.project_id, title: r.title, city: r.p_city, state: r.p_state }
+      latest: { id: r.project_id, title: decodeEntities(r.title), city: decodeEntities(r.p_city), state: r.p_state }
     };
     if (r.role && !person.roles.includes(r.role)) person.roles.push(r.role);
     const seen = personProjects.get(k) ?? new Set<string>();
@@ -209,10 +210,10 @@ export async function getCompany(key: string, db?: Db): Promise<CompanyDetail | 
   const values = [...projects.values()].map((p) => p.value).filter((v): v is number => v != null);
   const history = (Array.isArray(w?.history) ? w!.history : []) as HistoryEntry[];
   return {
-    key, name: top.name, roles: rolesOf(groups), projects: projects.size, lastUpdated: top.updated_on ?? '',
-    topValue: values.length ? Math.max(...values) : null, latestProject: top.title,
+    key, name: decodeEntities(top.name), roles: rolesOf(groups), projects: projects.size, lastUpdated: top.updated_on ?? '',
+    topValue: values.length ? Math.max(...values) : null, latestProject: decodeEntities(top.title),
     contact: { firstName: best.firstName, lastName: best.lastName, phone: best.phone, email: best.email },
-    address: top.address, city: top.city, state: top.state, zip: top.zip,
+    address: decodeEntities(top.address), city: decodeEntities(top.city), state: top.state, zip: top.zip,
     status: w && isLeadStatus(w.status) ? w.status : 'new', assignedTo: w?.assignedTo ?? '', assignedToId: w?.assignedToId ?? '',
     note: w?.note ?? '', statusBy: w?.statusBy ?? '', statusAt: w?.statusAt ? w.statusAt.toISOString() : '',
     projectList: [...projects.values()], people: ordered, history

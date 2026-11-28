@@ -84,7 +84,7 @@ body.light-theme-active .prj {
 /* ── Header ── */
 .prj-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .prj-title { margin: 0; font-size: 22px; font-weight: 700; }
-.prj-search { display: flex; align-items: center; gap: 8px; height: 40px; width: 300px; max-width: 100%; padding: 0 12px; border: 1px solid var(--prj-input-border); border-radius: 10px; background: var(--prj-surface); color: var(--prj-muted); }
+.prj-search { display: flex; align-items: center; gap: 8px; height: 40px; width: 360px; max-width: 100%; padding: 0 12px; border: 1px solid var(--prj-input-border); border-radius: 10px; background: var(--prj-surface); color: var(--prj-muted); }
 /* 16px so iOS doesn't zoom on focus. */
 .prj-search input { border: 0; outline: 0; background: transparent; color: var(--prj-text); font: inherit; font-size: 16px; flex: 1; min-width: 0; text-transform: none; }
 .prj-search:focus-within { border-color: var(--prj-gold); box-shadow: 0 0 0 3px var(--prj-gold-tint); }
@@ -274,7 +274,26 @@ button.prj-proj:hover { background: var(--prj-hover); }
 .prj-proj-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .prj-proj svg { flex: none; color: var(--prj-muted); }
 
+/* Companies: a header naming the columns, role chips, the place on its own line, one tab row with Status beside it. */
+.prj-cohead { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.1fr) 150px 112px; gap: 18px; padding: 0 16px; margin: 0 0 -6px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--prj-muted); }
+.prj-cohead > span:nth-child(3) { text-align: right; }
+.prj-card:has(.prj-cohead) { padding-top: 0; }
+.prj-cohead { padding-top: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--prj-line); margin: 0; }
+.prj-corow .prj-row-co { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.1fr) 150px; }
+.prj-corow .prj-co-quick { width: 112px; padding: 0 16px 0 0; justify-content: flex-end; }
+.prj-roles-line { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0 1px; }
+.prj-rolechip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--prj-grey-bg); color: var(--prj-grey-ink); font-size: 11.5px; font-weight: 600; }
+.prj-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+.prj-meta-item { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.prj-meta-latest { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.prj-tabrow { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--prj-line); }
+.prj-tabrow .prj-tabs { border-bottom: 0; min-width: 0; flex: 1; }
+.prj-statusfield { display: flex; align-items: center; gap: 8px; flex: none; padding-bottom: 6px; font-size: 12.5px; font-weight: 600; color: var(--prj-muted); }
+.prj-statusfield .prj-select { width: 170px; height: 34px; font-size: 14px; }
+
 @media (max-width: 1100px) {
+  .prj-cohead { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 120px 112px; gap: 12px; }
+  .prj-corow .prj-row-co { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 120px; }
   .prj-row { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 120px; gap: 12px; }
 }
 @media (max-width: 899px) {
@@ -307,6 +326,13 @@ button.prj-proj:hover { background: var(--prj-hover); }
   .prj-quick.off { display: none; }
   .prj-views { width: 100%; }
   .prj-view { flex: 1; height: 40px; }
+  .prj-cohead { display: none; }
+  .prj-corow .prj-row-co { grid-template-columns: minmax(0, 1fr); }
+  .prj-corow .prj-co-quick { width: auto; padding: 0 16px 12px; justify-content: flex-start; }
+  .prj-tabrow { flex-direction: column; align-items: stretch; gap: 8px; border-bottom: 0; }
+  .prj-tabrow .prj-tabs { border-bottom: 1px solid var(--prj-line); }
+  .prj-statusfield { padding-bottom: 0; }
+  .prj-statusfield .prj-select { flex: 1; width: auto; height: 44px; font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .prj-spin { animation: none; }

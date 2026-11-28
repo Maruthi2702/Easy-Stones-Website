@@ -59,8 +59,11 @@ describe('Multifamily Leads → Companies', () => {
     expect(await screen.findByText('Rainier Builders')).toBeTruthy();
     expect(api.listCompanies).toHaveBeenCalledWith(expect.objectContaining({ page: 1, sort: 'updated_desc' }));
     expect(api.listLeads).not.toHaveBeenCalled();
-    expect(screen.getByText(/Contractor · Owner \/ developer · Tacoma, WA/)).toBeTruthy();
-    expect(screen.getByText(/3 projects · latest: Lulac Hacienda Apartments/)).toBeTruthy();
+    expect(screen.getByText('Contractor')).toBeTruthy();
+    expect(screen.getByText('Owner / developer')).toBeTruthy();
+    expect(screen.getByText('Tacoma, WA')).toBeTruthy();
+    expect(screen.getByText('3 projects')).toBeTruthy();
+    expect(screen.getByText(/Latest: Lulac Hacienda Apartments/)).toBeTruthy();
     expect(screen.getByText('Ann Lee')).toBeTruthy();
     // Call and Email are one tap away, outside the row's own button.
     expect(screen.getByRole('link', { name: 'Call Rainier Builders' }).getAttribute('href')).toBe('tel:2065551234');
@@ -70,7 +73,8 @@ describe('Multifamily Leads → Companies', () => {
   it('has a tab per role with its count, and a tab asks only for that role', async () => {
     render(<ProjectLeadsPage />);
     await screen.findByText('Rainier Builders');
-    expect(screen.getAllByRole('tab', { name: /All/ }).length).toBe(2);   // all roles, and all statuses
+    expect(screen.getAllByRole('tab', { name: /All/ }).length).toBe(1);   // one tab row; Status is a dropdown beside it
+    expect(screen.getByRole('combobox', { name: 'Status' })).toBeTruthy();
     expect(screen.getByRole('tablist', { name: 'Companies by role' })).toBeTruthy();
     for (const name of ['Contractors', 'Architects', 'Interior designers', 'Owners & developers']) expect(screen.getByRole('tab', { name: new RegExp(name) })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: /Architects/ }));

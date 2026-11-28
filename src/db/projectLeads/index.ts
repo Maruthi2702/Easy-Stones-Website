@@ -10,7 +10,7 @@ import type { Db } from '../copy/plan.ts';
 import { appDb } from '../appDb.ts';
 import { newId } from '../ids.ts';
 import { projectLeads as leads, projectLeadCompanies as companies, projectLeadImports as imports, projectLeadImportBackups as backups } from '../schema/projectLeads.ts';
-import { orderCompanies, isLeadStatus, type LeadProject, type LeadStatus, type RoleGroup, type LeadCompany } from '../../utils/projectLeads.ts';
+import { orderCompanies, isLeadStatus, decodeEntities, type LeadProject, type LeadStatus, type RoleGroup, type LeadCompany } from '../../utils/projectLeads.ts';
 
 export const SORTS = ['updated_desc', 'value_desc', 'value_asc', 'title_asc'] as const;
 export type Sort = typeof SORTS[number];
@@ -259,14 +259,14 @@ const orderOf = (sort: Sort | undefined) => {
 };
 
 const shapeCompany = (c: typeof companies.$inferSelect): LeadCompany => ({
-  companyId: c.companyId, name: c.name, role: c.role, group: c.roleGroup as RoleGroup, address: c.address, city: c.city,
-  state: c.state, zip: c.zip, firstName: c.firstName, lastName: c.lastName, phone: c.phone, email: c.email
+  companyId: c.companyId, name: decodeEntities(c.name), role: c.role, group: c.roleGroup as RoleGroup, address: decodeEntities(c.address), city: decodeEntities(c.city),
+  state: c.state, zip: c.zip, firstName: decodeEntities(c.firstName), lastName: decodeEntities(c.lastName), phone: c.phone, email: c.email
 });
 
 const shapeLead = (r: typeof leads.$inferSelect) => ({
-  id: r.id, title: r.title, value: numberOrNull(r.value), stage: r.stage, subcategory: r.subcategory,
+  id: r.id, title: decodeEntities(r.title), value: numberOrNull(r.value), stage: r.stage, subcategory: r.subcategory,
   bidDate: r.bidDate ?? '', listedOn: r.listedOn ?? '', updatedOn: r.updatedOn ?? '',
-  address: r.address, city: r.city, county: r.county, state: r.state, zip: r.zip,
+  address: decodeEntities(r.address), city: decodeEntities(r.city), county: r.county, state: r.state, zip: r.zip,
   floors: r.floors, floorArea: numberOrNull(r.floorArea), floorAreaUnit: r.floorAreaUnit,
   siteArea: numberOrNull(r.siteArea), siteAreaUnit: r.siteAreaUnit, stageNote: r.stageNote,
   units: r.units, ownerType: r.ownerType,
