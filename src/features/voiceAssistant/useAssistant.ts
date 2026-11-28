@@ -13,6 +13,7 @@ import {
   assistantReducer, canSave, formPrefill, initialState, saveValues, wantsMic
 } from './assistantMachine';
 import type { AssistantState, Candidate, EditableField, FormPrefill, RankLite } from './assistantMachine';
+import { PAUSE_MS, pauseAfter } from './assistantFormat';
 import { defaultSpeech } from './speechDriver';
 import type { ListeningHandle, SpeechDriver } from './speechDriver';
 
@@ -32,8 +33,8 @@ export type AssistantHost = {
   addCustomer?: (name: string) => void;
 };
 
-/** After the person stops talking for this long (with something said) the turn is sent. */
-export const SILENCE_MS = 1800;
+/** After the person stops talking for this long (with something said) the turn is sent; `pauseAfter` gives longer to someone who sounds mid-thought. */
+export const SILENCE_MS = PAUSE_MS;
 /** How long the "Saved" bar stays once Undo is over. */
 export const SAVED_LINGER_MS = 3000;
 
@@ -135,7 +136,7 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
             dispatch({ type: 'PARTIAL', text });
             clearTimeout(timer);
             // The person went quiet after saying something: that's the end of the sentence.
-            if (text.trim()) timer = setTimeout(() => finishRef.current(), SILENCE_MS);
+            if (text.trim()) timer = setTimeout(() => finishRef.current(), pauseAfter(text));
           }),
           opened.onLevel((level) => { levelRef.current = Math.max(0, Math.min(1, level)); }),
           opened.onError((e) => {
