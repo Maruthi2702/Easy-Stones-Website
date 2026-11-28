@@ -1,11 +1,14 @@
 import { useRef, useState } from 'react';
 import { FileUp, Link2 } from 'lucide-react';
 import FormModal from '../../../components/shared/form/FormModal';
-import { FormField, FormPicker, SegmentedToggle } from '../../../components/shared/form/FormControls';
+import { FormField, FormSearchPicker, SegmentedToggle } from '../../../components/shared/form/FormControls';
 import { checkUpload, formatSize, nameFromFile, type FolderRef } from '../../../utils/teamFiles';
 import { folderChoices, TOP } from '../folderOptions';
 import { useAsyncSubmit } from './useAsyncSubmit';
 import type { UploadAdd } from '../useTeamFileUploads';
+
+/** A picker can't hold an empty value, so the top ("All files") is this one inside the dialog. */
+const TOP_KEY = '__top';
 
 type Props = {
     /** The folders the login can change (the rest aren't offered). */
@@ -106,7 +109,17 @@ export default function UploadDialog({ folders, allowTop, folderId, initialFiles
             )}
 
             <FormField id="tf-where" label="Folder">
-                <FormPicker id="tf-where" value={where} onChange={(v) => setWhere(String(v))} options={choices} sheetTitle="Folder" disabled={saving} keepInForm />
+                {/* Type to find a folder: there can be a folder per location. Not `keepInForm`: in this short dialog the list has
+                    little room, so it opens as the form's own bottom sheet like every other form's (a list is never drawn outside its form). */}
+                <FormSearchPicker
+                    id="tf-where"
+                    value={where || TOP_KEY}
+                    onChange={(v) => setWhere(v === TOP_KEY ? TOP : v)}
+                    options={choices.map((c) => ({ value: c.value || TOP_KEY, label: c.label }))}
+                    searchPlaceholder="Find a folder"
+                    sheetTitle="Folder"
+                    disabled={saving}
+                />
             </FormField>
         </FormModal>
     );

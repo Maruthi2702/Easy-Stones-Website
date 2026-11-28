@@ -149,6 +149,19 @@ describe('Nation Wide and locations', () => {
         expect(within(dialog).queryByText('Moda Quartz')).toBeNull();
     });
 
+    it('lets the Upload folder be found by typing, including the top', async () => {
+        serveScoped(); page(MANAGER);
+        fireEvent.click(await screen.findByRole('button', { name: /Upload/ }));
+        const dialog = await screen.findByRole('dialog');
+        fireEvent.click(within(dialog).getByText('All files')); // the picker opens on the top for Manage
+        const box = await within(dialog).findByPlaceholderText('Find a folder');
+        fireEvent.change(box, { target: { value: 'seat' } });
+        const options = within(dialog).getAllByRole('option').map((o) => o.textContent);
+        expect(options).toEqual(['Seattle']);
+        fireEvent.change(box, { target: { value: '' } });
+        expect(within(dialog).getAllByRole('option').map((o) => o.textContent)).toEqual(expect.arrayContaining(['All files', 'Nation Wide', 'Seattle', 'Moda Quartz']));
+    });
+
     it('makes a new folder in their own folder when they are standing where they cannot', async () => {
         serveScoped(); page(SEATTLE);
         fireEvent.click(await screen.findByRole('button', { name: /New folder/ }));
