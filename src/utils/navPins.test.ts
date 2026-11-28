@@ -96,6 +96,11 @@ describe('module default page', () => {
     const noMap = { role: 'sales_rep', permissions: ['view_customers', 'view_permits'] };
     expect(moduleDefaultTab(section(noMap, 'sales'))).toBe('customers');
   });
+  it('Operations opens on the Check-In Log when they have it, else their first page', () => {
+    const withLog = { role: 'manager', permissions: ['view_delivery_schedule', 'view_checkins'] };
+    expect(moduleDefaultTab(section(withLog, 'operations'))).toBe('checkin');
+    expect(moduleDefaultTab(section({ role: 'manager', permissions: ['view_delivery_schedule'] }, 'operations'))).toBe('delivery_schedule');
+  });
   it('other modules choose nothing, and a missing section is null', () => {
     expect(moduleDefaultTab(section(admin, 'admin'))).toBe(null);
     expect(moduleDefaultTab(undefined)).toBe(null);

@@ -275,11 +275,11 @@ export const homeTab = (user: NavUser, pins: unknown) =>
 
 /**
  * The page a module opens on when you click its icon from another module
- * (desktop rail). Sales opens on the Map when they may see it, else the
- * first page they have there (owner, 2026-11-28); other modules keep their
+ * (desktop rail). Sales opens on the Map and Operations on the Check-In Log when they may
+ * see it, else the first page they have there (owner, 2026-11-28); other modules keep their
  * panel with no page chosen for you. `section.items` is already what they can open.
  */
-export const MODULE_DEFAULT_PAGE: Record<string, string> = { sales: 'route_planner' };
+export const MODULE_DEFAULT_PAGE: Record<string, string> = { sales: 'route_planner', operations: 'checkin' };
 export const moduleDefaultTab = (section: Loose | null | undefined): string | null => {
   if (!section || !MODULE_DEFAULT_PAGE[section.id]) return null;
   const items: { id: string; href?: string }[] = (section.items || []).filter((i: { href?: string }) => !i.href);

@@ -116,8 +116,12 @@ describe('a tap on a module tab', () => {
         expect(tabLanding(sales(full), 'customers', null)).toBeNull();
         expect(tabLanding(sales(full), 'dashboard', 'sales')).toBeNull();
     });
+    it('Operations goes to the Check-In Log from another module', () => {
+        const u = user('view_dashboard', 'view_customers', 'view_delivery_schedule', 'view_checkins');
+        expect(tabLanding(bar(u).find((s) => s.id === 'operations'), 'dashboard', null)).toBe('checkin');
+    });
     it('leaves other modules and missing ones to their sheets', () => {
-        const ops = bar(full).find((s) => s.id === 'operations');
+        const ops = bar(full).find((s) => s.id === 'products');
         expect(tabLanding(ops, 'dashboard', null)).toBeNull();
         expect(tabLanding(undefined, 'dashboard', null)).toBeNull();
     });
