@@ -80,7 +80,8 @@ import { addContactOnce } from './src/services/contactAdd.ts';
 import ImportMemory from './src/models/ImportMemory.ts';
 import type { DuplicateAction } from './src/db/customers/writes/mergeTypes.ts';
 import CustomerMergeBackup from './src/models/CustomerMergeBackup.ts';
-import * as teamFiles from './src/db/teamFiles/index.ts';
+import createTeamFilesRouter, { createLegacyTeamFilesRouter } from './src/routes/teamFiles.ts';
+import { TEAM_FILES_MIGRATION } from './src/utils/teamFilesAccess.ts';
 // Unified Model: Customer (now handles both Leads & Active Customers)
 import createLostSalesRouter from './src/routes/lostSales.ts';
 import { EASY_STONES_COLORS } from './src/data/easyStonesColors.ts';
@@ -1020,6 +1021,9 @@ async function startServer() {
         // edit the Daily Report's payments can add / edit / void them on the
         // new page; whoever could view the report can view it.
         ...PAYMENTS_MIGRATION,
+        // Team Files (2026-11-28, src/utils/teamFilesAccess.ts): its own page with View and Manage. Every role that
+        // held the Dashboard (where anyone could upload and delete) gets both, once.
+        ...TEAM_FILES_MIGRATION,
         // Card receipt reminders (2026-11-23, src/utils/receiptReminders.ts):
         // every role that approves receipts can send reminders, once.
         ...RECEIPT_REMINDER_MIGRATION
@@ -3241,203 +3245,6 @@ app.put('/api/customers/:customerId/contacts/:contactId', authenticate, requireP
 
 
 // ============================================
-// SALES DASHBOARD RESOURCE ENDPOINTS
-// ============================================
-
-// Get all dashboard resources (Support folder navigation)
-// The Dashboard's team resources: open to whoever can open the Dashboard
-// (view_dashboard), which is where they're listed, uploaded and changed.
-app.get('/api/sales-dashboard/resources', verifyAnyAuth, requirePermission('view_dashboard'), validateScalarRequest, async (req: Request, res: Response) => {
-  const requestQuery = scalarQuery(req);
-  try {
-    const { parentId } = requestQuery;
-
-
-    // Also support getting ALL resources if specifically requested (for search maybe?) - avoiding for now to keep simple
-    // Folders first, newest first, without the content; each with its uploader's username.
-    res.json(await teamFiles.listResources(parentId ? String(parentId) : null));
-  } catch (error) {
-    console.error('❌ Error fetching dashboard resources:', error);
-    res.status(500).json({ message: 'Failed to fetch dashboard resources' });
-  }
-});
-
-// Get single resource (with full content)
-app.get('/api/sales-dashboard/resources/:id', verifyAnyAuth, requirePermission('view_dashboard'), validateScalarRequest, async (req: Request, res: Response) => {
-  const requestParams = scalarParams(req);
-  try {
-    const resource = await teamFiles.getResource(String(requestParams.id));
-    if (!resource) {
-      return res.status(404).json({ message: 'Resource not found' });
-    }
-    res.json(resource);
-  } catch {
-    res.status(500).json({ message: 'Failed to fetch resource' });
-  }
-});
-
-// Upload a new resource (File, Link, or Folder)
-app.post('/api/sales-dashboard/upload', verifyAnyAuth, requirePermission('view_dashboard'), uploadResources.single('file'), async (req: Request, res: Response) => {
-  try {
-    const { name, type, content: linkContent, isFolder, parentId, thumbnail } = req.body;
-
-    let content = '';
-    let contentType = 'application/octet-stream';
-
-    // Handle Folder Creation
-    if (isFolder === 'true' || isFolder === true) {
-      content = '';
-      contentType = 'application/vnd.google-apps.folder';
-    }
-    // Handle File Upload
-    else if (req.file) {
-      const uploadDir = path.join(__dirname, 'public/uploads/resources');
-      if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
-      }
-
-      const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-      const isImage = req.file.mimetype.startsWith('image/');
-      let filename = '';
-      
-
-      if (isImage) {
-
-        const result = await uploadFile(req.file!.buffer, 'Resources', `res_${uniqueSuffix}`);
-        content = result.url;
-        contentType = 'image/webp';
-      } else {
-        filename = `${path.basename(req.file.originalname, path.extname(req.file.originalname)).replace(/[^a-zA-Z0-9]/g, '_')}_${uniqueSuffix}${path.extname(req.file.originalname)}`;
-        contentType = req.file.mimetype;
-
-        const filePath = path.join(uploadDir, filename);
-        fs.writeFileSync(filePath, req.file!.buffer);
-        content = `/uploads/resources/${filename}`;
-      }
-    }
-    // Handle Link
-    else if (type === 'link') {
-      content = linkContent;
-      contentType = 'text/uri-list';
-    } else {
-      return res.status(400).json({ message: 'Invalid resource data' });
-    }
-
-    const newResource = await teamFiles.createResource({
-      name,
-      type: isFolder === 'true' || isFolder === true ? 'folder' : type,
-      content,
-      contentType,
-      isFolder: isFolder === 'true' || isFolder === true,
-      parentId: parentId || null,
-      thumbnail: thumbnail || '',
-      uploadedBy: req.userId, // Save the user who uploaded/created
-      createdAt: getNowLocalISO()
-    });
-    req.app.get('io').emit('resource_update');
-    res.status(201).json(newResource);
-  } catch (error) {
-    console.error('Error uploading dashboard resource:', error);
-    res.status(500).json({ message: 'Failed to upload resource' });
-  }
-});
-
-// Update dashboard resource
-app.put('/api/sales-dashboard/resources/:id', verifyAnyAuth, requirePermission('view_dashboard'), uploadResources.single('file'), validateScalarRequest, async (req: Request, res: Response) => {
-  const requestParams = scalarParams(req);
-  try {
-    const { id } = requestParams;
-    const { name, type, content: linkContent, parentId, thumbnail } = req.body;
-
-    const resource = await teamFiles.getResource(String(id));
-    if (!resource) {
-      return res.status(404).json({ message: 'Resource not found' });
-    }
-
-    const patch: Loose = {};
-    if (name) patch.name = name;
-    if (parentId !== undefined) patch.parentId = parentId || null;
-
-    // Update modified by
-    if (req.userId) {
-      patch.uploadedBy = req.userId;
-    }
-
-    // If a new file is uploaded
-    if (req.file) {
-      // Delete old file if it was a disk file
-      if (resource.content && resource.content.startsWith('/uploads/')) {
-        const oldPath = path.join(__dirname, 'public', resource.content);
-        if (fs.existsSync(oldPath)) {
-          try { fs.unlinkSync(oldPath); } catch (e) { console.error('Failed to delete old file:', e); }
-        }
-      }
-
-      const uploadDir = path.join(__dirname, 'public/uploads/resources');
-      if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
-      }
-
-      const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-      const isImage = req.file.mimetype.startsWith('image/');
-      let filename = ''; // Declare filename here for both branches
-      if (isImage) {
-
-        const result = await uploadFile(req.file!.buffer, 'Resources', `res_${uniqueSuffix}`);
-        patch.content = result.url;
-        patch.contentType = 'image/webp';
-      } else {
-        filename = `${path.basename(req.file.originalname, path.extname(req.file.originalname)).replace(/[^a-zA-Z0-9]/g, '_')}_${uniqueSuffix}${path.extname(req.file.originalname)}`;
-        patch.contentType = req.file.mimetype;
-
-        const filePath = path.join(uploadDir, filename);
-        fs.writeFileSync(filePath, req.file!.buffer);
-        patch.content = `/uploads/resources/${filename}`;
-      }
-    } else if (type === 'link' && linkContent) {
-      patch.content = linkContent;
-      patch.contentType = 'text/uri-list';
-    }
-
-    if (thumbnail) patch.thumbnail = thumbnail;
-
-    const saved = await teamFiles.updateResource(String(id), patch);
-    req.app.get('io').emit('resource_update');
-    res.json(saved);
-  } catch (error) {
-    console.error('Error updating dashboard resource:', error);
-    res.status(500).json({ message: 'Failed to update resource' });
-  }
-});
-
-// Delete dashboard resource (Recursive for folders)
-app.delete('/api/sales-dashboard/resources/:id', verifyAnyAuth, requirePermission('view_dashboard'), validateScalarRequest, async (req: Request, res: Response) => {
-  const requestParams = scalarParams(req);
-  try {
-    const resourceId = requestParams.id;
-    const resource = await teamFiles.getResource(String(resourceId));
-
-    if (!resource) return res.status(404).json({ message: 'Resource not found' });
-
-    // The records go (a folder takes everything inside it); then any file we stored on disk.
-    for (const content of await teamFiles.removeResourceTree(String(resourceId))) {
-      if (content.startsWith('/uploads/')) {
-        const filePath = path.join(__dirname, 'public', content);
-        if (fs.existsSync(filePath)) {
-          try { fs.unlinkSync(filePath); } catch { /* not fatal — carry on */ }
-        }
-      }
-    }
-
-    req.app.get('io').emit('resource_update');
-    res.json({ message: 'Resource deleted successfully' });
-  } catch (error) {
-    console.error('Error deleting resource:', error);
-    res.status(500).json({ message: 'Failed to delete resource' });
-  }
-});
-
-// ============================================
 // GET DISTINCT CITIES (For dropdown checklists)
 app.get(['/api/customers/cities', '/api/partners/cities'], authenticate, requirePermission('view_customers'), async (req: Request, res: Response) => {
   try {
@@ -3755,6 +3562,12 @@ const getNowLocalISO = () => {
 
 // Add / edit visit and visit photos: src/routes/visits.ts (tested). Mounted here,
 // before the other visit routes below, so its paths win.
+// Team Files (2026-11-28): the Sales page's shared folders, files and links, and the old Dashboard routes as aliases
+// until cached apps update (KNOWN_ISSUES.md, Cleanup due). Both read and write through src/db/teamFiles.
+const teamFilesDeps = { authenticate, upload: uploadResources.single('file'), uploadFile: (buffer: Buffer, folder: string, name: string) => uploadFile(buffer, folder, name), publicDir: path.join(__dirname, 'public'), getNowLocalISO, locationNames: () => staffData.locationNames() };
+app.use('/api/team-files', createTeamFilesRouter(teamFilesDeps));
+app.use('/api/sales-dashboard', createLegacyTeamFilesRouter(teamFilesDeps));
+
 app.use('/api/customers', createVisitsRouter({
   authenticate, requirePermission, requireAnyPermission,
   processBase64Image, getPerformerInfo, getNowLocalISO,

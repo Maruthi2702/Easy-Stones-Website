@@ -5,7 +5,7 @@ import { navItem } from './navPins.ts';
 
 const user = (...permissions: string[]): Loose => ({ role: 'sales_rep', permissions });
 const full = user(
-    'view_dashboard', 'view_customers', 'view_route_planner', 'view_delivery_schedule', 'view_daily_report',
+    'view_dashboard', 'view_team_files', 'view_customers', 'view_route_planner', 'view_delivery_schedule', 'view_daily_report',
     'view_pricelist', 'view_inventory_analysis', 'view_freight_charges'
 );
 const ids = (sections: Loose[]) => sections.map((s: Loose) => s.id);
@@ -24,8 +24,8 @@ describe('what sits on the bar', () => {
         expect(ids(m.more)).toEqual(['accounting']);
     });
     it('only ever lists what the login may open', () => {
-        const m = phoneNavModel(user('view_dashboard', 'view_pricelist'));
-        // The Dashboard's permission also opens Team Files (Sales) since 2026-10-30.
+        const m = phoneNavModel(user('view_dashboard', 'view_team_files', 'view_pricelist'));
+        // Team Files has its own View switch since 2026-11-28 (it used to ride on the Dashboard's).
         expect(ids(m.bar)).toEqual(['sales', 'products']);
         expect(m.more).toEqual([]);
         expect(m.bar[0].items.map((i) => i.id)).toEqual(['team_files']);

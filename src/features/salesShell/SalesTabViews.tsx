@@ -17,7 +17,7 @@ import { canViewTeamLocations } from '../../utils/locationTracking';
 import { canSendNotifications } from '../../utils/pushSend';
 import { canManageVoiceWords } from '../../utils/voiceWordsAccess';
 import { TeamFilesPage } from '../teamFiles';
-import type { TeamFiles } from '../teamFiles';
+import { canViewTeamFiles } from '../../utils/teamFilesAccess';
 import type { Loose } from '../../types/records';
 import TabLoader from './TabLoader';
 
@@ -94,8 +94,8 @@ export type SalesTabViewsProps = {
     onCreatePrefilledCustomer: ((values: Loose) => void) | null;
     onAddVisitForPin: (pin: Loose | null) => void;
     onAddResourceForPin: (pin: Loose | null) => void;
-    /** Team Files' folders, files and pop-ups (useTeamFiles; the pop-ups are in SalesModals). */
-    teamFiles: TeamFiles;
+    /** Bumped when a team file changed elsewhere (the socket); Team Files reads again. */
+    resourceRefreshTrigger: number;
 };
 
 /**
@@ -312,9 +312,9 @@ export default function SalesTabViews(p: SalesTabViewsProps) {
                 </ErrorBoundary>
             )}
 
-            {ready && crmTab === 'team_files' && perms.includes('view_dashboard') && (
+            {ready && crmTab === 'team_files' && canViewTeamFiles(currentUser) && (
                 <ErrorBoundary key="team-files-view">
-                    <TeamFilesPage files={p.teamFiles} sidebarToggle={menu()} />
+                    <TeamFilesPage active sidebarToggle={menu()} currentUser={currentUser} refreshTrigger={p.resourceRefreshTrigger} />
                 </ErrorBoundary>
             )}
 

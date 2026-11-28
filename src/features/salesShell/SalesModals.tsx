@@ -15,7 +15,6 @@ import { CheckInDetailModal } from '../checkin';
 import type { CheckInLog } from '../checkin';
 import { ContactModal, LinkPartnerModal } from '../customers';
 import type { CustomerActions } from '../customers';
-import { TeamFilePreview, TeamFileUploadModal, AddFolderModal } from '../teamFiles';
 import type { TeamFiles } from '../teamFiles';
 import type { VisitEditor } from '../visits';
 import { ResourceModal } from '../resources';
@@ -85,15 +84,6 @@ export default function SalesModals(p: SalesModalsProps) {
     const canDeleteResource = Boolean(editingResource?._id) && canDeleteVisit(...resourceAccess);
     return (
         <>
-            {/* Dashboard Resource Preview Modal */}
-            {teamFiles.previewDashboardResource && (
-                <TeamFilePreview
-                    resource={teamFiles.previewDashboardResource}
-                    onClose={() => teamFiles.setPreviewDashboardResource(null)}
-                    onDownload={teamFiles.handleDashboardDownload}
-                />
-            )}
-
             {/* Contact Modal */}
             {actions.showContactModal && (
                 <ContactModal
@@ -223,26 +213,6 @@ export default function SalesModals(p: SalesModalsProps) {
                 locations={p.locations.map(loc => loc.name).filter(Boolean)}
                 currentUser={currentUser}
             />
-
-            {/* Dashboard Upload Modal */}
-            {teamFiles.showDashboardUploadModal && (
-                <TeamFileUploadModal
-                    form={teamFiles.dashboardUploadForm}
-                    onChange={teamFiles.setDashboardUploadForm}
-                    onUpload={teamFiles.handleDashboardUpload}
-                    onClose={() => teamFiles.setShowDashboardUploadModal(false)}
-                />
-            )}
-
-            {/* Add Folder Modal */}
-            {teamFiles.showAddFolderModal && (
-                <AddFolderModal
-                    name={teamFiles.folderName}
-                    onNameChange={teamFiles.setFolderName}
-                    onCreate={teamFiles.handleCreateFolder}
-                    onClose={() => teamFiles.setShowAddFolderModal(false)}
-                />
-            )}
 
             {/* Custom Delete Confirmation Modal */}
             {p.deleteCheck.request.isOpen && (

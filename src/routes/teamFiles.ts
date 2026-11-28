@@ -4,11 +4,13 @@ import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import mongoose from 'mongoose';
-import SalesDashboardResource from '../models/SalesDashboardResource.ts';
-import { canViewTeamFiles, canManageTeamFiles } from '../utils/teamFilesAccess.ts';
+import * as teamFiles from '../db/teamFiles/index.ts';
+import { isId } from '../db/ids.ts';
+import { canViewTeamFiles } from '../utils/teamFilesAccess.ts';
+import { canChangeAnything, canReadIn, canWriteIn, isPlaceRoot, readableFolderIds, parsePlace, rootFolderOf } from '../utils/teamFilesScope.ts';
+import { throttledRoots } from '../services/teamFileRoots.ts';
 import {
-  canMoveInto, checkFolderName, checkItemName, checkUpload, isWebLink, pathTo, searchPattern, SEARCH_LIMIT, RECENT_LIMIT
+  canMoveInto, checkFolderName, checkItemName, checkUpload, isWebLink, pathTo, searchTerm, SEARCH_LIMIT, RECENT_LIMIT, PINNED_LIMIT
 } from '../utils/teamFiles.ts';
 import { displayNameOf } from '../utils/salesReps.ts';
 
@@ -16,7 +18,10 @@ import { displayNameOf } from '../utils/salesReps.ts';
  * Team Files (2026-10-30): the Sales page's shared folders, files and links.
  * Design and plan: the claude.ai artifact **Team Files Page Canvas**
  * (https://claude.ai/artifact/NRBYg5zf4Ycw8NCuMrpd97). Records are
- * SalesDashboardResource; the rules are src/utils/teamFiles.ts.
+ * SalesDashboardResource; the rules are src/utils/teamFiles.ts. Every read and
+ * write goes through src/db/teamFiles (MongoDB or Postgres by DB_SMALL), never
+ * the model directly: the data is on Postgres, so a route that used Mongoose
+ * would have written to the stale copy.
  *
  *   GET    /api/team-files?folder=<id>        View   the folder, its trail, its items (no content)
  *   GET    /api/team-files/tree               View   every folder with its own file count
@@ -42,12 +47,6 @@ import { displayNameOf } from '../utils/salesReps.ts';
  *         uploadFile(buffer, folder, name), publicDir, getNowLocalISO }
  */
 
-const isId = (v: unknown) => typeof v === 'string' && mongoose.Types.ObjectId.isValid(v) && /^[a-f0-9]{24}$/i.test(v);
-const POPULATE = [
-  { path: 'uploadedBy', select: 'username displayName' },
-  { path: 'updatedBy', select: 'username displayName' }
-];
-
 /** A record as the page reads it: names for who added / changed it, ids as strings. */
 const shape = (doc: Loose) => {
   const r = typeof doc.toObject === 'function' ? doc.toObject() : { ...doc };
@@ -59,43 +58,23 @@ const shape = (doc: Loose) => {
 };
 
 /** Every folder, slim (the tree, trails and move checks). */
-const allFolders = async () => (await SalesDashboardResource.find({ isFolder: true }).select('name parentId').lean())
-  .map((f) => ({ _id: String(f._id), name: f.name, parentId: f.parentId ? String(f.parentId) : null }));
+const allFolders = () => teamFiles.folders();
 
-/** How many files (not folders) sit directly in each of `parentIds` (null = the top). */
-const fileCounts = async (parentIds: string[] | null) => {
-  const match: Loose = { isFolder: { $ne: true } };
-  if (parentIds) match.parentId = { $in: parentIds.map((id: string) => new mongoose.Types.ObjectId(id)) };
-  const rows = await SalesDashboardResource.aggregate([{ $match: match }, { $group: { _id: '$parentId', n: { $sum: 1 } } }]);
-  return new Map(rows.map((r) => [r._id ? String(r._id) : null, r.n]));
+/** How many files (not folders) sit directly in each of `parentIds` (null = every folder). The top is the `null` key. */
+const fileCounts = async (parentIds: string[] | null) => new Map(await teamFiles.fileCounts(parentIds));
+
+export type TeamFilesDependencies = {
+  authenticate: RequestHandler;
+  upload: RequestHandler;
+  uploadFile: (buffer: Buffer, folder: string, name: string) => Promise<{ url: string }>;
+  publicDir: string;
+  getNowLocalISO: () => string;
+  /** Every location's name, for making each one's built-in folder (left out, no folders are made). */
+  locationNames?: () => Promise<string[]>;
 };
 
-/** Everything under a folder: its folders' ids and its files (for the summary, and to remove disk files). */
-const subtreeOf = async (folderId: string) => {
-  const folders: Loose[] = [];
-  const files: Loose[] = [];
-  let frontier = [new mongoose.Types.ObjectId(folderId)];
-  const seen = new Set([String(folderId)]);
-  while (frontier.length) {
-    const children = await SalesDashboardResource.find({ parentId: { $in: frontier } }).select('isFolder content').lean();
-    frontier = [];
-    for (const c of children) {
-      if (c.isFolder) {
-        if (seen.has(String(c._id))) continue;
-        seen.add(String(c._id));
-        folders.push(c._id);
-        frontier.push(c._id);
-      } else {
-        files.push(c);
-      }
-    }
-  }
-  return { folders, files };
-};
-
-export type TeamFilesDependencies = { authenticate: RequestHandler; upload: RequestHandler; uploadFile: (buffer: Buffer, folder: string, name: string) => Promise<{ url: string }>; publicDir: string; getNowLocalISO: () => string };
-
-export function createTeamFilesCore({ uploadFile, publicDir, getNowLocalISO }: Pick<TeamFilesDependencies, 'uploadFile' | 'publicDir' | 'getNowLocalISO'>) {
+export function createTeamFilesCore({ uploadFile, publicDir, getNowLocalISO, locationNames }: Pick<TeamFilesDependencies, 'uploadFile' | 'publicDir' | 'getNowLocalISO' | 'locationNames'>) {
+  const ensureRoots = throttledRoots(locationNames, getNowLocalISO);
   const uploadDir = path.join(publicDir, 'uploads', 'resources');
 
   /** A file from multer as stored content: images to the file store (Cloudinary or S3), the rest to disk. */
@@ -123,19 +102,18 @@ export function createTeamFilesCore({ uploadFile, publicDir, getNowLocalISO }: P
 
   /** Delete an item, and for a folder everything under it; disk files after the records. */
   const deleteItem = async (item: Loose) => {
-    const { folders, files } = item.isFolder ? await subtreeOf(String(item._id)) : { folders: [], files: [] };
-    const ids = [item._id, ...folders, ...files.map((f) => f._id)];
-    await SalesDashboardResource.deleteMany({ _id: { $in: ids } });
-    await Promise.all([item, ...files].map((f) => removeStored(f.content)));
-    return { folders: folders.length, files: files.length };
+    const inside = item.isFolder ? await teamFiles.subtreeOf(String(item._id)) : { folders: [], files: [] };
+    const stored = await teamFiles.removeResourceTree(String(item._id));
+    await Promise.all(stored.map(removeStored));
+    return { folders: inside.folders.length, files: inside.files.length };
   };
 
   /** null (the top) or an existing folder's id; `false` when it names something else. */
   const parentFrom = async (value: unknown) => {
     if (value === undefined || value === null || value === '' || value === 'null' || value === 'root') return null;
     if (!isId(String(value))) return false;
-    const folder = await SalesDashboardResource.findOne({ _id: value, isFolder: true }).select('_id').lean();
-    return folder ? String(folder._id) : false;
+    const folder = await teamFiles.getResource(String(value));
+    return folder?.isFolder ? String(folder._id) : false;
   };
 
   const thumbnailFrom = (value: unknown) => (
@@ -144,18 +122,37 @@ export function createTeamFilesCore({ uploadFile, publicDir, getNowLocalISO }: P
 
   const emit = (req: Request) => req.app.get('io')?.emit?.('resource_update');
 
-  return { storeFile, removeStored, deleteItem, parentFrom, thumbnailFrom, emit, now: getNowLocalISO };
+  return { storeFile, removeStored, deleteItem, parentFrom, thumbnailFrom, emit, now: getNowLocalISO, ensureRoots };
 }
 
 const requireView = (req: Request, res: Response, next: NextFunction) => (
   canViewTeamFiles(req.user) ? next() : res.status(403).json({ message: 'Your role can’t open Team Files.' })
 );
+/** Can change something somewhere (Manage, or Manage own location); which folders is checked per request by `refuseWrite`. */
 const requireManage = (req: Request, res: Response, next: NextFunction) => (
-  canManageTeamFiles(req.user) ? next() : res.status(403).json({ message: 'Your role can’t change Team Files.' })
+  canChangeAnything(req.user) && canViewTeamFiles(req.user) ? next() : res.status(403).json({ message: 'Your role can’t change Team Files.' })
 );
+
+type Folders = Awaited<ReturnType<typeof teamFiles.folders>>;
+
+/** Why this login can't change things in a folder, in words for the dialog. */
+const whyNot = (folderId: string | null, folders: Folders) => {
+  const place = parsePlace(rootFolderOf(folderId, folders)?.scope);
+  if (place.kind === 'location') return `Only people at ${place.location} can change files in this folder.`;
+  return 'Only people with Manage Team Files can change files here.';
+};
+
+/** Answers 403 and returns true when the login can't change things in `folderId` (null = the very top). */
+const refuseWrite = (req: Request, res: Response, folderId: string | null, folders: Folders): boolean => {
+  if (canWriteIn(req.user, folderId, folders)) return false;
+  res.status(403).json({ message: whyNot(folderId, folders) });
+  return true;
+};
+
+const BUILT_IN = 'That folder is built in. It can’t be renamed, moved or deleted.';
 const userIdOf = (req: Request) => {
   const id = String(req.userId || req.user?._id || req.user?.id || '');
-  return isId(id) ? new mongoose.Types.ObjectId(id) : undefined;
+  return isId(id) ? id : undefined;
 };
 
 export default function createTeamFilesRouter(deps: TeamFilesDependencies) {
@@ -168,7 +165,7 @@ export default function createTeamFilesRouter(deps: TeamFilesDependencies) {
   const findItem = async (req: Request, res: Response) => {
   const requestParams = scalarParams(req);
     if (!isId(requestParams.id)) { res.status(404).json({ message: 'That file or folder no longer exists.' }); return null; }
-    const item = await SalesDashboardResource.findById(requestParams.id);
+    const item = await teamFiles.getResource(String(requestParams.id));
     if (!item) { res.status(404).json({ message: 'That file or folder no longer exists.' }); return null; }
     return item;
   };
@@ -177,16 +174,18 @@ export default function createTeamFilesRouter(deps: TeamFilesDependencies) {
   const requestQuery = scalarQuery(req);
     try {
       const folderId = requestQuery.folder && requestQuery.folder !== 'root' ? String(requestQuery.folder) : null;
+      await core.ensureRoots();
       const folders = await allFolders();
       const trail = pathTo(folderId, folders);
       if (folderId && !trail) return res.status(404).json({ message: 'That folder was deleted or moved.', folderGone: true });
-      const items = await SalesDashboardResource.find({ parentId: folderId ? new mongoose.Types.ObjectId(folderId) : null })
-        .select('-content').populate(POPULATE).sort({ isFolder: -1, createdAt: -1 });
+      if (folderId && !canReadIn(req.user, folderId, folders)) return res.status(404).json({ message: 'That folder isn’t available to you.', folderGone: true });
+      const items = (await teamFiles.itemsIn(folderId)).filter((i) => !folderId && i.isFolder ? canReadIn(req.user, String(i._id), folders) : true);
       const subIds = items.filter((i) => i.isFolder).map((i) => String(i._id));
       const counts = subIds.length ? await fileCounts(subIds) : new Map();
       res.json({
         folder: folderId ? { _id: folderId, name: trail!.at(-1)!.name } : null,
         path: trail,
+        canWrite: canWriteIn(req.user, folderId, folders),
         items: items.map((i) => ({ ...shape(i), ...(i.isFolder ? { files: counts.get(String(i._id)) || 0 } : {}) }))
       });
     } catch (error) {
@@ -197,10 +196,11 @@ export default function createTeamFilesRouter(deps: TeamFilesDependencies) {
 
   router.get('/tree', ...view, async (req, res) => {
     try {
+      await core.ensureRoots();
       const folders = await allFolders();
       const counts = await fileCounts(null);
       res.json({
-        folders: folders.map((f) => ({ ...f, files: counts.get(f._id) || 0 })),
+        folders: folders.filter((f) => canReadIn(req.user, f._id, folders)).map((f) => ({ ...f, files: counts.get(f._id) || 0 })),
         topFiles: counts.get(null) || 0
       });
     } catch (error) {
@@ -211,15 +211,11 @@ export default function createTeamFilesRouter(deps: TeamFilesDependencies) {
 
   router.get('/search', ...view, validateScalarRequest, async (req, res) => {
   const requestQuery = scalarQuery(req);
-    const pattern = searchPattern(String(requestQuery.q || ''));
-    if (!pattern) return res.json({ items: [], total: 0 });
+    const term = searchTerm(String(requestQuery.q || ''));
+    if (!term) return res.json({ items: [], total: 0 });
     try {
-      const query: Loose = { isFolder: { $ne: true }, name: { $regex: pattern, $options: 'i' } };
-      const [hits, total, folders] = await Promise.all([
-        SalesDashboardResource.find(query).select('-content').populate(POPULATE).sort({ createdAt: -1 }).limit(SEARCH_LIMIT),
-        SalesDashboardResource.countDocuments(query),
-        allFolders()
-      ]);
+      const folders = await allFolders();
+      const { items: hits, total } = await teamFiles.searchFiles(term, SEARCH_LIMIT, readableFolderIds(req.user, folders));
       res.json({
         total,
         items: hits.map((h) => {
@@ -233,27 +229,28 @@ export default function createTeamFilesRouter(deps: TeamFilesDependencies) {
     }
   });
 
-  const listOf = (query: Loose, sort: Loose, limit: number) => async (req: Request, res: Response) => {
+  const listOf = (read: (readable: string[] | null) => Promise<Loose[]>) => async (req: Request, res: Response) => {
     try {
-      const [items, folders] = await Promise.all([
-        SalesDashboardResource.find(query).select('-content').populate(POPULATE).sort(sort as Parameters<ReturnType<typeof SalesDashboardResource.find>['sort']>[0]).limit(limit),
-        allFolders()
-      ]);
+      const folders = await allFolders();
+      const items = await read(readableFolderIds(req.user, folders));
       res.json({ items: items.map((i) => { const r = shape(i); return { ...r, path: pathTo(r.parentId, folders) || [] }; }) });
     } catch (error) {
       console.error('Team Files list failed:', error);
       res.status(500).json({ message: 'Couldn’t load Team Files. Try again.' });
     }
   };
-  router.get('/pinned', ...view, listOf({ pinned: true, isFolder: { $ne: true } }, { pinnedAt: -1 }, 200));
-  // updatedAt only exists on records changed since 2026-10-30; createdAt orders the rest.
-  router.get('/recent', ...view, listOf({ isFolder: { $ne: true } }, { updatedAt: -1, createdAt: -1 }, RECENT_LIMIT));
+  router.get('/pinned', ...view, listOf((readable) => teamFiles.pinnedFiles(PINNED_LIMIT, readable)));
+  // updatedAt only exists on records changed since 2026-10-30; the day they were added orders the rest.
+  router.get('/recent', ...view, listOf((readable) => teamFiles.recentFiles(RECENT_LIMIT, readable)));
 
   router.get('/:id', ...view, validateScalarRequest, async (req, res) => {
     try {
       const item = await findItem(req, res);
       if (!item) return;
-      await item.populate(POPULATE);
+      const folders = await allFolders();
+      if (!canReadIn(req.user, item.isFolder ? String(item._id) : (item.parentId ? String(item.parentId) : null), folders)) {
+        return res.status(404).json({ message: 'That file or folder no longer exists.' });
+      }
       res.json(shape(item));
     } catch (error) {
       console.error('Team Files read failed:', error);
@@ -268,10 +265,11 @@ export default function createTeamFilesRouter(deps: TeamFilesDependencies) {
       if (problem) return res.status(400).json({ message: problem });
       const parentId = await core.parentFrom(req.body.parentId);
       if (parentId === false) return res.status(400).json({ message: 'That folder no longer exists.', folderGone: true });
+      if (refuseWrite(req, res, parentId, await allFolders())) return;
       const stored = kind === 'link'
         ? { content: String(req.body.url ?? req.body.content).trim(), contentType: 'text/uri-list' }
         : await core.storeFile(req.file!);
-      const item = await SalesDashboardResource.create({
+      const item = await teamFiles.createResource({
         name: String(req.body.name).trim(),
         type: kind,
         ...stored,
@@ -281,7 +279,6 @@ export default function createTeamFilesRouter(deps: TeamFilesDependencies) {
         uploadedBy: userIdOf(req),
         createdAt: core.now()
       });
-      await item.populate(POPULATE);
       core.emit(req);
       res.status(201).json(shape(item));
     } catch (error) {
@@ -296,7 +293,8 @@ export default function createTeamFilesRouter(deps: TeamFilesDependencies) {
       if (problem) return res.status(400).json({ message: problem });
       const parentId = await core.parentFrom(req.body?.parentId);
       if (parentId === false) return res.status(400).json({ message: 'That folder no longer exists.', folderGone: true });
-      const folder = await SalesDashboardResource.create({
+      if (refuseWrite(req, res, parentId, await allFolders())) return;
+      const folder = await teamFiles.createResource({
         name: String(req.body.name).replace(/\s+/g, ' ').trim(),
         type: 'folder',
         content: '',
@@ -306,7 +304,6 @@ export default function createTeamFilesRouter(deps: TeamFilesDependencies) {
         uploadedBy: userIdOf(req),
         createdAt: core.now()
       });
-      await folder.populate(POPULATE);
       core.emit(req);
       res.status(201).json({ ...shape(folder), files: 0 });
     } catch (error) {
@@ -320,46 +317,54 @@ export default function createTeamFilesRouter(deps: TeamFilesDependencies) {
       const item = await findItem(req, res);
       if (!item) return;
       const body = req.body || {};
+      const id = String(item._id);
+      const here = item.parentId ? String(item.parentId) : null;
+      const patch: Loose = {};
+      const placed = await allFolders();
+      if (refuseWrite(req, res, here, placed)) return;
+      if (item.isFolder && isPlaceRoot(item) && (body.name !== undefined || body.parentId !== undefined)) return res.status(400).json({ message: BUILT_IN });
       if (body.name !== undefined) {
         const problem = item.isFolder ? checkFolderName(body.name) : checkItemName(body.name);
         if (problem) return res.status(400).json({ message: problem });
-        item.name = String(body.name).replace(/\s+/g, ' ').trim();
+        const name = String(body.name).replace(/\s+/g, ' ').trim();
+        if (name !== item.name) patch.name = name;
       }
       if (body.parentId !== undefined) {
         const target = body.parentId === null || body.parentId === '' || body.parentId === 'root' ? null : String(body.parentId);
-        if (target !== (item.parentId ? String(item.parentId) : null)) {
-          const folders = await allFolders();
-          const it = { _id: String(item._id), isFolder: item.isFolder, parentId: item.parentId ? String(item.parentId) : null };
-          if (!canMoveInto(it, target, folders)) {
+        if (target !== here) {
+          const folders = placed;
+          if (target && !folders.some((f) => f._id === target)) return res.status(400).json({ message: 'That folder no longer exists.' });
+          if (target && refuseWrite(req, res, target, folders)) return;
+          if (!target && !canWriteIn(req.user, null, folders)) { res.status(403).json({ message: whyNot(null, folders) }); return; }
+          if (!canMoveInto({ _id: id, isFolder: item.isFolder, parentId: here }, target, folders)) {
             const why = target && !folders.some((f) => f._id === target)
               ? 'That folder no longer exists.'
               : 'A folder can’t go inside itself or one of its own folders.';
             return res.status(400).json({ message: why });
           }
-          item.parentId = target ? new mongoose.Types.ObjectId(target) : null;
+          patch.parentId = target;
         }
+      }
+      // A pin isn't a change to the file: Modified and Recent stay as they were.
+      if (patch.name !== undefined || patch.parentId !== undefined) {
+        patch.updatedAt = core.now();
+        patch.updatedBy = userIdOf(req);
       }
       if (body.pinned !== undefined) {
         if (item.isFolder) return res.status(400).json({ message: 'Only files and links can be pinned.' });
         const pinned = body.pinned === true || body.pinned === 'true';
         if (pinned !== Boolean(item.pinned)) {
-          item.pinned = pinned;
-          item.pinnedAt = pinned ? core.now() : undefined;
-          item.pinnedBy = pinned ? userIdOf(req) : undefined;
+          patch.pinned = pinned;
+          patch.pinnedAt = pinned ? core.now() : undefined;
+          patch.pinnedBy = pinned ? userIdOf(req) : undefined;
         }
       }
-      if (item.isModified()) {
-        // A pin isn't a change to the file: Modified and Recent stay as they were.
-        if (item.isModified('name') || item.isModified('parentId')) {
-          item.updatedAt = core.now();
-          item.updatedBy = userIdOf(req);
-        }
-        await item.save();
+      if (Object.keys(patch).length) {
+        await teamFiles.updateResource(id, patch);
         core.emit(req);
       }
-      await item.populate(POPULATE);
-      const r = shape(item);
-      res.json(r);
+      const saved = await teamFiles.getResource(id);
+      res.json(shape(saved!));
     } catch (error) {
       console.error('Team Files change failed:', error);
       res.status(500).json({ message: 'The change didn’t save. Try again.' });
@@ -371,26 +376,26 @@ export default function createTeamFilesRouter(deps: TeamFilesDependencies) {
       const item = await findItem(req, res);
       if (!item) return;
       if (item.isFolder) return res.status(400).json({ message: 'A folder has no file to replace. Rename it instead.' });
+      if (refuseWrite(req, res, item.parentId ? String(item.parentId) : null, await allFolders())) return;
       const old = item.content;
+      const patch: Loose = {};
       if (item.type === 'link') {
         const url = String(req.body.url ?? req.body.content ?? '').trim();
         if (!isWebLink(url)) return res.status(400).json({ message: 'The link must start with http:// or https://.' });
-        item.content = url;
+        patch.content = url;
       } else {
         const problem = checkUpload({ kind: 'file', name: req.body.name || item.name, hasFile: Boolean(req.file), fileSize: req.file?.size });
         if (problem) return res.status(400).json({ message: problem });
-        Object.assign(item, await core.storeFile(req.file!));
-        const thumb = core.thumbnailFrom(req.body.thumbnail);
-        item.thumbnail = thumb;
+        Object.assign(patch, await core.storeFile(req.file!));
+        patch.thumbnail = core.thumbnailFrom(req.body.thumbnail);
       }
-      if (req.body.name !== undefined && String(req.body.name).trim()) item.name = String(req.body.name).replace(/\s+/g, ' ').trim();
-      item.updatedAt = core.now();
-      item.updatedBy = userIdOf(req);
-      await item.save();
-      if (item.content !== old) await core.removeStored(old);
-      await item.populate(POPULATE);
+      if (req.body.name !== undefined && String(req.body.name).trim()) patch.name = String(req.body.name).replace(/\s+/g, ' ').trim();
+      patch.updatedAt = core.now();
+      patch.updatedBy = userIdOf(req);
+      await teamFiles.updateResource(String(item._id), patch);
+      if (patch.content !== old) await core.removeStored(old);
       core.emit(req);
-      res.json(shape(item));
+      res.json(shape((await teamFiles.getResource(String(item._id)))!));
     } catch (error) {
       console.error('Team Files replace failed:', error);
       res.status(500).json({ message: 'The new file didn’t save. Try again.' });
@@ -401,8 +406,9 @@ export default function createTeamFilesRouter(deps: TeamFilesDependencies) {
     try {
       const item = await findItem(req, res);
       if (!item) return;
+      if (refuseWrite(req, res, item.parentId ? String(item.parentId) : null, await allFolders())) return;
       if (!item.isFolder) return res.json({ folders: 0, files: 0 });
-      const { folders, files } = await subtreeOf(String(item._id));
+      const { folders, files } = await teamFiles.subtreeOf(String(item._id));
       res.json({ folders: folders.length, files: files.length });
     } catch (error) {
       console.error('Team Files delete summary failed:', error);
@@ -414,6 +420,8 @@ export default function createTeamFilesRouter(deps: TeamFilesDependencies) {
     try {
       const item = await findItem(req, res);
       if (!item) return;
+      if (refuseWrite(req, res, item.parentId ? String(item.parentId) : null, await allFolders())) return;
+      if (item.isFolder && isPlaceRoot(item)) return res.status(400).json({ message: BUILT_IN });
       const removed = await core.deleteItem(item);
       core.emit(req);
       res.json({ deleted: true, ...removed });
@@ -438,16 +446,15 @@ export function createLegacyTeamFilesRouter(deps: TeamFilesDependencies) {
   const router = express.Router();
   const view = [authenticate, requireView];
   const manage = [authenticate, requireManage];
-  const legacyPopulate = { path: 'uploadedBy', select: 'username' };
-
   router.get('/resources', ...view, validateScalarRequest, async (req, res) => {
   const requestQuery = scalarQuery(req);
     try {
       const { parentId } = requestQuery;
       if (parentId && !isId(String(parentId))) return res.json([]);
-      const items = await SalesDashboardResource.find({ parentId: parentId || null })
-        .select('-content').populate(legacyPopulate).sort({ isFolder: -1, createdAt: -1 });
-      res.json(items);
+      const folders = await allFolders();
+      if (parentId && !canReadIn(req.user, String(parentId), folders)) return res.json([]);
+      const items = await teamFiles.listResources(parentId ? String(parentId) : null);
+      res.json(parentId ? items : items.filter((i) => !i.isFolder || canReadIn(req.user, String(i._id), folders)));
     } catch (error) {
       console.error('Error fetching dashboard resources:', error);
       res.status(500).json({ message: 'Failed to fetch dashboard resources' });
@@ -458,8 +465,9 @@ export function createLegacyTeamFilesRouter(deps: TeamFilesDependencies) {
   const requestParams = scalarParams(req);
     try {
       if (!isId(requestParams.id)) return res.status(404).json({ message: 'Resource not found' });
-      const item = await SalesDashboardResource.findById(requestParams.id).populate(legacyPopulate);
+      const item = await teamFiles.getResource(String(requestParams.id));
       if (!item) return res.status(404).json({ message: 'Resource not found' });
+      if (!canReadIn(req.user, item.isFolder ? String(item._id) : (item.parentId ? String(item.parentId) : null), await allFolders())) return res.status(404).json({ message: 'Resource not found' });
       res.json(item);
     } catch {
       res.status(500).json({ message: 'Failed to fetch resource' });
@@ -472,6 +480,7 @@ export function createLegacyTeamFilesRouter(deps: TeamFilesDependencies) {
       const folder = isFolder === 'true' || isFolder === true;
       const parentId = await core.parentFrom(req.body.parentId);
       if (parentId === false) return res.status(400).json({ message: 'That folder no longer exists.' });
+      if (refuseWrite(req, res, parentId, await allFolders())) return;
       let stored!: Loose;
       if (folder) {
         const problem = checkFolderName(name);
@@ -485,7 +494,7 @@ export function createLegacyTeamFilesRouter(deps: TeamFilesDependencies) {
         return res.status(400).json({ message: 'Invalid resource data' });
       }
       if (!String(name || '').trim()) return res.status(400).json({ message: 'Give it a name.' });
-      const item = await SalesDashboardResource.create({
+      const item = await teamFiles.createResource({
         name: String(name).trim(),
         type: folder ? 'folder' : (type === 'link' ? 'link' : 'file'),
         ...stored,
@@ -495,7 +504,6 @@ export function createLegacyTeamFilesRouter(deps: TeamFilesDependencies) {
         uploadedBy: userIdOf(req),
         createdAt: core.now()
       });
-      await item.populate(legacyPopulate);
       core.emit(req);
       res.status(201).json(item);
     } catch (error) {
@@ -508,26 +516,29 @@ export function createLegacyTeamFilesRouter(deps: TeamFilesDependencies) {
   const requestParams = scalarParams(req);
     try {
       if (!isId(requestParams.id)) return res.status(404).json({ message: 'Resource not found' });
-      const item = await SalesDashboardResource.findById(requestParams.id);
+      const item = await teamFiles.getResource(String(requestParams.id));
       if (!item) return res.status(404).json({ message: 'Resource not found' });
+      if (refuseWrite(req, res, item.parentId ? String(item.parentId) : null, await allFolders())) return;
+      if (item.isFolder && isPlaceRoot(item)) return res.status(400).json({ message: BUILT_IN });
       const { name, type, content: linkContent, thumbnail } = req.body;
       const old = item.content;
-      if (name && String(name).trim()) item.name = String(name).trim();
+      const patch: Loose = {};
+      if (name && String(name).trim()) patch.name = String(name).trim();
       if (req.file) {
-        Object.assign(item, await core.storeFile(req.file!));
+        Object.assign(patch, await core.storeFile(req.file!));
       } else if (type === 'link' && linkContent) {
         if (!isWebLink(String(linkContent))) return res.status(400).json({ message: 'The link must start with http:// or https://.' });
-        item.content = String(linkContent).trim();
-        item.contentType = 'text/uri-list';
+        patch.content = String(linkContent).trim();
+        patch.contentType = 'text/uri-list';
       }
       const thumb = core.thumbnailFrom(thumbnail);
-      if (thumb) item.thumbnail = thumb;
-      item.updatedAt = core.now();
-      item.updatedBy = userIdOf(req);
-      await item.save();
-      if (item.content !== old) await core.removeStored(old);
+      if (thumb) patch.thumbnail = thumb;
+      patch.updatedAt = core.now();
+      patch.updatedBy = userIdOf(req);
+      const saved = await teamFiles.updateResource(String(item._id), patch);
+      if (patch.content !== undefined && patch.content !== old) await core.removeStored(old);
       core.emit(req);
-      res.json(item);
+      res.json(saved);
     } catch (error) {
       console.error('Error updating dashboard resource:', error);
       res.status(500).json({ message: 'Failed to update resource' });
@@ -538,8 +549,10 @@ export function createLegacyTeamFilesRouter(deps: TeamFilesDependencies) {
   const requestParams = scalarParams(req);
     try {
       if (!isId(requestParams.id)) return res.status(404).json({ message: 'Resource not found' });
-      const item = await SalesDashboardResource.findById(requestParams.id);
+      const item = await teamFiles.getResource(String(requestParams.id));
       if (!item) return res.status(404).json({ message: 'Resource not found' });
+      if (refuseWrite(req, res, item.parentId ? String(item.parentId) : null, await allFolders())) return;
+      if (item.isFolder && isPlaceRoot(item)) return res.status(400).json({ message: BUILT_IN });
       await core.deleteItem(item);
       core.emit(req);
       res.json({ message: 'Resource deleted successfully' });

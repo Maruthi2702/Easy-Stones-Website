@@ -207,10 +207,7 @@ const SalesPage = () => {
     // The one "Confirm Deletion" check (src/features/salesShell/deleteCheck.ts).
     const { deleteConfirmation, setDeleteConfirmation, cancelDelete } = useDeleteCheck();
 
-    const teamFiles = useTeamFiles({ active: crmTab === 'team_files', resourceRefreshTrigger, setIsSaving, fetchDashboardData, fetchDashboardStats, setDeleteConfirmation });
-    const {
-        fetchDashboardResources
-    } = teamFiles;
+    const teamFiles = useTeamFiles();
 
     // Current user ID is managed directly via AuthContext (currentUser)
 
@@ -298,7 +295,7 @@ const SalesPage = () => {
 
     const confirmDelete = makeConfirmDelete({
         deleteConfirmation, setDeleteConfirmation, selectedCustomerId, activeDashboardTab,
-        fetchDashboardResources, fetchDashboardData, fetchDashboardStats, fetchSingleCustomer
+        fetchDashboardData, fetchDashboardStats, fetchSingleCustomer
     });
 
     return (
@@ -390,7 +387,7 @@ const SalesPage = () => {
                     onCreatePrefilledCustomer={openNewCustomer ? (values) => { setCustomerPrefill(values); setShowAddCustomerModal(true); } : null}
                     onAddVisitForPin={handleAddVisitForPin}
                     onAddResourceForPin={handleAddResourceForPin}
-                    teamFiles={teamFiles}
+                    resourceRefreshTrigger={resourceRefreshTrigger}
                 />
 
                 {!authLoading && currentUser?.permissions && currentUser.permissions.includes('view_customers') && (

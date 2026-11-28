@@ -7,7 +7,7 @@ import {
 } from './navPins.ts';
 
 const rep = { role: 'sales_rep', permissions: ['view_customers', 'view_route_planner', 'view_daily_report'] };
-const admin = { role: 'admin', permissions: ['view_dashboard', 'manage_users'] };
+const admin = { role: 'admin', permissions: ['view_dashboard', 'view_team_files', 'manage_users'] };
 
 describe('nav visibility', () => {
   it('Voice Assistant opens for manage_voice_words and the admin role, and nobody else', () => {

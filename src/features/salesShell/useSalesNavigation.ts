@@ -96,6 +96,8 @@ export function useSalesNavigation({ currentUser, pinnedTabsRef, isMobile, setIs
         newUrl.searchParams.delete('customer');
         newUrl.searchParams.delete('view');
         newUrl.searchParams.delete('hold');
+        newUrl.searchParams.delete('folder');
+        newUrl.searchParams.delete('file');
         if (tabName !== 'dashboard') newUrl.searchParams.delete('dtab');
         window.history.pushState({ tab: tabName }, '', newUrl);
 

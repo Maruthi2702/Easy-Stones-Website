@@ -50,6 +50,9 @@ const salesDashboardResourceSchema = new mongoose.Schema({
   // Who last renamed, moved or replaced it. uploadedBy stays who added it
   // (the old PUT overwrote it on every edit).
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: undefined },
+  // A top-level folder's place (src/utils/teamFilesScope.ts): '' general, 'nationwide', or 'location:<name>'.
+  // Only top-level folders carry one; everything inside inherits it.
+  scope: { type: String, default: '' },
   updatedAt: { type: String, default: undefined }
 });
 

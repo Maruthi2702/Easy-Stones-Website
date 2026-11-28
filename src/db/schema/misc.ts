@@ -189,6 +189,8 @@ export const teamFiles = pgTable('team_files', {
   pinned: boolean('pinned').notNull().default(false),
   pinnedAt: text('pinned_at'),
   pinnedBy: objectId('pinned_by'),
+  /** A top-level folder's place: '' general, 'nationwide' or 'location:<name>' (src/utils/teamFilesScope.ts). */
+  scope: text('scope').notNull().default(''),
   updatedBy: objectId('updated_by'),
   /** Written as text by the screen (an ISO time). */
   updatedAt: text('updated_at'),

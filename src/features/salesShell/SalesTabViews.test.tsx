@@ -25,7 +25,7 @@ const base = (over: Record<string, unknown> = {}) => ({
   checkInLog: {} as never, locations: [], fetchLocations: () => {}, customersList: [], customerOptions: [], isDropdownLoading: false,
   inventoryRefreshSignal: 0, navOrder: null, onCloseProfile: () => {}, onSaveNavOrder: () => {}, canSeeHolds: false, routePlannerOpened: false, routePreselect: null,
   canAddVisits: true, onGoHome: () => {}, onOpenCustomer: () => {}, onCreatePrefilledCustomer: null, onAddVisitForPin: () => {}, onAddResourceForPin: () => {},
-  teamFiles: {} as never,
+  resourceRefreshTrigger: 0,
   ...over
 });
 
@@ -42,9 +42,11 @@ describe('SalesTabViews', () => {
     rerender(<SalesTabViews {...base({ crmTab: 'holds', canSeeHolds: false })} />);
     expect(document.body.textContent).toBe('');
   });
-  it('Team Files is its own page, for anyone who can open the Dashboard', async () => {
-    const { rerender } = render(<SalesTabViews {...base({ crmTab: 'team_files', currentUser: { permissions: ['view_dashboard'] } })} />);
+  it('Team Files is its own page, for anyone with View Team Files (the Dashboard alone no longer opens it)', async () => {
+    const { rerender } = render(<SalesTabViews {...base({ crmTab: 'team_files', currentUser: { permissions: ['view_team_files'] } })} />);
     expect((await screen.findByTestId('page')).textContent).toContain('TeamFiles');
+    rerender(<SalesTabViews {...base({ crmTab: 'team_files', currentUser: { permissions: ['view_dashboard'] } })} />);
+    expect(screen.queryByTestId('page')).toBeNull();
     rerender(<SalesTabViews {...base({ crmTab: 'team_files', currentUser: { permissions: ['view_customers'] } })} />);
     expect(screen.queryByTestId('page')).toBeNull();
   });

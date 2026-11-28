@@ -19,3 +19,17 @@ export async function createResource(fields: Loose) {
 export async function updateResource(id: string, patch: Loose) { return onPostgres() ? pg.update(await appDb(), id, patch) : mongo.update(id, patch); }
 /** Removes the item (and a folder's whole tree); answers the content of every file removed, for the disk files. */
 export async function removeResourceTree(id: string) { return onPostgres() ? pg.removeTree(await appDb(), id) : mongo.removeTree(id); }
+
+// The Team Files page's reads (slim: no content or thumbnail; who added and last changed each item by name).
+export async function itemsIn(parentId: string | null) { return onPostgres() ? pg.itemsIn(await appDb(), parentId) : mongo.itemsIn(parentId); }
+/** Every folder: id, name, parent. */
+export async function folders() { return onPostgres() ? pg.folders(await appDb()) : mongo.folders(); }
+/** [folder id | null for the top, files directly inside]; `parentIds` null = every folder. */
+export async function fileCounts(parentIds: string[] | null) { return onPostgres() ? pg.fileCounts(await appDb(), parentIds) : mongo.fileCounts(parentIds); }
+/** Files whose name contains `term` (already trimmed), newest first, and how many match in all. `readable`: only files at the top or in these folders (null = no limit); the same for Pinned and Recent. */
+export async function searchFiles(term: string, limit: number, readable: string[] | null = null) { return onPostgres() ? pg.search(await appDb(), term, limit, readable) : mongo.search(term, limit, readable); }
+export async function pinnedFiles(limit: number, readable: string[] | null = null) { return onPostgres() ? pg.pinned(await appDb(), limit, readable) : mongo.pinned(limit, readable); }
+/** Files by when they last changed (updatedAt, else when they were added). */
+export async function recentFiles(limit: number, readable: string[] | null = null) { return onPostgres() ? pg.recent(await appDb(), limit, readable) : mongo.recent(limit, readable); }
+/** The folders and files under a folder, at any depth (not the folder itself). */
+export async function subtreeOf(id: string) { return onPostgres() ? pg.subtree(await appDb(), id) : mongo.subtree(id); }

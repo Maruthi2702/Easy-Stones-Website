@@ -85,3 +85,106 @@ describe('Team Files', () => {
     expect(await same(() => files.removeResourceTree('0'.repeat(24)))).toEqual([]);
   });
 });
+
+describe('Team Files page reads', () => {
+  const file = (name: string, parentId: string | null, more: Loose = {}) => ({ ...link(name, parentId), type: 'file', content: `/uploads/resources/${name}.pdf`, contentType: 'application/pdf', thumbnail: 'data:image/png;base64,AAA', size: 1000, ...more });
+  let top: Loose, sub: Loose, other: Loose;
+
+  it('lists a folder without content or thumbnails, folders first, naming who added and changed each item', async () => {
+    top = await same(() => files.createResource(folder('Brochures'))) as Loose;
+    sub = await same(() => files.createResource(folder('2026', String(top._id)))) as Loose;
+    other = await same(() => files.createResource(folder('Forms'))) as Loose;
+    await same(() => files.createResource(file('Moda 2026 brochure', String(top._id), { updatedAt: '2026-11-20T10:00:00.000', updatedBy: dana })));
+    await same(() => files.createResource(file('Care guide 100% quartz', String(sub._id))));
+    await same(() => files.createResource(file('Spec sheet', String(sub._id), { size: undefined })));
+    const items = await same(() => files.itemsIn(String(top._id))) as Loose[];
+    expect(items.map(i => i.name)).toEqual(['2026', 'Moda 2026 brochure']);
+    expect(items.every(i => i.content === undefined && i.thumbnail === undefined)).toBe(true);
+    expect(items[1].uploadedBy).toMatchObject({ username: 'dana', displayName: 'Dana' });
+    expect(items[1].updatedBy).toMatchObject({ username: 'dana', displayName: 'Dana' });
+    expect(items[1].size).toBe(1000);
+    expect((await same(() => files.itemsIn('0'.repeat(24)))) as Loose[]).toEqual([]);
+  });
+
+  it('answers every folder and the files directly inside each', async () => {
+    const all = await same(() => files.folders(), v => (v as Loose[]).map(f => f.name).sort()) as Loose[];
+    expect(all.map(f => f.name).sort()).toEqual(['2026', 'Brochures', 'Forms']);
+    const counts = new Map(await same(() => files.fileCounts(null), v => [...(v as [string | null, number][])].sort((a, b) => String(a[0]).localeCompare(String(b[0])))) as [string | null, number][]);
+    expect(counts.get(String(sub._id))).toBe(2);
+    expect(counts.get(String(top._id))).toBe(1);
+    expect(counts.get(null)).toBe(1); // the earlier test's top-level "Spaced name"
+    const some = new Map(await same(() => files.fileCounts([String(sub._id)])) as [string | null, number][]);
+    expect([...some.keys()]).toEqual([String(sub._id)]);
+  });
+
+  it('finds files by part of the name, ignoring case, treating % and . as plain characters', async () => {
+    const hits = await same(() => files.searchFiles('MODA', 100)) as { items: Loose[]; total: number };
+    expect(hits.items.map(i => i.name)).toEqual(['Moda 2026 brochure']);
+    const percent = await same(() => files.searchFiles('100%', 100)) as { items: Loose[]; total: number };
+    expect(percent.items.map(i => i.name)).toEqual(['Care guide 100% quartz']);
+    expect((await same(() => files.searchFiles('%', 100)) as { total: number }).total).toBe(1);
+    expect((await same(() => files.searchFiles('.', 100)) as { total: number }).total).toBe(0);
+    expect((await same(() => files.searchFiles('2026', 100)) as { total: number }).total).toBe(1); // a folder named 2026 is not a hit
+    const capped = await same(() => files.searchFiles('e', 1)) as { items: Loose[]; total: number };
+    expect(capped.items).toHaveLength(1);
+    expect(capped.total).toBeGreaterThan(1);
+  });
+
+  it('pins, lists pinned newest pin first, and unpins', async () => {
+    const [a, b] = ((await t.on('mongo', () => files.itemsIn(String(sub._id)))) as Loose[]);
+    await same(() => files.updateResource(String(a._id), { pinned: true, pinnedAt: '2026-11-21T09:00:00.000', pinnedBy: dana }));
+    await same(() => files.updateResource(String(b._id), { pinned: true, pinnedAt: '2026-11-22T09:00:00.000', pinnedBy: dana }));
+    const pins = await same(() => files.pinnedFiles(200)) as Loose[];
+    expect(pins.map(p => p._id)).toEqual([String(b._id), String(a._id)]);
+    await same(() => files.updateResource(String(b._id), { pinned: false, pinnedAt: undefined, pinnedBy: undefined }));
+    expect(((await same(() => files.pinnedFiles(200))) as Loose[]).map(p => p._id)).toEqual([String(a._id)]);
+  });
+
+  it('lists recent files by when they last changed, not folders', async () => {
+    const recent = await same(() => files.recentFiles(25)) as Loose[];
+    expect(recent.every(r => !r.isFolder)).toBe(true);
+    expect(recent[0].name).toBe('Moda 2026 brochure'); // updatedAt 2026-11-20 beats every createdAt in November 10
+    expect((await same(() => files.recentFiles(2))) as Loose[]).toHaveLength(2);
+  });
+
+  it('counts what is under a folder at any depth, and takes the removed contents with it', async () => {
+    const under = await same(() => files.subtreeOf(String(top._id)), v => ({ folders: (v as Loose).folders.length, files: (v as Loose).files.map((f: Loose) => f.content).sort() })) as { folders: string[]; files: { content: string }[] };
+    expect(under.folders).toEqual([String(sub._id)]);
+    expect(under.files).toHaveLength(3);
+    expect(await same(() => files.subtreeOf('0'.repeat(24)))).toEqual({ folders: [], files: [] });
+    const removed = await same(() => files.removeResourceTree(String(top._id)), v => [...(v as string[])].sort()) as string[];
+    expect(removed).toHaveLength(3);
+    await same(() => files.removeResourceTree(String(other._id)));
+  });
+});
+
+describe('Team Files places', () => {
+  const doc = (name: string, parentId: string | null) => ({ name, type: 'file', content: `/uploads/resources/${name}.pdf`, contentType: 'application/pdf', isFolder: false, parentId, thumbnail: '', uploadedBy: dana, createdAt: at(name), pinned: true, pinnedAt: at(`pin ${name}`) });
+  let sea: Loose, spo: Loose;
+
+  it('stores a top-level folder’s place and lists it with the folders', async () => {
+    sea = await same(() => files.createResource({ ...folder('Seattle'), scope: 'location:Seattle' })) as Loose;
+    spo = await same(() => files.createResource({ ...folder('Spokane'), scope: 'location:Spokane' })) as Loose;
+    await same(() => files.createResource({ ...folder('Nation Wide'), scope: 'nationwide' }));
+    expect(sea.scope).toBe('location:Seattle');
+    const all = await same(() => files.folders(), v => (v as Loose[]).map(f => [f.name, f.scope]).sort()) as Loose[];
+    expect(all.find(f => f.name === 'Seattle')!.scope).toBe('location:Seattle');
+    expect(all.find(f => f.name === 'Forms')?.scope ?? '').toBe(''); // older folders are general
+  });
+
+  it('limits search, Pinned and Recent to the readable folders (and the top), the same on both', async () => {
+    await same(() => files.createResource(doc('Seattle price doc', String(sea._id))));
+    await same(() => files.createResource(doc('Spokane price doc', String(spo._id))));
+    await same(() => files.createResource(doc('Loose price doc', null)));
+    const names = (v: unknown) => (v as { items?: Loose[] }).items?.map(i => i.name).sort() ?? (v as Loose[]).map(i => i.name).sort();
+    const mine = [String(sea._id)];
+    expect(names(await same(() => files.searchFiles('price doc', 100, mine)))).toEqual(['Loose price doc', 'Seattle price doc']);
+    expect((await same(() => files.searchFiles('price doc', 100, mine)) as { total: number }).total).toBe(2); // the total never counts what is hidden
+    expect(names(await same(() => files.searchFiles('price doc', 100, null)))).toEqual(['Loose price doc', 'Seattle price doc', 'Spokane price doc']);
+    expect(names(await same(() => files.searchFiles('price doc', 100, [])))).toEqual(['Loose price doc']);
+    expect(names(await same(() => files.pinnedFiles(200, mine)))).not.toContain('Spokane price doc');
+    expect(names(await same(() => files.pinnedFiles(200, mine)))).toContain('Seattle price doc');
+    expect(names(await same(() => files.recentFiles(25, mine)))).not.toContain('Spokane price doc');
+    expect(names(await same(() => files.recentFiles(25, null)))).toContain('Spokane price doc');
+  });
+});

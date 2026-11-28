@@ -363,11 +363,12 @@ export const PAGE_PERMISSIONS: PageDef[] = [
         id: 'team_files',
         page: 'Team Files',
         icon: FolderOpen,
-        description: 'Folders, files and links shared with the whole team',
+        description: 'Nation Wide and each location’s folders, files and links. Staff read their own location plus Nation Wide',
         color: '#d4af37',
         actions: [
             { key: TEAM_FILES.VIEW,   label: 'View',   icon: Eye,    desc: 'Open Team Files: browse, search, preview, download and copy links' },
-            { key: TEAM_FILES.MANAGE, label: 'Manage', icon: Upload, desc: 'Upload files and links, add folders, rename, move, replace, pin and delete (for everyone)' }
+            { key: TEAM_FILES.MANAGE_LOCAL, label: 'Manage own location', icon: Upload, desc: 'Upload, add folders, rename, move, replace, pin and delete in the folders of the locations they are assigned to' },
+            { key: TEAM_FILES.MANAGE, label: 'Manage', icon: Upload, desc: 'The same in every folder, Nation Wide included (for everyone)' }
         ]
     },
     // Accounting (src/accounting/permissions.ts, 2026-10-09). Nothing in

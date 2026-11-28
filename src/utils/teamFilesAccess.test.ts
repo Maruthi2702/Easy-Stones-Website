@@ -2,15 +2,15 @@ import type { Loose } from '../types/records.ts';
 import { describe, it, expect } from 'vitest';
 import {
   TEAM_FILES_PERMISSIONS as P, ALL_TEAM_FILES_PERMISSIONS, TEAM_FILES_MIGRATION,
-  canViewTeamFiles, canManageTeamFiles, withTeamFilesViewRule
+  canViewTeamFiles, canManageTeamFiles, canManageLocalTeamFiles, withTeamFilesViewRule
 } from './teamFilesAccess.ts';
 
 const user = (...permissions: string[]): Loose => ({ permissions });
 
 describe('Team Files permissions', () => {
   it('has the two keys the routes, nav and card read', () => {
-    expect(P).toEqual({ VIEW: 'view_team_files', MANAGE: 'manage_team_files' });
-    expect(ALL_TEAM_FILES_PERMISSIONS).toEqual(['view_team_files', 'manage_team_files']);
+    expect(P).toEqual({ VIEW: 'view_team_files', MANAGE: 'manage_team_files', MANAGE_LOCAL: 'manage_local_team_files' });
+    expect(ALL_TEAM_FILES_PERMISSIONS).toEqual(['view_team_files', 'manage_team_files', 'manage_local_team_files']);
   });
 
   it('View opens the page; Manage needs View too', () => {
@@ -27,12 +27,22 @@ describe('Team Files permissions', () => {
     expect(canManageTeamFiles({})).toBe(false);
   });
 
-  it('gives every Dashboard role both switches once', () => {
-    expect(TEAM_FILES_MIGRATION).toEqual([{ from: 'view_dashboard', grant: [P.VIEW, P.MANAGE] }]);
+  it('gives every Dashboard role View and Manage own location once, and Full-access roles Manage too', () => {
+    expect(TEAM_FILES_MIGRATION).toEqual([
+      { from: 'view_dashboard', grant: [P.VIEW, P.MANAGE_LOCAL] },
+      { from: 'manage_users', grant: [P.VIEW, P.MANAGE, P.MANAGE_LOCAL] }
+    ]);
+  });
+
+  it('Manage own location needs View too', () => {
+    expect(canManageLocalTeamFiles(user(P.VIEW, P.MANAGE_LOCAL))).toBe(true);
+    expect(canManageLocalTeamFiles(user(P.MANAGE_LOCAL))).toBe(false);
   });
 
   it('keeps the View rule on the card', () => {
     expect(withTeamFilesViewRule([P.VIEW, P.MANAGE], [P.MANAGE])).toEqual([]);
+    expect(withTeamFilesViewRule([P.VIEW, P.MANAGE, P.MANAGE_LOCAL], [P.MANAGE, P.MANAGE_LOCAL])).toEqual([]);
+    expect(withTeamFilesViewRule([], [P.MANAGE_LOCAL])).toEqual([P.MANAGE_LOCAL, P.VIEW]);
     expect(withTeamFilesViewRule([], [P.MANAGE])).toEqual([P.MANAGE, P.VIEW]);
     expect(withTeamFilesViewRule([P.VIEW], [P.VIEW, P.MANAGE])).toEqual([P.VIEW, P.MANAGE]);
     // A change on another card leaves an old role as it was.

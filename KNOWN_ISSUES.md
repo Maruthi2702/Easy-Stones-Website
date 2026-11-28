@@ -444,6 +444,11 @@ Ideas the owner wants kept for later. Not scheduled; don't build unprompted.
 
 ## Cleanup due
 
+- [ ] **After cached apps have updated (added 2026-11-28):** drop the old Team Files addresses
+      (`/api/sales-dashboard/resources`, `/resources/:id`, `/upload`) kept as aliases of
+      `/api/team-files` with the same View / Manage / place rules: remove
+      `createLegacyTeamFilesRouter` from `src/routes/teamFiles.ts` and its mount in `server.ts`.
+
 - [ ] **On or after 2026-11-06:** drop the old customer API addresses kept
       as aliases when everything moved under `/api/customers` (2026-10-06):
       `/api/sales/customers`, `/api/partners…`, `/api/admin/customers…` in

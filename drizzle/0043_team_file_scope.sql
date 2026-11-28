@@ -1,0 +1,1 @@
+ALTER TABLE "team_files" ADD COLUMN "scope" text DEFAULT '' NOT NULL;

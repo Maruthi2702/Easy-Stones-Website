@@ -41,7 +41,6 @@ const { clearFollowUpCache } = await import('./followUps/useFollowUps');
 const { VisitsPanel } = await import('./visits');
 const { VisitsViewSwitch } = await import('./components/RepBreakdownTable');
 const { ResourcesPanel } = await import('./resources');
-const { default: TeamFilesList } = await import('../teamFiles/components/TeamFilesList');
 const { todayISO, shiftDay } = await import('../../components/shared/calendar/calendarDates');
 
 beforeEach(() => clearFollowUpCache());
@@ -324,21 +323,5 @@ describe('Filters → Time range dropdown', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Custom' }));
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Apply' })).toBeTruthy();
-  });
-});
-
-describe('Team Files page', () => {
-  it('a folder row opens, and the empty state offers an upload', () => {
-    const onResourceClick = vi.fn();
-    const files = [{ _id: 'r1', name: 'Brochures', type: 'folder', createdAt: '2026-10-01T10:00:00Z' }];
-    const { rerender } = render(
-      <TeamFilesList resources={files} folderPath={[]} searchTerm="" onBreadcrumbClick={noop} onResourceClick={onResourceClick} onEditResource={noop} onDeleteResource={noop} onOpenUpload={noop} />
-    );
-    fireEvent.click(screen.getByText('Brochures'));
-    expect(onResourceClick).toHaveBeenCalledWith(files[0]);
-    const onOpenUpload = vi.fn();
-    rerender(<TeamFilesList resources={[]} folderPath={[]} searchTerm="" onBreadcrumbClick={noop} onResourceClick={noop} onEditResource={noop} onDeleteResource={noop} onOpenUpload={onOpenUpload} />);
-    fireEvent.click(screen.getByText('Upload your first file'));
-    expect(onOpenUpload).toHaveBeenCalled();
   });
 });

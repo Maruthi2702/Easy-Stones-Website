@@ -14,7 +14,7 @@ const deps = (request: Req, over = {}) => {
   return {
     d: {
       deleteConfirmation: request, setDeleteConfirmation, selectedCustomerId: null as string | null, activeDashboardTab: 'visits',
-      fetchDashboardResources: vi.fn(), fetchDashboardData: vi.fn(), fetchDashboardStats: vi.fn(), fetchSingleCustomer: vi.fn(), ...over
+      fetchDashboardData: vi.fn(), fetchDashboardStats: vi.fn(), fetchSingleCustomer: vi.fn(), ...over
     },
     state: () => state
   };
@@ -27,7 +27,6 @@ describe('deleteUrl', () => {
     expect(deleteUrl('contact', 'c1', 'k1')).toMatch(/\/api\/customers\/c1\/contacts\/k1$/);
     expect(deleteUrl('visit', 'c1', 'v1')).toMatch(/\/api\/customers\/c1\/visits\/v1$/);
     expect(deleteUrl('resource', 'c1', 'r1')).toMatch(/\/api\/customers\/c1\/resources\/r1$/);
-    expect(deleteUrl('dashboardResource', null, 'f1')).toMatch(/\/api\/sales-dashboard\/resources\/f1$/);
     expect(deleteUrl('other', 'c1', 'x')).toBeNull();
   });
 });
@@ -48,12 +47,6 @@ describe('confirm delete', () => {
     await makeConfirmDelete(d)();
     expect(authFetch.mock.calls[0][0]).toContain('/customers/c9/contacts/v1');
     expect(d.fetchSingleCustomer).toHaveBeenCalledWith('c9');
-  });
-  it('a Team Files item refreshes the file list', async () => {
-    authFetch.mockResolvedValue(new Response('{}', { status: 200 }));
-    const { d } = deps(ask({ type: 'dashboardResource', customerId: null }));
-    await makeConfirmDelete(d)();
-    expect(d.fetchDashboardResources).toHaveBeenCalled();
   });
   it('a refusal keeps the check open and says why', async () => {
     authFetch.mockResolvedValue(new Response(JSON.stringify({ message: 'Not yours' }), { status: 403 }));

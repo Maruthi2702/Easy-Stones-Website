@@ -1,41 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Minus, Plus, X } from 'lucide-react';
 import { isPdfUrl } from '../cardReceiptsView';
-import { renderReceiptPdf } from '../receiptPdf';
+import PdfPages from '../../../components/shared/viewer/PdfPages';
+import { useZoom, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP } from '../../../components/shared/viewer/useZoom';
 
-const MIN = 100;
-const MAX = 400;
-const STEP = 50;
-const clamp = (z: number) => Math.min(MAX, Math.max(MIN, Math.round(z)));
-
-/** A PDF receipt's pages, drawn here (see receiptPdf.ts); the pages are as wide as the zoom says, like the photo. */
-function PdfPages({ url, zoom }: { url: string; zoom: number }) {
-  const host = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
-  useEffect(() => {
-    let current = true;
-    setState('loading');
-    renderReceiptPdf(url, () => current)
-      .then((pages) => {
-        if (!current) return;
-        host.current?.replaceChildren(...pages);
-        setState('ready');
-      })
-      .catch(() => { if (current) setState('failed'); });
-    return () => { current = false; };
-  }, [url]);
-  return (
-    <>
-      {state === 'loading' ? <p className="ccr-pdf-note" role="status">Opening the PDF…</p> : null}
-      {state === 'failed' ? (
-        <p className="ccr-pdf-note" role="alert">
-          This PDF can’t be shown here. <a href={url} target="_blank" rel="noreferrer">Open it in a new tab</a>
-        </p>
-      ) : null}
-      <div ref={host} className="ccr-pdf-pages" style={{ width: `${zoom}%` }} />
-    </>
-  );
-}
+const MIN = ZOOM_MIN;
+const MAX = ZOOM_MAX;
+const STEP = ZOOM_STEP;
+const RECEIPT_PDF = { pages: 'ccr-pdf-pages', note: 'ccr-pdf-note' };
+const RECEIPT_PDF_OPTIONS = { label: 'Receipt', className: 'ccr-pdf-page' };
 
 /**
  * The receipt shown large at the top of Add / Edit receipt (owner, 2026-11-05):
@@ -50,53 +22,7 @@ function PdfPages({ url, zoom }: { url: string; zoom: number }) {
  */
 export default function ReceiptPreview({ url, onClose, variant = 'pinned' }: { url: string; onClose: () => void; variant?: 'pinned' | 'viewer' }) {
   const viewer = variant === 'viewer';
-  const [zoom, setZoom] = useState(MIN);
-  const box = useRef<HTMLDivElement>(null);
-  const zoomRef = useRef(zoom);
-  useEffect(() => { zoomRef.current = zoom; }, [zoom]);
-
-  /** Zooms keeping the point under `at` (or the middle) where it was. */
-  const zoomTo = (next: number, at?: { x: number; y: number }) => {
-    const el = box.current;
-    const to = clamp(next);
-    if (!el || to === zoomRef.current) { zoomRef.current = to; setZoom(to); return; }
-    const rect = el.getBoundingClientRect();
-    const px = at ? at.x - rect.left : rect.width / 2;
-    const py = at ? at.y - rect.top : rect.height / 2;
-    const ratio = to / zoomRef.current;
-    zoomRef.current = to;
-    const left = (el.scrollLeft + px) * ratio - px;
-    const top = (el.scrollTop + py) * ratio - py;
-    setZoom(to);
-    requestAnimationFrame(() => { el.scrollLeft = left; el.scrollTop = top; });
-  };
-
-  // Pinch: a non-passive listener, so the page itself doesn't zoom instead.
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return undefined;
-    let start: { dist: number; zoom: number } | null = null;
-    const dist = (t: TouchList) => Math.hypot(t[0]!.clientX - t[1]!.clientX, t[0]!.clientY - t[1]!.clientY);
-    const mid = (t: TouchList) => ({ x: (t[0]!.clientX + t[1]!.clientX) / 2, y: (t[0]!.clientY + t[1]!.clientY) / 2 });
-    const onStart = (e: TouchEvent) => { if (e.touches.length === 2) start = { dist: dist(e.touches), zoom: zoomRef.current }; };
-    const onMove = (e: TouchEvent) => {
-      if (e.touches.length !== 2 || !start) return;
-      e.preventDefault();
-      zoomTo(start.zoom * (dist(e.touches) / start.dist), mid(e.touches));
-    };
-    const onEnd = (e: TouchEvent) => { if (e.touches.length < 2) start = null; };
-    el.addEventListener('touchstart', onStart, { passive: true });
-    el.addEventListener('touchmove', onMove, { passive: false });
-    el.addEventListener('touchend', onEnd);
-    el.addEventListener('touchcancel', onEnd);
-    return () => {
-      el.removeEventListener('touchstart', onStart);
-      el.removeEventListener('touchmove', onMove);
-      el.removeEventListener('touchend', onEnd);
-      el.removeEventListener('touchcancel', onEnd);
-    };
-    // zoomTo reads only refs, so the listeners are set once.
-  }, []);
+  const { zoom, zoomTo, box, onDoubleClick } = useZoom();
 
   return (
     <div className={`ccr-preview${viewer ? ' is-viewer' : ''}`} role="region" aria-label="Receipt, large">
@@ -111,9 +37,9 @@ export default function ReceiptPreview({ url, onClose, variant = 'pinned' }: { u
         {viewer || isPdfUrl(url) ? null : <a className="ccr-preview-link" href={url} target="_blank" rel="noreferrer">Full size</a>}
         {viewer ? null : <button type="button" className="ccr-preview-btn is-close" aria-label="Hide the receipt" onClick={onClose}><X size={16} /></button>}
       </div>
-      <div ref={box} className="ccr-preview-scroll" onDoubleClick={(e) => zoomTo(zoom > MIN ? MIN : 250, { x: e.clientX, y: e.clientY })}>
+      <div ref={box} className="ccr-preview-scroll" onDoubleClick={onDoubleClick}>
         {isPdfUrl(url)
-          ? <PdfPages url={url} zoom={zoom} />
+          ? <PdfPages url={url} zoom={zoom} options={RECEIPT_PDF_OPTIONS} classNames={RECEIPT_PDF} />
           : <img src={url} alt="The receipt" style={{ width: `${zoom}%` }} draggable={false} />}
       </div>
       {viewer ? <p className="ccr-preview-hint">Double-tap or pinch to zoom · ✕, Back or Esc go back</p> : null}

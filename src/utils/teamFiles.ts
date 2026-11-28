@@ -19,6 +19,9 @@ export const SEARCH_LIMIT = 100;
 /** How many files Recent shows. */
 export const RECENT_LIMIT = 25;
 
+/** How many pinned files the page reads. */
+export const PINNED_LIMIT = 200;
+
 export type FileKind = 'folder' | 'link' | 'image' | 'pdf' | 'sheet' | 'doc' | 'slides' | 'video' | 'file';
 
 export type TeamItem = {
@@ -249,9 +252,14 @@ export function deleteSummary(item: Pick<TeamItem, 'name' | 'isFolder'>, inside:
     return `Delete “${item.name}” and the ${parts.join(' and ')} inside it, for everyone? It can't be undone.`;
 }
 
-/** A search box's text as a safe, case-insensitive "contains" pattern for MongoDB. */
-export function searchPattern(q: string): string | null {
+/** A search box's text, tidied: one space between words, at most 100 characters, null when empty. */
+export function searchTerm(q: string): string | null {
     const value = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 100);
-    if (!value) return null;
-    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return value || null;
+}
+
+/** The same text as a safe, case-insensitive "contains" pattern (regular-expression characters escaped). */
+export function searchPattern(q: string): string | null {
+    const value = searchTerm(q);
+    return value ? value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : null;
 }

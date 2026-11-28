@@ -9,7 +9,7 @@ import { authFetch } from '../../api/authFetch';
  * (2026-10-24).
  */
 
-export type DeleteType = 'contact' | 'visit' | 'resource' | 'dashboardResource' | '';
+export type DeleteType = 'contact' | 'visit' | 'resource' | '';
 
 /** What the check is asking about. `customerId` falls back to the open customer. */
 export type DeleteRequest = {
@@ -28,7 +28,6 @@ export const deleteUrl = (type: string, customerId: string | null | undefined, i
     if (type === 'contact') return `${API_URL}/api/customers/${customerId}/contacts/${id}`;
     if (type === 'visit') return `${API_URL}/api/customers/${customerId}/visits/${id}`;
     if (type === 'resource') return `${API_URL}/api/customers/${customerId}/resources/${id}`;
-    if (type === 'dashboardResource') return `${API_URL}/api/sales-dashboard/resources/${id}`;
     return null;
 };
 
@@ -47,16 +46,15 @@ export type ConfirmDeleteDeps = {
     selectedCustomerId: string | null;
     /** The dashboard tab showing; a delete there refreshes the dashboard instead of a customer. */
     activeDashboardTab: string;
-    fetchDashboardResources: () => unknown;
     fetchDashboardData: () => unknown;
     fetchDashboardStats: () => unknown;
     fetchSingleCustomer: (customerId: string) => unknown;
 };
 
-/** Delete: send it, close the check, and refresh the Team Files list, the dashboard or the customer behind it. */
+/** Delete: send it, close the check, and refresh the dashboard or the customer behind it. */
 export const makeConfirmDelete = ({
     deleteConfirmation, setDeleteConfirmation, selectedCustomerId, activeDashboardTab,
-    fetchDashboardResources, fetchDashboardData, fetchDashboardStats, fetchSingleCustomer
+    fetchDashboardData, fetchDashboardStats, fetchSingleCustomer
 }: ConfirmDeleteDeps) => async () => {
     const { type, id, customerId } = deleteConfirmation;
     // Use the customerId from state, or fallback to selectedCustomerId for legacy calls
@@ -64,7 +62,7 @@ export const makeConfirmDelete = ({
 
     setDeleteConfirmation(prev => ({ ...prev, isDeleting: true }));
 
-    if (!targetCustomerId && type !== 'dashboardResource') {
+    if (!targetCustomerId) {
         console.error('No customer ID provided for deletion');
         alert(`Failed to delete ${type}: Missing customer information`);
         return;
@@ -81,9 +79,7 @@ export const makeConfirmDelete = ({
 
             // Close first, refresh behind it — same reasoning as refreshAfterSave.
             setDeleteConfirmation({ ...CLOSED });
-            if (type === 'dashboardResource') {
-                fetchDashboardResources();
-            } else if (!selectedCustomerId && isDashboardView) {
+            if (!selectedCustomerId && isDashboardView) {
                 Promise.allSettled([fetchDashboardData(), fetchDashboardStats()]);
             } else {
                 // Otherwise, refresh the selected customer's data

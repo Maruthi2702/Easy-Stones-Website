@@ -155,7 +155,7 @@ export function teamFileRowOf(d: Loose, problems: CopyProblem[]): Row<typeof tea
   return {
     id, name: textOf(d.name), type: textOf(d.type), content: textOf(d.content), thumbnail: textOf(d.thumbnail),
     contentType: textOf(d.contentType), isFolder: boolOf(d.isFolder), parentId: idOf(d.parentId), uploadedBy: idOf(d.uploadedBy),
-    size: intOf(c, 'size', d.size), pinned: boolOf(d.pinned), pinnedAt: optText(d.pinnedAt), pinnedBy: idOf(d.pinnedBy),
+    size: intOf(c, 'size', d.size), scope: textOf(d.scope), pinned: boolOf(d.pinned), pinnedAt: optText(d.pinnedAt), pinnedBy: idOf(d.pinnedBy),
     updatedBy: idOf(d.updatedBy), updatedAt: optText(d.updatedAt),
     createdAt: createdMoment(c, d)
   };

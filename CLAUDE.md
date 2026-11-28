@@ -642,11 +642,38 @@ at their own branch): `POST /api/deliveries/arrivals`, saved as the sender's
 transfer, received — see `src/features/delivery/README.md`. That is the one
 place a submitted report gains a line without being reopened.
 
-**Team Files** is its own Sales page (`team_files` in `navPins.js`, still
-opened by `view_dashboard`; `src/features/teamFiles/`). The page is the old
-list and pop-ups unchanged; the redesign on the **Team Files Page Canvas**
-(https://claude.ai/artifact/NRBYg5zf4Ycw8NCuMrpd97 — tree, preview, pinning,
-size, own permissions) is not built.
+**Team Files** (2026-11-28, on `feat/team-files-page`; design: claude.ai artifact **Team Files Build**,
+https://claude.ai/artifact/Ts8Pm4YaRnRBjYwCiqBL4X, from the older **Team Files Page Canvas**
+https://claude.ai/artifact/NRBYg5zf4Ycw8NCuMrpd97) is its own Sales page (`team_files` in `navPins.js`,
+`src/features/teamFiles/`): folder tree with counts, Pinned (one list for the team) and Recent, search across every
+folder, a details panel, drag files in / drag a row onto a folder to move it, an upload queue (one file at a time,
+progress, retry, 200 MB refused before sending), Rename / Move / Replace / Change link, a delete check with the
+server's count, Copy link (`?folder=&file=`), phone cards with a bottom sheet and a round +. Rules are
+`src/utils/teamFiles.ts` (tested); the page is `TeamFilesPage.tsx` over `useTeamFilesData` (reads, URL, writes) and
+`useTeamFileUploads`. **Every read and write goes through `src/db/teamFiles/`** (MongoDB or Postgres by `DB_SMALL`),
+never the model: the data is on Postgres and the first draft of the router wrote to Mongoose, i.e. to the stale copy.
+`src/routes/teamFiles.ts` serves `/api/team-files`, and the old `/api/sales-dashboard/*` addresses as aliases with the
+same rules (Cleanup due in KNOWN_ISSUES.md). Tests run the whole job through the real routes on **both databases and
+compare every answer and stored row** (`src/db/teamFiles/*.parity.test.ts`).
+
+**Nation Wide and locations (2026-11-28, owner's calls):** the top of All files has a built-in **Nation Wide** folder
+and one folder per location (`src/services/teamFileRoots.ts`, made the first time anyone opens Team Files, then at
+most every 10 minutes, matched by place never by name; hidden locations get none). Only a top-level folder carries a
+place (`team_files.scope`, migration `0043`: `''` general, `nationwide`, `location:<name>`); everything inside inherits
+it. Rules: `src/utils/teamFilesScope.ts` (tested, shared by the server and the page). **Read**: Nation Wide, general
+folders and your own location (all-locations logins read every one); another location's folder is absent from the
+tree, list, search, Pinned, Recent and by id (404). **Change**: three switches on the Team Files card — View, **Manage
+own location** (`manage_local_team_files`: your assigned locations' folders; an all-locations login: every location's,
+never Nation Wide) and Manage (every folder, Nation Wide included). Built-in folders can't be renamed, moved or
+deleted by anyone. The migration (`TEAM_FILES_MIGRATION`) gives every Dashboard role View + Manage own location and
+every `manage_users` role Manage; a director / manager who should change Nation Wide must be ticked for Manage.
+**Not hidden:** a stored file's own address (listings are hidden, a link someone already has still opens). A renamed
+location leaves its old folder and gets a new one. **In-app viewer**: pictures and PDFs open in `FileViewer` (pdf.js
+via `components/shared/viewer/`, shared with the receipt viewer: zoom, pinch, all pages, ‹ › through the folder); the
+side panel shows a PDF's first page; a new tab is offered only if a PDF can't be drawn. **Run
+`npm run pg:migrate -- --apply` on Render for `0043`** — the deploy does not, and every Team Files read fails without it.
+**Never opened in a real browser or with real logins** — check desktop, tablet, phone, light and dark, a View-only
+login, a Seattle login, drag-and-drop, a 150 MB upload and a real multi-page PDF on an iPhone.
 
 ## iOS app and Team Location (2026-11-19, on `feat/ios-app`)
 
