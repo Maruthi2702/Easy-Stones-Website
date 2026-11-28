@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LayoutDashboard } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
-import { railSections, visiblePinnedTabs, sectionOf, MAX_PINNED_TABS, isOnePageSection, homeTab } from '../../../utils/navPins';
+import { railSections, visiblePinnedTabs, sectionOf, MAX_PINNED_TABS, isOnePageSection, homeTab, moduleDefaultTab } from '../../../utils/navPins';
 import { CartRailButton } from '../../holds';
 import { SECTION_ICONS } from '../../../components/sales/navIcons';
 import type { Loose } from '../../../types/records';
@@ -145,6 +145,9 @@ const CustomerSidebar = ({
             if (sectionOf(home) !== currentSection) setKeepHome(true);
             handleCrmTabChange(home);
         }
+        // Sales opens on the Map (or the first page they have) when you come from another module.
+        const landing = section.id !== currentSection ? moduleDefaultTab(section) : null;
+        if (landing) handleCrmTabChange(landing);
         // The open section's icon again closes it; another section switches.
         setFlyoutOpen(open => !(open && viewSection === section.id));
     };

@@ -40,10 +40,24 @@ describe('Side nav', () => {
     open();
     fireEvent.click(sections()[1]);
     fireEvent.click(document.querySelector('.side-nav-panel .side-nav-link') as Element);
-    expect(base.handleCrmTabChange).toHaveBeenCalledTimes(1);
+    // Opening Sales from the Dashboard lands on their first Sales page (no Map here), then the click goes to a page.
+    expect(base.handleCrmTabChange).toHaveBeenCalledTimes(2);
+    expect(base.handleCrmTabChange).toHaveBeenNthCalledWith(1, 'customers');
     fireEvent.click(sections()[1]);
     fireEvent.click(document.querySelector('.side-nav-panel .side-nav-row-action') as Element);
     expect(base.onTogglePin).toHaveBeenCalledTimes(1);
+  });
+  it('opens Sales on the Map when they have it, but not when already in Sales', () => {
+    auth.user = { ...auth.user, permissions: ['view_dashboard', 'view_customers', 'view_route_planner'] };
+    open();
+    fireEvent.click(sections()[1]);
+    expect(base.handleCrmTabChange).toHaveBeenCalledTimes(1);
+    expect(base.handleCrmTabChange).toHaveBeenCalledWith('route_planner');
+    cleanup(); vi.clearAllMocks();
+    open({ crmTab: 'customers' });
+    fireEvent.click(sections()[1]);
+    expect(base.handleCrmTabChange).not.toHaveBeenCalled();
+    auth.user = { ...auth.user, permissions: ['view_dashboard', 'view_customers'] };
   });
   it('opens the account menu', () => {
     open();

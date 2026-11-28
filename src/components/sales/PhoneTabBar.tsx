@@ -5,7 +5,7 @@ import { LayoutDashboard, Menu, Search, X, Sun, Moon, LogOut, ShoppingCart } fro
 import { useAuth } from '../../context/AuthContext';
 import { navItem } from '../../utils/navPins';
 import {
-    phoneNavModel, opensDirectly, litTab, moreGroups, searchPages, highlightParts, MORE
+    phoneNavModel, opensDirectly, litTab, moreGroups, searchPages, highlightParts, tabLanding, MORE
 } from '../../utils/phoneNav';
 import { useCart, cartActions } from '../../features/holds';
 import { CART, can } from '../../holds/permissions';
@@ -231,7 +231,11 @@ export default function PhoneTabBar({ crmTab, onNavigate, theme, toggleTheme, na
                             className={`pt-tab${on ? ' on' : ''}`}
                             aria-current={on && !sheet && !sheetTab ? 'page' : undefined}
                             aria-expanded={sheetTab ? sheet === tab.id : undefined}
-                            onClick={() => (sheetTab ? toggleSheet(tab.id) : go(tab.page!))}
+                            onClick={() => {
+                                if (!sheetTab) return go(tab.page!);
+                                const landing = tabLanding(model.bar.find((s) => s.id === tab.id), crmTab, sheet);
+                                return landing ? go(landing) : toggleSheet(tab.id);
+                            }}
                         >
                             <span className="pt-pill"><tab.Icon size={20} aria-hidden="true" /></span>
                             <span className="pt-label">{tab.label}</span>

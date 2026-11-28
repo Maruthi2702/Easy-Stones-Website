@@ -1,6 +1,6 @@
 import type { Loose } from '../types/records.ts';
 import { describe, it, expect } from 'vitest';
-import { phoneNavModel, litTab, moreGroups, highlightParts, searchPages, opensDirectly, MORE } from './phoneNav';
+import { phoneNavModel, litTab, moreGroups, highlightParts, searchPages, opensDirectly, tabLanding, MORE } from './phoneNav';
 import { navItem } from './navPins.ts';
 
 const user = (...permissions: string[]): Loose => ({ role: 'sales_rep', permissions });
@@ -102,5 +102,27 @@ describe('search', () => {
         expect(highlightParts('Daily Report', 'rep')).toEqual({ pre: 'Daily ', hit: 'Rep', post: 'ort' });
         expect(highlightParts('Holds', '')).toEqual({ pre: 'Holds', hit: '', post: '' });
         expect(highlightParts('Holds', 'zzz')).toEqual({ pre: 'Holds', hit: '', post: '' });
+    });
+});
+
+describe('a tap on a module tab', () => {
+    const bar = (u: Loose) => phoneNavModel(u).bar;
+    const sales = (u: Loose) => bar(u).find((s) => s.id === 'sales');
+    it('goes to the Map from another module, else the first page', () => {
+        expect(tabLanding(sales(full), 'dashboard', null)).toBe('route_planner');
+        expect(tabLanding(sales(user('view_dashboard', 'view_customers')), 'dashboard', null)).toBe('customers');
+    });
+    it('opens the sheet when already in the module or its sheet is open', () => {
+        expect(tabLanding(sales(full), 'customers', null)).toBeNull();
+        expect(tabLanding(sales(full), 'dashboard', 'sales')).toBeNull();
+    });
+    it('Operations goes to the Check-In Log from another module', () => {
+        const u = user('view_dashboard', 'view_customers', 'view_delivery_schedule', 'view_checkins');
+        expect(tabLanding(bar(u).find((s) => s.id === 'operations'), 'dashboard', null)).toBe('checkin');
+    });
+    it('leaves other modules and missing ones to their sheets', () => {
+        const ops = bar(full).find((s) => s.id === 'products');
+        expect(tabLanding(ops, 'dashboard', null)).toBeNull();
+        expect(tabLanding(undefined, 'dashboard', null)).toBeNull();
     });
 });
