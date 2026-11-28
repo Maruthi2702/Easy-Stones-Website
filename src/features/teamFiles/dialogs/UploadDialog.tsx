@@ -76,7 +76,9 @@ export default function UploadDialog({ folders, allowTop, folderId, initialFiles
             onSubmit={send}
         >
             {error ? <p role="alert" className="tf-dialog-error">{error}</p> : null}
-            <SegmentedToggle label="What to add" value={kind} onChange={(v) => { setKind(v); setTouched(false); }} options={[{ value: 'file', label: 'File' }, { value: 'link', label: 'Link' }]} />
+            <div className="tf-dialog-seg">
+                <SegmentedToggle label="What to add" value={kind} onChange={(v) => { setKind(v); setTouched(false); }} options={[{ value: 'file', label: 'File' }, { value: 'link', label: 'Link' }]} />
+            </div>
 
             {kind === 'file' ? (
                 <FormField name="file" id="tf-file" label={files.length > 1 ? 'Files' : 'File'} required error={touched ? problem || '' : ''}>
