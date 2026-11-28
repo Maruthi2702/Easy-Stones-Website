@@ -265,6 +265,23 @@ describe('dialogs', () => {
     });
 });
 
+describe('moves can be undone', () => {
+    it('offers Undo after a move and sends the item back where it was', async () => {
+        serve({ [`PATCH /${PRICE}`]: () => Response.json({ _id: PRICE, name: 'Price lists' }) });
+        page(MANAGER);
+        fireEvent.click(await screen.findByRole('button', { name: 'More for Price lists' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Move to…' }));
+        const dialog = await screen.findByRole('dialog');
+        fireEvent.click(within(dialog).getByRole('button', { name: /Brochures/ }));
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Move to Brochures' }));
+        await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ parentId: BROCH }));
+        expect((await screen.findByRole('status')).textContent).toContain('Moved “Price lists” to Brochures');
+        fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+        await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH').at(-1)?.body).toEqual({ parentId: null }));
+        expect(await screen.findByText(/Moved back to All files/)).toBeTruthy();
+    });
+});
+
 describe('the upload queue', () => {
     const file = (name: string, size = 10) => new File([new Uint8Array(size)], name, { type: 'application/pdf' });
 

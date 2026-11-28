@@ -61,17 +61,18 @@ export default function TeamFilesPage({ sidebarToggle, currentUser, active, refr
     const [dialog, setDialog] = useState<Dialog | null>(null);
     const [preview, setPreview] = useState<TeamEntry | null>(null);
     const [sheet, setSheet] = useState<'add' | TeamEntry | null>(null);
-    const [notice, setNotice] = useState('');
+    const [notice, setNotice] = useState<{ text: string; undo?: () => void } | null>(null);
     const [dragging, setDragging] = useState(false);
     const dragDepth = useRef(0);
     const replaceInput = useRef<HTMLInputElement>(null);
     const replacing = useRef<TeamEntry | null>(null);
     const noticeTimer = useRef<number | undefined>(undefined);
 
-    const say = useCallback((text: string) => {
-        setNotice(text);
+    /** A short message at the bottom; with `undo` it stays longer and offers Undo (a move is easy to do by accident). */
+    const say = useCallback((text: string, undo?: () => void) => {
+        setNotice({ text, undo });
         window.clearTimeout(noticeTimer.current);
-        noticeTimer.current = window.setTimeout(() => setNotice(''), 3500);
+        noticeTimer.current = window.setTimeout(() => setNotice(null), undo ? 9000 : 3500);
     }, []);
 
     const uploads = useTeamFileUploads({ onUploaded: () => { void data.reload(); } });
@@ -173,8 +174,12 @@ export default function TeamFilesPage({ sidebarToggle, currentUser, active, refr
     const dropEntry = useCallback(async (entryId: string, folderId: string | null) => {
         const entry = data.rows.find((r) => r._id === entryId);
         if (!entry || !canChange(entry)) return;
+        const from = entry.parentId ?? null;
         const problem = await data.move(entry, folderId);
-        say(problem || `Moved to ${folderName(folderId)}`);
+        if (problem) { say(problem); return; }
+        say(`Moved “${entry.name}” to ${folderName(folderId)}`, () => {
+            void data.move({ ...entry, parentId: folderId }, from).then((back) => say(back || `Moved back to ${folderName(from)}`));
+        });
     }, [data, say, folderName, canChange]);
 
     // Files dragged over the open folder light up the whole panel; one dropped here uploads to this folder.
@@ -345,7 +350,12 @@ export default function TeamFilesPage({ sidebarToggle, currentUser, active, refr
                 <button type="button" className="tf-fab" aria-label="Upload or new folder" onClick={() => setSheet('add')}><Plus size={26} /></button>
             )}
 
-            {notice && <p className="tf-notice" role="status">{notice}</p>}
+            {notice && (
+                <p className="tf-notice" role="status">
+                    {notice.text}
+                    {notice.undo && <button type="button" className="tf-notice-undo" onClick={() => { const undo = notice.undo; setNotice(null); undo?.(); }}>Undo</button>}
+                </p>
+            )}
             <input ref={replaceInput} type="file" hidden onChange={(e) => { void sendReplacement(e.target.files?.[0]); e.target.value = ''; }} />
 
             {sheet === 'add' && <ActionSheet title="Add" items={addItems} onClose={() => setSheet(null)} />}
@@ -376,7 +386,17 @@ export default function TeamFilesPage({ sidebarToggle, currentUser, active, refr
                 <NameDialog mode="link" initialUrl={dialog.url} onSave={async (_n, url) => { try { await api.replaceLink(dialog.entry._id, url); await data.reload(); return null; } catch (e) { return (e as Error).message; } }} onClose={() => setDialog(null)} />
             )}
             {dialog?.kind === 'move' && (
-                <MoveDialog entry={dialog.entry} tree={orderedTree} folders={data.folders} canWrite={canWrite} onMove={async (to) => { const problem = await data.move(dialog.entry, to); if (!problem) say(`Moved to ${folderName(to)}`); return problem; }} onClose={() => setDialog(null)} />
+                <MoveDialog entry={dialog.entry} tree={orderedTree} folders={data.folders} canWrite={canWrite} onMove={async (to) => {
+                    const entry = dialog.entry;
+                    const from = entry.parentId ?? null;
+                    const problem = await data.move(entry, to);
+                    if (!problem) {
+                        say(`Moved “${entry.name}” to ${folderName(to)}`, () => {
+                            void data.move({ ...entry, parentId: to }, from).then((back) => say(back || `Moved back to ${folderName(from)}`));
+                        });
+                    }
+                    return problem;
+                }} onClose={() => setDialog(null)} />
             )}
             {dialog?.kind === 'delete' && (
                 <DeleteDialog entry={dialog.entry} onDelete={() => data.remove(dialog.entry)} onClose={() => setDialog(null)} />

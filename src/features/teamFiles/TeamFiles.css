@@ -64,8 +64,9 @@ body.light-theme-active .tf-page {
 
 .tf, .tf *, .tf *::before, .tf *::after { box-sizing: border-box; }
 .tf { color: var(--tf-text); font-size: 14px; line-height: 1.4; min-width: 0; padding: 0 0 24px; }
-.tf button { font: inherit; color: inherit; }
-.tf svg { flex: none; }
+/* :where() keeps these at zero specificity, so every button class below (gold Upload, links, tree rows) wins over them. */
+:where(.tf) button { font: inherit; color: inherit; }
+:where(.tf) svg { flex: none; }
 .tf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .tf-dim { color: var(--tf-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tf-note { color: var(--tf-muted); font-size: 12.5px; margin: 0; }
@@ -209,6 +210,8 @@ body.light-theme-active .tf-page {
 .tf-card-text small { color: var(--tf-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tf-card-more { width: 48px; height: 48px; background: none; border: 0; color: var(--tf-muted); display: grid; place-items: center; cursor: pointer; }
 .tf-fab { position: fixed; right: 16px; bottom: calc(var(--app-bottom-h, 0px) + 16px + env(safe-area-inset-bottom, 0px)); z-index: 90; width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--tf-gold, #d4af37); color: #17130a; display: grid; place-items: center; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3); cursor: pointer; }
+.tf-notice-undo { margin-left: 12px; background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: #e6c25e; cursor: pointer; }
+.tf-notice-undo:hover { text-decoration: underline; }
 .tf-notice { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--app-bottom-h, 0px) + 84px); z-index: 2100; margin: 0; padding: 9px 16px; border-radius: 999px; background: #17191e; color: #e8eaed; border: 1px solid rgba(255, 255, 255, 0.14); font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); max-width: calc(100vw - 32px); }
 @media (min-width: 640px) { .tf-notice { bottom: 24px; } }
 @media (max-width: 639px) {
