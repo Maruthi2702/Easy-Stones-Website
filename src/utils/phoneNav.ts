@@ -1,5 +1,5 @@
 import type { Loose } from '../types/records.ts';
-import { railSections, visiblePinnedTabs, sectionOf, isOnePageSection } from './navPins.ts';
+import { railSections, visiblePinnedTabs, sectionOf, isOnePageSection, moduleDefaultTab } from './navPins.ts';
 
 /** A page in the side nav (navPins.js NAV_ITEMS), and a module with its pages. */
 export type NavItem = { id: string; label: string; [key: string]: unknown };
@@ -50,6 +50,15 @@ export const phoneNavModel = (user: Loose | null | undefined, navOrder: unknown 
 
 /** Whether a bar module opens its page directly rather than a sheet. */
 export const opensDirectly = (section: NavSection): boolean => isOnePageSection(section);
+
+/**
+ * The page a tap on a module tab goes straight to instead of opening its sheet:
+ * Sales opens on the Map (or their first page) when you come from another
+ * module (owner, 2026-11-28). From inside the module, or with its sheet open,
+ * the tap opens/closes the sheet as before.
+ */
+export const tabLanding = (section: NavSection | null | undefined, crmTab: string, sheetOpen: string | null): string | null =>
+    !section || sheetOpen === section.id || sectionOf(crmTab) === section.id ? null : moduleDefaultTab(section);
 
 /**
  * The tab that is lit for the page on screen: Dashboard, the module that

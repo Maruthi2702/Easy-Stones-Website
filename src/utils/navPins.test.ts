@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   NAV_ITEMS, MAX_PINNED_TABS, visibleSections, railSections, sectionOf, isOnePageSection,
   sanitizeNavOrder, orderedSections, navOrderOf, isDefaultNavOrder, moveInList, sanitizePinnedTabs, visiblePinnedTabs,
-  pinnedDefaultTab, homeTab, togglePinnedTab, makeDefaultTab, isCheckInOnly, hasSalesPage
+  pinnedDefaultTab, homeTab, togglePinnedTab, makeDefaultTab, isCheckInOnly, hasSalesPage, moduleDefaultTab
 } from './navPins.ts';
 
 const rep = { role: 'sales_rep', permissions: ['view_customers', 'view_route_planner', 'view_daily_report'] };
@@ -84,6 +84,21 @@ describe('default tab', () => {
     expect(pinnedDefaultTab(rep, [])).toBeNull();
     expect(pinnedDefaultTab(rep, ['users'])).toBeNull();
     expect(pinnedDefaultTab(rep, undefined)).toBeNull();
+  });
+});
+
+describe('module default page', () => {
+  const section = (u: Loose, id: string) => railSections(u).find((s) => s.id === id);
+  it('Sales opens on the Map when they may see it, even if Customers comes first', () => {
+    expect(moduleDefaultTab(section(rep, 'sales'))).toBe('route_planner');
+  });
+  it('Sales opens on their first page when they have no Map', () => {
+    const noMap = { role: 'sales_rep', permissions: ['view_customers', 'view_permits'] };
+    expect(moduleDefaultTab(section(noMap, 'sales'))).toBe('customers');
+  });
+  it('other modules choose nothing, and a missing section is null', () => {
+    expect(moduleDefaultTab(section(admin, 'admin'))).toBe(null);
+    expect(moduleDefaultTab(undefined)).toBe(null);
   });
 });
 
