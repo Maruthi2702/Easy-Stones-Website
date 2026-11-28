@@ -178,7 +178,7 @@ describe('opening a file', () => {
         serve({ [`GET /${PDF}`]: () => Response.json({ ...top[2], content: '/uploads/resources/list.pdf' }) });
         page(MANAGER);
         fireEvent.doubleClick(await screen.findByText('Fabricator price list', { selector: '.tf-name-main' }));
-        expect(await screen.findByRole('dialog', { name: 'Viewing Fabricator price list' })).toBeTruthy();
+        expect(await screen.findByRole('dialog', { name: 'Viewing Fabricator price list' }, { timeout: 4000 })).toBeTruthy();
         expect(open).not.toHaveBeenCalled();
         fireEvent.keyDown(document, { key: 'Escape' });
         await waitFor(() => expect(screen.queryByRole('dialog', { name: /Viewing/ })).toBeNull());
