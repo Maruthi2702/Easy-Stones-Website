@@ -234,7 +234,11 @@ export default function PhoneTabBar({ crmTab, onNavigate, theme, toggleTheme, na
                             onClick={() => {
                                 if (!sheetTab) return go(tab.page!);
                                 const landing = tabLanding(model.bar.find((s) => s.id === tab.id), crmTab, sheet);
-                                return landing ? go(landing) : toggleSheet(tab.id);
+                                // Coming from another module: open its default page AND keep
+                                // its list of pages open over it, until the scrim is tapped
+                                // (owner, 2026-11-28 — same as the desktop rail).
+                                if (landing) { onNavigate(landing); setQuery(''); setSheet(tab.id); return undefined; }
+                                return toggleSheet(tab.id);
                             }}
                         >
                             <span className="pt-pill"><tab.Icon size={20} aria-hidden="true" /></span>
