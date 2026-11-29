@@ -27,7 +27,7 @@ const palette = (dark: boolean) => dark
  * to tap), a banner when location is off for the app, and a card when it isn't on Always.
  */
 export default function LocationConsent({ active }: { active: boolean }) {
-  const { needsConsent, denied, askAlways, canDismissAlways, dismissAlways, saving, error, allow } = useLocationConsent(active);
+  const { needsConsent, denied, askAlways, canDismissAlways, dismissAlways, startError, saving, error, allow } = useLocationConsent(active);
   const c = palette(useColorScheme() === 'dark');
   const insets = useSafeAreaInsets();
   const platform = Platform.OS === 'android' ? 'android' : 'ios';
@@ -132,6 +132,16 @@ export default function LocationConsent({ active }: { active: boolean }) {
               <Text style={[styles.cardBtnText, styles.strong, { color: c.goInk }]}>{words.settingsButton}</Text>
             </Pressable>
           </View>
+        </View>
+      </View>
+    );
+  }
+  if (startError) {
+    // Collecting couldn't start for a reason that isn't a refused permission: say so (it is tried again every minute).
+    return (
+      <View pointerEvents="box-none" style={[styles.bannerWrap, { top: insets.top + 6 }]}>
+        <View accessibilityRole="alert" style={[styles.banner, { backgroundColor: c.warn }]}>
+          <Text style={[styles.bannerText, { color: c.warnInk }]}>Location sharing couldn’t start. We’ll try again in a minute.</Text>
         </View>
       </View>
     );

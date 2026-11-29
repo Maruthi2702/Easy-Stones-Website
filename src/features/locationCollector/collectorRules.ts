@@ -133,7 +133,7 @@ export function platformWords(platform: Platform) {
       /** No step list on Android: its second step is a Settings page, not a pop-up, so `next` says it. */
       steps: null,
       alwaysTitle: 'Set location to “Allow all the time”',
-      alwaysBody: 'Then your phone stops asking, and your work-hours visits are recorded even when the app is closed.',
+      alwaysBody: 'Your work-hours visits are then recorded even when the app is closed.',
       alwaysPath: ['Settings', 'Permissions', 'Location', 'Allow all the time']
     };
   }
@@ -154,7 +154,7 @@ export function platformWords(platform: Platform) {
     },
     /** The banner for a tracked person whose phone isn't on Always ("While Using" or "Ask Next Time"). */
     alwaysTitle: 'Set location to “Always”',
-    alwaysBody: 'Then iPhone stops asking, and your work-hours visits are recorded even when the app is closed.',
+    alwaysBody: 'Your work-hours visits are then recorded even when the app is closed.',
     alwaysPath: ['Settings', 'Location', 'Always']
   };
 }
