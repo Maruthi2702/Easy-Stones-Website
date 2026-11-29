@@ -29,7 +29,9 @@ export const TRACKING = Object.freeze({
   /** Users & Roles → Location card: see where the people on one's team are. */
   VIEW_TEAM: 'view_team_locations',
   /** Users & Roles → Location card: read the access log (who looked at whose location). Admin only to start. */
-  VIEW_AUDIT: 'view_location_audit'
+  VIEW_AUDIT: 'view_location_audit',
+  /** Users & Roles → Location card: the phone's "Set location to Always" card can be closed (✕ / Later). Without it the card stays until Always is on. Nobody holds it until an admin ticks it. */
+  SKIP_ALWAYS: 'skip_always_location_prompt'
 });
 
 /**
@@ -76,6 +78,8 @@ export const canBeTracked = (user: { permissions?: string[] } | null | undefined
   Boolean(user?.permissions?.includes(TRACKING.TRACKED));
 export const canViewLocationAudit = (user: { permissions?: string[] } | null | undefined) =>
   Boolean(user?.permissions?.includes(TRACKING.VIEW_AUDIT));
+export const canSkipAlwaysPrompt = (user: { permissions?: string[] } | null | undefined) =>
+  Boolean(user?.permissions?.includes(TRACKING.SKIP_ALWAYS));
 export const canViewTeamLocations = (user: { permissions?: string[] } | null | undefined) =>
   Boolean(user?.permissions?.includes(TRACKING.VIEW_TEAM));
 

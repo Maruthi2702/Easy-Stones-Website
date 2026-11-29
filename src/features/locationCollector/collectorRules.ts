@@ -32,6 +32,8 @@ export const MAX_QUEUE = 2000;
 /** `consented`: the server has this person's agreement to the current wording (the only record that counts). */
 export type TrackingStatus = {
   tracked: boolean; consented: boolean; branch: string; windowNow: boolean; windowStart: number; windowEnd: number; canView?: boolean;
+  /** The role may close the "Set location to Always" card (switch `skip_always_location_prompt`); without it the card has no ✕ or Later. */
+  canSkipAlways?: boolean;
   /** The branch-clock day the server answered for, whether tracking is on that day, and why not ('timeOff' | 'weekend'). */
   day?: string; dayOn?: boolean; dayOffReason?: '' | 'timeOff' | 'weekend';
 };

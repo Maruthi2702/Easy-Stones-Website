@@ -1,7 +1,7 @@
 import type { Request, RequestHandler } from 'express';
 import express from 'express';
 import {
-  CONSENT_VERSION, LIVE_LOG_EVERY_MS, NO_FACTS, canViewLocationAudit, agoText, dayOffReason, inTrackingHours, isWeekdayAt, trackingDayOn, type DayFacts, canBeTracked, canViewTeamLocations, cleanPoints, dayBounds, inTrackingWindow, seenStatus, trackingDay, trailMiles,
+  CONSENT_VERSION, LIVE_LOG_EVERY_MS, NO_FACTS, canViewLocationAudit, agoText, dayOffReason, inTrackingHours, isWeekdayAt, trackingDayOn, type DayFacts, canBeTracked, canSkipAlwaysPrompt, canViewTeamLocations, cleanPoints, dayBounds, inTrackingWindow, seenStatus, trackingDay, trailMiles,
   WINDOW_END_HOUR, WINDOW_START_HOUR
 } from '../utils/locationTracking.ts';
 import { inTeam, teammatesOf } from '../utils/teamScope.ts';
@@ -67,7 +67,7 @@ export default function createLocationTrackingRouter(
       const weekday = isWeekdayAt(now(), branch);
       const dayOn = trackingDayOn(weekday, f.of(f.today));
       const consented = tracked && (await store.consentsFor([String(req.userId || '')], CONSENT_VERSION)).has(String(req.userId || ''));
-      res.json({ tracked, consented, consentVersion: CONSENT_VERSION, branch, day: f.today, dayOn, dayOffReason: dayOffReason(weekday, f.of(f.today)), windowNow: tracked && dayOn && inTrackingHours(now(), branch), windowStart: WINDOW_START_HOUR, windowEnd: WINDOW_END_HOUR, canView: canViewTeamLocations(req.user) });
+      res.json({ tracked, consented, consentVersion: CONSENT_VERSION, branch, day: f.today, dayOn, dayOffReason: dayOffReason(weekday, f.of(f.today)), windowNow: tracked && dayOn && inTrackingHours(now(), branch), windowStart: WINDOW_START_HOUR, windowEnd: WINDOW_END_HOUR, canView: canViewTeamLocations(req.user), canSkipAlways: canSkipAlwaysPrompt(req.user) });
     } catch (err) { fail(res, 'status', err); }
   });
 

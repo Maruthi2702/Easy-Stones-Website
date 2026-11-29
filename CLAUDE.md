@@ -764,6 +764,8 @@ the web layer's collector (the Swift side only restarts monitoring; iOS gives a 
 (`startLocationRetention`) — it needs an EventBridge schedule when the server moves to Lambda, and Lambda needs RDS
 Proxy (or connection reuse) for 200 phones posting every 30 s.
 
+**The "Set location to Always" card can't be closed (2026-11-29, iOS build 18):** a tracked person on While Using / Ask Next Time sees it on every app open with Open Settings as its only button — no ✕, no Later — until Always is on. A role holding **Can skip the Always prompt** (`skip_always_location_prompt`, Users & Roles → Location Tracking, nobody holds it until ticked; `TRACKING.SKIP_ALWAYS`, `canSkipAlwaysPrompt`) keeps the ✕ and Later (hidden until the app next comes to the front); `GET /api/location-tracking/status` sends `canSkipAlways` and `useLocationConsent` follows it. Per role, not per person. Needs build 18; the server side is live with the website. Canvas: **Location Permission Flow** banner boards.
+
 **Android (2026-11-22, on `feat/team-location-redesign`):** the same Capacitor shell, `android/` project and a Java
 `LocationHealth` plugin (`plugins/location-health/android/`, same interface as the Swift one; plus `requestAlways` and
 `openBatterySettings`). The collector already ran on any native platform; the consent screen is platform-aware

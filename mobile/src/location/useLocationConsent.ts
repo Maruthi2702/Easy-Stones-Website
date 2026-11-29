@@ -20,6 +20,8 @@ export function useLocationConsent(active: boolean) {
   // again, so the banner sends them to Settings. Later / ✕ hides it until the app next comes to the front.
   const [notAlways, setNotAlways] = useState(false);
   const [later, setLater] = useState(false);
+  // Only a role with the "Can skip the Always prompt" switch may close the card (✕ / Later); the server says so in /status.
+  const [canSkip, setCanSkip] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const looking = useRef(false);
@@ -31,6 +33,7 @@ export function useLocationConsent(active: boolean) {
       const answer = await api.loadStatus();
       if (answer.kind !== 'status') { setNeedsConsent(false); setDenied(false); setNotAlways(false); return; }
       const { tracked, consented } = answer.status;
+      setCanSkip(Boolean(answer.status.canSkipAlways));
       setNeedsConsent(tracked && !consented);
       if (!tracked || !consented) { setDenied(false); setNotAlways(false); return; }
       // Agreed: make sure the phone is collecting (the first time on a new phone this asks for location), and watch the permission.
@@ -66,5 +69,5 @@ export function useLocationConsent(active: boolean) {
     finally { setSaving(false); }
   }, [look]);
 
-  return { needsConsent, denied, askAlways: notAlways && !later, dismissAlways: () => setLater(true), saving, error, allow };
+  return { needsConsent, denied, askAlways: notAlways && !(canSkip && later), canDismissAlways: canSkip, dismissAlways: () => setLater(true), saving, error, allow };
 }

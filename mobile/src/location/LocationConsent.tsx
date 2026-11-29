@@ -27,7 +27,7 @@ const palette = (dark: boolean) => dark
  * to tap), a banner when location is off for the app, and a card when it isn't on Always.
  */
 export default function LocationConsent({ active }: { active: boolean }) {
-  const { needsConsent, denied, askAlways, dismissAlways, saving, error, allow } = useLocationConsent(active);
+  const { needsConsent, denied, askAlways, canDismissAlways, dismissAlways, saving, error, allow } = useLocationConsent(active);
   const c = palette(useColorScheme() === 'dark');
   const insets = useSafeAreaInsets();
   const platform = Platform.OS === 'android' ? 'android' : 'ios';
@@ -104,9 +104,11 @@ export default function LocationConsent({ active }: { active: boolean }) {
               <Text style={[styles.cardTitle, { color: c.cardTitle }]}>{words.alwaysTitle}</Text>
               <Text style={[styles.cardBody, { color: c.cardBody }]}>{words.alwaysBody}</Text>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Remind me later" onPress={dismissAlways} style={styles.close}>
-              <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={c.close} strokeWidth={2} strokeLinecap="round"><Path d="M6 6l12 12M18 6 6 18" /></Svg>
-            </Pressable>
+            {canDismissAlways ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Remind me later" onPress={dismissAlways} style={styles.close}>
+                <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={c.close} strokeWidth={2} strokeLinecap="round"><Path d="M6 6l12 12M18 6 6 18" /></Svg>
+              </Pressable>
+            ) : null}
           </View>
           <View style={[styles.path, { backgroundColor: c.path, borderColor: c.pathEdge }]}>
             {words.alwaysPath.map((part, i) => (
@@ -121,9 +123,11 @@ export default function LocationConsent({ active }: { active: boolean }) {
             ))}
           </View>
           <View style={styles.cardButtons}>
-            <Pressable accessibilityRole="button" onPress={dismissAlways} style={[styles.cardBtn, styles.laterBtn, { borderColor: c.laterEdge }]}>
-              <Text style={[styles.cardBtnText, { color: c.laterInk }]}>Later</Text>
-            </Pressable>
+            {canDismissAlways ? (
+              <Pressable accessibilityRole="button" onPress={dismissAlways} style={[styles.cardBtn, styles.laterBtn, { borderColor: c.laterEdge }]}>
+                <Text style={[styles.cardBtnText, { color: c.laterInk }]}>Later</Text>
+              </Pressable>
+            ) : null}
             <Pressable accessibilityRole="button" onPress={() => { void Linking.openSettings(); }} style={[styles.cardBtn, { backgroundColor: c.go }]}>
               <Text style={[styles.cardBtnText, styles.strong, { color: c.goInk }]}>{words.settingsButton}</Text>
             </Pressable>
