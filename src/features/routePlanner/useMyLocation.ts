@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import type { MutableRefObject } from 'react';
-import { readLastPosition, rememberPosition, forgetLocationOk, locationWasRefused, locationPermission, shouldAutoLocate } from '../../utils/geolocationAccess';
+import { readLastPosition, rememberPosition, forgetLocationOk, locationWasRefused, locationPermission, shouldAutoLocate, locationErrorMessage } from '../../utils/geolocationAccess';
+import { Capacitor } from '@capacitor/core';
 import { milesBetween } from '../../utils/routePlan';
 import type { LatLng } from './types';
 
@@ -87,31 +88,43 @@ export function useMyLocation({ mapRef, isActive, setError }: MyLocationDeps) {
         };
     }, [autoLocate, isActive]);
 
-    // Always takes a fresh fix rather than panning to whatever `origin`/
-    // `myPosition` already hold — an explicit tap on this button is the rep
-    // saying "where am I *right now*", so a cached point (even one only a
-    // few seconds stale from the poll above) isn't good enough here.
+    // A tap on Locate answers at once with where the dot already is, then takes a
+    // fresh fix to correct it. The fresh read is tried at full accuracy for 15 s and,
+    // if the phone can't manage that (indoors, a slow GPS start), once more at
+    // normal accuracy accepting a fix up to a minute old — a refusal (code 1) is
+    // the only thing that says "switched off".
     const goToMyLocation = () => {
         if (!navigator.geolocation) {
             setError('This browser cannot report a location.');
             return;
         }
+        const panTo = (here: LatLng) => {
+            if (!mapRef.current) return;
+            mapRef.current.panTo(here);
+            mapRef.current.setZoom(12);
+        };
+        const showing = myPosition;
+        if (showing) panTo(showing);
+        const arrived = (pos: GeolocationPosition) => {
+            const here: LatLng = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            rememberPosition(here);
+            setAutoLocate(true); // allowed now: follow quietly from here on
+            setOrigin(here);
+            setMyPosition(here);
+            panTo(here);
+        };
+        const failed = (err: GeolocationPositionError | undefined) => {
+            if (err?.code === 1) forgetLocationOk();
+            // The dot is already there and the map went to it: nothing to complain about.
+            if (!showing || err?.code === 1) setError(locationErrorMessage(err?.code, Capacitor.isNativePlatform()));
+        };
         navigator.geolocation.getCurrentPosition(
-            (pos) => {
-                const here: LatLng = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-                rememberPosition(here);
-                setAutoLocate(true); // allowed now: follow quietly from here on
-                setOrigin(here);
-                setMyPosition(here);
-                if (!mapRef.current) return;
-                mapRef.current.panTo(here);
-                mapRef.current.setZoom(12);
+            arrived,
+            (err) => {
+                if (err?.code === 1) { failed(err); return; }
+                navigator.geolocation.getCurrentPosition(arrived, failed, { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 });
             },
-            () => {
-                forgetLocationOk();
-                setError('Location is switched off for this site — turn it on in the browser’s site settings.');
-            },
-            { enableHighAccuracy: true, timeout: 8000 }
+            { enableHighAccuracy: true, timeout: 15000 }
         );
     };
 

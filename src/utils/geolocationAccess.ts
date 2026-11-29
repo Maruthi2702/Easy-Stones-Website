@@ -72,3 +72,17 @@ export const locationPermission = async (): Promise<LocationPermission> => {
  */
 export const shouldAutoLocate = (permission: LocationPermission, refused: unknown): boolean =>
   permission === 'granted' || (permission !== 'denied' && !refused);
+
+/**
+ * What to tell the rep when a tap on Locate fails. Only code 1 means location is switched off;
+ * a timeout (3) or "unavailable" (2) is just a read that didn't finish, so it says so and
+ * changes nothing (the dot may already be showing). In the app there is no "browser".
+ */
+export const locationErrorMessage = (code: unknown, inApp: boolean): string => {
+  if (code === 1) {
+    return inApp
+      ? 'Location is switched off for Easy Surfaces — turn it on in Settings → Easy Surfaces → Location.'
+      : 'Location is switched off for this site — turn it on in the browser’s site settings.';
+  }
+  return 'Couldn’t get your location just now — try again in a moment.';
+};

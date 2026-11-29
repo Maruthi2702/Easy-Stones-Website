@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import {
-  shouldAutoLocate, readLastPosition, rememberPosition, locationWasOk, locationWasRefused, forgetLocationOk, locationPermission
+  shouldAutoLocate, readLastPosition, rememberPosition, locationWasOk, locationWasRefused, forgetLocationOk, locationPermission, locationErrorMessage
 } from './geolocationAccess';
 
 const store = new Map();
@@ -78,5 +78,17 @@ describe('locationPermission', () => {
     expect(await locationPermission()).toBe('unknown');
     vi.stubGlobal('navigator', { permissions: { query: async () => { throw new Error('unsupported'); } } });
     expect(await locationPermission()).toBe('unknown');
+  });
+});
+
+describe('locationErrorMessage', () => {
+  it('says switched off only for a refusal, in the app\'s own words inside the app', () => {
+    expect(locationErrorMessage(1, false)).toMatch(/browser’s site settings/);
+    expect(locationErrorMessage(1, true)).toMatch(/Settings → Easy Surfaces/);
+  });
+  it('calls a timeout or unavailable reading a try-again, never "switched off"', () => {
+    expect(locationErrorMessage(3, true)).toMatch(/try again/);
+    expect(locationErrorMessage(2, false)).not.toMatch(/switched off/);
+    expect(locationErrorMessage(undefined, false)).not.toMatch(/switched off/);
   });
 });
