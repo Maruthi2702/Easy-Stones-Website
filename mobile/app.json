@@ -23,7 +23,7 @@
           "remote-notification"
         ]
       },
-      "buildNumber": "18"
+      "buildNumber": "19"
     },
     "android": {
       "package": "app.easysurfaces",
