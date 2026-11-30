@@ -1820,8 +1820,9 @@ holder waits; days before the bank's start day get none. `check` returns `statem
 per bank**: Amex 2026-10-26, Encore **2026-10-13** (`MISSING_FROM_BY_BANK`; Encore was 2026-10-14 for a few hours the same day).
 `scripts/card-statement-rows.ts` (dry run, then `--apply`) runs the same check for both banks to make the rows for lines already loaded;
 read-only helpers: `card-statement-reconcile.ts` (lines vs expenses per day / card), `card-receipt-counts.ts`, `card-expense-duplicates.ts`,
-and `amex-before-remove.ts` (removed the Amex report before 2026-10-26 and the Oct'26 backfill, 2026-11-25). Not built: filling a category on a
-refund row (the details form needs a positive total), a statement-row figure in the upload preview. **Run `npm run pg:migrate -- --apply` on Render
+and `amex-before-remove.ts` (removed the Amex report before 2026-10-26 and the Oct'26 backfill, 2026-11-25). A refund row's category and note are filled
+in through the same details form (2026-11-30: `PUT /expenses/:id/details` checks the total's size, since the validator only takes a
+positive amount and the route never writes it; tested). Not built: a statement-row figure in the upload preview. **Run `npm run pg:migrate -- --apply` on Render
 for 0038.**
 
 **Export and public links** (2026-11-24; review S2 / S3): both exports read `GET /expenses/export` — `?month=` needs Export (or

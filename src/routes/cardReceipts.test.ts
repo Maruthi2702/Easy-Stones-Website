@@ -865,6 +865,16 @@ describe('asking about a receipt', () => {
     await as(REP).post('/expenses', rep).expect(201);
     await request(quiet).put(`/api/card-receipts/expenses/${rep.id}/details`).set('x-test-user', JSON.stringify(ACCOUNTING)).send({ category: 'fuel' }).expect(403);
   });
+
+  it('an Admin’s refund row (a negative total) can be filled in and approved', async () => {
+    const card = await CompanyCard.findOne({ userId: ids.manager }).lean();
+    const refund = await CardExpense.create({ userId: ids.admin1, holderName: 'Ada Min', cardId: String(card!._id), cardLabel: 'ADAM', location: 'Kent', date: '2026-11-24', month: '2026-11',
+      merchant: 'SOUTHWEST AIRLINES', cents: -26720, status: 'waiting', statementKind: 'refund', history: [{ at: new Date(), by: 'Ann Count', action: 'added', changes: 'A refund from the statement' }] });
+    const id = String(refund._id);
+    const filled = await request(quiet).put(`/api/card-receipts/expenses/${id}/details`).set('x-test-user', JSON.stringify(ACCOUNTING)).send({ category: 'fuel', note: 'Amount return' }).expect(200);
+    expect(filled.body.expense).toMatchObject({ category: 'fuel', note: 'Amount return', cents: -26720 });
+    expect((await q(ACCOUNTING).post(`/expenses/${id}/approve`).expect(200)).body.expense.status).toBe('approved');
+  });
 });
 
 describe('what a receipt link, a decision and a matched charge may do', () => {

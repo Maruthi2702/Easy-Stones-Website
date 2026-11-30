@@ -1056,9 +1056,10 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     const categories = await categoriesForSave();
     const allowed = categories.filter((c) => c.active || c.name === expense.category);
     // The receipt's own fields stay as they are: only what Accounting fills in comes from the request.
+    // A statement refund is stored negative and the validator only takes a positive amount; the total is never written here, so only its size is checked.
     const before = cleanOf(expense);
     const { value, problems } = cleanExpense({
-      date: before.date, merchant: before.merchant, total: centsText(before.cents), subtotal: centsText(before.subtotalCents), fees: centsText(before.feesCents), tax: centsText(before.taxCents),
+      date: before.date, merchant: before.merchant, total: centsText(before.cents == null ? null : Math.abs(before.cents)), subtotal: centsText(before.subtotalCents), fees: centsText(before.feesCents), tax: centsText(before.taxCents),
       tip: centsText(before.tipCents), receiptUrl: before.receiptUrl, lostReason: before.lostReason, attendees: before.attendees, purpose: before.purpose,
       recurring: before.recurring, category: body.category, subcategory: body.subcategory, customerId: body.customerId, customerName: '', note: body.note
     }, { today: todayOf(), categories: allowed, currentSubcategory: expense.subcategory || '', currentLostReason: expense.lostReason || '' });
