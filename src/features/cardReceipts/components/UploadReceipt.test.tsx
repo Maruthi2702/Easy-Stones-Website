@@ -48,7 +48,7 @@ describe('the "No receipt yet" box', () => {
 
 describe('the choice for an existing expense', () => {
   it('has no Lost Receipt or Add several row and says Upload receipt', () => {
-    render(<AddReceiptChoice title="Upload receipt" onCamera={() => {}} onFile={() => {}} onClose={() => {}} />);
+    render(<AddReceiptChoice title="Upload receipt" onCamera={() => {}} onFiles={() => {}} onClose={() => {}} />);
     expect(screen.getByRole('dialog', { name: 'Upload receipt' })).toBeTruthy();
     expect(screen.getByText('Open Camera')).toBeTruthy();
     expect(screen.queryByText('Lost Receipt')).toBeNull();

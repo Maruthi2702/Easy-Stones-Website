@@ -45,7 +45,7 @@ import './CardReceipts.css';
 export type CardReceiptsPageProps = { currentUser: ReceiptsUser | null; sidebarToggle?: ReactNode };
 
 type Tab = 'expenses' | 'waiting' | 'statements' | 'cards';
-type Open = { kind: 'choose' } | { kind: 'export' } | { kind: 'camera' } | { kind: 'several' } | { kind: 'add'; lost?: boolean; file?: File } | { kind: 'edit'; expense: Expense; file?: File } | { kind: 'attach'; expense: Expense } | { kind: 'attach-camera'; expense: Expense } | { kind: 'void'; expense: Expense } | { kind: 'delete'; expense: Expense } | { kind: 'bulk'; mode: 'void' | 'delete'; expenses: Expense[] }
+type Open = { kind: 'choose' } | { kind: 'export' } | { kind: 'camera' } | { kind: 'several' } | { kind: 'add'; lost?: boolean; files?: File[] } | { kind: 'edit'; expense: Expense; files?: File[] } | { kind: 'attach'; expense: Expense } | { kind: 'attach-camera'; expense: Expense } | { kind: 'void'; expense: Expense } | { kind: 'delete'; expense: Expense } | { kind: 'bulk'; mode: 'void' | 'delete'; expenses: Expense[] }
   | { kind: 'ask'; expense: Expense } | { kind: 'sendback'; expense: Expense } | { kind: 'reopen'; expense: Expense } | { kind: 'remind'; expenses: Expense[] } | null;
 
 /**
@@ -514,7 +514,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           onCamera={() => setOpen({ kind: 'camera' })}
           onLost={() => setOpen({ kind: 'add', lost: true })}
           onSeveral={canAddSeveral && addHolders.length ? () => setOpen({ kind: 'several' }) : undefined}
-          onFile={(file) => setOpen({ kind: 'add', file })}
+          onFiles={(files) => setOpen({ kind: 'add', files })}
         />
       ) : null}
 
@@ -523,12 +523,12 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           title="Upload receipt"
           onClose={() => setOpen(null)}
           onCamera={() => setOpen({ kind: 'attach-camera', expense: open.expense })}
-          onFile={(file) => setOpen({ kind: 'edit', expense: open.expense, file })}
+          onFiles={(files) => setOpen({ kind: 'edit', expense: open.expense, files })}
         />
       ) : null}
 
       {open?.kind === 'attach-camera' ? (
-        <CameraCapture onClose={() => setOpen({ kind: 'attach', expense: open.expense })} onFile={(file) => setOpen({ kind: 'edit', expense: open.expense, file })} />
+        <CameraCapture onClose={() => setOpen({ kind: 'attach', expense: open.expense })} onFile={(file) => setOpen({ kind: 'edit', expense: open.expense, files: [file] })} />
       ) : null}
 
       {open?.kind === 'several' ? (
@@ -548,15 +548,16 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
       ) : null}
 
       {open?.kind === 'camera' ? (
-        <CameraCapture onClose={() => setOpen({ kind: 'choose' })} onFile={(file) => setOpen({ kind: 'add', file })} />
+        <CameraCapture onClose={() => setOpen({ kind: 'choose' })} onFile={(file) => setOpen({ kind: 'add', files: [file] })} />
       ) : null}
 
       {open?.kind === 'add' || open?.kind === 'edit' ? (
         <ExpenseForm
           expense={open.kind === 'edit' ? open.expense : null}
           startLost={open.kind === 'add' && Boolean(open.lost)}
-          initialFile={open.file ?? null}
-          confirmCategory={open.kind === 'edit' && Boolean(open.file)}
+          initialFile={open.files?.[0] ?? null}
+          initialMore={open.files?.slice(1)}
+          confirmCategory={open.kind === 'edit' && Boolean(open.files?.length)}
           cardLabel={me?.card?.label || ''}
           cards={open.kind === 'edit' && !open.expense.mine ? [] : me?.cards || []}
           holders={canAddForOthers ? addHolders : []}

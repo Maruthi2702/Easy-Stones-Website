@@ -47,6 +47,8 @@ export type ExpenseFormProps = {
   startLost?: boolean;
   /** A photo or file already chosen in Add receipt's first step: uploaded and read as the form opens. */
   initialFile?: File | null;
+  /** More files chosen with it in that step (2026-11-30): all for the same payment. They go up after the first and every file is read together. */
+  initialMore?: File[];
   /**
    * Upload receipt on an expense that came from the bank's report: once a receipt is on it, the person must confirm the
    * category (the reading's guess, or their own pick) before Save works. Off for every other add / edit.
@@ -88,7 +90,7 @@ export type ExpenseFormProps = {
  * (src/utils/receiptScan.ts); the card says which, so they get checked, and
  * when merchant or total are still blank the edit screen opens for them.
  */
-export default function ExpenseForm({ expense, startLost = false, initialFile = null, confirmCategory = false, cardLabel, cards: ownCards = [], holders = [], meId = '', categories, today, upload, scan, onSave, onMerge, onClose }: ExpenseFormProps) {
+export default function ExpenseForm({ expense, startLost = false, initialFile = null, initialMore = [], confirmCategory = false, cardLabel, cards: ownCards = [], holders = [], meId = '', categories, today, upload, scan, onSave, onMerge, onClose }: ExpenseFormProps) {
   const editing = Boolean(expense);
   const start = useMemo(() => (expense ? fromExpense(expense) : blank(today)), [expense, today]);
   const [values, setValues] = useState<Values>(start);
@@ -184,10 +186,11 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
     closeBill(true);
   };
 
-  const pickFile = async (file: File | undefined) => {
-    if (!file) return;
+  /** Uploads the first file and reads it. Answers its address ('' when it didn't go up). `skipRead`: the caller reads every file together afterwards. */
+  const pickFile = async (file: File | undefined, { skipRead = false }: { skipRead?: boolean } = {}): Promise<string> => {
+    if (!file) return '';
     const wrong = receiptFileProblem(file);
-    if (wrong) { setServerError(wrong); if (fileRef.current) fileRef.current.value = ''; return; }
+    if (wrong) { setServerError(wrong); if (fileRef.current) fileRef.current.value = ''; return ''; }
     setUploading(true);
     setServerError('');
     setReadLine('');
@@ -210,16 +213,17 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
     }
-    if (!url) return;
+    if (!url || skipRead) return url;
     if (scan) readReceipt([url, ...valuesRef.current.moreReceipts], file.type !== 'application/pdf');
     else askForDetails(valuesRef.current, file.type !== 'application/pdf');
+    return url;
   };
 
   /**
    * More files for the same payment: each goes up the moment it is picked, like the first, and is warned about if another
    * receipt already has it. They are not read (the first file fills the details) and nothing here changes the total.
    */
-  const addMore = async (list: FileList | null) => {
+  const addMore = async (list: ArrayLike<File> | null, { first }: { first?: string } = {}) => {
     const picked = Array.from(list || []);
     if (moreRef.current) moreRef.current.value = '';
     if (!picked.length) return;
@@ -229,7 +233,8 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
     setServerError('');
     const warnings: string[] = [];
     // Every file of the payment once the new ones are in, the first first: read together afterwards.
-    const together = [valuesRef.current.receiptUrl, ...valuesRef.current.moreReceipts];
+    // `first`: the first file was only just uploaded (the form may not have re-rendered with it yet).
+    const together = [first ?? valuesRef.current.receiptUrl, ...valuesRef.current.moreReceipts];
     const before = together.length;
     let skipped = Math.max(0, picked.length - room);
     for (const file of picked.slice(0, room)) {
@@ -254,7 +259,9 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
     if (skipped) setServerError(`A receipt can have up to ${MAX_RECEIPT_FILES} files, so ${skipped} ${skipped === 1 ? 'was' : 'were'} left out.`);
     setAddingMore(false);
     // Read all the files together so the total is for the whole payment, not just the first page.
-    if (scan && together.length > before) readReceipt(together, false, { replace: true });
+    // Opened with several files: the first was not read on its own, so read them all now, even if only one made it up.
+    if (scan && (together.length > before || first)) readReceipt(together, false, { replace: true });
+    else if (!scan && first) askForDetails(valuesRef.current, false);
   };
   const removeMore = (url: string) => { set({ moreReceipts: valuesRef.current.moreReceipts.filter((u) => u !== url) }); setSplitLine(''); setViewing(false); };
   /** The payment's files, the first first. */
@@ -265,7 +272,12 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
   useEffect(() => {
     if (!initialFile || startedWith.current === initialFile) return;
     startedWith.current = initialFile;
-    pickFile(initialFile);
+    if (!initialMore.length) { pickFile(initialFile); return; }
+    // Several files: the first goes up, then the rest, then all of them are read together once.
+    (async () => {
+      const url = await pickFile(initialFile, { skipRead: true });
+      if (url) await addMore(initialMore, { first: url });
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialFile]);
 

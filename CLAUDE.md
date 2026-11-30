@@ -1625,6 +1625,11 @@ models `src/models/CardReceipts.ts` (`CompanyCard`, `ReceiptCategory`, `CardExpe
   — typed values and a confirmed category stay — and a `onePayment: false` answer shows "These files look like different
   payments" (a warning, never a block). It writes only the fields it filled (never the whole snapshot). A guess, not a
   calculation: the total is still "Check them", and one 40-per-10-minutes / 200-a-day scan is used per reading.
+  **The Upload / Add receipt window takes several files too** (same day; picker, drop and paste, up to 5, `onFiles` in
+  `AddReceiptChoice`): several chosen together are read as **one payment** — the first is the receipt, the rest go with it
+  (`initialMore` on `ExpenseForm`: uploaded after the first, then one reading of all). Anything wrong (a file type, a size,
+  more than 5) stops the whole pick and names the file. The reader's "different payments" warning is the only guard against
+  picking files that belong to different charges.
   The server checks each extra like a first file (`moreFilesOf`: the person's own upload, or a public link nobody else
   holds), keeps one the expense already has as stored (so Accounting's Edit any doesn't need to be the uploader), and the
   list a save sends is the whole list. `GET /files/:name`, the same-photo check and "this link is taken" all find an

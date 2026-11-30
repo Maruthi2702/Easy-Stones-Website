@@ -136,6 +136,37 @@ describe('reading all the files together', () => {
   });
 });
 
+describe('opened with several files from the Upload window', () => {
+  it('uploads them all, reads them together once, and saves them as one receipt', async () => {
+    let n = 300;
+    const upload = vi.fn(async () => ({ url: file(++n, 'pdf') }));
+    const scan = vi.fn(async (_u: string | readonly string[]) => ({ scan: { isReceipt: true, date: '2026-11-12', merchant: 'Concentra', totalCents: 30700, subtotalCents: null, feesCents: null, taxCents: null, tipCents: null, category: 'fuel' } }));
+    const onSave = vi.fn(async (_body: unknown) => undefined);
+    render(<ExpenseForm initialFile={pdf('page1')} initialMore={[pdf('page2'), pdf('slip')]} cardLabel="MARU92069" holderName="Krish" today="2026-11-30"
+      categories={CATEGORIES as never} upload={upload} scan={scan as never} onSave={onSave} onClose={() => {}} />);
+    await settle();
+    expect(upload).toHaveBeenCalledTimes(3);
+    // One reading, of all three files, the first file first. Nothing was read on its own.
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(scan.mock.calls[0]![0]).toEqual([file(301, 'pdf'), file(302, 'pdf'), file(303, 'pdf')]);
+    expect(text()).toContain('Read all 3 files together');
+    fireEvent.click(screen.getByRole('button', { name: /Send for approval/ }));
+    await settle();
+    expect(onSave.mock.calls[0]![0]).toMatchObject({ receiptUrl: file(301, 'pdf'), moreReceipts: [file(302, 'pdf'), file(303, 'pdf')], total: '307.00' });
+  });
+
+  it('uploads every file when the reader is not set up, and asks for the details', async () => {
+    let n = 400;
+    const upload = vi.fn(async () => ({ url: file(++n, 'pdf') }));
+    render(<ExpenseForm initialFile={pdf('page1')} initialMore={[pdf('page2')]} cardLabel="MARU92069" holderName="Krish" today="2026-11-30"
+      categories={CATEGORIES as never} upload={upload} onSave={async () => undefined} onClose={() => {}} />);
+    await settle();
+    expect(upload).toHaveBeenCalledTimes(2);
+    // Nothing can be read, so the form asks for the merchant and total.
+    expect(text()).toContain('Edit bill details');
+  });
+});
+
 describe('the opened receipt', () => {
   const drawer = (expense: Record<string, unknown>) => render(
     <ExpenseDrawer expense={expense as never} categories={CATEGORIES as never} canEdit canVoid={false} onEdit={() => {}} onVoid={() => {}}

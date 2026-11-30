@@ -6,7 +6,7 @@ import AddReceiptChoice from './AddReceiptChoice';
 const phone = (on: boolean) => {
   window.matchMedia = ((q: string) => ({ matches: on, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
 };
-const props = () => ({ onCamera: vi.fn(), onLost: vi.fn(), onSeveral: vi.fn(), onFile: vi.fn(), onClose: vi.fn() });
+const props = () => ({ onCamera: vi.fn(), onLost: vi.fn(), onSeveral: vi.fn(), onFiles: vi.fn(), onClose: vi.fn() });
 
 afterEach(() => { cleanup(); });
 
@@ -49,5 +49,57 @@ describe('AddReceiptChoice on a phone (bottom drawer)', () => {
     render(<AddReceiptChoice {...props()} />);
     expect(screen.getByRole('button', { name: /Open Camera/ })).toBeTruthy();
     expect(screen.queryByText('No receipt?')).toBeNull();
+  });
+});
+
+describe('picking several files (2026-11-30)', () => {
+  const jpg = (name: string) => new File(['x'], `${name}.jpg`, { type: 'image/jpeg' });
+  const pdf = (name: string) => new File(['%PDF-1.4'], `${name}.pdf`, { type: 'application/pdf' });
+  const input = () => document.querySelector('input[type="file"]') as HTMLInputElement;
+
+  it('lets the picker take more than one file, and hands them over in the order picked', () => {
+    phone(false);
+    const p = props();
+    render(<AddReceiptChoice {...p} />);
+    expect(input().multiple).toBe(true);
+    const files = [jpg('invoice-a'), pdf('invoice-b'), jpg('slip')];
+    fireEvent.change(input(), { target: { files } });
+    expect(p.onFiles).toHaveBeenCalledTimes(1);
+    expect(p.onFiles.mock.calls[0]![0]).toEqual(files);
+  });
+
+  it('takes several dropped files', () => {
+    phone(false);
+    const p = props();
+    render(<AddReceiptChoice {...p} />);
+    const files = [jpg('a'), jpg('b')];
+    fireEvent.drop(screen.getByText(/drop or paste/i), { dataTransfer: { files } });
+    expect(p.onFiles.mock.calls[0]![0]).toEqual(files);
+  });
+
+  it('goes on with one file as before', () => {
+    phone(true);
+    const p = props();
+    render(<AddReceiptChoice {...p} />);
+    fireEvent.change(input(), { target: { files: [pdf('only')] } });
+    expect(p.onFiles.mock.calls[0]![0]).toHaveLength(1);
+  });
+
+  it('goes on with nothing when one is the wrong kind, and names it', () => {
+    phone(false);
+    const p = props();
+    render(<AddReceiptChoice {...p} />);
+    fireEvent.change(input(), { target: { files: [jpg('good'), new File(['x'], 'notes.docx', { type: 'application/msword' })] } });
+    expect(p.onFiles).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('notes.docx');
+  });
+
+  it('refuses more than five files', () => {
+    phone(false);
+    const p = props();
+    render(<AddReceiptChoice {...p} />);
+    fireEvent.change(input(), { target: { files: Array.from({ length: 6 }, (_, i) => jpg(`p${i}`)) } });
+    expect(p.onFiles).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('up to 5 files');
   });
 });
