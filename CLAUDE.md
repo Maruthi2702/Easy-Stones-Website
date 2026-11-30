@@ -1910,7 +1910,10 @@ upload's `check()` or a receipt saved after the statement (`claimUpload`) — ad
 "Matched to Amex charge R (statement day 11-26-2026) from the statement upload" / "… on the statement"
 (`statementMatchWords`, `noteStatementMatch` in `src/db/cardStatements/index.ts`; **`updatedAt` is not moved**, like a reminder's).
 **Activity only** (owner, 2026-11-30): the drawer has no Statement row and no link to the Statements tab, and the API sends no
-statement details; the row's colour is the only other sign. Receipts matched before this have no line.
+statement details; the row's colour is the only other sign. Receipts matched before this have no line until
+`scripts/card-statement-match-notes.ts` (dry run, then `--apply`; `src/db/cardStatements/matchNotes.ts`, tested) writes it: for a
+receipt a line answers whose history never mentions that line's reference, dated the later of its creation and the line's first
+upload, by "<bank> check", placed in time order, `updatedAt` untouched, safe to run twice. **Not run on live yet.**
 The drawer's fixed "<cardholder> added the receipt" Activity line now shows only for a record whose history has no `added` entry
 (every expense has one: a person's upload, or the statement check's "Missing receipt: … charge …" under the uploader's name) —
 it used to name the cardholder on rows the statement upload made, before they had done anything, and doubled every other first line.

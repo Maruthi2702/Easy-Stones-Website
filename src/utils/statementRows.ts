@@ -39,9 +39,10 @@ export function statementRowWords(kind: StatementKind, bank: string, reference: 
 /**
  * The history line a receipt gets when a statement line is matched to it (2026-11-29): the receipt itself says it is on the
  * bank's report, with the charge's reference and, when the bank dated it differently, its day.
- * `source`: 'upload' = a statement upload found it, 'receipt' = the receipt was saved after the statement.
+ * `source`: 'upload' = a statement upload found it, 'receipt' = the receipt was saved after the statement,
+ * 'earlier' = a match made before this line existed, noted afterwards (scripts/card-statement-match-notes.ts).
  */
-export function statementMatchWords(bank: string, reference: string, chargeDay: string, receiptDay: string, source: 'upload' | 'receipt'): string {
+export function statementMatchWords(bank: string, reference: string, chargeDay: string, receiptDay: string, source: 'upload' | 'receipt' | 'earlier'): string {
   const day = chargeDay && chargeDay !== receiptDay ? ` (statement day ${chargeDay.slice(5, 7)}-${chargeDay.slice(8, 10)}-${chargeDay.slice(0, 4)})` : '';
-  return `Matched to ${bank} charge ${reference}${day} ${source === 'upload' ? 'from the statement upload' : 'on the statement'}`;
+  return `Matched to ${bank} charge ${reference}${day} ${source === 'upload' ? 'from the statement upload' : source === 'earlier' ? 'on the statement (noted afterwards)' : 'on the statement'}`;
 }

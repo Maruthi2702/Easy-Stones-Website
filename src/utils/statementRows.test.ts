@@ -44,5 +44,6 @@ describe('the line a matched receipt gets', () => {
   it('names the bank and charge; the bank\u2019s day only when it differs from the receipt\u2019s', () => {
     expect(statementMatchWords('Amex', 'R1', '2026-11-26', '2026-11-25', 'upload')).toBe('Matched to Amex charge R1 (statement day 11-26-2026) from the statement upload');
     expect(statementMatchWords('Encore', 'ENC-9', '2026-11-25', '2026-11-25', 'receipt')).toBe('Matched to Encore charge ENC-9 on the statement');
+    expect(statementMatchWords('Amex', 'R2', '2026-11-26', '2026-11-25', 'earlier')).toBe('Matched to Amex charge R2 (statement day 11-26-2026) on the statement (noted afterwards)');
   });
 });
