@@ -339,8 +339,10 @@ const isReceiptUrl = (v: string) => /^https:\/\//.test(v) || v.startsWith('/uplo
 /** A lost-receipt reason has to say something (review B11, 2026-11-24): one letter was enough to send a receipt on. */
 export const LOST_REASON_MIN = 10;
 
-export function cleanExpense(body: Partial<ExpenseInput> & Record<string, unknown>, { today, categories, currentSubcategory = '', currentLostReason = '' }: {
+export function cleanExpense(body: Partial<ExpenseInput> & Record<string, unknown>, { today, categories, currentSubcategory = '', currentLostReason = '', refund = false }: {
   today: string; categories: readonly CategoryLike[]; currentCategory?: string; currentSubcategory?: string; currentLostReason?: string;
+  /** The row is a statement refund, saved negative: its total may be typed with or without a minus and is stored negative (like a Return on Payments). */
+  refund?: boolean;
 }): { value?: CleanExpense; problems: ExpenseProblems; missing: ExpenseProblems } {
   const problems: ExpenseProblems = {};
   // The whole string must be a day: cutting it to 10 characters turned "2026-11-05garbage" into a real date.
@@ -349,9 +351,12 @@ export function cleanExpense(body: Partial<ExpenseInput> & Record<string, unknow
   else if (date > nextDay(today)) problems.date = 'That day hasn’t happened yet';
   const merchant = text(body.merchant, 80);
   if (!merchant) problems.merchant = 'Enter where you paid';
-  const cents = parseCents(body.total);
+  // A refund row's total is shown with its minus (−111.71); the size is what is checked, and it stays negative.
+  const typedTotal = refund ? String(body.total ?? '').replace(/^\s*[-−]\s*/, '') : body.total;
+  const size = parseCents(typedTotal);
+  const cents = size != null && Number.isFinite(size) && refund ? -size : size;
   if (cents == null) problems.total = 'Enter the total';
-  else if (!Number.isFinite(cents) || cents <= 0) problems.total = 'Enter an amount like 14.32';
+  else if (!Number.isFinite(cents) || (refund ? cents >= 0 : cents <= 0)) problems.total = refund ? 'Enter the amount returned, like 14.32' : 'Enter an amount like 14.32';
   const optional = (key: 'subtotal' | 'fees' | 'tax' | 'tip') => {
     const c = parseCents(body[key]);
     if (c != null && !Number.isFinite(c)) problems[key] = 'Enter an amount like 1.35';

@@ -86,6 +86,15 @@ describe('an expense', () => {
     const { problems } = cleanExpense({ date: '2026-12-01', merchant: '', total: '0' }, { today: TODAY, categories: CATS });
     expect(Object.keys(problems).sort()).toEqual(['date', 'merchant', 'total']);
   });
+  it('keeps a statement refund negative whether or not the minus is typed; nothing else may be negative', () => {
+    const refund = (total: string) => cleanExpense({ ...base, total }, { today: TODAY, categories: CATS, refund: true });
+    expect(refund('-111.71').value).toMatchObject({ cents: -11171 });
+    expect(refund('111.71').value).toMatchObject({ cents: -11171 });
+    expect(refund('−111.71').value).toMatchObject({ cents: -11171 });
+    expect(refund('0').problems.total).toBeTruthy();
+    expect(refund('abc').problems.total).toBeTruthy();
+    expect(cleanExpense({ ...base, total: '-111.71' }, { today: TODAY, categories: CATS }).problems.total).toBeTruthy();
+  });
   it('says what’s missing when the receipt and category are left for later (the routes refuse it: no drafts)', () => {
     const { value, missing } = cleanExpense({ date: '2026-10-11', merchant: 'SP PARK', total: '12.85' }, { today: TODAY, categories: CATS });
     expect(value).toBeTruthy();

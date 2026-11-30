@@ -875,6 +875,24 @@ describe('asking about a receipt', () => {
     expect(filled.body.expense).toMatchObject({ category: 'fuel', note: 'Amount return', cents: -26720 });
     expect((await q(ACCOUNTING).post(`/expenses/${id}/approve`).expect(200)).body.expense.status).toBe('approved');
   });
+
+  it('Edit receipt keeps a refund row negative, typed with or without the minus', async () => {
+    const EDITOR = { ...ACCOUNTING, permissions: [...ACCOUNTING.permissions, 'edit_any_card_receipt'] };
+    const card = await CompanyCard.findOne({ userId: ids.manager }).lean();
+    const refund = await CardExpense.create({ userId: ids.admin1, holderName: 'Ada Min', cardId: String(card!._id), cardLabel: 'ADAM', location: 'Kent', date: '2026-11-21', month: '2026-11',
+      merchant: 'THE HOME DEPOT #6588', cents: -11171, status: 'waiting', history: [{ at: new Date(), by: 'Ann Count', action: 'added', changes: 'A refund from the statement' }] });
+    const id = String(refund._id);
+    const body = { date: '2026-11-21', merchant: 'THE HOME DEPOT #6588', category: 'fuel', note: 'Return amount' };
+    const minus = await request(quiet).put(`/api/card-receipts/expenses/${id}`).set('x-test-user', JSON.stringify(EDITOR)).send({ ...body, total: '-111.71' }).expect(200);
+    expect(minus.body.expense).toMatchObject({ cents: -11171, category: 'fuel', note: 'Return amount' });
+    const plain = await request(quiet).put(`/api/card-receipts/expenses/${id}`).set('x-test-user', JSON.stringify(EDITOR)).send({ ...body, total: '111.71', note: 'Return amount 2' }).expect(200);
+    expect(plain.body.expense).toMatchObject({ cents: -11171, note: 'Return amount 2' });
+    // Zero is still not an amount, and an ordinary receipt can't go negative.
+    await request(quiet).put(`/api/card-receipts/expenses/${id}`).set('x-test-user', JSON.stringify(EDITOR)).send({ ...body, total: '0' }).expect(400);
+    const rep = receipt();
+    await as(REP).post('/expenses', rep).expect(201);
+    await request(quiet).put(`/api/card-receipts/expenses/${rep.id}`).set('x-test-user', JSON.stringify(REP)).send({ ...rep, total: '-5.00' }).expect(400);
+  });
 });
 
 describe('what a receipt link, a decision and a matched charge may do', () => {

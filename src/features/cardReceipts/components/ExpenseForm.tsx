@@ -134,7 +134,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
   const category = offered.find((c) => c.name === values.category);
   const fields = fieldsOf(category, values.subcategory);
   const body: ExpenseBody = { ...values, ...(choosing ? { cardId } : {}), ...(behalf ? { onBehalfOf: holderId } : {}), receiptUrl: lost ? '' : values.receiptUrl, lostReason: lost ? values.lostReason : '' };
-  const check = cleanExpense(body, { today, categories: offered, currentSubcategory: start.subcategory, currentLostReason: expense?.lostReason || '' });
+  const check = cleanExpense(body, { today, categories: offered, currentSubcategory: start.subcategory, currentLostReason: expense?.lostReason || '', refund: (expense?.cents ?? 0) < 0 });
   // No drafts (owner, 2026-11-26): what's missing blocks the save like any other problem, except on a statement row or
   // an Admin's charge that needs no receipt (`mayStayIncomplete`, the server's rule too).
   const lacking = expense && mayStayIncomplete(expense) ? {} : check.missing;
