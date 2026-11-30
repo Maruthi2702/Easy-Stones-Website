@@ -1615,16 +1615,24 @@ models `src/models/CardReceipts.ts` (`CompanyCard`, `ReceiptCategory`, `CardExpe
   approvals are untouched) plus up to four more in `moreReceipts` (`[{ url, hash }]`, `card_expenses.more_receipts` jsonb,
   migration **0044**; MongoDB `moreReceipts`), five in all (`MAX_RECEIPT_FILES`; `receiptFilesOf`, `storedReceiptFiles` in
   `src/utils/cardReceipts.ts`). The form's **Add another invoice or receipt for this payment** (a multi-select picker; each
-  file uploads when picked and is warned about if another receipt has it, but is **not read** — the first file fills the
-  details) and a ✕ on each extra; the opened receipt says "View all N files" and `ReceiptPreview` steps ‹ 1 of 3 ›.
+  file uploads when picked and is warned about if another receipt has it) and a ✕ on each extra; the opened receipt says
+  "View all N files" and `ReceiptPreview` steps ‹ 1 of 3 ›. **Reading them (same day):** the first file is read alone as
+  before; once extras are added, `POST /scan { urls }` (up to 5, each the caller's own upload; `sourceOf` in
+  `cardReceiptScan.ts`) sends every file to Claude **in one call** (`scan(sources[])`, each labelled "File n of N") with a
+  prompt that says they are ONE payment, that total = the grand total or the payment slip's amount, never page totals added
+  up, and asks `onePayment`. The form (`readReceipt(urls, …, { replace: true })`) lets that reading **replace only values an
+  earlier reading filled** (`readerFilled`, dropped the moment a person changes the field; `replaceable` in `fillFromScan`)
+  — typed values and a confirmed category stay — and a `onePayment: false` answer shows "These files look like different
+  payments" (a warning, never a block). It writes only the fields it filled (never the whole snapshot). A guess, not a
+  calculation: the total is still "Check them", and one 40-per-10-minutes / 200-a-day scan is used per reading.
   The server checks each extra like a first file (`moreFilesOf`: the person's own upload, or a public link nobody else
   holds), keeps one the expense already has as stored (so Accounting's Edit any doesn't need to be the uploader), and the
   list a save sends is the whole list. `GET /files/:name`, the same-photo check and "this link is taken" all find an
   expense by **any** of its files (`findExpenseByReceipt`, `expensesWithReceiptHash`), so an extra opens for exactly the
   people the first does. A lost receipt clears the extras; "Update the saved one" keeps the saved receipt's. The Excel gets a
-  last **More receipt links** column (one per line); the PDF is unchanged. **Not built:** reading the extra files, a "same
-  payment or different payments" question when several files are picked in the Upload dialog, deleting a file from storage
-  when it is taken off. **Run `npm run pg:migrate -- --apply` on Render for 0044** before this reaches `main` — every
+  last **More receipt links** column (one per line); the PDF is unchanged. **Not built:** a "same payment or different
+  payments" question when several files are picked in the Upload dialog, Add several for every cardholder (owner, 2026-11-30:
+  not yet), deleting a file from storage when it is taken off. **Not tried with the real reader / real multi-page receipts.** **Run `npm run pg:migrate -- --apply` on Render for 0044** before this reaches `main` — every
   expense read fails without the column.
 - **Waiting for me and To do read again** when the page comes back into view (tab or app; `visibilitychange` / `focus`),
   at most every 30 s (`REFRESH_GAP_MS` in `useCardReceipts.ts`). The month's list does not.

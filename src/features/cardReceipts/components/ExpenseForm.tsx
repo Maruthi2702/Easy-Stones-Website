@@ -12,7 +12,7 @@ import { useCustomerOptions } from '../../../api/customerOptions';
 import { compressImage, fileToBase64 } from '../../../utils/attachmentFiles';
 import { duplicatePhotoLine, receiptFileProblem } from '../../../utils/receiptFile';
 import { MAX_RECEIPT_FILES, billMismatchLine, centsText, cleanExpense, defaultSubOf, fieldsOf, mayStayIncomplete, typedBillMismatch, type ExpenseInput, type ExpenseProblems, type RepeatInfo } from '../../../utils/cardReceipts';
-import { fillFromScan, scanLine, type ReceiptScan } from '../../../utils/receiptScan';
+import { NOT_ONE_PAYMENT_LINE, fillFromScan, scanIsEmpty, scanLine, type ReceiptScan, type ScanField } from '../../../utils/receiptScan';
 import type { ExpenseBody, UploadOptions, UploadResult } from '../cardReceiptsApi';
 import { fingerprintOf } from '../receiptFingerprint';
 import CardToggle from './CardToggle';
@@ -64,8 +64,8 @@ export type ExpenseFormProps = {
   today: string;
   /** Stores the file; `duplicate` in the answer is a receipt that already has this photo. */
   upload: (data: string, opts?: UploadOptions) => Promise<UploadResult>;
-  /** Reads an uploaded receipt (src/routes/cardReceiptScan.ts); absent = no reading. */
-  scan?: (url: string) => Promise<{ scan: ReceiptScan }>;
+  /** Reads an uploaded receipt, or several files of one payment together (src/routes/cardReceiptScan.ts); absent = no reading. */
+  scan?: (url: string | readonly string[]) => Promise<{ scan: ReceiptScan }>;
   onSave: (values: ExpenseBody) => Promise<unknown>;
   /** "Update the saved one" on a repeat: the receipt already saved (by id) takes this one's photo, total and category. Absent = not offered. */
   onMerge?: (savedId: string, values: ExpenseBody) => Promise<unknown>;
@@ -127,7 +127,14 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
   const [readLine, setReadLine] = useState('');
   // The photo just picked is already on a receipt (a warning; Save still works).
   const [dupLine, setDupLine] = useState('');
+  // Several files read together and they look like different payments (a warning; Save still works).
+  const [splitLine, setSplitLine] = useState('');
   const [categoryConfirmed, setCategoryConfirmed] = useState(false);
+  const confirmedRef = useRef(false);
+  confirmedRef.current = categoryConfirmed;
+  // The fields that still hold a value the reader filled in (never one the person typed or changed): a later reading of
+  // all the files together may replace those, so the total read from page 1 alone gives way to the one from every page.
+  const readerFilled = useRef<Set<ScanField>>(new Set());
   const readSeq = useRef(0);
   const valuesRef = useRef(values);
   valuesRef.current = values;
@@ -150,7 +157,12 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
   const awaitingConfirm = confirmCategory && !lost && Boolean(values.receiptUrl) && !categoryConfirmed;
   const confirmWords = values.category ? 'Confirm the category before saving.' : 'Pick the category before saving.';
 
-  const set = (patch: Partial<Values>) => { setValues((v) => ({ ...v, ...patch })); setServerProblems({}); setRepeat(null); };
+  const set = (patch: Partial<Values>) => {
+    for (const k of Object.keys(patch)) readerFilled.current.delete(k as ScanField); // a person's change is theirs, not the reader's
+    setValues((v) => ({ ...v, ...patch }));
+    setServerProblems({});
+    setRepeat(null);
+  };
   const dirty = (Object.keys(start) as (keyof Values)[]).filter((k) => JSON.stringify(values[k]) !== JSON.stringify(start[k])).length
     + (lost !== (Boolean(expense?.lostReason) || startLost) ? 1 : 0);
 
@@ -199,7 +211,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
       if (fileRef.current) fileRef.current.value = '';
     }
     if (!url) return;
-    if (scan) readReceipt(url, file.type !== 'application/pdf');
+    if (scan) readReceipt([url, ...valuesRef.current.moreReceipts], file.type !== 'application/pdf');
     else askForDetails(valuesRef.current, file.type !== 'application/pdf');
   };
 
@@ -216,6 +228,9 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
     setAddingMore(true);
     setServerError('');
     const warnings: string[] = [];
+    // Every file of the payment once the new ones are in, the first first: read together afterwards.
+    const together = [valuesRef.current.receiptUrl, ...valuesRef.current.moreReceipts];
+    const before = together.length;
     let skipped = Math.max(0, picked.length - room);
     for (const file of picked.slice(0, room)) {
       const wrong = receiptFileProblem(file);
@@ -229,6 +244,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
         const line = duplicatePhotoLine(res.duplicate);
         if (line) warnings.push(line);
         setValues((v) => (v.moreReceipts.includes(res.url) || v.receiptUrl === res.url ? v : { ...v, moreReceipts: [...v.moreReceipts, res.url] }));
+        if (!together.includes(res.url)) together.push(res.url);
         setServerProblems({});
       } catch (err) {
         setServerError((err as Error).message || 'Could not upload the file. Try again.');
@@ -237,8 +253,10 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
     if (warnings.length) setDupLine(warnings[0]!);
     if (skipped) setServerError(`A receipt can have up to ${MAX_RECEIPT_FILES} files, so ${skipped} ${skipped === 1 ? 'was' : 'were'} left out.`);
     setAddingMore(false);
+    // Read all the files together so the total is for the whole payment, not just the first page.
+    if (scan && together.length > before) readReceipt(together, false, { replace: true });
   };
-  const removeMore = (url: string) => { set({ moreReceipts: valuesRef.current.moreReceipts.filter((u) => u !== url) }); setViewing(false); };
+  const removeMore = (url: string) => { set({ moreReceipts: valuesRef.current.moreReceipts.filter((u) => u !== url) }); setSplitLine(''); setViewing(false); };
   /** The payment's files, the first first. */
   const allFiles = lost ? [] : [values.receiptUrl, ...values.moreReceipts].filter(Boolean);
 
@@ -260,17 +278,27 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
 
   // Fills only the fields still empty when the answer comes back, so nothing typed meanwhile is lost.
   // A newer photo's reading wins over an older one still on its way.
-  const readReceipt = async (url: string, image: boolean) => {
+  // `urls` is every file of the payment, the first first: with more than one they are read together, once, for the whole
+  // payment. `replace` lets that reading overwrite what an earlier reading filled in (never what a person typed).
+  const readReceipt = async (urls: string[], image: boolean, { replace = false }: { replace?: boolean } = {}) => {
     const seq = ++readSeq.current;
     setReading(true);
     let after = valuesRef.current;
     try {
-      const { scan: read } = await scan!(url);
+      const { scan: read } = await scan!(urls.length > 1 ? urls : urls[0]!);
       if (seq !== readSeq.current) return;
       if (!read.isReceipt) { setReadLine('This doesn’t look like a receipt. Check the photo.'); return; }
-      const { values: next, filled } = fillFromScan(valuesRef.current, read, { startDate: editing ? '' : today });
-      if (filled.length) { set(next); after = next; }
-      setReadLine(scanLine(filled) || 'Couldn’t read the details. Type them in.');
+      setSplitLine(urls.length > 1 && read.onePayment === false ? NOT_ONE_PAYMENT_LINE : '');
+      const replaceable = replace ? [...readerFilled.current].filter((f) => f !== 'category' || !confirmedRef.current) : [];
+      const { values: next, filled } = fillFromScan(valuesRef.current, read, { startDate: editing ? '' : today, replaceable });
+      if (filled.length) {
+        // Only the fields the reading filled are written, never the whole snapshot: a file added since would be wiped by it.
+        const patch = Object.fromEntries(filled.map((f) => [f, next[f]])) as Partial<Values>;
+        setValues((v) => ({ ...v, ...patch })); setServerProblems({}); setRepeat(null);
+        filled.forEach((f) => readerFilled.current.add(f));
+        after = { ...valuesRef.current, ...patch };
+      }
+      setReadLine(scanIsEmpty(read) ? 'Couldn’t read the details. Type them in.' : scanLine(filled, urls.length) || 'Couldn’t read the details. Type them in.');
     } catch (err) {
       // 503 = reading isn't set up on this server: say nothing, the form works as before.
       if (seq === readSeq.current && (err as { status?: number }).status !== 503) setReadLine('Couldn’t read the details. Type them in.');
@@ -377,7 +405,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
       <input ref={moreRef} type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => addMore(e.target.files)} />
 
       {onBillScreen ? (
-        <BillDetailsEdit values={billOf(values)} errors={billSubmitted ? pick(problems, true) : {}} today={today} set={set} fromBank={expense?.status === 'missing'} warnings={[lost ? '' : dupLine]} />
+        <BillDetailsEdit values={billOf(values)} errors={billSubmitted ? pick(problems, true) : {}} today={today} set={set} fromBank={expense?.status === 'missing'} warnings={[lost ? '' : dupLine, lost ? '' : splitLine]} />
       ) : (
         <>
           {forOthers ? (
@@ -397,7 +425,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
             <FormField name="receipt" id="ccr-file-btn" label="Bill details" error={submitted ? problems.receipt : ''}>
               <BillCard {...billOf(values)} receiptUrl={lost ? '' : values.receiptUrl} lost={lost} uploading={uploading} note={cardNote} noteTone={!reading && readLine ? 'check' : undefined}
                 viewingLarge={viewing} onPhoto={onPhoto} onEdit={(focus) => openBill(focus)}
-                warnings={[lost ? '' : dupLine, billMismatchLine(typedBillMismatch(values))]} />
+                warnings={[lost ? '' : dupLine, lost ? '' : splitLine, billMismatchLine(typedBillMismatch(values))]} />
               <div className="ccr-bill-links">
                 {!lost ? (
                   <>

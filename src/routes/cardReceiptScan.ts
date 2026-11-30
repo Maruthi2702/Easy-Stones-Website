@@ -7,12 +7,14 @@ import rateLimit from 'express-rate-limit';
 import { PostgresRateLimitStore } from '../services/rateLimitStore.ts';
 import { isCloudinaryUrl, isFilesCdnUrl } from '../utils/fileUrls.ts';
 import { isPdfSource } from '../utils/attachments.ts';
-import type { ReceiptScanner } from '../services/receiptScan.ts';
+import type { ReceiptScanner, ReceiptSource } from '../services/receiptScan.ts';
+import { MAX_SCAN_FILES } from '../utils/receiptScan.ts';
 
 /**
  * Credit Card Receipts — reading a receipt (src/utils/receiptScan.ts for the rules).
  *
- *   POST /scan   { url } a receipt the caller just uploaded through /attachments
+ *   POST /scan   { url } a receipt the caller just uploaded through /attachments, or { urls } up to
+ *                5 files of one payment, read together (2026-11-30)
  *                → { scan } what was read (blank where nothing trustworthy), or
  *                  503 when reading isn't set up (no ANTHROPIC_API_KEY), 422 when it couldn't read it.
  *
@@ -41,7 +43,7 @@ export default function createCardReceiptScanRouter({ authenticate, scanner, fil
       const categories = (await db.listCategories()).map((c) => ({ name: String(c.name), label: String(c.label || c.name), active: c.active !== false }));
       const result = await scanner!.scan(source, { categories, today: todayOf() });
       if (!result.ok) return res.status(result.reason === 'failed' ? 502 : 422).json({ message: result.message });
-      console.log(`[receipt-scan] ${result.model} read a receipt (${result.usage.input} in / ${result.usage.output} out tokens)`);
+      console.log(`[receipt-scan] ${result.model} read ${Array.isArray(source) ? `${source.length} files together` : 'a receipt'} (${result.usage.input} in / ${result.usage.output} out tokens)`);
       return res.json({ scan: result.scan });
     } catch (error) {
       console.error('[receipt-scan] route failed:', error);
@@ -49,23 +51,35 @@ export default function createCardReceiptScanRouter({ authenticate, scanner, fil
     }
   };
 
-  router.post('/scan', authenticate, canUse, burst, daily, async (req: Request, res: Response) => {
-    if (!scanner) return res.status(503).json({ message: 'Reading receipts isn’t set up.' });
-    const url = req.body?.url;
-    // A private receipt: the file is read here and sent as bytes (the reader can't open our address), and only by whoever uploaded it.
+  /** One file to read, or why it can't be: only files this app stored, and a private one only for whoever uploaded it. */
+  const sourceOf = async (req: Request, url: unknown): Promise<{ source: ReceiptSource } | { status: number; message: string }> => {
+    // A private receipt: the file is read here and sent as bytes (the reader can't open our address).
     const privateName = privateReceiptNameOf(url);
     if (privateName) {
       const file = await fileStore()?.get(`${PRIVATE_RECEIPT_KEY_PREFIX}${privateName}`);
       const me = String((req as Request & { user?: { id?: string; _id?: string } }).user?.id || (req as Request & { user?: { _id?: string } }).user?._id || '');
-      if (!file || file.metadata.uploader !== me) return res.status(400).json({ message: 'Upload the receipt first.' });
+      if (!file || file.metadata.uploader !== me) return { status: 400, message: 'Upload the receipt first.' };
       const mediaType = file.contentType;
-      if (!/^(image\/(jpeg|png|gif|webp)|application\/pdf)$/.test(mediaType)) return res.status(422).json({ message: 'Couldn’t read this receipt.' });
-      return readIt({ data: file.body.toString('base64'), mediaType: mediaType as 'image/webp' }, res);
+      if (!/^(image\/(jpeg|png|gif|webp)|application\/pdf)$/.test(mediaType)) return { status: 422, message: 'Couldn’t read this receipt.' };
+      return { source: { data: file.body.toString('base64'), mediaType: mediaType as 'image/webp' } };
     }
-    if (typeof url !== 'string' || !(isFilesCdnUrl(url) || isCloudinaryUrl(url)) || !isReceiptFolderUrl(url)) {
-      return res.status(400).json({ message: 'Upload the receipt first.' });
+    if (typeof url !== 'string' || !(isFilesCdnUrl(url) || isCloudinaryUrl(url)) || !isReceiptFolderUrl(url)) return { status: 400, message: 'Upload the receipt first.' };
+    return { source: { url, pdf: isPdfSource(url) } };
+  };
+
+  router.post('/scan', authenticate, canUse, burst, daily, async (req: Request, res: Response) => {
+    if (!scanner) return res.status(503).json({ message: 'Reading receipts isn’t set up.' });
+    // `url` is one file; `urls` is several read together as one payment (2026-11-30). Repeats are read once.
+    const asked: unknown[] = Array.isArray(req.body?.urls) ? req.body.urls : [req.body?.url];
+    const urls = [...new Set(asked)];
+    if (!urls.length || urls.length > MAX_SCAN_FILES) return res.status(400).json({ message: `Read up to ${MAX_SCAN_FILES} files at a time.` });
+    const sources: ReceiptSource[] = [];
+    for (const url of urls) {
+      const one = await sourceOf(req, url);
+      if ('status' in one) return res.status(one.status).json({ message: one.message });
+      sources.push(one.source);
     }
-    return readIt({ url, pdf: isPdfSource(url) }, res);
+    return readIt(sources.length === 1 ? sources[0]! : sources, res);
   });
 
   return router;

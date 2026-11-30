@@ -99,7 +99,9 @@ export type UploadResult = { url: string; duplicate?: PhotoDuplicate | null };
 export const uploadReceipt = (data: string, opts: UploadOptions = {}) =>
   call<UploadResult>('/attachments', { method: 'POST', body: { data, ...(opts.hash ? { hash: opts.hash } : {}), ...(opts.except ? { except: opts.except } : {}) } });
 /** What Claude read off an uploaded receipt (src/routes/cardReceiptScan.ts). Throws (status 503) when reading isn't set up. */
-export const scanReceipt = (url: string) => call<{ scan: ReceiptScan }>('/scan', { method: 'POST', body: { url } });
+/** One file, or several of one payment read together (the answer is for the whole payment). */
+export const scanReceipt = (url: string | readonly string[]) =>
+  call<{ scan: ReceiptScan }>('/scan', { method: 'POST', body: typeof url === 'string' ? { url } : { urls: url } });
 
 export const listCategories = () => call<{ categories: Category[] }>('/categories');
 export const addCategory = (body: Pick<Category, 'label' | 'fields'> & { subcategories?: unknown[] }) => call<{ category: Category }>('/categories', { method: 'POST', body });

@@ -71,6 +71,71 @@ describe('the form', () => {
   });
 });
 
+describe('reading all the files together', () => {
+  const read = (over: Record<string, unknown> = {}) => ({
+    isReceipt: true, date: '2026-11-12', merchant: 'Concentra', totalCents: 10000, subtotalCents: null, feesCents: null, taxCents: null, tipCents: null, category: 'fuel', ...over
+  });
+  const open = async (second: Record<string, unknown>) => {
+    let n = 200;
+    const upload = vi.fn(async () => ({ url: file(++n, 'pdf') }));
+    // The first file alone reads as page 1 (total $100); all the files together as the whole payment.
+    const scan = vi.fn(async (u: string | readonly string[]) => ({ scan: Array.isArray(u) ? read({ totalCents: 30700, merchant: 'Concentra Addison', ...second }) : read() }));
+    const onSave = vi.fn(async (_body: unknown) => undefined);
+    render(<ExpenseForm initialFile={pdf('page1')} cardLabel="MARU92069" holderName="Krish" today="2026-11-30" categories={CATEGORIES as never}
+      upload={upload} scan={scan as never} onSave={onSave} onClose={() => {}} />);
+    await settle();
+    return { scan, onSave };
+  };
+  const addFile = async () => {
+    fireEvent.change(document.querySelector('input[type="file"][multiple]') as HTMLInputElement, { target: { files: [pdf('page2')] } });
+    await settle();
+  };
+  const send = async (onSave: ReturnType<typeof vi.fn>) => {
+    fireEvent.click(screen.getByRole('button', { name: /Send for approval/ }));
+    await settle();
+    return onSave.mock.calls[0]![0] as Record<string, unknown>;
+  };
+
+  it('reads the first file alone, then every file together when another is added, and fixes the total', async () => {
+    const { scan, onSave } = await open({});
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(scan.mock.calls[0]![0]).toEqual(file(201, 'pdf'));
+    expect(text()).toContain('$100.00');
+    await addFile();
+    expect(scan).toHaveBeenCalledTimes(2);
+    expect(scan.mock.calls[1]![0]).toHaveLength(2);
+    expect(text()).toContain('Read all 2 files together');
+    expect(text()).toContain('$307.00');
+    const body = await send(onSave);
+    // The reader's own earlier guesses (page 1's total, the merchant) gave way; the date it had right stays.
+    expect(body).toMatchObject({ total: '307.00', merchant: 'Concentra Addison', date: '2026-11-12', moreReceipts: [file(202, 'pdf')] });
+  });
+
+  it('never replaces what the person typed', async () => {
+    const { onSave } = await open({});
+    fireEvent.click(screen.getByRole('button', { name: 'Edit bill details' }));
+    fireEvent.change(document.getElementById('ccr-merchant') as HTMLInputElement, { target: { value: 'Concentra (my label)' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await addFile();
+    const body = await send(onSave);
+    expect(body).toMatchObject({ merchant: 'Concentra (my label)', total: '307.00' });
+  });
+
+  it('warns, without blocking, when the files look like different payments', async () => {
+    const { onSave } = await open({ onePayment: false });
+    await addFile();
+    expect(text()).toContain('These files look like different payments');
+    expect(await send(onSave)).toMatchObject({ moreReceipts: [expect.any(String)] });
+  });
+
+  it('takes the warning away when the extra file is removed', async () => {
+    await open({ onePayment: false });
+    await addFile();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove file 2' }));
+    expect(text()).not.toContain('These files look like different payments');
+  });
+});
+
 describe('the opened receipt', () => {
   const drawer = (expense: Record<string, unknown>) => render(
     <ExpenseDrawer expense={expense as never} categories={CATEGORIES as never} canEdit canVoid={false} onEdit={() => {}} onVoid={() => {}}

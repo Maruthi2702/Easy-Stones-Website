@@ -21,11 +21,18 @@ export type RawScan = {
   tax: string;
   tip: string;
   category: string;
+  /** Only asked when several files are read together: false when they look like different purchases. */
+  onePayment?: boolean;
 };
 
 /** A checked reading: blank / null where nothing trustworthy was read. */
 export type ReceiptScan = {
   isReceipt: boolean;
+  /**
+   * Several files were read together as one payment (2026-11-30) and they look like different purchases:
+   * different businesses or days, or totals that can't belong together. True (or absent) for a single file.
+   */
+  onePayment?: boolean;
   date: string;
   merchant: string;
   totalCents: number | null;
@@ -38,15 +45,20 @@ export type ReceiptScan = {
 
 export type ScanCategory = { name: string; label: string; active?: boolean };
 
-/** The JSON schema for Claude's structured output (output_config.format). */
-export function scanSchema(categories: ScanCategory[]) {
+/** One payment can have up to this many files read together (the same cap as the receipt's files). */
+export const MAX_SCAN_FILES = 5;
+
+/** The JSON schema for Claude's structured output (output_config.format). `files` > 1 also asks whether they are one payment. */
+export function scanSchema(categories: ScanCategory[], { files = 1 }: { files?: number } = {}) {
   const names = categories.filter((c) => c.active !== false).map((c) => c.name);
   const money = { type: 'string', description: 'Dollars with two decimals, e.g. "42.50"; "" if not printed or unreadable.' };
+  const several = files > 1;
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['isReceipt', 'date', 'merchant', 'total', 'subtotal', 'fees', 'tax', 'tip', 'category'],
+    required: ['isReceipt', 'date', 'merchant', 'total', 'subtotal', 'fees', 'tax', 'tip', 'category', ...(several ? ['onePayment'] : [])],
     properties: {
+      ...(several ? { onePayment: { type: 'boolean', description: 'false when the files look like different purchases (different businesses, different days, or totals that cannot belong to one payment); true when they are parts of one payment.' } } : {}),
       isReceipt: { type: 'boolean', description: 'false if this is not a receipt, invoice or bill for a purchase.' },
       date: { type: 'string', description: 'The purchase date as YYYY-MM-DD; "" if not printed.' },
       merchant: { type: 'string', description: 'The business paid, as people know it (e.g. "Chevron", "Home Depot"); "" if unknown.' },
@@ -60,12 +72,21 @@ export function scanSchema(categories: ScanCategory[]) {
   };
 }
 
-/** The instruction sent with the receipt. Categories are listed by name and label. */
-export function scanPrompt(categories: ScanCategory[], today: string): string {
+/**
+ * The instruction sent with the receipt. Categories are listed by name and label. With `files` > 1 (several pages of one
+ * payment, or an invoice and its payment slip) the files are read together, once, for the whole payment.
+ */
+export function scanPrompt(categories: ScanCategory[], today: string, { files = 1 }: { files?: number } = {}): string {
   const list = categories.filter((c) => c.active !== false).map((c) => `- ${c.name}: ${c.label}`).join('\n');
+  const several = files > 1;
   return [
-    'Read this company credit-card receipt and fill in the fields.',
+    several ? `Read these ${files} files together. They are meant to be parts of ONE payment on a company credit card (for example the pages of one invoice, or an invoice and its payment slip). Fill in the fields once, for the whole payment.`
+      : 'Read this company credit-card receipt and fill in the fields.',
     `Today is ${today}. Dates on US receipts are month first (10/03/26 is 2026-10-03).`,
+    ...(several ? [
+      'For several files: total = the amount charged to the card for the whole payment. Use the grand total, or the amount on the payment slip. Do not add up the pages\' own page totals or subtotals unless the pages say they continue one another; when a page says "continued" or shows only part of the bill, look for the grand total on the last page.',
+      'onePayment = false when the files look like different purchases (different businesses, different days, or totals that cannot belong to one payment); otherwise true.'
+    ] : []),
     'total = the final amount charged to the card. If a tip is written in, include it; if the tip line is blank (a bill before the tip), total is the amount due and tip is "".',
     'subtotal = the items before fees, tax and tip. fees = delivery charge + service fee + any other added fee, summed ("" when there are none); total should equal subtotal + fees + tax + tip.',
     'Use "" for anything that is not printed or that you cannot read with confidence. Never guess a number.',
@@ -107,6 +128,7 @@ export function cleanScan(raw: unknown, { categories, today }: { categories: Sca
   const merchant = text(r.merchant).replace(/\s+/g, ' ').slice(0, 80);
   return {
     isReceipt: r.isReceipt !== false,
+    onePayment: r.onePayment !== false,
     date: dateOk ? date : '',
     merchant,
     totalCents: money(r.total),
@@ -130,12 +152,17 @@ export type ScanField = keyof ScanFillable;
  * fields are filled — never one the person already typed — except the date,
  * which a new form starts on today: it is replaced while it still says
  * `startDate` (today) and nobody changed it.
+ *
+ * `replaceable` (2026-11-30, several files read together): fields that still hold an earlier *reading's* value — never one
+ * the person typed or changed. A new reading may overwrite those with a different value, so the total read from page 1
+ * alone gives way to the one read from all the pages.
  */
-export function fillFromScan<V extends ScanFillable>(values: V, scan: ReceiptScan, { startDate }: { startDate: string }): { values: V; filled: ScanField[] } {
+export function fillFromScan<V extends ScanFillable>(values: V, scan: ReceiptScan, { startDate, replaceable = [] }: { startDate: string; replaceable?: readonly ScanField[] }): { values: V; filled: ScanField[] } {
   const next = { ...values };
   const filled: ScanField[] = [];
   const put = (field: ScanField, value: string, empty: boolean) => {
-    if (!value || !empty) return;
+    if (!value) return;
+    if (!empty && !(replaceable.includes(field) && values[field] !== value)) return;
     (next as ScanFillable)[field] = value;
     filled.push(field);
   };
@@ -152,10 +179,16 @@ export function fillFromScan<V extends ScanFillable>(values: V, scan: ReceiptSca
 
 const FIELD_WORDS: Record<ScanField, string> = { date: 'date', merchant: 'merchant', total: 'total', subtotal: 'subtotal', fees: 'fees', tax: 'tax', tip: 'tip', category: 'category' };
 
-/** The line under the receipt after a reading, e.g. "Filled in the date, merchant and total from the receipt. Check them." */
-export function scanLine(filled: ScanField[]): string {
-  if (!filled.length) return '';
+/**
+ * The line under the receipt after a reading, e.g. "Filled in the date, merchant and total from the receipt. Check them."
+ * After several files were read together it says so, and says when the reading changed nothing.
+ */
+export function scanLine(filled: ScanField[], files = 1): string {
+  if (!filled.length) return files > 1 ? `Read all ${files} files together. Nothing to change.` : '';
   const words = filled.map((f) => FIELD_WORDS[f]);
   const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
-  return `Filled in the ${list} from the receipt. Check ${filled.length === 1 ? 'it' : 'them'}.`;
+  return `${files > 1 ? `Read all ${files} files together: filled in` : 'Filled in'} the ${list}${files > 1 ? '' : ' from the receipt'}. Check ${filled.length === 1 ? 'it' : 'them'}.`;
 }
+
+/** What the form says when several files were read together and they look like different purchases. */
+export const NOT_ONE_PAYMENT_LINE = 'These files look like different payments. Each payment needs its own receipt: keep the one that belongs here and add the others separately.';
