@@ -205,14 +205,16 @@ export async function findExpense(db: Db, id: string): Promise<Loose | null> {
 }
 
 export async function findExpenseByReceipt(db: Db, receiptUrl: string): Promise<Loose | null> {
-  const rows = await selectExpenses(db).where(eq(cardExpenses.receiptUrl, receiptUrl)).orderBy(desc(cardExpenses.createdAt)).limit(1);
+  const rows = await selectExpenses(db).where(or(eq(cardExpenses.receiptUrl, receiptUrl), sql`${cardExpenses.moreReceipts} @> ${JSON.stringify([{ url: receiptUrl }])}::jsonb`))
+    .orderBy(desc(cardExpenses.createdAt)).limit(1);
   return (await withHistory(db, rows))[0] ?? null;
 }
 
-/** Live (not voided) expenses whose receipt is this file (its fingerprint), newest first: the same photo twice. */
+/** Live (not voided) expenses with a file of this fingerprint (any of their files), newest first: the same photo twice. */
 export async function expensesWithReceiptHash(db: Db, hash: string): Promise<Loose[]> {
   if (!hash) return [];
-  return withHistory(db, await selectExpenses(db).where(and(eq(cardExpenses.receiptHash, hash), isNull(cardExpenses.voidedAt)))
+  return withHistory(db, await selectExpenses(db).where(and(
+    or(eq(cardExpenses.receiptHash, hash), sql`${cardExpenses.moreReceipts} @> ${JSON.stringify([{ hash }])}::jsonb`), isNull(cardExpenses.voidedAt)))
     .orderBy(desc(cardExpenses.createdAt)).limit(10));
 }
 

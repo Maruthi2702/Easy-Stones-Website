@@ -97,6 +97,8 @@ const cardExpenseSchema = new mongoose.Schema({
   receiptUrl: { type: String, default: '' },
   /** SHA-256 of the receipt file as picked: the same photo uploaded twice is warned about. '' = not known. */
   receiptHash: { type: String, default: '' },
+  /** The other files for the same payment, after `receiptUrl`: [{ url, hash }]. */
+  moreReceipts: { type: mongoose.Schema.Types.Mixed, default: () => [] },
   lostReason: { type: String, default: '' },
   status: { type: String, enum: ['missing', 'draft', 'waiting', 'sent_back', 'approved'], required: true },
   /** The Accounting approval (src/utils/receiptApproval.ts). */

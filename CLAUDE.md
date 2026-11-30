@@ -1610,6 +1610,22 @@ models `src/models/CardReceipts.ts` (`CompanyCard`, `ReceiptCategory`, `CardExpe
   MongoDB `receiptHash`), a lost reason clears it. A warning only, on the bill card / Edit bill details and on each Add
   several row (which also names a row with the same file earlier in the batch). Only S3 keeps metadata, so locally (no
   `FILE_STORE=s3`) and for receipts saved before this nothing is found. **Run `npm run pg:migrate -- --apply` on Render for 0036.**
+- **Two or three invoices for one payment** (2026-11-30, owner's ask: a payment could have only one file): a receipt holds its
+  first file in `receiptUrl` / `receiptHash` **as before** (so every "has a receipt?" check, the Amex check, reminders and
+  approvals are untouched) plus up to four more in `moreReceipts` (`[{ url, hash }]`, `card_expenses.more_receipts` jsonb,
+  migration **0044**; MongoDB `moreReceipts`), five in all (`MAX_RECEIPT_FILES`; `receiptFilesOf`, `storedReceiptFiles` in
+  `src/utils/cardReceipts.ts`). The form's **Add another invoice or receipt for this payment** (a multi-select picker; each
+  file uploads when picked and is warned about if another receipt has it, but is **not read** — the first file fills the
+  details) and a ✕ on each extra; the opened receipt says "View all N files" and `ReceiptPreview` steps ‹ 1 of 3 ›.
+  The server checks each extra like a first file (`moreFilesOf`: the person's own upload, or a public link nobody else
+  holds), keeps one the expense already has as stored (so Accounting's Edit any doesn't need to be the uploader), and the
+  list a save sends is the whole list. `GET /files/:name`, the same-photo check and "this link is taken" all find an
+  expense by **any** of its files (`findExpenseByReceipt`, `expensesWithReceiptHash`), so an extra opens for exactly the
+  people the first does. A lost receipt clears the extras; "Update the saved one" keeps the saved receipt's. The Excel gets a
+  last **More receipt links** column (one per line); the PDF is unchanged. **Not built:** reading the extra files, a "same
+  payment or different payments" question when several files are picked in the Upload dialog, deleting a file from storage
+  when it is taken off. **Run `npm run pg:migrate -- --apply` on Render for 0044** before this reaches `main` — every
+  expense read fails without the column.
 - **Waiting for me and To do read again** when the page comes back into view (tab or app; `visibilitychange` / `focus`),
   at most every 30 s (`REFRESH_GAP_MS` in `useCardReceipts.ts`). The month's list does not.
 - **An opened receipt: View full size stays in the window** (2026-11-24, on `feat/receipt-view-fullsize`; claude.ai artifact **Receipt full-size viewer**,

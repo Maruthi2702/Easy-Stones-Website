@@ -100,12 +100,13 @@ export function listExpenses(filter: ExpenseFilter): Promise<Loose[]> {
 
 export const findExpense = (id: string) => lean<Loose | null>(CardExpense.findById(id).lean());
 
-/** The expense a saved receipt file belongs to (its `receiptUrl`), newest first, or null. */
-export const findExpenseByReceipt = (receiptUrl: string) => lean<Loose | null>(CardExpense.findOne({ receiptUrl }).sort({ createdAt: -1 }).lean());
+/** The expense a saved receipt file belongs to (its `receiptUrl`, or one of its `moreReceipts`), newest first, or null. */
+export const findExpenseByReceipt = (receiptUrl: string) =>
+  lean<Loose | null>(CardExpense.findOne({ $or: [{ receiptUrl }, { 'moreReceipts.url': receiptUrl }] }).sort({ createdAt: -1 }).lean());
 
-/** Live (not voided) expenses whose receipt is this file (its fingerprint), newest first: the same photo twice. */
+/** Live (not voided) expenses with a file of this fingerprint (any of their files), newest first: the same photo twice. */
 export const expensesWithReceiptHash = (hash: string) =>
-  hash ? lean<Loose[]>(CardExpense.find({ receiptHash: hash, voidedAt: null }).sort({ createdAt: -1 }).limit(10).lean()) : Promise.resolve([] as Loose[]);
+  hash ? lean<Loose[]>(CardExpense.find({ $or: [{ receiptHash: hash }, { 'moreReceipts.hash': hash }], voidedAt: null }).sort({ createdAt: -1 }).limit(10).lean()) : Promise.resolve([] as Loose[]);
 
 /** The caller's live (not voided) expenses on that day for that amount: a possible repeat. */
 export const sameDayAmount = (userId: string, date: string, cents: number) =>

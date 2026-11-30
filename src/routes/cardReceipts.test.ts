@@ -1020,6 +1020,66 @@ describe('private receipt files', () => {
   });
 });
 
+describe('more than one file for one payment (2026-11-30)', () => {
+  // Private files, as S3 keeps them: the app's own address, the uploader in the metadata.
+  const name = (n: number) => `img_17000000000${String(n).padStart(2, '0')}_0123456789abcdef01234567.webp`;
+  const ref = (n: number) => `/api/card-receipts/files/${name(n)}`;
+  const put = (n: number, uploader: string, sha256?: string) => files.set(`private/CardReceipts/${name(n)}`, { body: Buffer.from('IMG'), contentType: 'image/webp', metadata: { uploader, ...(sha256 ? { sha256 } : {}) } });
+  beforeEach(() => files.clear());
+
+  it('saves the other files with the first, shows them to who may see the receipt, and opens each one like the first', async () => {
+    put(1, ids.rep, 'aa'.repeat(32)); put(2, ids.rep, 'bb'.repeat(32)); put(3, ids.rep);
+    const body = receipt({ receiptUrl: ref(1), moreReceipts: [ref(2), ref(3)] });
+    const res = await as(REP).post('/expenses', body).expect(201);
+    expect(res.body.expense).toMatchObject({ receiptUrl: ref(1), moreReceipts: [ref(2), ref(3)], status: 'waiting' });
+    const stored = await CardExpense.findById(body.id).lean() as Loose;
+    expect(stored.receiptHash).toBe('aa'.repeat(32));
+    expect(stored.moreReceipts).toEqual([{ url: ref(2), hash: 'bb'.repeat(32) }, { url: ref(3), hash: '' }]);
+    // The same people open every file: the cardholder, the branch's approver, Accounting; nobody else.
+    for (const n of [1, 2, 3]) {
+      await as(REP).get(`/files/${name(n)}`).expect(200);
+      await as(DIRECTOR).get(`/files/${name(n)}`).expect(200);
+      await as(ACCOUNTING).get(`/files/${name(n)}`).expect(200);
+      await as(MANAGER).get(`/files/${name(n)}`).expect(404);
+    }
+    // They come back in the list too.
+    const list = await as(REP).get('/expenses?month=2026-10').expect(200);
+    expect((list.body.expenses as Loose[]).find((e) => e.id === body.id)?.moreReceipts).toEqual([ref(2), ref(3)]);
+  });
+
+  it('refuses another person’s upload as an extra, and more than five files in all', async () => {
+    put(1, ids.rep); put(2, ids.manager);
+    await as(REP).post('/expenses', receipt({ receiptUrl: ref(1), moreReceipts: [ref(2)] })).expect(400);
+    for (const n of [3, 4, 5, 6, 7]) put(n, ids.rep);
+    const tooMany = await as(REP).post('/expenses', receipt({ receiptUrl: ref(1), moreReceipts: [ref(3), ref(4), ref(5), ref(6), ref(7)] })).expect(400);
+    expect(tooMany.body.problems.receipt).toMatch(/up to 5/);
+    await as(REP).post('/expenses', receipt({ receiptUrl: ref(1), moreReceipts: [ref(3), ref(4), ref(5), ref(6)] })).expect(201);
+  });
+
+  it('an edit adds, keeps and takes off files, and says so in the history; a lost receipt clears them', async () => {
+    put(1, ids.rep); put(2, ids.rep); put(3, ids.rep);
+    const body = receipt({ receiptUrl: ref(1) });
+    await as(REP).post('/expenses', body).expect(201);
+    const added = await as(REP).put(`/expenses/${body.id}`, { ...body, moreReceipts: [ref(2), ref(3)] }).expect(200);
+    expect(added.body.expense.moreReceipts).toEqual([ref(2), ref(3)]);
+    expect(added.body.expense.history.at(-1).changes).toMatch(/more receipt files/);
+    // The list a save sends is the whole list: leaving one out takes it off.
+    const removed = await as(REP).put(`/expenses/${body.id}`, { ...body, moreReceipts: [ref(3)] }).expect(200);
+    expect(removed.body.expense.moreReceipts).toEqual([ref(3)]);
+    const lost = await as(REP).put(`/expenses/${body.id}`, { ...body, receiptUrl: '', moreReceipts: [ref(3)], lostReason: 'The printer jammed at the pump' }).expect(200);
+    expect(lost.body.expense).toMatchObject({ receiptUrl: '', moreReceipts: [] });
+  });
+
+  it('Accounting editing someone’s receipt keeps the files they did not upload', async () => {
+    put(1, ids.rep); put(2, ids.rep);
+    const body = receipt({ receiptUrl: ref(1), moreReceipts: [ref(2)] });
+    await as(REP).post('/expenses', body).expect(201);
+    const editor = { ...ACCOUNTING, permissions: [...ACCOUNTING.permissions, 'edit_any_card_receipt'] };
+    const res = await as(editor).put(`/expenses/${body.id}`, { ...body, note: 'Checked against the invoice' }).expect(200);
+    expect(res.body.expense).toMatchObject({ receiptUrl: ref(1), moreReceipts: [ref(2)], note: 'Checked against the invoice' });
+  });
+});
+
 describe('view branch', () => {
   it('shows the people who work at the caller’s branches, not everyone', async () => {
     await User.collection.updateOne({ _id: new mongoose.Types.ObjectId(ids.rep) }, { $set: { location: 'Seattle', assignedLocations: ['Seattle'] } });

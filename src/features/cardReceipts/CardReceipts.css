@@ -385,6 +385,18 @@ body.light-theme-active .ccr-preview { background: var(--fm-card); }
   background: var(--ccr-warn-bg); color: var(--ccr-warn); font-size: 13px; line-height: 1.4; }
 .ccr-warn-line svg { flex: none; margin-top: 1px; }
 .ccr-bill-links { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 8px; }
+/* The payment's other files (2026-11-30): a chip each (open / remove), then "Add another". */
+.ccr-files { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; }
+.ccr-files-list { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.ccr-files-list li { display: inline-flex; align-items: center; border: 1px solid var(--fm-border, rgba(127, 127, 127, 0.35)); border-radius: 999px; overflow: hidden; }
+.ccr-file-chip, .ccr-file-x { background: none; border: 0; color: inherit; font: inherit; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.ccr-file-chip { padding: 8px 6px 8px 12px; min-height: 40px; }
+.ccr-file-x { padding: 8px 12px 8px 6px; min-height: 40px; opacity: 0.7; }
+.ccr-file-x:hover:not(:disabled) { opacity: 1; }
+.ccr-file-x:disabled { cursor: not-allowed; opacity: 0.4; }
+.ccr-addfile { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
+/* The viewer's ‹ n of m › row. */
+.ccr-preview-files { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 
 .ccr-money { position: relative; }
 .ccr-money > span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-weight: 700; color: var(--fm-mut); pointer-events: none; }

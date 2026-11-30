@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   CARD_RECEIPTS, canOpenReceipts, categoryKey, cleanCategory, parseCents, formatMoney, usDate, shiftMonth, monthLabel, rangeProblem, inRange, rangeLabel, shortDay, MAX_RANGE_DAYS,
   suggestCardLabel, cleanCard, cleanExpense, missingFor, missingLine, statusAfterSave, mayStayIncomplete, holderMayEdit, changeSummary,
-  possibleRepeat, mergeIntoSaved, mergeableRepeat, repeatInfoOf, canApprove, cleanApproverRoles, decisionProblem, statusTotals, exportRows, billMismatch, typedBillMismatch, billMismatchLine, type CategoryLike
+  possibleRepeat, mergeIntoSaved, mergeableRepeat, repeatInfoOf, canApprove, cleanApproverRoles, decisionProblem, statusTotals, exportRows, billMismatch, typedBillMismatch, billMismatchLine, receiptFilesOf, storedReceiptFiles, type CategoryLike
 } from './cardReceipts.ts';
 
 const CATS: CategoryLike[] = [
@@ -212,6 +212,49 @@ describe('updating the saved receipt from a repeat', () => {
     expect(repeatInfoOf(row, { keepsApprovals: true, mayEdit: true }).clearsApprovals).toBe(false);
     expect(repeatInfoOf(row, { keepsApprovals: false, mayEdit: false }).canMerge).toBe(false);
     expect(repeatInfoOf({ ...row, status: 'approved' }, { keepsApprovals: false, mayEdit: true }).canMerge).toBe(false);
+  });
+});
+
+describe('more than one file for one payment (2026-11-30)', () => {
+  const clean = (over: Record<string, unknown> = {}) => cleanExpense({ ...base, ...over }, { today: TODAY, categories: CATS });
+  const file = (n: number) => `https://res.cloudinary.com/x/CardReceipts/img_${n}.webp`;
+
+  it('keeps the other files in order, drops the first one repeated and any twice, and needs a first file', () => {
+    const first = file(1);
+    expect(clean({ receiptUrl: first, moreReceipts: [file(2), first, file(3), file(2)] }).value!.moreReceipts).toEqual([file(2), file(3)]);
+    expect(clean({ receiptUrl: '', lostReason: 'The receipt went through the wash', moreReceipts: [file(2)] }).value!.moreReceipts).toEqual([]);
+    expect(clean({}).value!.moreReceipts).toEqual([]);
+  });
+  it('takes five files at most in all, and only files this app stored', () => {
+    const four = [file(2), file(3), file(4), file(5)];
+    expect(clean({ receiptUrl: file(1), moreReceipts: four }).problems).toEqual({});
+    expect(clean({ receiptUrl: file(1), moreReceipts: [...four, file(6)] }).problems.receipt).toMatch(/up to 5/);
+    expect(clean({ receiptUrl: file(1), moreReceipts: ['javascript:alert(1)'] }).problems.receipt).toBeTruthy();
+    expect(clean({ receiptUrl: file(1), moreReceipts: ['/api/card-receipts/files/img_1700000000001_0123456789abcdef01234567.webp'] }).problems).toEqual({});
+  });
+  it('lists every file, the first first, and reads either database’s stored list', () => {
+    expect(receiptFilesOf({ receiptUrl: file(1), moreReceipts: [file(2)] })).toEqual([file(1), file(2)]);
+    expect(receiptFilesOf({ receiptUrl: '', moreReceipts: [] })).toEqual([]);
+    expect(storedReceiptFiles([{ url: file(2), hash: 'ab' }, file(3), { hash: 'x' }, null])).toEqual([{ url: file(2), hash: 'ab' }, { url: file(3), hash: '' }]);
+    expect(storedReceiptFiles(undefined)).toEqual([]);
+  });
+  it('says in the history when files were added or taken off', () => {
+    const before = clean({ receiptUrl: file(1) }).value!;
+    expect(changeSummary(before, clean({ receiptUrl: file(1), moreReceipts: [file(2)] }).value!)).toEqual(['more receipt files']);
+    expect(changeSummary(before, before)).toEqual([]);
+  });
+  it('keeps the saved receipt’s other files when a new upload updates it', () => {
+    const saved = clean({ receiptUrl: file(1), moreReceipts: [file(2)] }).value!;
+    const incoming = clean({ receiptUrl: file(3), moreReceipts: [file(4)] }).value!;
+    expect(mergeIntoSaved(saved, incoming)).toMatchObject({ receiptUrl: file(3), moreReceipts: [file(2), file(4)] });
+  });
+  it('puts the other links in their own Excel column, after the ones accounting already uses', () => {
+    const row = { date: '2026-10-07', location: 'Seattle', holderName: 'A', cardLabel: 'A1', merchant: 'Chevron', cents: 100, category: 'fuel', status: 'approved', receiptUrl: file(1), moreReceipts: [file(2), file(3)] };
+    const [out] = exportRows([row], []);
+    expect(out!['Receipt link']).toBe(file(1));
+    expect(out!['More receipt links']).toBe(`${file(2)}\n${file(3)}`);
+    expect(Object.keys(out!).at(-1)).toBe('More receipt links');
+    expect(exportRows([{ ...row, moreReceipts: undefined }], [])[0]!['More receipt links']).toBe('');
   });
 });
 

@@ -93,6 +93,11 @@ export const cardExpenses = pgTable('card_expenses', {
   /** SHA-256 of the receipt file as picked (src/utils/receiptFile.ts), to warn when the same photo is uploaded twice; '' = not known. */
   receiptHash: text('receipt_hash').notNull().default(''),
   /**
+   * The other files for the same payment (2026-11-30: two or three invoices, both sides of a receipt), after `receipt_url`:
+   * [{ url, hash }]. Nothing that asks "has a receipt?" reads this; only the file route, the same-photo check and the screens.
+   */
+  moreReceipts: jsonb('more_receipts').notNull().default(sql`'[]'::jsonb`),
+  /**
    * '' for a receipt; 'refund' | 'fee' | 'refunded_charge' for a row made from a bank statement line (2026-11-25): no receipt
    * is needed and Accounting alone approves it (src/utils/statementRows.ts).
    */

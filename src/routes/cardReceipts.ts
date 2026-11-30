@@ -30,7 +30,7 @@ import { missingFromFor } from '../utils/amexStatement.ts';
 import {
   CARD_RECEIPTS, PAGE_PERMISSIONS, STARTING_CATEGORIES, startingSubcategories, categoryKey, cleanCategory, cleanCard, cleanExpense,
   statusAfterSave, statusAfterAnyEdit, mayStayIncomplete, INCOMPLETE_MESSAGE, anyoneMayEdit, deleteReasonProblem, missingFor, holderMayEdit, managerMayEdit, changeSummary, possibleRepeat, centsText,
-  mergeableRepeat, mergeIntoSaved, repeatInfoOf, chooseCard, isMonth, rangeProblem, monthOf, BANK_FILTERS, onBank, matchedChangeProblem, isReceiptFolderUrl, isPrivateReceiptName, privateReceiptNameOf, privateReceiptUrlOfKey, PRIVATE_RECEIPT_ROUTE, PRIVATE_RECEIPT_KEY_PREFIX, type CleanExpense
+  mergeableRepeat, mergeIntoSaved, repeatInfoOf, chooseCard, isMonth, rangeProblem, monthOf, BANK_FILTERS, onBank, matchedChangeProblem, isReceiptFolderUrl, isPrivateReceiptName, privateReceiptNameOf, privateReceiptUrlOfKey, PRIVATE_RECEIPT_ROUTE, PRIVATE_RECEIPT_KEY_PREFIX, storedReceiptFiles, type CleanExpense, type StoredReceiptFile
 } from '../utils/cardReceipts.ts';
 import type { Loose } from '../types/records.ts';
 
@@ -101,6 +101,25 @@ const receiptFileOf = async (store: FileStore | null, url: string, current: stri
   const holder = await db.findExpenseByReceipt(url);
   return holder && String(holder.userId) !== String(me) ? again : { problem: '', hash: '' };
 };
+/**
+ * The other files of a save (2026-11-30): one the expense already holds stays as stored (`current` = every file it has now, the
+ * first included, with its fingerprint); a new one is checked like a first file — one this person uploaded, or a public link
+ * nobody else's receipt holds — and keeps its fingerprint.
+ */
+const moreFilesOf = async (store: FileStore | null, urls: readonly string[], current: readonly StoredReceiptFile[], me: string): Promise<{ problem: string; files: StoredReceiptFile[] }> => {
+  const files: StoredReceiptFile[] = [];
+  for (const url of urls) {
+    const kept = current.find((f) => f.url === url);
+    if (kept) { files.push(kept); continue; }
+    const one = await receiptFileOf(store, url, '', me);
+    if (one.problem) return { problem: one.problem, files: [] };
+    files.push({ url, hash: one.hash ?? '' });
+  }
+  return { problem: '', files };
+};
+/** Every file a stored expense holds, the first first, each with its fingerprint. */
+const heldFilesOf = (e: Loose): StoredReceiptFile[] =>
+  [...(e.receiptUrl ? [{ url: String(e.receiptUrl), hash: String(e.receiptHash || '') }] : []), ...storedReceiptFiles(e.moreReceipts)];
 /** The fingerprint of an upload: the browser's (of the file as picked), else the bytes that arrived. */
 const fingerprintOf = (sent: unknown, data: string) =>
   (isReceiptHash(sent) ? sent : createHash('sha256').update(Buffer.from(data.slice(data.indexOf(',') + 1), 'base64')).digest('hex'));
@@ -151,7 +170,7 @@ const expenseView = (e: Loose, viewer: ApprovalViewer, holderRole = '', issuer =
     id: String(e._id), userId: e.userId, holderName: e.holderName, holderRole, cardId: e.cardId, cardLabel: e.cardLabel, issuer: issuer || 'amex', location: e.location,
     date: e.date, merchant: e.merchant, cents: e.cents, subtotalCents: e.subtotalCents ?? null, feesCents: e.feesCents ?? null, taxCents: e.taxCents ?? null, tipCents: e.tipCents ?? null,
     category: e.category || '', subcategory: e.subcategory || '', customerId: e.customerId || '', customerName: e.customerName || '', attendees: e.attendees || [],
-    purpose: e.purpose || '', note: e.note || '', recurring: Boolean(e.recurring), receiptUrl: e.receiptUrl || '', lostReason: e.lostReason || '',
+    purpose: e.purpose || '', note: e.note || '', recurring: Boolean(e.recurring), receiptUrl: e.receiptUrl || '', moreReceipts: storedReceiptFiles(e.moreReceipts).map((f) => f.url), lostReason: e.lostReason || '',
     /** '' for a receipt; refund / fee / refunded_charge for a row made from a bank statement line (src/utils/statementRows.ts). */
     statementKind: e.statementKind || '',
     status: e.status, approval: s.approval ?? null, secondApproval: s.secondApproval ?? null, ask: s.ask ?? null, sentBack: decisionView(e.sentBack, false),
@@ -692,6 +711,8 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       if (Object.keys(missing).length) return res.status(400).json({ message: INCOMPLETE_MESSAGE, problems: missing, incomplete: true });
       const file = await receiptFileOf(fileStore(), value.receiptUrl, '', actorId); // the file is the uploader's
       if (file.problem) return res.status(400).json({ message: 'Some fields need attention.', problems: { receipt: file.problem } });
+      const more = await moreFilesOf(fileStore(), value.moreReceipts, [], actorId);
+      if (more.problem) return res.status(400).json({ message: 'Some fields need attention.', problems: { receipt: more.problem } });
       const noCustomer = await customerProblem(value);
       if (noCustomer) return res.status(400).json({ message: 'Some fields need attention.', problems: { customer: noCustomer } });
       if (body.confirmRepeat !== true) {
@@ -708,7 +729,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       const saved = await db.addExpense(body.id, {
         repeatCheck: body.confirmRepeat !== true,
         userId: me, holderName: nameOf(u), cardId: String(card._id), cardLabel: card.label, location: homeOf(u) || card.location || '',
-        ...value, receiptHash: file.hash ?? '', month: monthOf(value.date), status, createdBy: by, addedById: behalf ? actorId : '',
+        ...value, receiptHash: file.hash ?? '', moreReceipts: more.files, month: monthOf(value.date), status, createdBy: by, addedById: behalf ? actorId : '',
         history: [{ at: new Date(), by, action: 'added', changes }]
       });
       if (!saved) {
@@ -735,7 +756,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     date: e.date, merchant: e.merchant, cents: e.cents, subtotalCents: e.subtotalCents ?? null, feesCents: e.feesCents ?? null, taxCents: e.taxCents ?? null,
     tipCents: e.tipCents ?? null, category: e.category || '', subcategory: e.subcategory || '', customerId: e.customerId || '', customerName: e.customerName || '',
     attendees: e.attendees || [], purpose: e.purpose || '', note: e.note || '', recurring: Boolean(e.recurring),
-    receiptUrl: e.receiptUrl || '', lostReason: e.lostReason || ''
+    receiptUrl: e.receiptUrl || '', moreReceipts: storedReceiptFiles(e.moreReceipts).map((f) => f.url), lostReason: e.lostReason || ''
   });
 
   /** An edit of one expense (PUT, and "Update the saved one" below, which sends the merged body here). `note` is a word for the history line. */
@@ -776,6 +797,8 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       if (Object.keys(missing).length && !stays) return res.status(400).json({ message: INCOMPLETE_MESSAGE, problems: missing, incomplete: true });
       const file = await receiptFileOf(fileStore(), value.receiptUrl, expense.receiptUrl || '', me);
       if (file.problem) return res.status(400).json({ message: 'Some fields need attention.', problems: { receipt: file.problem } });
+      const more = await moreFilesOf(fileStore(), value.moreReceipts, heldFilesOf(expense), me);
+      if (more.problem) return res.status(400).json({ message: 'Some fields need attention.', problems: { receipt: more.problem } });
       // A customer deleted since doesn't block editing the rest; picking a different one is checked.
       if (value.customerId && value.customerId !== (expense.customerId || '')) {
         const noCustomer = await customerProblem(value);
@@ -803,7 +826,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       const sentForApproval = status === 'waiting' && expense.status !== 'waiting';
       // An edit takes back every approval already given: the receipt starts its approvals again (an open question stays).
       const clearsApprovals = !keepsState && Boolean(expense.approval || expense.secondApproval) && changes.length > 0;
-      const saved = await db.changeExpense(id, { ...value, ...(file.hash !== null ? { receiptHash: file.hash } : {}), ...(newCard ? { cardId: String(newCard._id), cardLabel: newCard.label } : {}), month: monthOf(value.date), status, ...(clearsApprovals ? { approval: null, secondApproval: null } : {}) },
+      const saved = await db.changeExpense(id, { ...value, ...(file.hash !== null ? { receiptHash: file.hash } : {}), moreReceipts: more.files, ...(newCard ? { cardId: String(newCard._id), cardLabel: newCard.label } : {}), month: monthOf(value.date), status, ...(clearsApprovals ? { approval: null, secondApproval: null } : {}) },
         { at: new Date(), by, action: 'edited', expectedUpdatedAt: expense.updatedAt as Date, changes: [changes.join(', '), onBehalf ? `on behalf of ${String(expense.holderName || '').split(' ')[0] || 'the cardholder'}` : '', note, clearsApprovals ? 'approvals cleared' : '', sentForApproval ? 'sent for approval' : ''].filter(Boolean).join(' · ') });
       if (!saved) return res.status(404).json({ message: 'Expense not found.' });
       // A corrected day or total may now answer a charge that has a Missing receipt row: look again (no-op if it's already linked).
@@ -1059,7 +1082,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     const before = cleanOf(expense);
     const { value, problems } = cleanExpense({
       date: before.date, merchant: before.merchant, total: centsText(before.cents), subtotal: centsText(before.subtotalCents), fees: centsText(before.feesCents), tax: centsText(before.taxCents),
-      tip: centsText(before.tipCents), receiptUrl: before.receiptUrl, lostReason: before.lostReason, attendees: before.attendees, purpose: before.purpose,
+      tip: centsText(before.tipCents), receiptUrl: before.receiptUrl, moreReceipts: before.moreReceipts, lostReason: before.lostReason, attendees: before.attendees, purpose: before.purpose,
       recurring: before.recurring, category: body.category, subcategory: body.subcategory, customerId: body.customerId, customerName: '', note: body.note
     }, { today: todayOf(), categories: allowed, currentSubcategory: expense.subcategory || '', currentLostReason: expense.lostReason || '', refund: before.cents < 0 });
     if (!value) return res.status(400).json({ message: 'Some fields need attention.', problems });

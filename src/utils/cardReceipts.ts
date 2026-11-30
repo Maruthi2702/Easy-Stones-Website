@@ -318,13 +318,32 @@ export function cleanCard(body: Record<string, unknown>, { allowUnassigned = fal
 export type ExpenseInput = {
   date: string; merchant: string; total: string; subtotal?: string; fees?: string; tax?: string; tip?: string;
   category: string; subcategory?: string; customerId?: string; customerName?: string; attendees?: string[]; purpose?: string;
-  note?: string; recurring?: boolean; receiptUrl?: string; lostReason?: string;
+  note?: string; recurring?: boolean; receiptUrl?: string;
+  /** The other files for the same payment (a second invoice, the back of a receipt): addresses only, after `receiptUrl`. */
+  moreReceipts?: string[];
+  lostReason?: string;
 };
 export type CleanExpense = {
   date: string; merchant: string; cents: number; subtotalCents: number | null; feesCents: number | null; taxCents: number | null; tipCents: number | null;
   category: string; subcategory: string; customerId: string; customerName: string; attendees: string[]; purpose: string; note: string;
-  recurring: boolean; receiptUrl: string; lostReason: string;
+  recurring: boolean; receiptUrl: string; moreReceipts: string[]; lostReason: string;
 };
+
+/**
+ * One payment can have several files — two or three invoices, both sides of a receipt (2026-11-30). The first is
+ * `receiptUrl` (everything that asks "has a receipt?" still reads only that); the others are `moreReceipts`. At most
+ * this many in all.
+ */
+export const MAX_RECEIPT_FILES = 5;
+/** An extra file as stored: its address and the SHA-256 kept for the same-photo warning ('' = not known). */
+export type StoredReceiptFile = { url: string; hash: string };
+/** The stored list of either database, read tolerantly (an address alone is fine, nothing else is kept). */
+export const storedReceiptFiles = (raw: unknown): StoredReceiptFile[] => (Array.isArray(raw) ? raw : [])
+  .map((f): StoredReceiptFile => (typeof f === 'string' ? { url: f, hash: '' } : { url: String(f?.url ?? ''), hash: String(f?.hash ?? '') }))
+  .filter((f) => f.url);
+/** Every file of an expense, the first first. */
+export const receiptFilesOf = (e: { receiptUrl?: string | null; moreReceipts?: readonly string[] | null }): string[] =>
+  [e.receiptUrl || '', ...(e.moreReceipts || [])].filter(Boolean);
 export type ExpenseProblems = Partial<Record<'date' | 'merchant' | 'total' | 'subtotal' | 'fees' | 'tax' | 'tip' | 'category' | 'subcategory' | 'customer' | 'note' | 'receipt' | 'lostReason' | 'card', string>>;
 
 const text = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
@@ -381,6 +400,18 @@ export function cleanExpense(body: Partial<ExpenseInput> & Record<string, unknow
 
   const receiptUrl = text(body.receiptUrl, 500);
   if (receiptUrl && !isReceiptUrl(receiptUrl)) problems.receipt = 'Upload the receipt again';
+  // The other files: only with a first one, each a file this app stored, none twice, and the total within the cap.
+  const sentMore = Array.isArray(body.moreReceipts) ? body.moreReceipts : [];
+  const moreReceipts: string[] = [];
+  if (receiptUrl) {
+    for (const raw of sentMore) {
+      const url = text(raw, 500);
+      if (!url || url === receiptUrl || moreReceipts.includes(url)) continue;
+      if (!isReceiptUrl(url)) { problems.receipt = 'Upload the receipt again'; break; }
+      moreReceipts.push(url);
+    }
+    if (moreReceipts.length + 1 > MAX_RECEIPT_FILES) problems.receipt = `A receipt can have up to ${MAX_RECEIPT_FILES} files`;
+  }
   const lostReason = receiptUrl ? '' : text(body.lostReason, 500);
   // A reason saved before the minimum may stay as it is; a new or changed one must say something.
   if (lostReason && lostReason.length < LOST_REASON_MIN && lostReason !== currentLostReason) problems.lostReason = `Say a little more (at least ${LOST_REASON_MIN} characters)`;
@@ -397,7 +428,7 @@ export function cleanExpense(body: Partial<ExpenseInput> & Record<string, unknow
     purpose: text(body.purpose, 500),
     note: text(body.note, 500),
     recurring: fields.recurring ? body.recurring === true : false,
-    receiptUrl, lostReason
+    receiptUrl, moreReceipts, lostReason
   };
   const missing = missingFor(value, category);
   return Object.keys(problems).length ? { problems, missing } : { value, problems, missing };
@@ -522,7 +553,7 @@ export function changeSummary(before: Partial<CleanExpense>, after: CleanExpense
   const names: [keyof CleanExpense, string][] = [
     ['date', 'date'], ['merchant', 'merchant'], ['cents', 'total'], ['subtotalCents', 'subtotal'], ['feesCents', 'fees'], ['taxCents', 'tax'],
     ['tipCents', 'tip'], ['category', 'category'], ['subcategory', 'type'], ['customerId', 'customer'], ['attendees', 'who attended'],
-    ['purpose', 'purpose'], ['note', 'note'], ['recurring', 'recurring'], ['receiptUrl', 'receipt'], ['lostReason', 'lost-receipt reason']
+    ['purpose', 'purpose'], ['note', 'note'], ['recurring', 'recurring'], ['receiptUrl', 'receipt'], ['moreReceipts', 'more receipt files'], ['lostReason', 'lost-receipt reason']
   ];
   return names.filter(([k]) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null)).map(([, n]) => n);
 }
@@ -578,6 +609,8 @@ export function mergeIntoSaved(saved: CleanExpense, incoming: CleanExpense): Exp
     note: saved.note || incoming.note,
     recurring: saved.recurring,
     receiptUrl: incoming.receiptUrl || saved.receiptUrl,
+    // The saved receipt's other files stay (the new photo replaces only its first one), then the new one's own.
+    moreReceipts: [...new Set([...saved.moreReceipts, ...incoming.moreReceipts])].slice(0, MAX_RECEIPT_FILES - 1),
     lostReason: incoming.receiptUrl || saved.receiptUrl ? '' : saved.lostReason || incoming.lostReason
   };
 }
@@ -670,7 +703,7 @@ export function statusTotals(list: readonly Countable[]) {
 
 export type ExportExpense = {
   date: string; location: string; holderName: string; cardLabel: string; issuer?: string; merchant: string; cents: number;
-  category: string; subcategory?: string; customerName?: string; attendees?: string[]; purpose?: string; receiptUrl?: string; lostReason?: string;
+  category: string; subcategory?: string; customerName?: string; attendees?: string[]; purpose?: string; receiptUrl?: string; moreReceipts?: readonly string[]; lostReason?: string;
   status: string; approval?: { byName?: string; at?: string | Date; comment?: string } | null; note?: string; recurring?: boolean;
   voided?: unknown;
   /** refund / fee / refunded_charge for a row made from a bank statement line (src/utils/statementRows.ts). */
@@ -706,7 +739,9 @@ export function exportRows(list: readonly ExportExpense[], categories: readonly 
     'Approved by': e.approval?.byName || '',
     'Approved on': e.approval?.at ? new Date(e.approval.at).toISOString().slice(0, 10) : '',
     'Approver comment': e.approval?.comment || '',
-    'Receipt link': e.receiptUrl || ''
+    'Receipt link': e.receiptUrl || '',
+    // The payment's other files, one per line (after the columns accounting already uses).
+    'More receipt links': (e.moreReceipts || []).join('\n')
   }));
 }
 

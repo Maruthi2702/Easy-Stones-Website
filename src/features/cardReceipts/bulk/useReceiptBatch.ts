@@ -12,7 +12,7 @@ import type { Category, Expense } from '../types';
 export type RowValues = Required<Omit<ExpenseInput, 'recurring'>> & { recurring: boolean };
 export const blankRow = (today: string): RowValues => ({
   date: today, merchant: '', total: '', subtotal: '', fees: '', tax: '', tip: '', category: '', subcategory: '', customerId: '', customerName: '',
-  attendees: [], purpose: '', note: '', recurring: false, receiptUrl: '', lostReason: ''
+  attendees: [], purpose: '', note: '', recurring: false, receiptUrl: '', moreReceipts: [], lostReason: ''
 });
 
 /** `new`: not saved yet. `repeat`: the server thinks it is already saved (Save anyway is the person's call). */
