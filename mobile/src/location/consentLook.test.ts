@@ -14,6 +14,7 @@ const deps = (over: Partial<LookDeps> = {}): LookDeps => ({
   collectingOn: () => true,
   authorization: async () => 'always' as Permission,
   stale: () => false,
+  mayAsk: () => true,
   ...over
 });
 
@@ -82,10 +83,10 @@ describe('look', () => {
 
   describe('the collector fails to start', () => {
     it('reports why and still checks the permission', async () => {
-      const authorization = vi.fn(async () => 'denied' as Permission);
+      const authorization = vi.fn(async () => 'when-in-use' as Permission);
       const r = await look(deps({ collectingOn: () => false, startCollecting: async () => { throw new Error('Secure storage is locked'); }, authorization }), null);
       expect(authorization).toHaveBeenCalled();
-      expect(r).toMatchObject({ startError: 'Secure storage is locked', denied: true });
+      expect(r).toMatchObject({ startError: 'Secure storage is locked', notAlways: true });
     });
 
     it('starts it when it is not running, and reports nothing', async () => {
@@ -99,6 +100,43 @@ describe('look', () => {
       const startCollecting = vi.fn();
       await look(deps({ collectingOn: () => false, startCollecting, loadStatus: async () => status({ consented: false }) }), null);
       expect(startCollecting).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('what iPhone has been told (Settings → Location)', () => {
+    const off = (level: Permission, extra: Partial<LookDeps> = {}) => {
+      const startCollecting = vi.fn(async () => ({ started: true, denied: false }));
+      return { startCollecting, run: () => look(deps({ collectingOn: () => false, authorization: async () => level, startCollecting, ...extra }), null) };
+    };
+
+    it('Never / Don’t Allow: the card, and iPhone is not asked (it would answer at once)', async () => {
+      const t = off('denied');
+      expect(await t.run()).toMatchObject({ denied: true, notAlways: false, startError: '' });
+      expect(t.startCollecting).not.toHaveBeenCalled();
+    });
+
+    it('Ask Next Time: asks once when the app comes to the front, and shows the card either way', async () => {
+      const t = off('unknown');
+      expect(await t.run()).toMatchObject({ notAlways: true, denied: false });
+      expect(t.startCollecting).toHaveBeenCalledTimes(1);
+    });
+
+    it('Ask Next Time: a later look in the same stay does not raise the prompt again', async () => {
+      const t = off('unknown', { mayAsk: () => false });
+      expect(await t.run()).toMatchObject({ notAlways: true });
+      expect(t.startCollecting).not.toHaveBeenCalled();
+    });
+
+    it('answering the prompt with Don’t Allow shows the Don’t Allow card at once', async () => {
+      let level: Permission = 'unknown';
+      const r = await look(deps({ collectingOn: () => false, authorization: async () => level, startCollecting: async () => { level = 'denied'; return { started: false, denied: true }; } }), null);
+      expect(r).toMatchObject({ denied: true, notAlways: false });
+    });
+
+    it('While Using / Allow Once: starts quietly and shows the Always card', async () => {
+      const t = off('when-in-use');
+      expect(await t.run()).toMatchObject({ notAlways: true, denied: false });
+      expect(t.startCollecting).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -34,6 +34,8 @@ export function useLocationConsent(active: boolean) {
   const session = useRef(0);
   // What the server last said about this person, used when it can't be reached.
   const known = useRef<Known | null>(null);
+  // Whether iPhone's own prompt may be raised by the next look: once per time the app comes to the front (see LookDeps.mayAsk).
+  const mayAsk = useRef(true);
 
   const look = useCallback(async () => {
     if (looking.current) return;
@@ -42,7 +44,8 @@ export function useLocationConsent(active: boolean) {
     const stale = () => session.current !== mine;
     try {
       const r = await lookAtPhone({
-        loadStatus: api.loadStatus, whoAmI: api.whoAmI, startCollecting, collectingOn: () => collectorState().enabled, authorization, stale
+        loadStatus: api.loadStatus, whoAmI: api.whoAmI, startCollecting, collectingOn: () => collectorState().enabled, authorization, stale,
+        mayAsk: () => { const yes = mayAsk.current; mayAsk.current = false; return yes; }
       }, known.current);
       if (r.kind === 'stale' || stale()) return;
       known.current = r.known;
@@ -58,6 +61,7 @@ export function useLocationConsent(active: boolean) {
   useEffect(() => {
     session.current += 1;
     looking.current = false;
+    mayAsk.current = true;
     if (!active) {
       known.current = null;
       setNeedsConsent(false); setDenied(false); setNotAlways(false); setCanSkip(false); setStartError('');
@@ -65,7 +69,7 @@ export function useLocationConsent(active: boolean) {
     }
     void look();
     const timer = setInterval(() => { void look(); }, LOOK_EVERY_MS);
-    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') { setLater(false); void look(); } });
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') { setLater(false); mayAsk.current = true; void look(); } });
     return () => { clearInterval(timer); sub.remove(); };
   }, [active, look]);
 

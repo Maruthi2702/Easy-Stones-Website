@@ -23,6 +23,11 @@ export type LookDeps = {
   authorization: () => Promise<Permission>;
   /** True once the session this look began in is over (signed out, or a newer look began). */
   stale: () => boolean;
+  /**
+   * May this look raise iPhone's own location prompt? True once each time the app comes to the front. "Ask Next Time" leaves the
+   * permission undetermined, so asking on every look (each minute) would put the system prompt up again and again.
+   */
+  mayAsk: () => boolean;
 };
 
 export type LookResult =
@@ -59,9 +64,15 @@ export async function look(deps: LookDeps, previous: Known | null): Promise<Look
   const needsConsent = known.tracked && !known.consented;
   if (!known.tracked || !known.consented) return { kind: 'done', known, ...NOTHING, needsConsent, canSkip: known.canSkip };
 
-  // Agreed: make sure the phone is collecting (the first time on a new phone this asks for location). A failure is shown, not hidden.
+  // Agreed: make sure the phone is collecting. Where location is already allowed that is silent; where it was never asked (or is
+  // "Ask Next Time") it raises iPhone's prompt, at most once per time the app comes to the front. Where it was refused, asking is
+  // pointless (iPhone answers at once), so the card just sends the person to Settings.
+  const read = async (): Promise<Permission | null> => { try { return await deps.authorization(); } catch { return null; } };
+  let level = await read();
+  if (deps.stale()) return { kind: 'stale' };
   let startError = '';
-  if (!deps.collectingOn()) {
+  const canStart = level === 'always' || level === 'when-in-use' || ((level === 'unknown' || level === null) && deps.mayAsk());
+  if (!deps.collectingOn() && canStart) {
     try {
       const me = await deps.whoAmI();
       if (deps.stale()) return { kind: 'stale' };
@@ -70,11 +81,11 @@ export async function look(deps: LookDeps, previous: Known | null): Promise<Look
       startError = (e as Error)?.message || 'Location sharing couldn’t start.';
     }
     if (deps.stale()) return { kind: 'stale' };
+    // The person may just have answered iPhone's prompt: look again.
+    const again = await read();
+    if (deps.stale()) return { kind: 'stale' };
+    if (again !== null) level = again;
   }
-
-  let level: Permission | null = null;
-  try { level = await deps.authorization(); } catch { level = null; }
-  if (deps.stale()) return { kind: 'stale' };
   return {
     kind: 'done', known, needsConsent, canSkip: known.canSkip, startError,
     denied: level === null ? null : level === 'denied',
