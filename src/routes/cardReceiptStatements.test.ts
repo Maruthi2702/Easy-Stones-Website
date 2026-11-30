@@ -67,6 +67,7 @@ const xlsx = (rows: unknown[][]) => {
 };
 
 let client: PGlite, db: Db, app: express.Express;
+let uploadedAt = 0;
 
 beforeAll(async () => {
   client = new PGlite();
@@ -128,6 +129,7 @@ describe('the Amex check', () => {
   });
 
   it('imports: matches the upload, makes one Missing receipt row, leaves the rest', async () => {
+    uploadedAt = (await db.select().from(cardExpenses).where(eq(cardExpenses.id, UPLOADED)))[0]!.updatedAt.getTime();
     const res = await post('import');
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ added: 6, check: { linked: 1, created: 1, retired: 0 } });
@@ -148,6 +150,12 @@ describe('the Amex check', () => {
     expect(by['ref-missing']!.expenseId).toBe(missing!.id);
     const history = await db.select().from(cardExpenseHistory).where(eq(cardExpenseHistory.expenseId, missing!.id));
     expect(history).toEqual([expect.objectContaining({ action: 'added', by: 'Ann Count', changes: 'Missing receipt: Amex charge ref-missing' })]);
+    // A receipt saved before the statement says so itself: one history line, and its updatedAt is untouched.
+    const uploadedHistory = await db.select().from(cardExpenseHistory).where(eq(cardExpenseHistory.expenseId, UPLOADED));
+    expect(uploadedHistory).toEqual([expect.objectContaining({ action: 'matched', by: 'Ann Count', changes: 'Matched to Amex charge ref-matched (statement day 11-05-2026) from the statement upload' })]);
+    const [uploaded] = await db.select().from(cardExpenses).where(eq(cardExpenses.id, UPLOADED));
+    expect(uploaded!.updatedAt.getTime()).toBe(uploadedAt);
+    who = ACCOUNTANT;
   });
 
   it('uploading the same file again adds nothing', async () => {
@@ -194,6 +202,9 @@ describe('the Amex check', () => {
     const res = await request(app).post('/api/card-receipts/expenses').send({ id, date: '2026-11-06', merchant: 'Chevron', total: '12.00', category: 'parking', lostReason: 'Lost it at the counter, no copy' });
     expect(res.status).toBe(201);
     expect(res.body.replacedMissing).toBe(before!.id);
+    // The receipt saved after the statement gets the same line (by the person who saved it).
+    expect(await db.select().from(cardExpenseHistory).where(eq(cardExpenseHistory.expenseId, id))).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'matched', by: 'Maruthi Ponugupati', changes: 'Matched to Amex charge ref-missing on the statement' })]));
     const [line] = await db.select().from(cardStatementLines).where(eq(cardStatementLines.reference, 'ref-missing'));
     expect(line!.expenseId).toBe(id);
     const [gone] = await db.select().from(cardExpenses).where(eq(cardExpenses.id, before!.id));

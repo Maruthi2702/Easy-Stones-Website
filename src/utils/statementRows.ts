@@ -35,3 +35,13 @@ export function statementRowWords(kind: StatementKind, bank: string, reference: 
   if (kind === 'fee') return `A ${bank} fee (${reference}) from the bank statement. No receipt is needed; Accounting approves it.`;
   return `The ${bank} charge (${reference}) was refunded: no receipt is needed; Accounting approves it.`;
 }
+
+/**
+ * The history line a receipt gets when a statement line is matched to it (2026-11-29): the receipt itself says it is on the
+ * bank's report, with the charge's reference and, when the bank dated it differently, its day.
+ * `source`: 'upload' = a statement upload found it, 'receipt' = the receipt was saved after the statement.
+ */
+export function statementMatchWords(bank: string, reference: string, chargeDay: string, receiptDay: string, source: 'upload' | 'receipt'): string {
+  const day = chargeDay && chargeDay !== receiptDay ? ` (statement day ${chargeDay.slice(5, 7)}-${chargeDay.slice(8, 10)}-${chargeDay.slice(0, 4)})` : '';
+  return `Matched to ${bank} charge ${reference}${day} ${source === 'upload' ? 'from the statement upload' : 'on the statement'}`;
+}

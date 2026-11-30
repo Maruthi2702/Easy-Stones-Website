@@ -123,6 +123,10 @@ export default function ExpenseDrawer({
   const fields = fieldsOf(categories.find((c) => c.name === e.category), e.subcategory);
   const band = statusBandOf(e, categories);
   const act = actionsOf(e);
+  // Every expense carries its own "added" line (who made it and how: a person's upload, or the statement check for a Missing row).
+  // The fixed "added the receipt" line below is only for an old record without one; it named the cardholder even for a row the
+  // statement upload made, before they had done anything.
+  const hasAddedLine = e.history.some((h) => h.action === 'added');
   const reminded = reminderLine(e.reminders, today);
 
   useEffect(() => { setComment(''); setAnswer(''); setError(''); setViewing(false); }, [e.id]);
@@ -321,12 +325,12 @@ export default function ExpenseDrawer({
 
       <FormSection>
         <details className="ccr-hist ccr-act-wrap" open>
-          <summary className="ccr-act-h">Activity · {e.history.length + 1}</summary>
+          <summary className="ccr-act-h">Activity · {e.history.length + (hasAddedLine ? 0 : 1)}</summary>
           <ul className="ccr-act">
             {[...e.history].reverse().map((h, i) => (
               <li key={i}><em aria-hidden="true" /><div><b>{h.by || 'Someone'} {h.action}</b>{h.changes ? <span className="ccr-act-chg">{h.changes}</span> : null}<small>{when(h.at)}</small></div></li>
             ))}
-            <li><em aria-hidden="true" /><div><b>{e.addedByName || e.holderName} added the receipt{e.addedByName ? ` for ${e.holderName}` : ''}</b><small>{when(e.createdAt)}</small></div></li>
+            {hasAddedLine ? null : <li><em aria-hidden="true" /><div><b>{e.addedByName || e.holderName} added the receipt{e.addedByName ? ` for ${e.holderName}` : ''}</b><small>{when(e.createdAt)}</small></div></li>}
           </ul>
         </details>
       </FormSection>

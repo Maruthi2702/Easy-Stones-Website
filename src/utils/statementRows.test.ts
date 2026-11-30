@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { statementKindFor, statementKindLabel, statementRowWords, isStatementKind } from './statementRows.ts';
+import { statementKindFor, statementKindLabel, statementRowWords, statementMatchWords, isStatementKind } from './statementRows.ts';
 import { isPaymentLine } from './amexStatement.ts';
 
 const line = (kind: 'charge' | 'credit' | 'fee', cents: number, description = 'MERCHANT') => ({ kind, cents, description });
@@ -37,5 +37,12 @@ describe('words', () => {
     expect(isStatementKind('fee')).toBe(true);
     expect(isStatementKind('')).toBe(false);
     for (const k of ['refund', 'fee', 'refunded_charge'] as const) expect(statementRowWords(k, 'Amex', 'R1')).toMatch(/No receipt is needed|no receipt is needed/);
+  });
+});
+
+describe('the line a matched receipt gets', () => {
+  it('names the bank and charge; the bank\u2019s day only when it differs from the receipt\u2019s', () => {
+    expect(statementMatchWords('Amex', 'R1', '2026-11-26', '2026-11-25', 'upload')).toBe('Matched to Amex charge R1 (statement day 11-26-2026) from the statement upload');
+    expect(statementMatchWords('Encore', 'ENC-9', '2026-11-25', '2026-11-25', 'receipt')).toBe('Matched to Encore charge ENC-9 on the statement');
   });
 });

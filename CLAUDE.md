@@ -1903,6 +1903,17 @@ A **Statement** dropdown (All / Matched / Not matched, with counts; a field in t
 (`ReceiptFilters.statement`, `statementState`): **Matched is exactly the green rows; Not matched is everything else** (owner: "everything
 apart from what matched with reports") — a receipt no statement line answers, and one from before the check began or on another kind of card
 (a Missing receipt row is Matched: it is made from a report line). The MongoDB / Postgres parity test leaves `onStatement` out (Postgres-only data).
+**The receipt says so itself** (2026-11-29, on `feat/receipt-statement-link`; claude.ai artifact **Receipt statement link**,
+https://claude.ai/artifact/B1HKrotnkcYpmsCCg94oTM): a receipt saved before its statement used to be linked only on the statement
+line, so its Activity never said so (a Missing receipt row did: "Missing receipt: Amex charge …"). Now every new match — an
+upload's `check()` or a receipt saved after the statement (`claimUpload`) — adds one history line, action `matched`,
+"Matched to Amex charge R (statement day 11-26-2026) from the statement upload" / "… on the statement"
+(`statementMatchWords`, `noteStatementMatch` in `src/db/cardStatements/index.ts`; **`updatedAt` is not moved**, like a reminder's).
+**Activity only** (owner, 2026-11-30): the drawer has no Statement row and no link to the Statements tab, and the API sends no
+statement details; the row's colour is the only other sign. Receipts matched before this have no line.
+The drawer's fixed "<cardholder> added the receipt" Activity line now shows only for a record whose history has no `added` entry
+(every expense has one: a person's upload, or the statement check's "Missing receipt: … charge …" under the uploader's name) —
+it used to name the cardholder on rows the statement upload made, before they had done anything, and doubled every other first line.
 
 ## Supplier POs and the supplier portal (2026-11-07, on `feat/supplier-portal`)
 

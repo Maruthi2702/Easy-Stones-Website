@@ -23,7 +23,7 @@ import { referenceIndexOf } from '../customers/writes/coreSupport.postgres.ts';
 import { changeExpense } from '../cardReceipts/postgres.ts';
 import { isAdminRole } from '../../utils/receiptApproval.ts';
 import { formatMoney, usDate } from '../../utils/cardReceipts.ts';
-import { statementKindFor, statementRowWords, type StatementKind } from '../../utils/statementRows.ts';
+import { statementKindFor, statementRowWords, statementMatchWords, type StatementKind } from '../../utils/statementRows.ts';
 import { lineStage, pacificDay, type LineStage, type StageExpense } from '../../utils/statementStage.ts';
 import {
   MISSING_FROM_BY_BANK, missingFromFor, MATCH_DAYS, kindOf, lineStatus, planMatches, cardForDigits, merchantOf, statusCounts, unknownCards, daysApart, issuerLabel,
@@ -39,6 +39,19 @@ type Actor = { id: string; name: string };
 const CHUNK = 500;
 const shiftDay = (day: string, by: number) => new Date(Date.parse(`${day}T00:00:00Z`) + by * 86400000).toISOString().slice(0, 10);
 const lock = (c: Conn) => q(c).execute(sql`select pg_advisory_xact_lock(hashtext('card_statement_check'))`);
+
+/**
+ * One history line on a receipt a statement line now answers — **without moving `updatedAt`** (like a reminder's), so an
+ * approver with the receipt open isn't told it changed.
+ */
+async function noteStatementMatch(c: Conn, expenseId: string, entry: { at: Date; by: string; changes: string }) {
+  const id = expenseId.toLowerCase();
+  // The row first: it takes the row lock `changeExpense` also takes, so an edit running now finishes before this line is numbered
+  // (otherwise both could take the same position and fail the upload, or the edit's rewrite of the history could drop this line).
+  await q(c).select({ id: cardExpenses.id }).from(cardExpenses).where(eq(cardExpenses.id, id)).for('update');
+  const [last] = await q(c).select({ n: sql<number>`coalesce(max(${cardExpenseHistory.position}), -1)::int` }).from(cardExpenseHistory).where(eq(cardExpenseHistory.expenseId, id));
+  await q(c).insert(cardExpenseHistory).values({ expenseId: id, position: (last?.n ?? -1) + 1, at: entry.at, by: entry.by, action: 'matched', changes: entry.changes });
+}
 
 /**
  * A charge's stand-in row an upload replaces: a Missing receipt row, or an Admin's own charge waiting for Accounting
@@ -191,6 +204,9 @@ async function check(tx: Conn, by: Actor, missingFrom: string | undefined, bank?
     // The receipt answers a charge on the person's replaced card (same bank): it now belongs to the new card.
     const line = waiting.find(w => w.reference === l.reference);
     const expense = candidates.find(c => c.id === l.expenseId);
+    if (line && expense && l.expenseId) {
+      await noteStatementMatch(tx, l.expenseId, { at: now, by: by.name, changes: statementMatchWords(issuerLabel(line.issuer), l.reference, line.date, expense.date, 'upload') });
+    }
     if (line && expense && l.expenseId && line.cardId && expense.cardId !== line.cardId) {
       const card = cards.find(c => c.id === line.cardId);
       await changeExpense(q(tx), l.expenseId, { cardId: line.cardId, cardLabel: card?.label ?? '' },
@@ -416,6 +432,7 @@ export async function claimUpload(expense: { id: string; cardId: string; date: s
     if (!best) return null;
     const now = new Date();
     await tx.update(lines).set({ expenseId: expense.id, updatedAt: now }).where(eq(lines.reference, best.reference));
+    await noteStatementMatch(tx, expense.id, { at: now, by: by.name, changes: statementMatchWords(issuerLabel(best.issuer), best.reference, best.day, expense.date, 'receipt') });
     if (best.cardId && best.cardId !== expense.cardId) {
       const [card] = await tx.select({ label: companyCards.label }).from(companyCards).where(eq(companyCards.id, best.cardId));
       await changeExpense(tx as unknown as Db, expense.id, { cardId: best.cardId, cardLabel: card?.label ?? '' },
