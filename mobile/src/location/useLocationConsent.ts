@@ -18,7 +18,7 @@ const LOOK_EVERY_MS = 60 * 1000;
 export function useLocationConsent(active: boolean) {
   const [needsConsent, setNeedsConsent] = useState(false);
   const [denied, setDenied] = useState(false);
-  // Tracked and agreed, but not on Always ("While Using", or "Ask Next Time" after Allow Once): iOS asks for Always once and never
+  // Tracked and agreed, but not on Always (Don't Allow, "While Using", or "Ask Next Time" after Allow Once; `denied` is shown as the same card): iOS asks for Always once and never
   // again, so the card sends them to Settings. Only a role with "Can skip the Always prompt" may close it: Later / ✕ hides it until
   // the app next comes to the front.
   const [notAlways, setNotAlways] = useState(false);
@@ -85,7 +85,7 @@ export function useLocationConsent(active: boolean) {
   }, [look]);
 
   return {
-    needsConsent, denied, askAlways: notAlways && !(canSkip && later), canDismissAlways: canSkip, dismissAlways: () => setLater(true),
+    needsConsent, denied, askAlways: (notAlways || denied) && !(canSkip && later), canDismissAlways: canSkip, dismissAlways: () => setLater(true),
     startError, saving, error, allow
   };
 }

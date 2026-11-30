@@ -24,7 +24,7 @@ const palette = (dark: boolean) => dark
 /**
  * The location screens the phone draws itself (the website draws none inside the app), over the website: the agreement a tracked
  * person sees once per wording version (owner's design 2026-11-23: "Easy Surfaces requires location", and on iPhone the two buttons
- * to tap), a banner when location is off for the app, and a card when it isn't on Always.
+ * to tap), and one card when location is off for the app or isn't on Always (Settings → Location → Always).
  */
 export default function LocationConsent({ active }: { active: boolean }) {
   const { needsConsent, denied, askAlways, canDismissAlways, dismissAlways, startError, saving, error, allow } = useLocationConsent(active);
@@ -76,19 +76,6 @@ export default function LocationConsent({ active }: { active: boolean }) {
     );
   }
 
-  if (denied) {
-    return (
-      <View pointerEvents="box-none" style={[styles.bannerWrap, { top: insets.top + 6 }]}>
-        <View accessibilityRole="alert" style={[styles.banner, { backgroundColor: c.warn }]}>
-          <Text style={[styles.bannerText, { color: c.warnInk }]}>Location is off for Easy Surfaces.</Text>
-          <Pressable accessibilityRole="button" onPress={() => { void Linking.openSettings(); }} style={[styles.go, { backgroundColor: c.warnInk }]}>
-            <Text style={[styles.goText, { color: c.bg }]}>{words.settingsButton}</Text>
-          </Pressable>
-        </View>
-      </View>
-    );
-  }
-
   if (askAlways) {
     const last = words.alwaysPath.length - 1;
     return (
@@ -101,8 +88,8 @@ export default function LocationConsent({ active }: { active: boolean }) {
               </Svg>
             </View>
             <View style={styles.cardText}>
-              <Text style={[styles.cardTitle, { color: c.cardTitle }]}>{words.alwaysTitle}</Text>
-              <Text style={[styles.cardBody, { color: c.cardBody }]}>{words.alwaysBody}</Text>
+              <Text style={[styles.cardTitle, { color: c.cardTitle }]}>{denied ? words.offTitle : words.alwaysTitle}</Text>
+              <Text style={[styles.cardBody, { color: c.cardBody }]}>{denied ? words.offBody : words.alwaysBody}</Text>
             </View>
             {canDismissAlways ? (
               <Pressable accessibilityRole="button" accessibilityLabel="Remind me later" onPress={dismissAlways} style={styles.close}>

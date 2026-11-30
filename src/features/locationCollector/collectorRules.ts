@@ -134,6 +134,9 @@ export function platformWords(platform: Platform) {
       steps: null,
       alwaysTitle: 'Set location to “Allow all the time”',
       alwaysBody: 'Your work-hours visits are then recorded even when the app is closed.',
+      /** The same card when location is switched off for the app (Don't Allow). */
+      offTitle: 'Location is off for Easy Surfaces',
+      offBody: 'Turn it on and choose “Allow all the time”, so your work-hours visits are recorded even when the app is closed.',
       alwaysPath: ['Settings', 'Permissions', 'Location', 'Allow all the time']
     };
   }
@@ -155,6 +158,9 @@ export function platformWords(platform: Platform) {
     /** The banner for a tracked person whose phone isn't on Always ("While Using" or "Ask Next Time"). */
     alwaysTitle: 'Set location to “Always”',
     alwaysBody: 'Your work-hours visits are then recorded even when the app is closed.',
+    /** The same card when location is switched off for the app (Don't Allow). */
+    offTitle: 'Location is off for Easy Surfaces',
+    offBody: 'Turn it on and choose “Always”, so your work-hours visits are recorded even when the app is closed.',
     alwaysPath: ['Settings', 'Location', 'Always']
   };
 }
