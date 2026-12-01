@@ -1896,6 +1896,18 @@ in through the same details form (2026-11-30: `PUT /expenses/:id/details` checks
 positive amount and the route never writes it; tested). Not built: a statement-row figure in the upload preview. **Run `npm run pg:migrate -- --apply` on Render
 for 0038.**
 
+**Review fixes of 2026-11-30 (on `fix/card-receipts-review`, from an outside review of this module; tests beside each):**
+the holder's void follows the edit rule (`holderMayEdit`: once anyone has approved it, even Accounting's first approval, only Void any
+can); **edit and void send the version the screen opened** (`expectedUpdatedAt` — the edit form sends `open.expense.updatedAt`, and the
+server answers 409 `changed` if it moved; a call without one, the merge route's own body, keeps the server's own read); the edit's
+write passes `keepsMatch`, so under the row lock a day or total change is refused once a statement line answers the receipt (Postgres);
+`claimUpload` reads the receipt again under its row lock and matches on what it is now; approving checks the category's customer / note
+again (`incompleteNow`, never the type, which a category change clears on purpose) and deleting a category into one that asks for more
+hides it if a **waiting** receipt would fail (`finishedInCategory`: waiting + approved, was approved only); a private receipt file can't
+go onto a second cardholder's receipt and opens for whoever may see **any** receipt holding it (`expensesByReceipt`); Add for others
+alone may upload and scan; the exports read up to `EXPENSE_EXPORT_CAP` and **refuse to write a file that was cut short** rather than
+saying so after; a reminder push counts only when `sendPushToUsers` answers `sent > 0`; Statements ignores a late answer for another month.
+
 **Export and public links** (2026-11-24; review S2 / S3): both exports read `GET /expenses/export` — `?month=` needs Export (or
 Export all), no month needs Export all; the same people rules as the list apply and each export is logged (who, scope, count). The
 screen no longer builds a month's file from the list it already holds. A **public** receipt link (an old one, or a store that can't

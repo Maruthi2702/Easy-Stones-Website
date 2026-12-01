@@ -36,7 +36,8 @@ export async function reorderCategories(ids: string[]): Promise<void> {
   await ReceiptCategory.bulkWrite(ids.map((id, i) => ({ updateOne: { filter: { _id: id }, update: { $set: { order: i } } } })));
 }
 
-export const approvedInCategory = (name: string) => lean<Loose[]>(CardExpense.find({ category: name, status: 'approved' }).lean());
+/** Waiting and approved receipts in a category (not voided): the ones a category change must keep valid. */
+export const finishedInCategory = (name: string) => lean<Loose[]>(CardExpense.find({ category: name, status: { $in: ['waiting', 'approved'] }, voidedAt: null }).lean());
 export const categoryUses = (name: string) => CardExpense.countDocuments({ category: name });
 
 /** Move the expenses first (a stop in between leaves nothing lost), then delete the category. */
@@ -88,14 +89,14 @@ export async function deleteCard(id: string): Promise<{ deleted: true } | { dele
 
 /* ---- Expenses ---- */
 
-export function listExpenses(filter: ExpenseFilter): Promise<Loose[]> {
+export function listExpenses(filter: ExpenseFilter, limit = EXPENSE_LIST_CAP): Promise<Loose[]> {
   const where: Record<string, unknown> = filter.kind === 'waiting'
     ? { status: 'waiting', voidedAt: null }
     : filter.kind === 'todo'
       ? { userId: filter.userId, status: { $in: [...TODO_STATUSES] }, voidedAt: null }
       : { ...(filter.kind === 'month' ? { month: filter.month } : filter.kind === 'range' ? { date: { $gte: filter.from, $lte: filter.to } } : {}), ...(filter.userId ? { userId: filter.userId } : {}), ...(filter.userIds ? { userId: { $in: [...filter.userIds] } } : {}) };
   // `_id` last: two receipts of one day and moment keep a fixed order (it was arbitrary).
-  return lean<Loose[]>(CardExpense.find(where).sort({ date: -1, createdAt: -1, _id: -1 }).limit(EXPENSE_LIST_CAP).lean());
+  return lean<Loose[]>(CardExpense.find(where).sort({ date: -1, createdAt: -1, _id: -1 }).limit(limit).lean());
 }
 
 export const findExpense = (id: string) => lean<Loose | null>(CardExpense.findById(id).lean());
@@ -103,6 +104,9 @@ export const findExpense = (id: string) => lean<Loose | null>(CardExpense.findBy
 /** The expense a saved receipt file belongs to (its `receiptUrl`, or one of its `moreReceipts`), newest first, or null. */
 export const findExpenseByReceipt = (receiptUrl: string) =>
   lean<Loose | null>(CardExpense.findOne({ $or: [{ receiptUrl }, { 'moreReceipts.url': receiptUrl }] }).sort({ createdAt: -1 }).lean());
+/** Every expense holding this file (its `receiptUrl` or one of its `moreReceipts`), newest first, at most 50. */
+export const expensesByReceipt = (receiptUrl: string) =>
+  lean<Loose[]>(CardExpense.find({ $or: [{ receiptUrl }, { 'moreReceipts.url': receiptUrl }] }).sort({ createdAt: -1 }).limit(50).lean());
 
 /** Live (not voided) expenses with a file of this fingerprint (any of their files), newest first: the same photo twice. */
 export const expensesWithReceiptHash = (hash: string) =>
@@ -125,7 +129,7 @@ export async function addExpense(id: string, fullDoc: Loose): Promise<Loose | nu
 
 /** Change an expense and keep the line in its history; null if it is gone. */
 export async function changeExpense(id: string, set: Loose, fullEntry: ExpenseHistoryEntry): Promise<Loose | null> {
-  const { expectedUpdatedAt, ...entry } = fullEntry;
+  const { expectedUpdatedAt, keepsMatch: _keepsMatch, ...entry } = fullEntry;
   const expense = await CardExpense.findById(id);
   if (!expense) return null;
   // Best effort on MongoDB (read then save, no row lock); the Postgres path is the atomic one.

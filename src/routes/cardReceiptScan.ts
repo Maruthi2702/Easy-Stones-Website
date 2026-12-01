@@ -31,7 +31,7 @@ const todayOf = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Americ
 export default function createCardReceiptScanRouter({ authenticate, scanner, fileStore = getFileStore }: { authenticate: RequestHandler; scanner: ReceiptScanner | null; fileStore?: () => FileStore | null }) {
   const router = express.Router();
   const canUse = (req: Request, res: Response, next: NextFunction) =>
-    (has(req, CARD_RECEIPTS.USE) ? next() : res.status(403).json({ message: 'Access denied.' }));
+    (has(req, CARD_RECEIPTS.USE) || has(req, CARD_RECEIPTS.ADD_FOR_OTHERS) ? next() : res.status(403).json({ message: 'Access denied.' }));
 
   // Each read costs money: a person gets a burst and a day's worth, not an open tap.
   const perPerson = (req: Request) => String((req as Request & { user?: { id?: string; _id?: string } }).user?.id || (req as Request & { user?: { _id?: string } }).user?._id || 'anonymous');

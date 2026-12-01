@@ -182,7 +182,7 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   /** "Update the saved one": the saved receipt takes the new one's photo, total and category; the answer is put in place. */
   const mergeOne = (savedId: string, body: ExpenseBody) => run(async () => { const r = await api.mergeExpense(savedId, body); dropMissing(r.replacedMissing); return r; });
   // A corrected day or total may answer a charge too (the server looks again).
-  const edit = (id: string, body: ExpenseBody) => run(async () => { const r = await api.editExpense(id, body); dropMissing(r.replacedMissing); return r; });
+  const edit = (id: string, body: ExpenseBody, seen?: string) => run(async () => { const r = await api.editExpense(id, body, seen); dropMissing(r.replacedMissing); return r; });
   /** "This is my receipt" on a Missing receipt row (review B2): the row goes, the receipt shows as the server left it. */
   const matchToCharge = (missing: Expense, receiptId: string) => run(async () => { const r = await api.matchReceiptToCharge(missing.id, receiptId); dropMissing(r.replacedMissing); return r; });
   const approve = (e: Expense, comment: string) => run(() => api.approveExpense(e.id, comment, e.updatedAt));

@@ -39,7 +39,7 @@ beforeAll(async () => {
     now: () => NOW,
     senders: {
       sendEmail: async (o) => { emails.push(o); return failEmail ? { success: false, error: 'down' } : { success: true }; },
-      sendPush: async (ids, m) => { pushes.push({ ids, title: m.title, body: m.body }); },
+      sendPush: async (ids, m) => { pushes.push({ ids, title: m.title, body: m.body }); return { sent: ids.length }; },
       phonesOf: async (ids) => ids.filter((i) => i === P.rep)
     }
   }));

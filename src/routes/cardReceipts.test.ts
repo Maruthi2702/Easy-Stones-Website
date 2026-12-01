@@ -1225,3 +1225,96 @@ describe('Accounting edits and voids any receipt; admins delete', () => {
     await as(DELETER).del(`/expenses/${body.id}`, { reason: 'Test receipt, uploaded by mistake' }).expect(404);
   });
 });
+
+// Review of 2026-11-30: nine findings, each pinned here (the statement-matching one is in cardStatements' own test).
+describe('review fixes, 2026-11-30', () => {
+  it('the holder can’t void a receipt Accounting approved while it waits for the second approval; Void any can', async () => {
+    const big = receipt({ total: '200.00' });
+    await as(REP).post('/expenses', big).expect(201);
+    await as(ACCOUNTING).post(`/expenses/${big.id}/approve`, { comment: '' }).expect(200);
+    expect(((await CardExpense.findById(big.id).lean()) as Loose).status).toBe('waiting');
+    const refused = await as(REP).post(`/expenses/${big.id}/void`, { reason: 'Changed my mind' }).expect(409);
+    expect(refused.body.message).toMatch(/approved/i);
+    expect(((await CardExpense.findById(big.id).lean()) as Loose).voidedAt).toBeFalsy();
+    const VOIDER = { ...ACCOUNTING, permissions: [...ACCOUNTING.permissions, 'void_any_card_receipt'] };
+    await as(VOIDER).post(`/expenses/${big.id}/void`, { reason: 'Duplicate' }).expect(200);
+  });
+
+  it('a void or an edit made on an older copy is refused, and the newer change stays', async () => {
+    const first = receipt({ total: '10.00' });
+    await as(REP).post('/expenses', first).expect(201);
+    const opened = ((await CardExpense.findById(first.id).lean()) as Loose).updatedAt.toISOString();
+    // Another tab saves $20 first.
+    await as(REP).put(`/expenses/${first.id}`, { ...first, total: '20.00', expectedUpdatedAt: opened }).expect(200);
+    // The form that was opened before still says $10 and sends the version it opened.
+    const stale = await as(REP).put(`/expenses/${first.id}`, { ...first, total: '10.00', expectedUpdatedAt: opened }).expect(409);
+    expect(stale.body.changed).toBe(true);
+    expect(((await CardExpense.findById(first.id).lean()) as Loose).cents).toBe(2000);
+    await as(REP).post(`/expenses/${first.id}/void`, { reason: 'Old screen', expectedUpdatedAt: opened }).expect(409);
+    expect(((await CardExpense.findById(first.id).lean()) as Loose).voidedAt).toBeFalsy();
+    // An older app sends no version: the server's own read stands, as before.
+    await as(REP).put(`/expenses/${first.id}`, { ...first, total: '21.00' }).expect(200);
+  });
+
+  describe('a category that asks for more than a waiting receipt has', () => {
+    it('can’t be deleted into, and approval checks again when the category was edited', async () => {
+      const fuelReceipt = receipt({ category: 'fuel', total: '40.00' });
+      await as(REP).post('/expenses', fuelReceipt).expect(201);
+      const cats = (await as(ACCOUNTING).get('/categories')).body.categories;
+      const fuel = cats.find((c: Loose) => c.name === 'fuel');
+      const lunch = cats.find((c: Loose) => c.name === 'customer_lunch');
+      // Deleting Fuel into Customer Lunch (asks for a customer): the waiting receipt would fail it, so Fuel is hidden, not deleted.
+      const out = await as(ACCOUNTING).del(`/categories/${fuel._id}`, { replaceWith: lunch._id }).expect(200);
+      expect(out.body).toMatchObject({ deleted: false, hidden: true, kept: 1 });
+      expect(((await CardExpense.findById(fuelReceipt.id).lean()) as Loose).category).toBe('fuel');
+      // A category edited to ask for a customer after the receipt was sent: approving it says what is missing.
+      await as(ACCOUNTING).put(`/categories/${fuel._id}`, { label: 'Fuel', active: true, fields: { customer: true } }).expect(200);
+      const blocked = await as(ACCOUNTING).post(`/expenses/${fuelReceipt.id}/approve`, { comment: '' }).expect(400);
+      expect(blocked.body).toMatchObject({ incomplete: true, problems: { customer: expect.any(String) } });
+      expect(((await CardExpense.findById(fuelReceipt.id).lean()) as Loose).status).toBe('waiting');
+    });
+  });
+
+  describe('a private receipt file', () => {
+    const ref = `/api/card-receipts/files/${PRIV}`;
+    const ADDER = { ...ACCOUNTING, permissions: [USE, 'add_receipts_for_others'] };
+    beforeEach(async () => {
+      files.clear();
+      files.set(`private/CardReceipts/${PRIV}`, { body: Buffer.from('IMG'), contentType: 'image/webp', metadata: { uploader: ids.acct } });
+      await CompanyCard.create({ userId: ids.director, label: 'DEER11111', lastDigits: '11111' });
+    });
+
+    it('can’t be put on a second cardholder’s receipt, so the first holder keeps opening it', async () => {
+      await as(ADDER).post('/expenses', receipt({ receiptUrl: ref, onBehalfOf: ids.rep })).expect(201);
+      await as(REP).get(`/files/${PRIV}`).expect(200);
+      const second = await as(ADDER).post('/expenses', receipt({ receiptUrl: ref, total: '31.00', onBehalfOf: ids.director })).expect(400);
+      expect(second.body.problems.receipt).toMatch(/again/i);
+      await as(REP).get(`/files/${PRIV}`).expect(200);
+    });
+
+    it('opens for any holder of it, not only the newest (data saved before the rule)', async () => {
+      await as(ADDER).post('/expenses', receipt({ receiptUrl: ref, onBehalfOf: ids.rep })).expect(201);
+      // Written straight in, as an older save could have left it: the same file on a newer receipt of someone else.
+      await CardExpense.create({ userId: ids.director, cardId: ((await CompanyCard.findOne({ userId: ids.director }).lean()) as Loose)._id, cardLabel: 'DEER11111', date: '2026-10-04', month: '2026-10', cents: 3100, merchant: 'Other', category: 'fuel', receiptUrl: ref, status: 'waiting' });
+      await as(REP).get(`/files/${PRIV}`).expect(200);
+      await as(DIRECTOR).get(`/files/${PRIV}`).expect(200);
+      await as(MANAGER).get(`/files/${PRIV}`).expect(404);
+    });
+  });
+
+  it('someone who may only add for others can upload a receipt photo', async () => {
+    const ONLY_OTHERS = { ...ACCOUNTING, permissions: ['add_receipts_for_others'] };
+    await as(ONLY_OTHERS).post('/attachments', { data: 'data:image/jpeg;base64,AAAA' }).expect(200);
+    await as(NOBODY).post('/attachments', { data: 'data:image/jpeg;base64,AAAA' }).expect(403);
+  });
+
+  it('a month’s export says when it was cut short, and reads far past the screen’s list size', async () => {
+    const { EXPENSE_EXPORT_CAP, EXPENSE_LIST_CAP } = await import('../db/cardReceipts/types.ts');
+    expect(EXPENSE_EXPORT_CAP).toBeGreaterThan(EXPENSE_LIST_CAP * 5);
+    const EXPORTER = { ...ACCOUNTING, permissions: [...ACCOUNTING.permissions, 'export_card_receipts'] };
+    await as(REP).post('/expenses', receipt()).expect(201);
+    const res = await as(EXPORTER).get('/expenses/export?month=2026-10').expect(200);
+    expect(res.body.expenses).toHaveLength(1);
+    expect(res.body.truncated).toBeUndefined();
+  });
+});

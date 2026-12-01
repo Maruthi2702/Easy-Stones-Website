@@ -7,7 +7,7 @@ import mongoose from 'mongoose';
 import { validateScalarRequest, scalarQuery, scalarParams } from '../server/scalarRequest.ts';
 import * as db from '../db/cardReceipts/index.ts';
 import { customerById } from '../db/customers/index.ts';
-import { StaleExpenseError, RepeatExpenseError, EXPENSE_LIST_CAP, isChargePlaceholder } from '../db/cardReceipts/types.ts';
+import { StaleExpenseError, RepeatExpenseError, EXPENSE_LIST_CAP, EXPENSE_EXPORT_CAP, isChargePlaceholder } from '../db/cardReceipts/types.ts';
 import {
   type ApprovalState, type ApprovalViewer, type Slot, askOpen, slotFor, approverAs, fullyApproved, canSendBack, canAsk, canWithdrawAsk, sendBackText,
   canAnswer, canReopen, canFillDetails, mayBeAsked, slotForAnswer, waitingReason, approvalChips, secondNeeded, approveProblem,
@@ -29,7 +29,7 @@ import { afterReceiptSaved, afterCardSaved, amexChargeOf, amexNameLookup, nearRe
 import { missingFromFor } from '../utils/amexStatement.ts';
 import {
   CARD_RECEIPTS, PAGE_PERMISSIONS, STARTING_CATEGORIES, startingSubcategories, categoryKey, cleanCategory, cleanCard, cleanExpense,
-  statusAfterSave, statusAfterAnyEdit, mayStayIncomplete, INCOMPLETE_MESSAGE, anyoneMayEdit, deleteReasonProblem, missingFor, holderMayEdit, managerMayEdit, changeSummary, possibleRepeat, centsText,
+  statusAfterSave, statusAfterAnyEdit, mayStayIncomplete, INCOMPLETE_MESSAGE, anyoneMayEdit, deleteReasonProblem, missingFor, missingLine, holderMayEdit, managerMayEdit, changeSummary, possibleRepeat, centsText,
   mergeableRepeat, mergeIntoSaved, repeatInfoOf, chooseCard, isMonth, rangeProblem, monthOf, BANK_FILTERS, onBank, matchedChangeProblem, isReceiptFolderUrl, isPrivateReceiptName, privateReceiptNameOf, privateReceiptUrlOfKey, PRIVATE_RECEIPT_ROUTE, PRIVATE_RECEIPT_KEY_PREFIX, storedReceiptFiles, type CleanExpense, type StoredReceiptFile
 } from '../utils/cardReceipts.ts';
 import type { Loose } from '../types/records.ts';
@@ -85,7 +85,7 @@ const todayOf = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Americ
  * Also answers the file's fingerprint to save on the expense (`hash`): null = keep what the expense has (the same
  * file), '' = none known (no file, or one stored before fingerprints / on a store that keeps no metadata).
  */
-const receiptFileOf = async (store: FileStore | null, url: string, current: string, me: string): Promise<{ problem: string; hash: string | null }> => {
+const receiptFileOf = async (store: FileStore | null, url: string, current: string, me: string, holderId = me): Promise<{ problem: string; hash: string | null }> => {
   if (url === current) return { problem: '', hash: null };
   if (!url) return { problem: '', hash: '' };
   const again = { problem: 'Upload the receipt again', hash: '' };
@@ -93,6 +93,10 @@ const receiptFileOf = async (store: FileStore | null, url: string, current: stri
   if (name) {
     const file = await store?.get(`${PRIVATE_RECEIPT_KEY_PREFIX}${name}`);
     if (file?.metadata.uploader !== me) return again;
+    // Review 2026-11-30: one file is one receipt's. Used again for a different cardholder (someone adding for others) it would be
+    // opened by whoever saved it last, and the first holder would lose their own receipt; the same holder may reuse their own.
+    const holding = await db.expensesByReceipt(url);
+    if (holding.some((e) => String(e.userId) !== String(holderId))) return again;
     return { problem: '', hash: isReceiptHash(file.metadata.sha256) ? file.metadata.sha256 : '' };
   }
   if (!(isReceiptFolderUrl(url) && (isFilesCdnUrl(url) || isCloudinaryUrl(url) || /^\/uploads\//.test(url)))) return again;
@@ -106,12 +110,12 @@ const receiptFileOf = async (store: FileStore | null, url: string, current: stri
  * first included, with its fingerprint); a new one is checked like a first file — one this person uploaded, or a public link
  * nobody else's receipt holds — and keeps its fingerprint.
  */
-const moreFilesOf = async (store: FileStore | null, urls: readonly string[], current: readonly StoredReceiptFile[], me: string): Promise<{ problem: string; files: StoredReceiptFile[] }> => {
+const moreFilesOf = async (store: FileStore | null, urls: readonly string[], current: readonly StoredReceiptFile[], me: string, holderId = me): Promise<{ problem: string; files: StoredReceiptFile[] }> => {
   const files: StoredReceiptFile[] = [];
   for (const url of urls) {
     const kept = current.find((f) => f.url === url);
     if (kept) { files.push(kept); continue; }
-    const one = await receiptFileOf(store, url, '', me);
+    const one = await receiptFileOf(store, url, '', me, holderId);
     if (one.problem) return { problem: one.problem, files: [] };
     files.push({ url, hash: one.hash ?? '' });
   }
@@ -353,11 +357,19 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
         if (!target || String(target._id) === id || target.active === false) {
           return res.status(409).json({ message: `${uses} expense${uses === 1 ? ' uses' : 's use'} it. Choose a shown category to move them to.`, uses });
         }
-        // Approved receipts are history: if the new category asks for something they don't have (a customer,
-        // a note…), moving them would leave approved receipts that fail its rules. Hide the category instead.
+        // Approved receipts are history, and a waiting one is about to become it (review 2026-11-30): if the new category asks for
+        // something they don't have (a customer, a note…), moving them would leave receipts that fail its rules. Hide the category instead.
+        // Drafts, sent-back and Missing rows are still incomplete anyway: their holder fills them in under the new category's rules.
         const targetView = categoryView(target);
-        const approved = await db.approvedInCategory(category.name);
-        const failing = approved.filter((e) => Object.keys(missingFor({ receiptUrl: e.receiptUrl || '', lostReason: e.lostReason || '', category: target.name, customerId: e.customerId || '', note: e.note || '', subcategory: '' }, targetView)).length);
+        const approved = await db.finishedInCategory(category.name);
+        // A waiting receipt's type is cleared by the move on purpose (it is chosen again under the new category), so only what it can't
+        // get back — the customer and the note — counts against it; an approved one keeps the old, stricter check.
+        const failing = approved.filter((e) => {
+          if (mayStayIncomplete(e)) return false;
+          const lacks = missingFor({ receiptUrl: e.receiptUrl || '', lostReason: e.lostReason || '', category: target.name, customerId: e.customerId || '', note: e.note || '', subcategory: '' }, targetView);
+          if (e.status === 'waiting') delete lacks.subcategory;
+          return Object.keys(lacks).length > 0;
+        });
         if (failing.length) {
           // Approved history keeps its category: the category is hidden (never offered for new receipts) instead of deleted.
           await db.changeCategory(id, { active: false });
@@ -542,7 +554,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     }
   };
 
-  router.post('/attachments', authenticate, anyOf(CARD_RECEIPTS.USE), uploadLimit, async (req: Request, res: Response) => {
+  router.post('/attachments', authenticate, anyOf(CARD_RECEIPTS.USE, CARD_RECEIPTS.ADD_FOR_OTHERS), uploadLimit, async (req: Request, res: Response) => {
     const data = req.body?.data;
     if (typeof data === 'string' && data.length > (data.startsWith('data:application/pdf') ? MAX_PDF_CHARS : MAX_PHOTO_CHARS)) return res.status(413).json({ message: 'That file is too large. Use a photo, or a PDF under 20 MB.' });
     if (typeof data !== 'string' || !/^data:(image\/|application\/pdf)/.test(data)) {
@@ -634,11 +646,11 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
         : has(req, CARD_RECEIPTS.VIEW_BRANCH) ? await (async () => { const team = await teamOfRequest(req); return team === ALL_PEOPLE ? {} : { userIds: [...team] }; })()
           : { userId: me };
       const filter: db.ExpenseFilter = month ? { kind: 'month', month, ...people } : { kind: 'all', ...people };
-      const rows = await db.listExpenses(filter);
+      const rows = await db.listExpenses(filter, EXPENSE_EXPORT_CAP);
       console.log(`[card-receipts] export by ${me}: ${month || 'all months'}${bank ? ` · ${bank}` : ''} · ${rows.length} expenses`);
       const viewer = approvalViewerOf(req);
       const views = (await viewsOf(rows, viewer)).filter((v) => onBank(v, bank) && mayViewHolderReceipts(viewer, v.holderRole, v.userId));
-      res.json({ expenses: views, ...(rows.length >= EXPENSE_LIST_CAP ? { truncated: true } : {}) });
+      res.json({ expenses: views, ...(rows.length >= EXPENSE_EXPORT_CAP ? { truncated: true } : {}) });
     } catch (error) {
       console.error('[card-receipts] export failed:', error);
       res.status(500).json({ message: 'Could not load the expenses.' });
@@ -659,6 +671,16 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
   };
 
   const categoriesForSave = async () => (await categoriesList()).map(categoryView);
+
+  /** What a saved receipt still lacks for its category as it is now (hidden categories count: an old receipt keeps its own); null when nothing. */
+  const incompleteNow = async (e: Loose) => {
+    const category = (await categoriesForSave()).find((c) => c.name === e.category) ?? null;
+    const problems = missingFor({ receiptUrl: e.receiptUrl || '', lostReason: e.lostReason || '', category: e.category || '', customerId: e.customerId || '', note: e.note || '', subcategory: e.subcategory || '' }, category);
+    // The type isn't asked again here: a category change clears it on purpose (it is chosen under the new category), and an
+    // older receipt may predate the category's types. What can't be got back is the customer and the note.
+    delete problems.subcategory;
+    return Object.keys(problems).length ? { problems, line: missingLine(problems) } : null;
+  };
 
   /**
    * What a repeat's answer says about the receipt already saved. "Update the saved one" is offered only to whoever may edit it
@@ -709,9 +731,9 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       if (!value) return res.status(400).json({ message: 'Some fields need attention.', problems });
       // No drafts (owner, 2026-11-26): nothing incomplete is saved.
       if (Object.keys(missing).length) return res.status(400).json({ message: INCOMPLETE_MESSAGE, problems: missing, incomplete: true });
-      const file = await receiptFileOf(fileStore(), value.receiptUrl, '', actorId); // the file is the uploader's
+      const file = await receiptFileOf(fileStore(), value.receiptUrl, '', actorId, me); // the file is the uploader's, for this cardholder
       if (file.problem) return res.status(400).json({ message: 'Some fields need attention.', problems: { receipt: file.problem } });
-      const more = await moreFilesOf(fileStore(), value.moreReceipts, [], actorId);
+      const more = await moreFilesOf(fileStore(), value.moreReceipts, [], actorId, me);
       if (more.problem) return res.status(400).json({ message: 'Some fields need attention.', problems: { receipt: more.problem } });
       const noCustomer = await customerProblem(value);
       if (noCustomer) return res.status(400).json({ message: 'Some fields need attention.', problems: { customer: noCustomer } });
@@ -760,6 +782,16 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
   });
 
   /** An edit of one expense (PUT, and "Update the saved one" below, which sends the merged body here). `note` is a word for the history line. */
+  /**
+   * Review 2026-11-30: the version the person was looking at (`expectedUpdatedAt`, sent by the screen) against the receipt now.
+   * Without one (an older app, the merge route's own body) the server's own read stands, as before.
+   */
+  const movedSince = (req: Request, expense: Loose) => {
+    const seen = req.body?.expectedUpdatedAt;
+    return seen != null && new Date(String(seen)).getTime() !== new Date(expense.updatedAt as string).getTime();
+  };
+  const CHANGED_MESSAGE = 'This receipt changed after you opened it. Close it and open it again, then make your change.';
+
   const editExpense = async (req: Request, res: Response, note = '') => {
     const { id } = scalarParams(req);
     const me = userIdOf(req);
@@ -767,6 +799,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     try {
       const expense = await db.findExpense(id);
       if (!expense) return res.status(404).json({ message: 'Expense not found.' });
+      if (movedSince(req, expense)) return res.status(409).json({ message: CHANGED_MESSAGE, changed: true });
       // "Edit any receipt" (Accounting): anyone's, approved ones too. "Manage cards": someone else's draft or sent-back one. Else the holder's own, until it is approved.
       const any = has(req, CARD_RECEIPTS.EDIT_ANY);
       const onBehalf = expense.userId !== me;
@@ -795,9 +828,9 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       // No drafts (owner, 2026-11-26): an edit is complete too, except a statement row or an Admin's charge that needs no receipt.
       const stays = mayStayIncomplete(expense);
       if (Object.keys(missing).length && !stays) return res.status(400).json({ message: INCOMPLETE_MESSAGE, problems: missing, incomplete: true });
-      const file = await receiptFileOf(fileStore(), value.receiptUrl, expense.receiptUrl || '', me);
+      const file = await receiptFileOf(fileStore(), value.receiptUrl, expense.receiptUrl || '', me, String(expense.userId));
       if (file.problem) return res.status(400).json({ message: 'Some fields need attention.', problems: { receipt: file.problem } });
-      const more = await moreFilesOf(fileStore(), value.moreReceipts, heldFilesOf(expense), me);
+      const more = await moreFilesOf(fileStore(), value.moreReceipts, heldFilesOf(expense), me, String(expense.userId));
       if (more.problem) return res.status(400).json({ message: 'Some fields need attention.', problems: { receipt: more.problem } });
       // A customer deleted since doesn't block editing the rest; picking a different one is checked.
       if (value.customerId && value.customerId !== (expense.customerId || '')) {
@@ -827,7 +860,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       // An edit takes back every approval already given: the receipt starts its approvals again (an open question stays).
       const clearsApprovals = !keepsState && Boolean(expense.approval || expense.secondApproval) && changes.length > 0;
       const saved = await db.changeExpense(id, { ...value, ...(file.hash !== null ? { receiptHash: file.hash } : {}), moreReceipts: more.files, ...(newCard ? { cardId: String(newCard._id), cardLabel: newCard.label } : {}), month: monthOf(value.date), status, ...(clearsApprovals ? { approval: null, secondApproval: null } : {}) },
-        { at: new Date(), by, action: 'edited', expectedUpdatedAt: expense.updatedAt as Date, changes: [changes.join(', '), onBehalf ? `on behalf of ${String(expense.holderName || '').split(' ')[0] || 'the cardholder'}` : '', note, clearsApprovals ? 'approvals cleared' : '', sentForApproval ? 'sent for approval' : ''].filter(Boolean).join(' · ') });
+        { at: new Date(), by, action: 'edited', expectedUpdatedAt: expense.updatedAt as Date, keepsMatch: true, changes: [changes.join(', '), onBehalf ? `on behalf of ${String(expense.holderName || '').split(' ')[0] || 'the cardholder'}` : '', note, clearsApprovals ? 'approvals cleared' : '', sentForApproval ? 'sent for approval' : ''].filter(Boolean).join(' · ') });
       if (!saved) return res.status(404).json({ message: 'Expense not found.' });
       // A corrected day or total may now answer a charge that has a Missing receipt row: look again (no-op if it's already linked).
       const replacedMissing = changes.some((c) => c === 'date' || c === 'total') ? await afterReceiptSaved(saved, { id: me, name: by }) : null;
@@ -882,8 +915,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     const { id } = scalarParams(req);
     const expense = mongoose.isValidObjectId(id) ? await db.findExpense(id) : null;
     if (!expense) { res.status(404).json({ message: 'Expense not found.' }); return null; }
-    const seen = req.body?.expectedUpdatedAt;
-    if (seen != null && new Date(String(seen)).getTime() !== new Date(expense.updatedAt as string).getTime()) {
+    if (movedSince(req, expense)) {
       res.status(409).json({ message: 'This receipt changed after you opened it. Look at it again, then decide.', changed: true });
       return null;
     }
@@ -941,6 +973,12 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     }
     const problem = approveProblem({ ...s, lostReason: expense.lostReason || '', receiptUrl: expense.receiptUrl || '', category: expense.category || '' }, comment);
     if (problem) return res.status(400).json({ message: problem, problems: holderKindOf(s.holderRole) === 'admin' ? { category: problem } : { comment: problem } });
+    // Review 2026-11-30: what its category asks for (customer, note, type) is checked again now — a category edited, hidden or
+    // replaced since it was sent can ask for more than the receipt has. A statement row or an Admin's charge needs none of it.
+    if (!mayStayIncomplete(expense)) {
+      const stillMissing = await incompleteNow(expense);
+      if (stillMissing) return res.status(400).json({ message: `Its category now asks for more (${stillMissing.line.toLowerCase()}). Send it back so the cardholder can fill it in.`, problems: stillMissing.problems, incomplete: true });
+    }
     const as = approverAs(slot, viewer);
     const decision = { by: viewer.id, byName: actor(req), at: new Date(), comment, as };
     const next: ApprovalState = slot === 'accounting' ? { ...s, approval: decision } : { ...s, secondApproval: decision };
@@ -1125,9 +1163,12 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       if (!isPrivateReceiptName(name) || !store) return res.status(404).json({ message: 'Receipt not found.' });
       const file = await store.get(`${PRIVATE_RECEIPT_KEY_PREFIX}${name}`);
       if (!file) return res.status(404).json({ message: 'Receipt not found.' });
-      const expense = await db.findExpenseByReceipt(`${PRIVATE_RECEIPT_ROUTE}${name}`);
+      // Every receipt that holds this file (review 2026-11-30: only the newest used to be asked, so a file reused later locked out
+      // the first holder). Opens for whoever may see any one of them.
+      const holding = await db.expensesByReceipt(`${PRIVATE_RECEIPT_ROUTE}${name}`);
       // Not on an expense yet: only the person who uploaded it (the form is still open).
-      const allowed = expense ? await mayViewReceipt(req, expense) : file.metadata.uploader === userIdOf(req);
+      let allowed = holding.length === 0 && file.metadata.uploader === userIdOf(req);
+      for (const e of holding) { if (await mayViewReceipt(req, e)) { allowed = true; break; } }
       if (!allowed) return res.status(404).json({ message: 'Receipt not found.' });
       const type = /^(image\/(webp|jpeg|png|gif)|application\/pdf)$/.test(file.contentType) ? file.contentType : 'application/octet-stream';
       res.set({
@@ -1195,7 +1236,12 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       const any = has(req, CARD_RECEIPTS.VOID_ANY);
       if (!expense || !((expense.userId === me && has(req, CARD_RECEIPTS.USE)) || any)) return res.status(404).json({ message: 'Expense not found.' });
       if (expense.voidedAt) return res.json({ expense: await viewOf(expense, approvalViewerOf(req)), alreadyVoided: true });
-      if (expense.status === 'approved' && !any) return res.status(409).json({ message: 'It’s approved, so it can’t be voided.' });
+      // Review 2026-11-30: the holder's own void follows the edit rule — once anyone has approved it (Accounting's first approval
+      // included, while it still waits for the second) it can't be voided; only Void any receipt can.
+      if (!any && !holderMayEdit({ status: expense.status, voided: expense.voidedAt, approval: expense.approval, secondApproval: expense.secondApproval })) {
+        return res.status(409).json({ message: expense.status === 'approved' ? 'It’s approved, so it can’t be voided.' : 'Someone has approved it, so it can’t be voided. Ask for it to be sent back.' });
+      }
+      if (movedSince(req, expense)) return res.status(409).json({ message: CHANGED_MESSAGE, changed: true });
       // A receipt matched to a statement charge can't be voided. A **Missing receipt row** can (2026-11-25, owner), but only by
       // Void any receipt: the holder can't clear their own. The charge then reads "Removed" and the check makes no new row.
       if (await amexChargeOf(id)) {

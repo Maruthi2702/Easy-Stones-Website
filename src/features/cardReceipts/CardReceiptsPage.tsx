@@ -203,12 +203,16 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
     if (c.months === 'all') {
       say('Getting every month…');
       const res = await listAllExpenses(c.bank);
+      // Review 2026-11-30: a file that quietly leaves receipts out is worse than none (it gets filed as complete).
+      if (res.truncated) throw new Error('There are too many receipts for one file. Export one month at a time instead.');
       await writeExcel(res.expenses, categories, file);
-      say(res.truncated ? 'Too many to list: the file holds the newest ones only.' : `Downloaded ${res.expenses.filter((e) => !e.voided).length} expenses`);
+      say(`Downloaded ${res.expenses.filter((e) => !e.voided).length} expenses`);
       return;
     }
     // This month's file is read from the server too: the Export switch is checked there and the export is logged.
-    const list = (await listMonthForExport(data.month || '', c.bank)).expenses.filter((e) => !e.voided && onBank(e, c.bank));
+    const month = await listMonthForExport(data.month || '', c.bank);
+    if (month.truncated) throw new Error('This month has too many receipts for one file. Narrow it with a custom range and try again.');
+    const list = month.expenses.filter((e) => !e.voided && onBank(e, c.bank));
     if (c.format === 'pdf') await writePdf(list, categories, exportScope(c, data.month ? monthLabel(data.month) : ''), file);
     else await writeExcel(list, categories, file);
     say(`Downloaded ${list.length} expenses`);
@@ -569,7 +573,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           scan={data.scan}
           onClose={() => setOpen(null)}
           onSave={async (body) => {
-            const saved = open.kind === 'edit' ? await data.edit(open.expense.id, body) : await data.add(body);
+            const saved = open.kind === 'edit' ? await data.edit(open.expense.id, body, open.expense.updatedAt) : await data.add(body);
             setOpen(null);
             if (tab === 'expenses' && (data.range ? !inRange(saved.date, data.range.from, data.range.to) : monthOf(saved.date) !== data.month)) data.setMonth(monthOf(saved.date));
             say(saved.status === 'waiting' ? 'Sent for approval' : 'Saved');

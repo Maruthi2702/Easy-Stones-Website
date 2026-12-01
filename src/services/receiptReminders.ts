@@ -13,7 +13,7 @@ import {
 
 export type ReminderSenders = {
   sendEmail?: (o: { to: string; subject: string; html: string; defaultSenderName?: string; replyTo?: string }) => Promise<{ success: boolean; error?: string | null }>;
-  sendPush?: (userIds: string[], m: { title: string; body: string; path: string }) => Promise<unknown>;
+  sendPush?: (userIds: string[], m: { title: string; body: string; path: string }) => Promise<{ sent: number; failed?: number; configured?: boolean } | void>;
   /** Of these people, who has a phone registered for push. */
   phonesOf?: (userIds: string[]) => Promise<string[]>;
 };
@@ -114,9 +114,11 @@ export async function deliverReminders(batches: readonly RecipientBatch[], staff
     if (b.push.length) {
       tried = true;
       try {
-        await sendPush([b.userId], reminderPushWords({ readerId: b.userId, items: b.push, senderName }));
-        pushes++;
-        delivered = true;
+        const r = await sendPush([b.userId], reminderPushWords({ readerId: b.userId, items: b.push, senderName }));
+        // Review 2026-11-30: handing it to the sender isn't delivering it — it counts only when a phone accepted it (`sent`);
+        // no registered phone, push not set up, or every phone refusing leaves the person unreached.
+        if (r && r.sent > 0) { pushes++; delivered = true; }
+        else console.error(`⚠️ Receipt reminder push to ${b.userId} reached no phone (sent ${r?.sent ?? 0}, failed ${r?.failed ?? 0}${r?.configured === false ? ', push not set up' : ''})`);
       } catch (err) {
         console.error('⚠️ Receipt reminder push threw:', (err as Error)?.message || err);
       }
