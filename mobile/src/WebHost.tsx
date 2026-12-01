@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { Linking, Platform, StyleSheet, useColorScheme } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Linking, Platform, StyleSheet, useColorScheme } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { WebViewNavigation } from 'react-native-webview';
 import { HOME_PATH, SERVER_HOST, SERVER_URL } from './config';
@@ -22,6 +22,14 @@ var t=s.getItem(K)||'${scheme}';
 if(s.getItem('checkin_theme')!==t){window.__esSetting=1;try{s.setItem('checkin_theme',t);window.dispatchEvent(new Event('checkin_theme_changed'));}finally{window.__esSetting=0;}}
 }catch(e){}})();true;`;
 
+/** What the page answers when the app asks "are you there?" after a long time in the background (see the resume check below). */
+const ALIVE = '{"t":"alive"}';
+const ASK_ALIVE = `window.ReactNativeWebView.postMessage('${ALIVE}');true;`;
+/** Away at least this long before the page is asked; shorter and iOS has not had a reason to kill it. */
+const LONG_BACKGROUND_MS = 60_000;
+/** How long a page may take to answer before it counts as dead. */
+const ALIVE_WAIT_MS = 4_000;
+
 const LOGIN_PATHS = new Set(['/login', '/login/', '/admin/login']);
 const hostOf = (url: string) => { try { return new URL(url).host; } catch { return ''; } };
 const pathOf = (url: string) => { try { return new URL(url).pathname.toLowerCase(); } catch { return ''; } };
@@ -38,17 +46,46 @@ export default function WebHost({ onSignedOut }: { onSignedOut: () => void }) {
   const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
   useEffect(() => { ref.current?.injectJavaScript(themeScript(scheme)); }, [scheme]);   // the phone switches (sunset, Control Centre)
 
+  // iOS kills the web view's process when the app has been in the background a while (memory), leaving a black screen that never
+  // recovers on its own. A reload doesn't help (the view has no URL any more), so a new key makes React Native build a fresh
+  // web view, which loads the site again; the person comes back to /sales, signed in by the saved cookies.
+  const [generation, setGeneration] = useState(0);
+  const restart = () => { router.reset(); setGeneration((g) => g + 1); };
+
+  // Backstop for a process that died without telling us: when the app comes back after a long absence, ask the page to answer.
+  // No answer in a few seconds = start a fresh web view. A short absence never asks, so a form someone is typing is not thrown away.
+  const leftAt = useRef<number | null>(null);
+  const answered = useRef(false);
+  useEffect(() => {
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') { if (leftAt.current === null) leftAt.current = Date.now(); return; }
+      const away = leftAt.current === null ? 0 : Date.now() - leftAt.current;
+      leftAt.current = null;
+      if (away < LONG_BACKGROUND_MS) return;
+      answered.current = false;
+      ref.current?.injectJavaScript(ASK_ALIVE);
+      clearTimeout(wait);
+      wait = setTimeout(() => { if (!answered.current) restart(); }, ALIVE_WAIT_MS);
+    });
+    return () => { sub.remove(); clearTimeout(wait); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const onNavigation = (nav: WebViewNavigation) => {
     if (hostOf(nav.url) === SERVER_HOST && LOGIN_PATHS.has(pathOf(nav.url))) onSignedOut();
   };
 
   return (
     <WebView<unknown>
+      key={generation}
       ref={ref}
       style={styles.web}
       source={{ uri: `${SERVER_URL}${HOME_PATH}` }}
       injectedJavaScriptBeforeContentLoaded={`${themeScript(scheme)}${shim}${GEOLOCATION_SHIM}`}
-      onMessage={(e) => { void router.handle(e.nativeEvent.data); }}
+      onMessage={(e) => { if (e.nativeEvent.data === ALIVE) { answered.current = true; return; } void router.handle(e.nativeEvent.data); }}
+      onContentProcessDidTerminate={restart}                  // iOS killed the page's process (it was in the background a while)
+      onRenderProcessGone={restart}                           // the same on Android
       onLoadStart={() => router.reset()}
       onNavigationStateChange={onNavigation}
       onShouldStartLoadWithRequest={(req) => {
