@@ -179,7 +179,7 @@ describe('Sales Visits → By rep', () => {
       tableLoading={false} busyVisitId={null} currentUser={{ permissions: [] }} currentUserId="me1" customers={[]} schedules={[]}
       followUpPanel={[]} followUpCount={0} showWhoLogged
       byRep={{ view: 'list', onViewChange: noop, rows, onPick: noop, ...byRep }}
-      onOpenTab={noop} onOpenVisitCard={noop} onEditVisit={noop} onDeleteVisit={noop} onOpenGallery={noop} onOpenCustomer={noop}
+      onOpenTab={noop} people={[]} visitsDueKey={0} onPlanVisit={noop} onOpenVisitCard={noop} onEditVisit={noop} onDeleteVisit={noop} onOpenGallery={noop} onOpenCustomer={noop}
     />
   );
 
@@ -216,7 +216,7 @@ describe('Sales Visits tab', () => {
         pagedVisits={[{ _id: 'v1', date: '2026-10-20', company: 'Stone River', contactName: 'Max', customerId: 'c2', location: 'Seattle' }]}
         totalCount={1} searchTerm="" onSearchChange={noop} page={1} rowsPerPage={50} onPageChange={noop} onRowsPerPageChange={noop}
         tableLoading={false} busyVisitId={null} currentUser={{ permissions: ['view_customers'] }} currentUserId="u1" customers={[]} schedules={[]}
-        followUpPanel={[]} followUpCount={0} showWhoLogged={false} byRep={null} onOpenTab={noop} onOpenVisitCard={noop} onEditVisit={noop} onDeleteVisit={noop}
+        followUpPanel={[]} followUpCount={0} showWhoLogged={false} byRep={null} onOpenTab={noop} people={[]} visitsDueKey={0} onPlanVisit={noop} onOpenVisitCard={noop} onEditVisit={noop} onDeleteVisit={noop}
         onOpenGallery={noop} onOpenCustomer={noop}
       />
     );
@@ -233,7 +233,7 @@ describe('Sales Visits tab', () => {
         pagedVisits={[{ _id: 'v1', date: '2026-10-20', company: 'Stone River', contactName: 'Max', customerId: 'c2', location: 'Seattle' }]}
         totalCount={1} searchTerm="" onSearchChange={noop} page={1} rowsPerPage={50} onPageChange={noop} onRowsPerPageChange={noop}
         tableLoading={false} busyVisitId={null} currentUser={{ role: 'sales_rep', permissions: ['view_customers', 'view_goals'] }} currentUserId="a1b2c3d4e5f6a7b8c9d0e1f2" customers={[]} schedules={[]}
-        followUpPanel={[]} followUpCount={0} showWhoLogged={false} byRep={null} onOpenTab={noop} onOpenVisitCard={noop} onEditVisit={noop} onDeleteVisit={noop}
+        followUpPanel={[]} followUpCount={0} showWhoLogged={false} byRep={null} onOpenTab={noop} people={[]} visitsDueKey={0} onPlanVisit={noop} onOpenVisitCard={noop} onEditVisit={noop} onDeleteVisit={noop}
         onOpenGallery={noop} onOpenCustomer={noop}
       />
     );

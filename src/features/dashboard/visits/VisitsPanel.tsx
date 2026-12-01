@@ -5,6 +5,8 @@ import { canViewGoals } from '../../../utils/salesGoals';
 import GoalsView from '../goals/GoalsView';
 import { useMyTeam } from '../../../api/myTeam';
 import DashboardAside from '../components/DashboardAside';
+import VisitsDuePanel from '../visitsDue/VisitsDuePanel';
+import { useVisitsDue } from '../../../api/visitCadence';
 import DashboardSearch from '../../../components/shared/DashboardSearch';
 import VisitsFocusList from '../components/VisitsFocusList';
 import RepBreakdownTable from '../components/RepBreakdownTable';
@@ -39,6 +41,12 @@ export type VisitsPanelProps = {
     /** "List | By rep": null hides the switch (they only see their own). */
     byRep: { view: 'list' | 'byRep'; onViewChange: (v: 'list' | 'byRep') => void; rows: RepRow[]; showToday?: boolean; showOnSite?: boolean; onPick: (id: string) => void } | null;
     onOpenTab: (tab: 'planner' | 'followups') => void;
+    /** The People filter's ids ([] = My team): whose customers the Visits due panel lists. */
+    people: string[];
+    /** Changes whenever the dashboard's data reloads, so Visits due asks again. */
+    visitsDueKey: number;
+    /** Visits due → Plan visit: the Calendar's add form, on this customer. */
+    onPlanVisit: (customerId: string) => void;
     onOpenVisitCard: (visit: Loose) => void;
     onEditVisit: (visit: Loose) => void;
     onDeleteVisit: (visitId: string, customerId?: string | null) => void;
@@ -50,7 +58,7 @@ export type VisitsPanelProps = {
 /** Dashboard → Sales Visits: the Focus board (visit list with pager) and its Today / Follow-ups panels. */
 export default function VisitsPanel({
     pagedVisits, totalCount, searchTerm, onSearchChange, page, rowsPerPage, onPageChange, onRowsPerPageChange, tableLoading, busyVisitId,
-    currentUser, currentUserId, customers, schedules, followUpPanel, followUpCount, periodCount, showWhoLogged, byRep, onOpenTab, onOpenVisitCard, onEditVisit, onDeleteVisit,
+    currentUser, currentUserId, customers, schedules, followUpPanel, followUpCount, periodCount, showWhoLogged, byRep, onOpenTab, people, visitsDueKey, onPlanVisit, onOpenVisitCard, onEditVisit, onDeleteVisit,
     onOpenGallery, onOpenCustomer
 }: VisitsPanelProps) {
     const team = useMyTeam(currentUser, currentUserId);
@@ -59,6 +67,10 @@ export default function VisitsPanel({
     const goalsEnabled = canViewGoals(currentUser);
     const [section, setSection] = useState<'visits' | 'goals'>('visits');
     const showingGoals = goalsEnabled && section === 'goals';
+    // By rep's "Due visits" column: this week's list for the people in the table (only real staff ids).
+    const dueIds = showingByRep && byRep ? byRep.rows.map((r) => r.id).filter((id) => /^[0-9a-f]{24}$/i.test(id)).join(',') : '';
+    const dueVisits = useVisitsDue(dueIds, Boolean(dueIds), visitsDueKey);
+    const dueByPerson = dueVisits.data ? new Map(dueVisits.data.people.map((w) => [w.id, { done: w.summary.done, target: w.summary.target, overdue: w.summary.overdue, onLeave: w.onLeave }])) : undefined;
     return (
         <div className={`dfx-board${showingGoals ? ' dfx-board--goals' : ''}`}>
         <div className="visits-table-section">
@@ -86,7 +98,7 @@ export default function VisitsPanel({
             {showingGoals ? (
                 <GoalsView />
             ) : showingByRep && byRep ? (
-                <RepBreakdownTable rows={byRep.rows} loading={tableLoading} showToday={byRep.showToday} showOnSite={byRep.showOnSite} onPick={byRep.onPick} />
+                <RepBreakdownTable rows={byRep.rows} loading={tableLoading} showToday={byRep.showToday} showOnSite={byRep.showOnSite} onPick={byRep.onPick} dueVisits={dueByPerson} />
             ) : (
             <>
 
@@ -131,6 +143,14 @@ export default function VisitsPanel({
             onOpenFollowUps={() => onOpenTab('followups')}
             onOpenCustomerById={onOpenCustomer}
             onViewDetailsById={(customerId, company) => onOpenVisitCard({ customerId, company })}
+            visitsDue={(
+                <VisitsDuePanel
+                    people={people}
+                    refreshKey={visitsDueKey}
+                    onPlanVisit={onPlanVisit}
+                    onViewDetails={(customerId, company) => onOpenVisitCard({ customerId, company })}
+                />
+            )}
             onOpenCustomer={(f) => {
                 if (!f.customerId) return;
                                 onOpenCustomer(f.customerId);

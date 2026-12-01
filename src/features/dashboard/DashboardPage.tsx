@@ -93,12 +93,17 @@ export default function DashboardPage({
     // Where Resources / Follow-ups put their Filters and ⋯ (the header's slot).
     const [toolSlot, setToolSlot] = useState<HTMLElement | null>(null);
     // "Schedule activity" from the + on another tab opens the Calendar, then its form.
-    const [scheduleRequest, setScheduleRequest] = useState(false);
+    const [scheduleRequest, setScheduleRequest] = useState<boolean | { customerId: string }>(false);
     const rangeGroup = <RangeFilterGroup value={data.dashboardTimeRange} from={data.rangeFrom} to={data.rangeTo} onChange={data.setDashboardRange} />;
     const scheduleActivity = data.calendarIncludesMe ? () => {
         setScheduleRequest(true);
         if (tab !== 'planner') data.setActiveDashboardTab('planner');
     } : undefined;
+    // Visits due → Plan visit: the Calendar's add form, on that customer.
+    const planVisit = (customerId: string) => {
+        setScheduleRequest({ customerId });
+        if (tab !== 'planner') data.setActiveDashboardTab('planner');
+    };
     const failed = Object.values(data.dashboardErrors || {}).filter(Boolean);
     const loadFailed = failed.length > 0;
     // The People filter, the same in the header (Sales Visits), Follow-up and Resources.
@@ -220,6 +225,9 @@ export default function DashboardPage({
                                 onPick: data.showRepWork
                             } : null}
                             onOpenTab={data.setActiveDashboardTab}
+                            people={data.dashboardPeople}
+                            visitsDueKey={data.dashboardDataVersion}
+                            onPlanVisit={planVisit}
                             onOpenVisitCard={onOpenVisitCard}
                             onEditVisit={onEditVisit}
                             onDeleteVisit={onDeleteVisit}

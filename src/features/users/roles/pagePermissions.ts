@@ -46,7 +46,8 @@ const CUSTOMER_ACTIONS = {
     [CU.ADD]:     { label: 'Add',          icon: Plus,     desc: 'Add a customer (at the user’s own locations)' },
     [CU.IMPORT]:  { label: 'Import',       icon: Upload,   desc: 'Import customers from Excel: adds new ones and updates the ones it matches' },
     [CU.EDIT]:    { label: 'Edit',         icon: Pencil,   desc: 'Edit customers and contacts (visits are under Visits)' },
-    [CU.DELETE]:  { label: 'Delete',       icon: Trash2,   desc: 'Delete customer records (visits are under Visits)' }
+    [CU.DELETE]:  { label: 'Delete',       icon: Trash2,   desc: 'Delete customer records (visits are under Visits)' },
+    [CU.VISIT_SCHEDULE]: { label: 'Set visit schedule', icon: CalendarDays, desc: "Set how often each Level is visited and when reps are reminded, at the user's assigned locations, and override one customer's visit rhythm" }
 };
 
 // Granular per-page permission definitions.

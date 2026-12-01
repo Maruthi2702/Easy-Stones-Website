@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { Search, Plus, Download, Upload, Mail, X, MoreHorizontal, Link2 } from 'lucide-react';
+import { Search, Plus, Download, Upload, Mail, X, MoreHorizontal, Link2, CalendarClock } from 'lucide-react';
 import SidebarToggleButton from '../../../components/shared/SidebarToggleButton';
 import { SHOW_EXCEL_IMPORT } from './listOptions';
 import type { ListDialogs } from './useListUi';
@@ -19,13 +19,15 @@ export type ListHeaderProps = {
     canImport: boolean;
     canEdit: boolean;
     canAdd: boolean;
+    /** Set visit schedule: the ⋯ menu's "Visit schedule" item. */
+    canSetSchedule?: boolean;
     onExport: () => void;
     onEmailAll: () => void;
 };
 
 /** The list's title row: menu button, count, search, ⋯ (export / import) and Add customer. */
 export default function ListHeader(p: ListHeaderProps) {
-    const { dialogs: dl, isSidebarOpen, isMobile, phone, onToggleSidebar, loading, totalCount, searchRef, searchTerm, onSearchChange, canExport, canImport, canEdit, canAdd } = p;
+    const { dialogs: dl, isSidebarOpen, isMobile, phone, onToggleSidebar, loading, totalCount, searchRef, searchTerm, onSearchChange, canExport, canImport, canEdit, canAdd, canSetSchedule = false } = p;
     const { moreOpen, setMoreOpen, moreRef } = dl;
     return (
         <div className="cl-hdr">
@@ -49,7 +51,7 @@ export default function ListHeader(p: ListHeaderProps) {
                     ? <button type="button" className="cl-ib" style={{ width: 26, height: 26 }} onClick={() => onSearchChange('')} aria-label="Clear search"><X size={14} /></button>
                     : <kbd className="cl-kbd cl-hide-narrow">/</kbd>}
             </label>
-            {(canExport || canImport) && (
+            {(canExport || canImport || canSetSchedule) && (
                 <div className="cl-rowmenu" ref={moreRef}>
                     <button type="button" className="cl-ib box" aria-label="More actions" aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen(o => !o)}>
                         <MoreHorizontal size={18} />
@@ -70,6 +72,9 @@ export default function ListHeader(p: ListHeaderProps) {
                             )}
                             {canImport && (
                                 <button type="button" role="menuitem" className="cl-opt" onClick={() => { setMoreOpen(false); dl.setShowSalesImport(true); }}><Upload size={16} aria-hidden="true" />Import Sales Report</button>
+                            )}
+                            {canSetSchedule && (
+                                <button type="button" role="menuitem" className="cl-opt" onClick={() => { setMoreOpen(false); dl.setShowVisitSchedule(true); }}><CalendarClock size={16} aria-hidden="true" />Visit schedule</button>
                             )}
                             {canImport && canEdit && (
                                 <button type="button" role="menuitem" className="cl-opt" onClick={() => { setMoreOpen(false); dl.setShowSpsConnect(true); }}><Link2 size={16} aria-hidden="true" />Connect customers to SPS</button>

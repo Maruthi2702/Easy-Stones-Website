@@ -1,0 +1,17 @@
+/* Customers ⋯ → Visit schedule. On FormModal's tokens (--fm-*), so light and dark follow the app. */
+.vsm-levels { display: grid; gap: 8px; }
+.vsm-level { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 10px; }
+.vsm-level-name { font-size: 14px; font-weight: 600; }
+.vsm-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.vsm-day { min-width: 48px; height: 38px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--fm-line, var(--border-color)); background: transparent; color: inherit; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.vsm-day[aria-pressed="true"] { background: var(--fm-gold-soft, rgba(212, 175, 55, 0.18)); border-color: var(--fm-gold, #d4af37); color: var(--fm-gold-text, inherit); }
+.vsm-day:focus-visible, .vsm-link:focus-visible { outline: 2px solid var(--fm-gold, #d4af37); outline-offset: 2px; }
+.vsm-note { display: block; margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--fm-muted, var(--text-secondary)); }
+.vsm-error { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; font-size: 13px; background: rgba(220, 38, 38, 0.1); color: #b91c1c; }
+body:not(.light-theme-active) .vsm-error { color: #f87171; }
+.vsm-overrides { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.vsm-overrides li { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--fm-line, var(--border-color)); border-radius: 10px; }
+.vsm-overrides small { display: block; font-size: 12.5px; color: var(--fm-muted, var(--text-secondary)); overflow-wrap: anywhere; }
+.vsm-link { flex: none; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--fm-gold-text, var(--accent-primary)); cursor: pointer; }
+.vsm-link:disabled { opacity: 0.6; cursor: default; }
+@media (max-width: 639px) { .vsm-level { grid-template-columns: 1fr; gap: 4px; } .vsm-day { flex: 1 0 calc(25% - 6px); } }

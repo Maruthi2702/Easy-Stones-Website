@@ -10,7 +10,8 @@ import CustomerImportModalJs from '../import/CustomerImportModal';
 import SpsConnectModalJs from '../import/SpsConnectModal';
 import SalesImportModal from '../import/SalesImportModal';
 import SpsImportModalJs from '../import/SpsImportModal';
-import { canAddCustomer, canImportCustomers, canEditCustomers, canDeleteCustomers, canViewCustomerProfile, canExportCustomers } from '../../../utils/customerAccess';
+import { canAddCustomer, canImportCustomers, canEditCustomers, canDeleteCustomers, canViewCustomerProfile, canExportCustomers, canSetVisitSchedule } from '../../../utils/customerAccess';
+import VisitScheduleModal from '../visitSchedule/VisitScheduleModal';
 import { useAuth } from '../../../context/AuthContext';
 import CustomerDrawer from './CustomerDrawer';
 import BulkBar from './BulkBar';
@@ -185,7 +186,7 @@ const PartnersSheet = ({ onSelectCustomer, onToggleSidebar, isSidebarOpen, custo
             <ListHeader
                 dialogs={dialogs} isSidebarOpen={isSidebarOpen} isMobile={isMobile} phone={phone} onToggleSidebar={onToggleSidebar}
                 loading={loading} totalCount={totalCount} searchRef={searchRef} searchTerm={searchTerm} onSearchChange={setSearchTerm}
-                canExport={canExport} canImport={canImport} canEdit={canEdit} canAdd={canAdd} onExport={exportToExcel} onEmailAll={emailAllContacts}
+                canExport={canExport} canImport={canImport} canEdit={canEdit} canAdd={canAdd} canSetSchedule={canSetVisitSchedule(user)} onExport={exportToExcel} onEmailAll={emailAllContacts}
             />
 
             <ListToolbar
@@ -324,6 +325,7 @@ const PartnersSheet = ({ onSelectCustomer, onToggleSidebar, isSidebarOpen, custo
                 />
             )}
             {dialogs.showSalesImport && <SalesImportModal onClose={() => dialogs.setShowSalesImport(false)} />}
+            {dialogs.showVisitSchedule && <VisitScheduleModal onClose={() => dialogs.setShowVisitSchedule(false)} />}
             {dialogs.showSpsConnect && <SpsConnectModal onClose={() => dialogs.setShowSpsConnect(false)} onChanged={refreshAll} />}
 
             <CustomerImportModal

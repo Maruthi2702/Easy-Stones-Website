@@ -340,10 +340,52 @@ Match names, which win and are remembered in `rep_sales_links`. A name that matc
 and is listed to people with Set goals under the table. Today is Pacific (`asOfIn`). **Run
 `npm run pg:migrate -- --apply` on Render for `0037` and `0039`** before the Goals view can load / import. Set goals is `SetGoalsModal.tsx` (FormModal M: an annual goal spreads evenly over the
 months in whole cents, an arrow opens the months to set by hand, the months always add up to the annual goal;
-saves each changed person on its own). **Not built:** the weekly visit goal, a history of goal changes, goals
+saves each changed person on its own). **Not built:** a history of goal changes, goals
 by branch or team, a Goals tile / tab (design option D), and the alternatives B and C. **Never looked at in a
 real browser** — check the table, the months, Set goals and the phone layout with the people a director and a
 rep would see.
+
+## Visit schedule: a rhythm per Level per branch, a weekly list, reminders (2026-11-30, on `feat/visit-schedule`)
+
+Design and the owner's calls: claude.ai artifact **Weekly Visit Targets** (https://claude.ai/artifact/2x9HNqHf2CSxc4yvZXfUDB).
+It replaces the Goals table's empty "Weekly visits" column. **Every rule is `src/utils/visitCadence.ts` (tested); never
+re-implement one.** Each **branch** says how often a customer of each **Level** is visited (1, 2, 3, 4, 6, 8 or 12 weeks, or
+not tracked); a customer's own **override** (Custom weeks or Not tracked, an optional end day, a reason of 5+ characters)
+wins. Which rule: the **customer's branch** (a rep's customers change hands often). Only **in-person** visits count
+(`isInPersonType`, the same split Where logged uses) and a visit by **anyone** ticks the customer off. A customer is due
+its last in-person visit + the rhythm; the week (Sunday–Saturday, `WEEK_STARTS_ON`) lists everyone due by Saturday,
+fixed from the last visit **before** Sunday so ticking customers off never shrinks the target; overdue = due before today
+and not visited this week. A branch's `tracking_since` (the day its rules were first saved) is why week one is not one long
+backlog: a customer never visited, or whose due day fell before it, gets a first due day **spread** over its first rhythm
+(`spreadOffset`, steady per customer). **Planned** (a Visit or Drop-off on the calendar, not cancelled) quiets the later
+reminder but is **not** done until a visit is logged. A rep who logged Personal Time Off on all five workdays is **On leave**:
+no reminders, never counted missing; a partial week changes only the day a reminder lands (the next working day).
+A customer's own number comes from who owns it **today**.
+
+Data (Postgres only, migration `0045_visit_schedule`, data layer `src/db/visitCadence/`, tested on PGlite): `visit_cadence_rules`,
+`visit_cadence_settings` (tracking_since, reminder weekdays, summary day), `visit_cadence_overrides` (gone with the customer),
+`visit_cadence_log` (append-only, never trimmed), `visit_reminder_stamps`. **Run `npm run pg:migrate -- --apply` on Render for 0045.**
+API `src/routes/visitCadence.ts` at `/api/visit-cadence` (tested): `GET/PUT /setup`, `GET /customers/:id`, `PUT/DELETE
+/customers/:id/override`, `GET /week?reps=me|team|ids`, `POST /remind`. `src/services/visitWeek.ts` (`personWeeks`) works a week out
+for a group of reps and is shared by the API, the job and Remind, so they cannot disagree; each rep's "today" is on their own
+branch's clock. **Permission:** `set_visit_schedule` on the Users & Roles **Customers** card (`customerAccess.ts`; Admin holds it,
+nobody else until ticked) — the only way to change a branch's rhythms or override a customer, checked on every write, and only for
+branches in the person's assigned locations (`mayChangeScheduleAt`; All locations reaches any). A rep sees only their own list;
+Team goals (`view_team_goals`) sees the team (teamScope, by the rep's branch) and may press **Remind** (once per rep per day).
+
+Screens: **Dashboard → Visits → "Visits due"** panel beside Follow-ups (`features/dashboard/visitsDue/`), following the People
+filter (My team for a manager; **Plan visit** reuses the Calendar's add form through `openAdd(day, customerId)` — don't build a
+fourth schedule form); the Goals tab's "Weekly visits" cell (`goals/WeeklyVisitsCell.tsx`); By rep's "Due visits" column;
+**Customer profile → Details → Visit schedule** (`profile/VisitScheduleSection.tsx`, override form on FormModal); and **Customers
+⋯ → Visit schedule** (`customers/visitSchedule/VisitScheduleModal.tsx`: the four Level rhythms, the weekdays reps are reminded, the
+manager summary day, the branch's overrides). Panel and column show nothing until a branch has something tracked.
+**Reminders** (`src/jobs/visitDueReminders.ts`, hourly like the receipt reminders; words in `src/utils/visitReminders.ts`, tested):
+8:00–12:59 on the branch's clock, on the weekdays the branch picked — the week's list on the first, only what is left and not
+planned on a later one, a manager's weekly summary on its own day. Claimed **before** sending (`claimReminder`), given back when
+nobody could be reached. Email through `sendEmail`, push through `sendPushToUsers` (**iPhone only until Android push exists**).
+**Never looked at in a real browser, and no real mail or phone push has been sent.** Not built: bulk override from the Customer
+List, a "Due for a visit" filter in the Customer List / Route Planner, weekly snapshots (a past week is worked out from today's
+rules), scaling a target for a partial week of time off, a time picker for reminders.
 
 ## Locations: one dropdown, one order (2026-10-17)
 

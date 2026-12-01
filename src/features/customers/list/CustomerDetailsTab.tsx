@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Tag, Megaphone, NotebookPen, Lock, Globe } from 'lucide-react';
 import { realEmailsOf } from '../../../utils/customerList';
 import { profileStats } from './uiHelpers';
+import VisitScheduleSection from '../profile/VisitScheduleSection';
 import type { Loose } from '../../../types/records';
 import './CustomerList.css';
 
@@ -79,6 +80,8 @@ const CustomerDetailsTab = ({
           </dl>
         </section>
       </div>
+
+      {c._id && <VisitScheduleSection customerId={String(c._id)} />}
 
       <section className="cl-sec" aria-label="Quick note">
         <h4><NotebookPen size={15} aria-hidden="true" />Quick note</h4>

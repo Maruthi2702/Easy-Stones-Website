@@ -21,7 +21,7 @@ export type CalendarPanelProps = {
     includesMe: boolean;
     justMe: boolean;
     /** The + asked for "Schedule activity": open the form once, then say so. */
-    scheduleRequest?: boolean;
+    scheduleRequest?: boolean | { customerId: string };
     onScheduleRequestTaken?: () => void;
 };
 

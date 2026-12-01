@@ -15,7 +15,7 @@ export type ActivityDialogProps = {
 
 /** Schedule activity / Edit activity: the shared schedule form with a customer picker, type and notes. */
 export default function ActivityDialog({ editor, customerOptions, isDropdownLoading, itemsFor }: ActivityDialogProps) {
-    const { editingItem, addingForDay, saveError, saving, closeModal, handleSave } = editor;
+    const { editingItem, addingForDay, addingForCustomer, saveError, saving, closeModal, handleSave } = editor;
     // Days the person has moved to that the planner isn't showing: fetched when picked.
     const [fetched, setFetched] = useState<Map<string, PlannerItem[]>>(new Map());
 
@@ -38,7 +38,7 @@ export default function ActivityDialog({ editor, customerOptions, isDropdownLoad
             customerOptions={customerOptions}
             customersLoading={isDropdownLoading}
             customerLabelFallback={editingItem ? customerName(editingItem) : ''}
-            initial={initialFor(editingItem, addingForDay)}
+            initial={initialFor(editingItem, addingForDay, new Date(), addingForCustomer)}
             bookedOn={bookedOn}
             isEdit={Boolean(editingItem)}
             saving={saving}

@@ -189,11 +189,13 @@ import { appSiteAssociation } from './src/utils/appLinks.ts';
 import { startLocationRetention } from './src/jobs/locationRetention.ts';
 import { startFollowUpPush } from './src/jobs/followUpPush.ts';
 import { startMissingReceiptReminders } from './src/jobs/missingReceiptReminders.ts';
+import { startVisitDueReminders } from './src/jobs/visitDueReminders.ts';
 import createCustomerSpsImportRouter from './src/routes/customerSpsImport.ts';
 import { resumeRunningImports } from './src/services/spsImportRunner.ts';
 import createVisitsRouter from './src/routes/visits.ts';
 import createVisitLocationsRouter from './src/routes/visitLocations.ts';
 import createSalesGoalsRouter from './src/routes/salesGoals.ts';
+import createVisitCadenceRouter from './src/routes/visitCadence.ts';
 import createCustomerHistoryRouter, { customerHistoryResponse } from './src/routes/customerHistory.ts';
 import createCustomerResourcesRouter from './src/routes/customerResources.ts';
 import { loadFamilies } from './src/services/modaCount.ts';
@@ -1118,6 +1120,8 @@ async function startServer() {
       startFollowUpPush();
       // Missing card receipts: day-2 and day-3 reminders, checked hourly (src/utils/receiptReminders.ts).
       startMissingReceiptReminders();
+      // Visit schedule reminders (src/jobs/visitDueReminders.ts): each branch's chosen days, 8 AM on its clock.
+      startVisitDueReminders();
 
       // Permits: the first pull reads six months back straight away; then one
       // pull a day from 5:00 AM Pacific (src/permits/sync.ts).
@@ -3579,6 +3583,8 @@ app.use('/api/visit-locations', createVisitLocationsRouter({ authenticate, requi
 
 // Sales goals (src/routes/salesGoals.ts, tested): a rep's own, their team's with a switch, set only with Set goals.
 app.use('/api/sales-goals', createSalesGoalsRouter({ authenticate, requireSalesPage }));
+// Visit schedule (src/routes/visitCadence.ts, tested): Level rhythms per branch, a customer's override, the week's list and Remind.
+app.use('/api/visit-cadence', createVisitCadenceRouter({ authenticate, requireSalesPage }));
 
 // Delete visit
 // Delete visit

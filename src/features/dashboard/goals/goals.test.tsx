@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 
-const net = vi.hoisted(() => ({ answer: {} as Record<string, unknown>, calls: [] as { url: string; init?: RequestInit }[], putStatus: 200 }));
+const net = vi.hoisted(() => ({ visits: { today: '2026-11-25', canViewTeam: false, people: [] } as Record<string, unknown>, answer: {} as Record<string, unknown>, calls: [] as { url: string; init?: RequestInit }[], putStatus: 200 }));
 vi.mock('../../../api/authFetch', () => ({
   authFetch: (url: string, init?: RequestInit) => {
     net.calls.push({ url, init });
@@ -15,6 +15,7 @@ vi.mock('../../../api/authFetch', () => ({
       const person = (net.answer.people as { id: string }[]).find((p) => p.id === id);
       return Promise.resolve(new Response(JSON.stringify({ person: { ...person, goalCents: body.months.map((m: unknown) => (m === '' || m == null ? null : Math.round(Number(String(m).replace(/[$,]/g, '')) * 100))) } })));
     }
+    if (url.includes('/api/visit-cadence/week')) return Promise.resolve(new Response(JSON.stringify(net.visits)));
     return Promise.resolve(new Response(JSON.stringify(net.answer)));
   }
 }));
@@ -32,7 +33,7 @@ const answer = (canSet: boolean, people = [maria, daniel]) => ({
   year: 2026, years: [2026, 2025], asOf: { year: 2026, month: 11, day: 25 }, canSet, canViewTeam: canSet, people
 });
 
-beforeEach(() => { net.calls = []; net.putStatus = 200; });
+beforeEach(() => { net.calls = []; net.putStatus = 200; net.visits = { today: '2026-11-25', canViewTeam: false, people: [] }; });
 afterEach(cleanup);
 
 describe('GoalsView', () => {
@@ -101,5 +102,33 @@ describe('GoalsView', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /save goals/i }));
     expect(await within(dialog).findByText(/only for people on your team/i)).toBeTruthy();
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
+describe('GoalsView: the Weekly visits column', () => {
+  const week = (id: string, summary: Record<string, number>, extra: Record<string, unknown> = {}) => ({
+    id, name: id, branch: 'Seattle', today: '2026-11-25', onLeave: false, daysOff: [], notDue: 0, items: [], you: false, canRemind: false,
+    lastWeek: { target: 0, done: 0, onLeave: false, missed: [] }, summary: { target: 0, done: 0, overdue: 0, planned: 0, left: 0, unplanned: 0, ...summary }, ...extra
+  });
+
+  it('shows this week’s visits done of the customers due, with the overdue count, and a total for a team', async () => {
+    net.answer = answer(true);
+    net.visits = { today: '2026-11-25', canViewTeam: true, people: [week('a1', { target: 4, done: 2, overdue: 1, left: 2 }), week('a2', { target: 3, done: 3 })] };
+    render(<GoalsView />);
+    await screen.findByText('Maria R (you)');
+    expect(await screen.findByText('2 of 4')).toBeTruthy();
+    expect(screen.getAllByText('1 overdue')).toHaveLength(2); // Maria's row and the Total row
+    expect(screen.getByText('3 of 3')).toBeTruthy();
+    expect(screen.getByText('5 of 7')).toBeTruthy(); // the Total row
+    expect(net.calls.some((c) => c.url.includes('/api/visit-cadence/week?reps=a1%2Ca2'))).toBe(true);
+  });
+
+  it('says Not set up when nothing is tracked, and On leave for someone away', async () => {
+    net.answer = answer(true);
+    net.visits = { today: '2026-11-25', canViewTeam: true, people: [week('a1', {}), week('a2', { target: 2, done: 0 }, { onLeave: true })] };
+    render(<GoalsView />);
+    await screen.findByText('Maria R (you)');
+    expect(await screen.findByText('Not set up')).toBeTruthy();
+    expect(screen.getByText('On leave')).toBeTruthy();
   });
 });
