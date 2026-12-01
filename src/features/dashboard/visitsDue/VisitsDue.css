@@ -1,0 +1,27 @@
+/* Dashboard → Visits → "Visits due" (the panel beside Follow-ups). Reuses the dashboard's tokens and .dfx-panel. */
+.vdue-person { display: flex; flex-direction: column; gap: 6px; }
+.vdue-person + .vdue-person { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--border-color); }
+.vdue-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.vdue-head b { font-size: 14px; }
+.vdue-head small { display: block; font-size: 12px; color: var(--text-secondary); }
+.vdue-banner { margin: 0 0 4px; padding: 9px 12px; border-radius: 10px; font-size: 13px; line-height: 1.4; background: rgba(212, 175, 55, 0.14); border: 1px solid rgba(212, 175, 55, 0.4); }
+.vdue-banner--ok { background: rgba(34, 160, 90, 0.12); border-color: rgba(34, 160, 90, 0.4); }
+.vdue-group { margin: 8px 0 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); }
+.vdue-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.vdue-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border-color); }
+.vdue-row:last-child { border-bottom: 0; }
+.vdue-who { flex: 1; min-width: 0; padding: 0; border: 0; background: none; font: inherit; text-align: left; color: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 1px; }
+.vdue-company { font-size: 14px; font-weight: 600; color: var(--dfx-gold-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vdue-sub { font-size: 12px; color: var(--text-secondary); }
+.vdue-row--overdue .vdue-sub { color: #c0392b; }
+.light-theme-active .vdue-row--overdue .vdue-sub { color: #b42318; }
+.vdue-row--done .vdue-company { color: var(--text-secondary); }
+.vdue-pill { flex: none; padding: 2px 9px; border-radius: 999px; background: var(--dfx-soft); border: 1px solid var(--border-color); font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--text-secondary); }
+.vdue-pill--planned { background: rgba(212, 175, 55, 0.16); border-color: rgba(212, 175, 55, 0.4); color: var(--dfx-gold-text); }
+.vdue-pill--done { background: rgba(34, 160, 90, 0.14); border-color: transparent; color: #1f8a4c; }
+.vdue-plan, .vdue-remind { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-primary); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.vdue-plan:hover, .vdue-remind:hover { border-color: var(--dfx-gold-text); }
+.vdue-plan:focus-visible, .vdue-remind:focus-visible, .vdue-who:focus-visible { outline: 2px solid var(--dfx-gold-text); outline-offset: 2px; border-radius: 6px; }
+.vdue-remind:disabled { opacity: 0.6; cursor: default; }
+.vdue-note { margin: 0; font-size: 12.5px; color: #1f8a4c; }
+.vdue-note.is-bad { color: #c0392b; }

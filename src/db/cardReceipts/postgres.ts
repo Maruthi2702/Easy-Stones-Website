@@ -185,34 +185,42 @@ async function withHistory(c: Conn, rows: { e: typeof cardExpenses.$inferSelect;
   return rows.map(r => expenseDoc(r.e, r.locationName, lines.filter(l => l.expenseId === r.e.id)));
 }
 
-export async function listExpenses(db: Db, filter: ExpenseFilter): Promise<Loose[]> {
+export async function listExpenses(db: Db, filter: ExpenseFilter, limit = EXPENSE_LIST_CAP): Promise<Loose[]> {
   const where = filter.kind === 'waiting'
     ? and(eq(cardExpenses.status, 'waiting'), isNull(cardExpenses.voidedAt))
     : filter.kind === 'todo'
       ? and(eq(cardExpenses.userId, lower(filter.userId)), inArray(cardExpenses.status, [...TODO_STATUSES]), isNull(cardExpenses.voidedAt))
       : and(filter.kind === 'month' ? eq(cardExpenses.month, filter.month) : filter.kind === 'range' ? and(gte(cardExpenses.day, filter.from), lte(cardExpenses.day, filter.to)) : undefined, filter.userId ? eq(cardExpenses.userId, lower(filter.userId)) : undefined,
         filter.userIds ? (filter.userIds.length ? inArray(cardExpenses.userId, filter.userIds.map(lower)) : sql`false`) : undefined);
-  const rows = await selectExpenses(db).where(where).orderBy(desc(cardExpenses.day), desc(cardExpenses.createdAt), desc(cardExpenses.id)).limit(EXPENSE_LIST_CAP);
+  const rows = await selectExpenses(db).where(where).orderBy(desc(cardExpenses.day), desc(cardExpenses.createdAt), desc(cardExpenses.id)).limit(limit);
   return withHistory(db, rows);
 }
 
-export async function approvedInCategory(db: Db, name: string): Promise<Loose[]> {
-  return withHistory(db, await selectExpenses(db).where(and(eq(cardExpenses.category, name), eq(cardExpenses.status, 'approved'))));
+/** Waiting and approved receipts in a category (not voided): the ones a category change must keep valid. */
+export async function finishedInCategory(db: Db, name: string): Promise<Loose[]> {
+  return withHistory(db, await selectExpenses(db).where(and(eq(cardExpenses.category, name), inArray(cardExpenses.status, ['waiting', 'approved']), isNull(cardExpenses.voidedAt))));
 }
 
 export async function findExpense(db: Db, id: string): Promise<Loose | null> {
   return (await withHistory(db, await selectExpenses(db).where(eq(cardExpenses.id, lower(id)))))[0] ?? null;
 }
 
+export async function expensesByReceipt(db: Db, receiptUrl: string): Promise<Loose[]> {
+  return withHistory(db, await selectExpenses(db).where(or(eq(cardExpenses.receiptUrl, receiptUrl), sql`${cardExpenses.moreReceipts} @> ${JSON.stringify([{ url: receiptUrl }])}::jsonb`))
+    .orderBy(desc(cardExpenses.createdAt)).limit(50));
+}
+
 export async function findExpenseByReceipt(db: Db, receiptUrl: string): Promise<Loose | null> {
-  const rows = await selectExpenses(db).where(eq(cardExpenses.receiptUrl, receiptUrl)).orderBy(desc(cardExpenses.createdAt)).limit(1);
+  const rows = await selectExpenses(db).where(or(eq(cardExpenses.receiptUrl, receiptUrl), sql`${cardExpenses.moreReceipts} @> ${JSON.stringify([{ url: receiptUrl }])}::jsonb`))
+    .orderBy(desc(cardExpenses.createdAt)).limit(1);
   return (await withHistory(db, rows))[0] ?? null;
 }
 
-/** Live (not voided) expenses whose receipt is this file (its fingerprint), newest first: the same photo twice. */
+/** Live (not voided) expenses with a file of this fingerprint (any of their files), newest first: the same photo twice. */
 export async function expensesWithReceiptHash(db: Db, hash: string): Promise<Loose[]> {
   if (!hash) return [];
-  return withHistory(db, await selectExpenses(db).where(and(eq(cardExpenses.receiptHash, hash), isNull(cardExpenses.voidedAt)))
+  return withHistory(db, await selectExpenses(db).where(and(
+    or(eq(cardExpenses.receiptHash, hash), sql`${cardExpenses.moreReceipts} @> ${JSON.stringify([{ hash }])}::jsonb`), isNull(cardExpenses.voidedAt)))
     .orderBy(desc(cardExpenses.createdAt)).limit(10));
 }
 
@@ -258,13 +266,17 @@ export async function addExpense(db: Db, id: string, value: Loose): Promise<Loos
 }
 
 export async function changeExpense(db: Db, id: string, set: Loose, fullEntry: ExpenseHistoryEntry): Promise<Loose | null> {
-  const { expectedUpdatedAt, ...entry } = fullEntry;
+  const { expectedUpdatedAt, keepsMatch, ...entry } = fullEntry;
   return db.transaction(async tx => {
     const [found] = await tx.select().from(cardExpenses).where(eq(cardExpenses.id, lower(id))).for('update');
     if (!found) return null;
     // Checked under the row lock: a competing approve / edit / void that committed first has moved updatedAt.
     if (expectedUpdatedAt != null && new Date(expectedUpdatedAt).getTime() !== new Date(found.updatedAt).getTime()) throw new StaleExpenseError();
     const existing = (await findExpense(tx as unknown as Db, found.id))!;
+    if (keepsMatch && ((set.cents !== undefined && set.cents !== existing.cents) || (set.date !== undefined && set.date !== existing.date))) {
+      const [linked] = await tx.select({ reference: cardStatementLines.reference }).from(cardStatementLines).where(eq(cardStatementLines.expenseId, found.id));
+      if (linked) throw new StaleExpenseError();
+    }
     const built = await rowsFor(tx, { ...existing, ...set, history: [...(existing.history as Loose[]), entry], updatedAt: new Date() });
     const { id: _id, createdAt: _created, ...columns } = built.expense;
     await tx.update(cardExpenses).set(columns).where(eq(cardExpenses.id, found.id));

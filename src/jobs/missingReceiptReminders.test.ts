@@ -44,7 +44,7 @@ function fakes(rows: ReminderExpense[]) {
       },
       senders: {
         sendEmail: async (o: { to: string; subject: string }) => { emails.push(o); return { success: true }; },
-        sendPush: async (ids: string[], m: { title: string }) => { pushes.push({ ids, title: m.title }); }
+        sendPush: async (ids: string[], m: { title: string }) => { pushes.push({ ids, title: m.title }); return { sent: ids.length }; }
       }
     }
   };
@@ -125,7 +125,7 @@ describe('on Postgres', () => {
 
   it('stamps, adds one history line and leaves updated_at alone; never twice', async () => {
     const emails: string[] = [];
-    const deps = { ready: () => true, findStaff: async () => STAFF, senders: { sendEmail: async (o: { to: string }) => { emails.push(o.to); return { success: true }; }, sendPush: async () => undefined } };
+    const deps = { ready: () => true, findStaff: async () => STAFF, senders: { sendEmail: async (o: { to: string }) => { emails.push(o.to); return { success: true }; }, sendPush: async () => ({ sent: 1 }) } };
     expect(await runMissingReceiptReminders(at(48), deps)).toMatchObject({ due: 1, reminded: 1, day2: 1 });
     expect(await runMissingReceiptReminders(at(49), deps)).toMatchObject({ due: 0, reminded: 0 });
     const [row] = await db.select().from(schema.cardExpenses).where(eq(schema.cardExpenses.id, EXP));

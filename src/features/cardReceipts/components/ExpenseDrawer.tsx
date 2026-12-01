@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Ban, Bell, CornerUpLeft, FileText, HelpCircle, Maximize2, MessageSquareOff, MoreHorizontal, Pencil, RotateCcw, Trash2, Upload } from 'lucide-react';
 import FormModal from '../../../components/shared/form/FormModal';
 import { FormSection, FormField } from '../../../components/shared/form/FormControls';
-import { billMismatch, billMismatchLine, formatMoney, isBigReceipt, usDate, fieldsOf } from '../../../utils/cardReceipts';
+import { billMismatch, billMismatchLine, formatMoney, isBigReceipt, receiptFilesOf, usDate, fieldsOf } from '../../../utils/cardReceipts';
 import WarnLines from './WarnLines';
 import { approveProblem, askAgeText, holderKindOf } from '../../../utils/receiptApproval';
 import { actionsOf, askIsOpen, categoryText, isPdfUrl, reminderLine, remindable, statusBandOf } from '../cardReceiptsView';
@@ -210,6 +210,8 @@ export default function ExpenseDrawer({
 
   const ask = e.ask;
   const bigView = viewing && Boolean(e.receiptUrl);
+  // Two or three invoices for one payment: the thumbnail is the first, the viewer steps through them all.
+  const files = receiptFilesOf(e);
 
   return (
     <FormModal
@@ -225,7 +227,7 @@ export default function ExpenseDrawer({
       hideFooter={bigView}
       headerActions={bigView ? null : more}
     >
-      {bigView && e.receiptUrl ? <ReceiptPreview url={e.receiptUrl} variant="viewer" onClose={() => setViewing(false)} /> : <>
+      {bigView && e.receiptUrl ? <ReceiptPreview url={e.receiptUrl} files={files} variant="viewer" onClose={() => setViewing(false)} /> : <>
       {error ? <div className="ccr-form-error" role="alert">{error}</div> : null}
       {e.voided ? <div className="ccr-note is-error">Voided by {e.voided.by || 'someone'}: {e.voided.reason}</div> : null}
       {ask ? (
@@ -245,7 +247,7 @@ export default function ExpenseDrawer({
                 {isPdfUrl(e.receiptUrl)
                   ? <span className="ccr-pdf-tile"><FileText size={44} aria-hidden="true" /><b>PDF receipt</b></span>
                   : <img src={e.receiptUrl} alt="" />}
-                <span className="ccr-receipt-zoom"><Maximize2 size={14} aria-hidden="true" />{isPdfUrl(e.receiptUrl) ? 'View PDF' : 'View full size'}</span>
+                <span className="ccr-receipt-zoom"><Maximize2 size={14} aria-hidden="true" />{files.length > 1 ? `View all ${files.length} files` : isPdfUrl(e.receiptUrl) ? 'View PDF' : 'View full size'}</span>
               </button>
             </figure>
           ) : e.lostReason ? (

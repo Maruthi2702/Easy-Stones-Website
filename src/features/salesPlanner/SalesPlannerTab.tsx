@@ -64,7 +64,8 @@ export type SalesPlannerTabProps = {
      */
     search?: string; searchBox?: React.ReactNode;
     /** The dashboard's + asked for "Schedule activity": open the form, then call onOpenAddTaken. */
-    openAdd?: boolean; onOpenAddTaken?: () => void;
+    /** The dashboard asked for the add form: true, or with a customer to start it on (Visits due → Plan visit). */
+    openAdd?: boolean | { customerId: string }; onOpenAddTaken?: () => void;
 };
 
 /** A stop matches the search by its customer, type or note. */
@@ -114,7 +115,7 @@ const SalesPlannerTab = ({ customerSelection = [], customerOptions = [], onSelec
         if (!openAdd) { addHandled.current = false; return; }
         if (addHandled.current) return;
         addHandled.current = true;
-        if (includesMe) openAddForm(null);
+        if (includesMe) openAddForm(null, typeof openAdd === 'object' ? openAdd.customerId : '');
         onOpenAddTaken?.();
     }, [openAdd, includesMe, openAddForm, onOpenAddTaken]);
     const { drag, ghostRef, announcement, moveError, clearMoveError } = move;

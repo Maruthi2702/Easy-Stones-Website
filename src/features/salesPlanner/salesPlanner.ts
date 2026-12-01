@@ -238,8 +238,8 @@ export const customerName = (item: PlannerItem) =>
  * at the first free start (the form works that out); an existing stop opens
  * with its own day, start, length, type and notes.
  */
-export const initialFor = (item: PlannerItem | null, day: Date | null, now: Date = new Date()): ScheduleInitial => {
-    if (!item) return { date: day ? dayKey(day) : defaultVisitDate(now), start: null, minutes: DEFAULT_VISIT_MINUTES };
+export const initialFor = (item: PlannerItem | null, day: Date | null, now: Date = new Date(), customerId: string = ''): ScheduleInitial => {
+    if (!item) return { ...(customerId ? { customerId } : {}), date: day ? dayKey(day) : defaultVisitDate(now), start: null, minutes: DEFAULT_VISIT_MINUTES };
     const start = minutesOf(item.startTime);
     const end = minutesOf(item.endTime);
     return {

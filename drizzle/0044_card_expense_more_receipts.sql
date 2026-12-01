@@ -1,0 +1,1 @@
+ALTER TABLE "card_expenses" ADD COLUMN "more_receipts" jsonb DEFAULT '[]'::jsonb NOT NULL;

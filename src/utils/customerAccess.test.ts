@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   CUSTOMER_PERMISSIONS as P, CUSTOMER_SECTIONS, ALL_CUSTOMER_PERMISSIONS, CUSTOMER_MIGRATION, CUSTOMER_ADMIN_GRANTS,
   canViewCustomers, canViewCustomerProfile, canExportCustomers, canAddCustomer, canImportCustomers,
-  canEditCustomers, canDeleteCustomers, BASIC_CUSTOMER_FIELDS, BASIC_CUSTOMER_PROJECTION, basicCustomer,
+  canEditCustomers, canDeleteCustomers, canSetVisitSchedule, BASIC_CUSTOMER_FIELDS, BASIC_CUSTOMER_PROJECTION, basicCustomer,
   CUSTOMER_NEEDS_VIEW, withCustomerViewRule
 } from './customerAccess.ts';
 import { PAGE_PERMISSIONS } from '../features/users/index.ts';
@@ -135,5 +135,20 @@ describe('the basic card (no Full profile)', () => {
 
   it('projects exactly the same fields in the list query', () => {
     expect(Object.keys(BASIC_CUSTOMER_PROJECTION).sort()).toEqual([...BASIC_CUSTOMER_FIELDS].sort());
+  });
+});
+
+describe('Visit schedule', () => {
+  it('is its own switch on the Customers card, held by Admin and nobody else until ticked', () => {
+    expect(CUSTOMER_SECTIONS.find((s) => s.title === 'Visit schedule')?.keys).toEqual([P.VISIT_SCHEDULE]);
+    expect(CUSTOMER_ADMIN_GRANTS).toContain(P.VISIT_SCHEDULE);
+    expect(CUSTOMER_MIGRATION.flatMap((m) => m.grant)).not.toContain(P.VISIT_SCHEDULE);
+  });
+
+  it('needs View customers like every other switch', () => {
+    expect(canSetVisitSchedule(as(P.VIEW, P.VISIT_SCHEDULE))).toBe(true);
+    expect(canSetVisitSchedule(as(P.VISIT_SCHEDULE))).toBe(false);
+    expect(canSetVisitSchedule(as(P.VIEW, P.EDIT))).toBe(false);
+    expect(withCustomerViewRule([P.VIEW, P.VISIT_SCHEDULE], [P.VISIT_SCHEDULE])).toEqual([]);
   });
 });

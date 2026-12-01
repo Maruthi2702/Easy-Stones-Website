@@ -410,10 +410,16 @@ export async function recheck(by: Actor, { missingFrom, beforeCheck, issuer }: {
  * Missing receipt row made for that charge is voided. Returns that row's id, '' when there was
  * none to void, or null when it answers no charge.
  */
-export async function claimUpload(expense: { id: string; cardId: string; date: string; cents: number; merchant?: string }, by: Actor, db?: Db): Promise<string | null> {
+export async function claimUpload(saved: { id: string; cardId: string; date: string; cents: number; merchant?: string }, by: Actor, db?: Db): Promise<string | null> {
   const d = db ?? await appDb();
   return d.transaction(async tx => {
     await lock(tx);
+    // Review 2026-11-30: what the caller passed is what it saved a moment ago. The receipt is read again under its row lock, so a
+    // change made since (another tab, Accounting) is matched on what it is now — and a receipt voided or gone since answers nothing.
+    const [now0] = await tx.select({ id: cardExpenses.id, cardId: cardExpenses.cardId, day: cardExpenses.day, cents: cardExpenses.cents, merchant: cardExpenses.merchant, voidedAt: cardExpenses.voidedAt })
+      .from(cardExpenses).where(eq(cardExpenses.id, String(saved.id).toLowerCase())).for('update');
+    if (!now0 || now0.voidedAt) return null;
+    const expense = { id: now0.id, cardId: String(now0.cardId ?? saved.cardId), date: now0.day, cents: now0.cents, merchant: now0.merchant ?? saved.merchant };
     if (await linkedLine(expense.id, tx as unknown as Db)) return null;
     // The holder's cards at the receipt's own bank (a replaced card keeps matching): only that bank's report can answer
     // it — never the other bank's (owner, 2026-11-24).

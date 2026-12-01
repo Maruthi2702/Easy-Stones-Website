@@ -10,6 +10,12 @@ export interface ExpenseHistoryEntry {
    * overwriting a change the caller never saw. Never stored in the history.
    */
   expectedUpdatedAt?: Date | string | null;
+  /**
+   * An edit that must not move a statement-matched receipt's day or total: under the row lock, if a statement line now answers
+   * this expense and the write would change either, it is refused with a StaleExpenseError (review 2026-11-30: a match made
+   * between the route's check and the write used to be overwritten). Postgres only — statements live there. Never stored.
+   */
+  keepsMatch?: boolean;
 }
 
 /** Another live receipt for the same holder, day and amount was saved first (found under the lock). */
@@ -32,6 +38,8 @@ export class StaleExpenseError extends Error {
 
 /** The most expenses one list answers with. A month never gets near it; if one does, the answer says `truncated`. */
 export const EXPENSE_LIST_CAP = 20_000;
+/** A bank / accounting export reads further than the screen's list does (review 2026-11-30: it must not quietly stop at the list's cap). */
+export const EXPENSE_EXPORT_CAP = 200_000;
 /** What a cardholder still has to finish (the To-do list): a Missing receipt, a Draft, one Sent back. */
 export const TODO_STATUSES = ['missing', 'draft', 'sent_back'] as const;
 

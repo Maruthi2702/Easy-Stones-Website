@@ -22,6 +22,7 @@ export function useListDialogs() {
     const [showSpsConnect, setShowSpsConnect] = useState(false);
     const [showSalesImport, setShowSalesImport] = useState(false);
     const [showSpsImport, setShowSpsImport] = useState(false);
+    const [showVisitSchedule, setShowVisitSchedule] = useState(false);
     const [editingPartner, setEditingPartner] = useState<Loose | null>(null);
     const [viewingPartner, setViewingPartner] = useState<Loose | null>(null);
     const [showFilterSheet, setShowFilterSheet] = useState(false);
@@ -36,7 +37,7 @@ export function useListDialogs() {
     const closeAdd = () => { setShowAddModal(false); setEditingPartner(null); setViewingPartner(null); };
 
     return {
-        showAddModal, showImportModal, setShowImportModal, showSpsConnect, setShowSpsConnect, showSalesImport, setShowSalesImport, showSpsImport, setShowSpsImport,
+        showAddModal, showImportModal, setShowImportModal, showSpsConnect, setShowSpsConnect, showSalesImport, setShowSalesImport, showSpsImport, setShowSpsImport, showVisitSchedule, setShowVisitSchedule,
         editingPartner, setEditingPartner, viewingPartner, setViewingPartner,
         showFilterSheet, setShowFilterSheet, moreOpen, setMoreOpen, moreRef,
         openAdd, openEdit, closeAdd

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Upload } from 'lucide-react';
 import DashboardSearch from '../../../components/shared/DashboardSearch';
@@ -57,9 +57,20 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   const [uploading, setUploading] = useState(false);
   const pager = usePagination();
 
+  // Review 2026-11-30: only the newest request may show its answer — a slow October reply must not replace November's.
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++latest.current;
     setLoading(true);
-    try { setView(await api.loadStatements(month)); setError(''); } catch (e) { setError((e as Error).message); } finally { setLoading(false); }
+    try {
+      const next = await api.loadStatements(month);
+      if (mine !== latest.current) return;
+      setView(next); setError('');
+    } catch (e) {
+      if (mine === latest.current) setError((e as Error).message);
+    } finally {
+      if (mine === latest.current) setLoading(false);
+    }
   }, [month]);
   useEffect(() => { load(); }, [load]);
   const { resetPage } = pager;

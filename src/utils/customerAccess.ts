@@ -23,6 +23,13 @@ import type { Loose } from '../types/records.ts';
  *     manage_customers       → edit customers (kept its old name: it is stored
  *                              on every role)
  *     delete_customers       → delete customers
+ *   Visit schedule
+ *     set_visit_schedule     → change a branch's visit rhythm for each Level and
+ *                              its reminder days, and override one customer's
+ *                              rhythm (src/utils/visitCadence.ts). Admin holds
+ *                              it; nobody else until an admin ticks it, and a
+ *                              holder changes only the branches they are
+ *                              assigned to.
  *
  * manage_customers used to cover add and import as well; CUSTOMER_MIGRATION
  * gives add_customers and import_customers once to every role holding it, so
@@ -45,7 +52,8 @@ export const CUSTOMER_PERMISSIONS = Object.freeze({
   ADD: 'add_customers',
   IMPORT: 'import_customers',
   EDIT: 'manage_customers',
-  DELETE: 'delete_customers'
+  DELETE: 'delete_customers',
+  VISIT_SCHEDULE: 'set_visit_schedule'
 });
 
 const P = CUSTOMER_PERMISSIONS;
@@ -54,7 +62,8 @@ const P = CUSTOMER_PERMISSIONS;
 export const CUSTOMER_SECTIONS = Object.freeze([
   { id: 'list', title: 'Customer list', keys: [P.VIEW, P.PROFILE, P.EXPORT] },
   { id: 'add', title: 'Add customers', keys: [P.ADD, P.IMPORT] },
-  { id: 'change', title: 'Change customers', keys: [P.EDIT, P.DELETE] }
+  { id: 'change', title: 'Change customers', keys: [P.EDIT, P.DELETE] },
+  { id: 'schedule', title: 'Visit schedule', keys: [P.VISIT_SCHEDULE] }
 ]);
 
 export const ALL_CUSTOMER_PERMISSIONS: readonly string[] = Object.freeze(Object.values(P));
@@ -68,7 +77,7 @@ export const CUSTOMER_MIGRATION = Object.freeze([
 ]);
 
 /** Granted to Admin only, once, on the next start. */
-export const CUSTOMER_ADMIN_GRANTS = Object.freeze([P.PROFILE, P.EXPORT, P.ADD, P.IMPORT]);
+export const CUSTOMER_ADMIN_GRANTS = Object.freeze([P.PROFILE, P.EXPORT, P.ADD, P.IMPORT, P.VISIT_SCHEDULE]);
 
 const permsOf = (user: Loose | null | undefined) => (Array.isArray(user?.permissions) ? user.permissions : []);
 const has = (user: Loose | null | undefined, key: string) => permsOf(user).includes(key);
@@ -103,6 +112,8 @@ export const canEditCustomers = withView(P.EDIT);
 // Delete is its own switch: Edit no longer implies it (2026-10-17 — a manager
 // with Edit and Delete off was offered Delete customer…).
 export const canDeleteCustomers = withView(P.DELETE);
+/** Change visit rhythms and override a customer's (needs View too, like every switch here). */
+export const canSetVisitSchedule = withView(P.VISIT_SCHEDULE);
 
 /**
  * What a customer's basic card holds, for someone without Full profile: who

@@ -568,3 +568,11 @@ body.light-theme-active .cl-type.fabricator { background: rgba(15, 118, 110, 0.1
   .cl-ct2-head .cl-btn { height: 44px; }
   .cl-ct2 { padding-bottom: 72px; }
 }
+
+/* Profile → Details → Visit schedule (profile/VisitScheduleSection.tsx). */
+.vs-error { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; font-size: 13px; background: rgba(220, 38, 38, 0.1); color: #b91c1c; }
+body:not(.light-theme-active) .vs-error { color: #f87171; }
+.vs-note { margin: 4px 0 0; font-size: 13px; color: var(--fm-muted, var(--text-secondary)); }
+.vs-history { margin-top: 10px; font-size: 13px; }
+.vs-history summary { cursor: pointer; color: var(--text-secondary); font-weight: 600; }
+.vs-history ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }

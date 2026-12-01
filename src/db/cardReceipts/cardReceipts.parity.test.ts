@@ -251,6 +251,33 @@ describe('saving a receipt', () => {
   });
 });
 
+describe('more than one file for one payment (2026-11-30)', () => {
+  const file = (n: number) => `https://res.cloudinary.com/test/CardReceipts/img_9${n}.webp`;
+
+  it('stores the other files alike on both, and an edit takes them off or adds to them', async () => {
+    const r = await same(REP, async a => {
+      const body = receipt({ merchant: 'Two invoices', total: '210.00', date: '2026-10-20', receiptUrl: file(0), moreReceipts: [file(1), file(2), file(1)] });
+      const added = await a.post('/expenses', body);
+      const dropped = await a.put(`/expenses/${body.id}`, { ...body, moreReceipts: [file(2)] });
+      const grown = await a.put(`/expenses/${body.id}`, { ...body, moreReceipts: [file(2), file(3)] });
+      const lost = await a.put(`/expenses/${body.id}`, { ...body, receiptUrl: '', lostReason: 'The invoices stayed in the truck', moreReceipts: [file(2)] });
+      return { added, dropped, grown, lost };
+    });
+    expect(r.added.body.expense.moreReceipts).toEqual([file(1), file(2)]);
+    expect(r.dropped.body.expense.moreReceipts).toEqual([file(2)]);
+    expect(r.grown.body.expense.moreReceipts).toEqual([file(2), file(3)]);
+    expect(r.lost.body.expense).toMatchObject({ receiptUrl: '', moreReceipts: [] });
+  });
+
+  it('finds the expense by any of its files, so another person can’t reuse one as their own receipt', async () => {
+    const r = await same(REP, async a => a.post('/expenses', receipt({ merchant: 'Held', total: '33.00', date: '2026-10-21', receiptUrl: file(4), moreReceipts: [file(5)] })));
+    expect(r.body.expense.moreReceipts).toEqual([file(5)]);
+    const taken = await same(MANAGER, async a => a.post('/expenses', receipt({ merchant: 'Reused', total: '34.00', date: '2026-10-21', receiptUrl: file(5) })));
+    expect(taken.status).toBe(400);
+    expect(taken.body.problems.receipt).toBeTruthy();
+  });
+});
+
 describe('who sees what', () => {
   it('shows people their own, view-all everyone’s, and approvers what waits for them', async () => {
     const mine = await same(REP, a => a.get('/expenses?month=2026-10'));

@@ -319,7 +319,7 @@ describe('the Credit Card Receipts page', () => {
     fireEvent.click(screen.getByRole('button', { name: /Open Camera/ }));
     expect(text()).toContain('The camera isn’t available here');
     fireEvent.click(screen.getByLabelText('Close camera'));
-    expect(text()).toContain('A photo or PDF from your computer');
+    expect(text()).toContain('Photos or PDFs from your computer');
   });
 
   it('turns a wrong file away in the window, before anything uploads', async () => {
@@ -329,7 +329,7 @@ describe('the Credit Card Receipts page', () => {
     const doc = new File(['x'], 'Statement.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
     fireEvent.change(input, { target: { files: [doc] } });
     expect(text()).toContain('Statement.docx is a DOCX file');
-    expect(text()).toContain('A photo or PDF from your computer');
+    expect(text()).toContain('Photos or PDFs from your computer');
   });
 
   it('lets a cardholder add a receipt with the round +', async () => {

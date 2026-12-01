@@ -5,6 +5,9 @@ import type { GoalPerson, GoalsAnswer } from '../../../api/salesGoals';
 import { annualGoal, focusMonth, monthLine, monthPace, moneyCompact, MONTH_SHORT, sumCents, yearLine } from '../../../utils/salesGoals';
 import type { AsOf, MonthLine, YearLine } from '../../../utils/salesGoals';
 import GoalBar from './GoalBar';
+import WeeklyVisitsCell from './WeeklyVisitsCell';
+import { useVisitsDue } from '../../../api/visitCadence';
+import type { PersonWeek } from '../../../api/visitCadence';
 import MonthlyGoals from './MonthlyGoals';
 import SetGoalsModal from './SetGoalsModal';
 import RepSalesImportModal from './RepSalesImportModal';
@@ -13,7 +16,8 @@ import './GoalsView.css';
 /**
  * Dashboard → Sales Visits → Goals (owner's design, 2026-11-25; claude.ai artifact "Sales Dash — Rep
  * Sales & Goals"): the By rep table with sales against goals for the month and the year, a bar and
- * pace mark on each, a "Weekly visits" column held for the weekly visit goal, and an arrow on every
+ * pace mark on each, a "Weekly visits" column (this week's visits done of the customers due, from each branch's
+ * visit schedule: src/utils/visitCadence.ts), and an arrow on every
  * row that opens that person's twelve months. What it shows is exactly what the server sent: a rep's
  * own row, a team's with Team goals. Set goals (Users & Roles) adds the button that sets them.
  */
@@ -47,6 +51,10 @@ export default function GoalsView() {
     const [importing, setImporting] = useState(false);
 
     const rows = useMemo(() => (data ? buildRows(data) : []), [data]);
+    // Weekly visits: this week's list for the same people (the server sends only what the viewer may see).
+    const peopleKey = data ? data.people.map((p) => p.id).join(',') : '';
+    const visits = useVisitsDue(peopleKey, Boolean(peopleKey));
+    const weekOf = (id: string) => visits.data?.people.find((w) => w.id === id);
 
     if (!data) {
         return (
@@ -114,7 +122,7 @@ export default function GoalsView() {
                                             </th>
                                             <td><SalesCell sales={month.salesCents ?? 0} goal={month.goalCents} pct={month.pct} state={month.state} pace={monthPace(data.asOf, shownYear, focus)} wordFor={`${MONTH_SHORT[focus - 1]}`} /></td>
                                             <td><SalesCell sales={yr.salesCents} goal={yr.goalCents} pct={yr.pct} state={yr.state} pace={yr.pace} wordFor={String(shownYear)} /></td>
-                                            <td className="gl-weekly"><span className="gl-vph">Goal not set</span></td>
+                                            <td className="gl-weekly"><WeeklyVisitsCell week={weekOf(person.id)} /></td>
                                         </tr>
                                         {open && (
                                             <tr className="gl-open"><td colSpan={4}><MonthlyGoals person={person} year={shownYear} asOf={data.asOf} /></td></tr>
@@ -129,7 +137,7 @@ export default function GoalsView() {
                                     <th scope="row"><div className="gl-rowhead"><span className="gl-who"><span className="gl-name">Total</span>{total.partial && <small>Reps with a goal</small>}</span></div></th>
                                     <td><SalesCell sales={total.month.salesCents ?? 0} goal={total.month.goalCents} pct={total.month.pct} state={total.month.state} pace={monthPace(data.asOf, shownYear, focus)} wordFor="Total" /></td>
                                     <td><SalesCell sales={total.yr.salesCents} goal={total.yr.goalCents} pct={total.yr.pct} state={total.yr.state} pace={total.yr.pace} wordFor="Total" /></td>
-                                    <td className="gl-weekly" />
+                                    <td className="gl-weekly">{weeklyTotals(visits.data?.people) && <WeeklyVisitsCell totals={weeklyTotals(visits.data?.people)!} />}</td>
                                 </tr>
                             </tfoot>
                         )}
@@ -155,6 +163,13 @@ export default function GoalsView() {
             )}
         </div>
     );
+}
+
+/** The team's weekly visits added up (people on leave left out); null while nothing is loaded or nothing is tracked. */
+function weeklyTotals(people: PersonWeek[] | undefined) {
+    if (!people?.length) return null;
+    const t = people.filter((p) => p.summary && !p.onLeave).reduce((a, p) => ({ done: a.done + p.summary.done, target: a.target + p.summary.target, overdue: a.overdue + p.summary.overdue }), { done: 0, target: 0, overdue: 0 });
+    return t.target > 0 ? t : null;
 }
 
 type Row = { person: GoalPerson; month: MonthLine; yr: YearLine };

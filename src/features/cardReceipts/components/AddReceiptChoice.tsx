@@ -4,6 +4,7 @@ import FormModal from '../../../components/shared/form/FormModal';
 import BottomDrawer from './BottomDrawer';
 import useIsPhone from '../../../components/shared/form/useIsPhone';
 import { receiptFileProblem } from '../../../utils/receiptFile';
+import { MAX_RECEIPT_FILES } from '../../../utils/cardReceipts';
 
 type Props = {
   onCamera: () => void;
@@ -13,8 +14,11 @@ type Props = {
   title?: string;
   /** Add several receipts at once (Accounting and Admins); absent = no such option. */
   onSeveral?: () => void;
-  /** A photo or file was chosen (or dropped). It has not been checked yet. */
-  onFile: (file: File) => void;
+  /**
+   * One or more photos / files were chosen, dropped or pasted (2026-11-30: several are for the same payment — the first is
+   * the receipt, the rest go with it). Each has been checked for type and size; at most `MAX_RECEIPT_FILES`.
+   */
+  onFiles: (files: File[]) => void;
   onClose: () => void;
 };
 
@@ -30,29 +34,36 @@ type Props = {
  * Desktop also takes a dropped or pasted file. A wrong file type is refused here, in the
  * window, before anything uploads.
  */
-export default function AddReceiptChoice({ onCamera, onLost, title = 'Add receipt', onSeveral, onFile, onClose }: Props) {
+export default function AddReceiptChoice({ onCamera, onLost, title = 'Add receipt', onSeveral, onFiles, onClose }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState('');
   const [over, setOver] = useState(false);
   const isPhone = useIsPhone();
 
-  const take = (file: File | undefined) => {
-    if (!file) return;
-    const why = receiptFileProblem(file);
-    if (why) { setProblem(why); return; }
-    onFile(file);
+  // Several files can be picked, dropped or pasted at once. Nothing goes on if any one is the wrong kind or too big,
+  // or there are too many: the message says which, and the person picks again.
+  const take = (list: ArrayLike<File> | null | undefined) => {
+    const picked = Array.from(list ?? []);
+    if (!picked.length) return;
+    if (picked.length > MAX_RECEIPT_FILES) { setProblem(`A receipt can have up to ${MAX_RECEIPT_FILES} files. Pick fewer.`); return; }
+    for (const file of picked) {
+      const why = receiptFileProblem(file);
+      if (why) { setProblem(picked.length > 1 ? `${file.name}: ${why}` : why); return; }
+    }
+    onFiles(picked);
   };
 
-  // Ctrl/⌘+V: a copied screenshot, photo or PDF file goes the same way as a dropped one.
+  // Ctrl/⌘+V: copied screenshots, photos or PDF files go the same way as dropped ones.
   const takeRef = useRef(take);
   takeRef.current = take;
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const files = Array.from(e.clipboardData?.files ?? []);
-      const file = files.find((f) => f.type === 'application/pdf' || f.type.startsWith('image/')) ?? files[0];
-      if (!file) return;
+      const usable = files.filter((f) => f.type === 'application/pdf' || f.type.startsWith('image/'));
+      const chosen = usable.length ? usable : files.slice(0, 1);
+      if (!chosen.length) return;
       e.preventDefault();
-      takeRef.current(file);
+      takeRef.current(chosen);
     };
     document.addEventListener('paste', onPaste);
     return () => document.removeEventListener('paste', onPaste);
@@ -61,7 +72,7 @@ export default function AddReceiptChoice({ onCamera, onLost, title = 'Add receip
   // One picker for a photo or a PDF (2026-11-26): the old Upload Photo took images only, so Upload File
   // already did everything it did — and on an iPhone this same picker offers Photo Library, Take Photo and Files.
   const inputs = (
-    <input ref={fileRef} type="file" accept="application/pdf,image/*" hidden onChange={(e) => { take(e.target.files?.[0]); e.target.value = ''; }} />
+    <input ref={fileRef} type="file" accept="application/pdf,image/*" multiple hidden onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
   );
 
   if (isPhone) {
@@ -77,7 +88,7 @@ export default function AddReceiptChoice({ onCamera, onLost, title = 'Add receip
 
           <button type="button" className="ccr-choice-row" onClick={() => fileRef.current?.click()}>
             <span className="ccr-choice-icon"><Upload size={22} aria-hidden="true" /></span>
-            <span className="ccr-choice-text"><b>Upload</b><small>A photo or PDF from your phone</small></span>
+            <span className="ccr-choice-text"><b>Upload</b><small>Photos or PDFs from your phone. Pick several for the same payment</small></span>
             <ChevronRight size={20} className="ccr-choice-chev" aria-hidden="true" />
           </button>
 
@@ -119,7 +130,7 @@ export default function AddReceiptChoice({ onCamera, onLost, title = 'Add receip
         </button>
         <button type="button" className="ccr-choice-opt" onClick={() => fileRef.current?.click()}>
           <span className="ccr-choice-icon"><Upload size={22} aria-hidden="true" /></span>
-          <span className="ccr-choice-text"><b>Upload</b><small>A photo or PDF from your computer</small></span>
+          <span className="ccr-choice-text"><b>Upload</b><small>Photos or PDFs from your computer. Pick several if they are for the same payment</small></span>
         </button>
         {onLost ? (
           <button type="button" className="ccr-choice-opt" onClick={onLost}>
@@ -139,8 +150,8 @@ export default function AddReceiptChoice({ onCamera, onLost, title = 'Add receip
         <div className={`ccr-choice-drop${over ? ' is-over' : ''}`}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }}
           onDragLeave={() => setOver(false)}
-          onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files?.[0]); }}>
-          Or drop or paste (Ctrl/⌘+V) a photo or PDF here
+          onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); }}>
+          Or drop or paste (Ctrl/⌘+V) photos or PDFs here
         </div>
 
         {inputs}

@@ -340,10 +340,52 @@ Match names, which win and are remembered in `rep_sales_links`. A name that matc
 and is listed to people with Set goals under the table. Today is Pacific (`asOfIn`). **Run
 `npm run pg:migrate -- --apply` on Render for `0037` and `0039`** before the Goals view can load / import. Set goals is `SetGoalsModal.tsx` (FormModal M: an annual goal spreads evenly over the
 months in whole cents, an arrow opens the months to set by hand, the months always add up to the annual goal;
-saves each changed person on its own). **Not built:** the weekly visit goal, a history of goal changes, goals
+saves each changed person on its own). **Not built:** a history of goal changes, goals
 by branch or team, a Goals tile / tab (design option D), and the alternatives B and C. **Never looked at in a
 real browser** — check the table, the months, Set goals and the phone layout with the people a director and a
 rep would see.
+
+## Visit schedule: a rhythm per Level per branch, a weekly list, reminders (2026-11-30, on `feat/visit-schedule`)
+
+Design and the owner's calls: claude.ai artifact **Weekly Visit Targets** (https://claude.ai/artifact/2x9HNqHf2CSxc4yvZXfUDB).
+It replaces the Goals table's empty "Weekly visits" column. **Every rule is `src/utils/visitCadence.ts` (tested); never
+re-implement one.** Each **branch** says how often a customer of each **Level** is visited (1, 2, 3, 4, 6, 8 or 12 weeks, or
+not tracked); a customer's own **override** (Custom weeks or Not tracked, an optional end day, a reason of 5+ characters)
+wins. Which rule: the **customer's branch** (a rep's customers change hands often). Only **in-person** visits count
+(`isInPersonType`, the same split Where logged uses) and a visit by **anyone** ticks the customer off. A customer is due
+its last in-person visit + the rhythm; the week (Sunday–Saturday, `WEEK_STARTS_ON`) lists everyone due by Saturday,
+fixed from the last visit **before** Sunday so ticking customers off never shrinks the target; overdue = due before today
+and not visited this week. A branch's `tracking_since` (the day its rules were first saved) is why week one is not one long
+backlog: a customer never visited, or whose due day fell before it, gets a first due day **spread** over its first rhythm
+(`spreadOffset`, steady per customer). **Planned** (a Visit or Drop-off on the calendar, not cancelled) quiets the later
+reminder but is **not** done until a visit is logged. A rep who logged Personal Time Off on all five workdays is **On leave**:
+no reminders, never counted missing; a partial week changes only the day a reminder lands (the next working day).
+A customer's own number comes from who owns it **today**.
+
+Data (Postgres only, migration `0045_visit_schedule`, data layer `src/db/visitCadence/`, tested on PGlite): `visit_cadence_rules`,
+`visit_cadence_settings` (tracking_since, reminder weekdays, summary day), `visit_cadence_overrides` (gone with the customer),
+`visit_cadence_log` (append-only, never trimmed), `visit_reminder_stamps`. **Run `npm run pg:migrate -- --apply` on Render for 0045.**
+API `src/routes/visitCadence.ts` at `/api/visit-cadence` (tested): `GET/PUT /setup`, `GET /customers/:id`, `PUT/DELETE
+/customers/:id/override`, `GET /week?reps=me|team|ids`, `POST /remind`. `src/services/visitWeek.ts` (`personWeeks`) works a week out
+for a group of reps and is shared by the API, the job and Remind, so they cannot disagree; each rep's "today" is on their own
+branch's clock. **Permission:** `set_visit_schedule` on the Users & Roles **Customers** card (`customerAccess.ts`; Admin holds it,
+nobody else until ticked) — the only way to change a branch's rhythms or override a customer, checked on every write, and only for
+branches in the person's assigned locations (`mayChangeScheduleAt`; All locations reaches any). A rep sees only their own list;
+Team goals (`view_team_goals`) sees the team (teamScope, by the rep's branch) and may press **Remind** (once per rep per day).
+
+Screens: **Dashboard → Visits → "Visits due"** panel beside Follow-ups (`features/dashboard/visitsDue/`), following the People
+filter (My team for a manager; **Plan visit** reuses the Calendar's add form through `openAdd(day, customerId)` — don't build a
+fourth schedule form); the Goals tab's "Weekly visits" cell (`goals/WeeklyVisitsCell.tsx`); By rep's "Due visits" column;
+**Customer profile → Details → Visit schedule** (`profile/VisitScheduleSection.tsx`, override form on FormModal); and **Customers
+⋯ → Visit schedule** (`customers/visitSchedule/VisitScheduleModal.tsx`: the four Level rhythms, the weekdays reps are reminded, the
+manager summary day, the branch's overrides). Panel and column show nothing until a branch has something tracked.
+**Reminders** (`src/jobs/visitDueReminders.ts`, hourly like the receipt reminders; words in `src/utils/visitReminders.ts`, tested):
+8:00–12:59 on the branch's clock, on the weekdays the branch picked — the week's list on the first, only what is left and not
+planned on a later one, a manager's weekly summary on its own day. Claimed **before** sending (`claimReminder`), given back when
+nobody could be reached. Email through `sendEmail`, push through `sendPushToUsers` (**iPhone only until Android push exists**).
+**Never looked at in a real browser, and no real mail or phone push has been sent.** Not built: bulk override from the Customer
+List, a "Due for a visit" filter in the Customer List / Route Planner, weekly snapshots (a past week is worked out from today's
+rules), scaling a target for a partial week of time off, a time picker for reminders.
 
 ## Locations: one dropdown, one order (2026-10-17)
 
@@ -1610,6 +1652,35 @@ models `src/models/CardReceipts.ts` (`CompanyCard`, `ReceiptCategory`, `CardExpe
   MongoDB `receiptHash`), a lost reason clears it. A warning only, on the bill card / Edit bill details and on each Add
   several row (which also names a row with the same file earlier in the batch). Only S3 keeps metadata, so locally (no
   `FILE_STORE=s3`) and for receipts saved before this nothing is found. **Run `npm run pg:migrate -- --apply` on Render for 0036.**
+- **Two or three invoices for one payment** (2026-11-30, owner's ask: a payment could have only one file): a receipt holds its
+  first file in `receiptUrl` / `receiptHash` **as before** (so every "has a receipt?" check, the Amex check, reminders and
+  approvals are untouched) plus up to four more in `moreReceipts` (`[{ url, hash }]`, `card_expenses.more_receipts` jsonb,
+  migration **0044**; MongoDB `moreReceipts`), five in all (`MAX_RECEIPT_FILES`; `receiptFilesOf`, `storedReceiptFiles` in
+  `src/utils/cardReceipts.ts`). The form's **Add another invoice or receipt for this payment** (a multi-select picker; each
+  file uploads when picked and is warned about if another receipt has it) and a ✕ on each extra; the opened receipt says
+  "View all N files" and `ReceiptPreview` steps ‹ 1 of 3 ›. **Reading them (same day):** the first file is read alone as
+  before; once extras are added, `POST /scan { urls }` (up to 5, each the caller's own upload; `sourceOf` in
+  `cardReceiptScan.ts`) sends every file to Claude **in one call** (`scan(sources[])`, each labelled "File n of N") with a
+  prompt that says they are ONE payment, that total = the grand total or the payment slip's amount, never page totals added
+  up, and asks `onePayment`. The form (`readReceipt(urls, …, { replace: true })`) lets that reading **replace only values an
+  earlier reading filled** (`readerFilled`, dropped the moment a person changes the field; `replaceable` in `fillFromScan`)
+  — typed values and a confirmed category stay — and a `onePayment: false` answer shows "These files look like different
+  payments" (a warning, never a block). It writes only the fields it filled (never the whole snapshot). A guess, not a
+  calculation: the total is still "Check them", and one 40-per-10-minutes / 200-a-day scan is used per reading.
+  **The Upload / Add receipt window takes several files too** (same day; picker, drop and paste, up to 5, `onFiles` in
+  `AddReceiptChoice`): several chosen together are read as **one payment** — the first is the receipt, the rest go with it
+  (`initialMore` on `ExpenseForm`: uploaded after the first, then one reading of all). Anything wrong (a file type, a size,
+  more than 5) stops the whole pick and names the file. The reader's "different payments" warning is the only guard against
+  picking files that belong to different charges.
+  The server checks each extra like a first file (`moreFilesOf`: the person's own upload, or a public link nobody else
+  holds), keeps one the expense already has as stored (so Accounting's Edit any doesn't need to be the uploader), and the
+  list a save sends is the whole list. `GET /files/:name`, the same-photo check and "this link is taken" all find an
+  expense by **any** of its files (`findExpenseByReceipt`, `expensesWithReceiptHash`), so an extra opens for exactly the
+  people the first does. A lost receipt clears the extras; "Update the saved one" keeps the saved receipt's. The Excel gets a
+  last **More receipt links** column (one per line); the PDF is unchanged. **Not built:** a "same payment or different
+  payments" question when several files are picked in the Upload dialog, Add several for every cardholder (owner, 2026-11-30:
+  not yet), deleting a file from storage when it is taken off. **Not tried with the real reader / real multi-page receipts.** **Run `npm run pg:migrate -- --apply` on Render for 0044** before this reaches `main` — every
+  expense read fails without the column.
 - **Waiting for me and To do read again** when the page comes back into view (tab or app; `visibilitychange` / `focus`),
   at most every 30 s (`REFRESH_GAP_MS` in `useCardReceipts.ts`). The month's list does not.
 - **An opened receipt: View full size stays in the window** (2026-11-24, on `feat/receipt-view-fullsize`; claude.ai artifact **Receipt full-size viewer**,
@@ -1824,6 +1895,18 @@ and `amex-before-remove.ts` (removed the Amex report before 2026-10-26 and the O
 in through the same details form (2026-11-30: `PUT /expenses/:id/details` checks the total's size, since the validator only takes a
 positive amount and the route never writes it; tested). Not built: a statement-row figure in the upload preview. **Run `npm run pg:migrate -- --apply` on Render
 for 0038.**
+
+**Review fixes of 2026-11-30 (on `fix/card-receipts-review`, from an outside review of this module; tests beside each):**
+the holder's void follows the edit rule (`holderMayEdit`: once anyone has approved it, even Accounting's first approval, only Void any
+can); **edit and void send the version the screen opened** (`expectedUpdatedAt` — the edit form sends `open.expense.updatedAt`, and the
+server answers 409 `changed` if it moved; a call without one, the merge route's own body, keeps the server's own read); the edit's
+write passes `keepsMatch`, so under the row lock a day or total change is refused once a statement line answers the receipt (Postgres);
+`claimUpload` reads the receipt again under its row lock and matches on what it is now; approving checks the category's customer / note
+again (`incompleteNow`, never the type, which a category change clears on purpose) and deleting a category into one that asks for more
+hides it if a **waiting** receipt would fail (`finishedInCategory`: waiting + approved, was approved only); a private receipt file can't
+go onto a second cardholder's receipt and opens for whoever may see **any** receipt holding it (`expensesByReceipt`); Add for others
+alone may upload and scan; the exports read up to `EXPENSE_EXPORT_CAP` and **refuse to write a file that was cut short** rather than
+saying so after; a reminder push counts only when `sendPushToUsers` answers `sent > 0`; Statements ignores a late answer for another month.
 
 **Export and public links** (2026-11-24; review S2 / S3): both exports read `GET /expenses/export` — `?month=` needs Export (or
 Export all), no month needs Export all; the same people rules as the list apply and each export is logged (who, scope, count). The

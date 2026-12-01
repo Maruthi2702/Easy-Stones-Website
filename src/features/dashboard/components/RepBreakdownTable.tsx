@@ -18,9 +18,13 @@ export type RepBreakdownTableProps = {
     /** The "On site" column (visits logged on site, of those with a verdict): only for viewers with "See where visits were logged". */
     showOnSite?: boolean;
     onPick: (id: string) => void;
+    /** The "Due visits" column (this week's visits done of the customers due, from each branch's visit schedule), by person id; hidden while nobody has anything tracked. */
+    dueVisits?: ReadonlyMap<string, { done: number; target: number; overdue: number; onLeave: boolean }>;
 };
 
-export default function RepBreakdownTable({ rows, loading = false, showToday = false, showOnSite = false, onPick }: RepBreakdownTableProps) {
+export default function RepBreakdownTable({ rows, loading = false, showToday = false, showOnSite = false, onPick, dueVisits }: RepBreakdownTableProps) {
+    const showDue = Boolean(dueVisits) && [...dueVisits!.values()].some((d) => d.target > 0 || d.onLeave);
+    const dueTotal = showDue ? [...dueVisits!.values()].filter((d) => !d.onLeave).reduce((a, d) => ({ done: a.done + d.done, target: a.target + d.target, overdue: a.overdue + d.overdue }), { done: 0, target: 0, overdue: 0 }) : null;
     if (rows.length === 0) {
         return (
             <div className="dfx-empty">
@@ -39,6 +43,7 @@ export default function RepBreakdownTable({ rows, loading = false, showToday = f
                         <th scope="col" className="drb-num"><span className="drb-long">Resources</span><span className="drb-short" aria-hidden="true">Res.</span></th>
                         <th scope="col" className="drb-num"><span className="drb-long">Follow-ups</span><span className="drb-short" aria-hidden="true">F-ups</span></th>
                         <th scope="col" className="drb-num">Late</th>
+                        {showDue && <th scope="col" className="drb-num" title="This week's visits done, of the customers due (each branch's visit schedule)">Due visits</th>}
                         {showOnSite && <th scope="col" className="drb-num" title="Visits logged on site, of the in-person visits with a location">On site</th>}
                         {showToday && <th scope="col" className="drb-num" title="Stops on their calendar today">Today</th>}
                     </tr>
@@ -62,6 +67,12 @@ export default function RepBreakdownTable({ rows, loading = false, showToday = f
                                 <td className={`drb-num${r.resources ? '' : ' is-zero'}`}>{r.resources}</td>
                                 <td className={`drb-num${r.followUps ? '' : ' is-zero'}`}>{r.followUps}</td>
                                 <td className={`drb-num${r.late ? ' is-late' : ' is-zero'}`}>{r.late}</td>
+                                {showDue && (() => {
+                                    const d = dueVisits!.get(r.id);
+                                    if (!d) return <td className="drb-num is-zero">—</td>;
+                                    if (d.onLeave) return <td className="drb-num is-zero">On leave</td>;
+                                    return <td className={`drb-num${d.overdue ? ' is-late' : d.target ? '' : ' is-zero'}`} title={d.overdue ? `${d.overdue} overdue` : undefined}>{d.target ? `${d.done} of ${d.target}` : '—'}</td>;
+                                })()}
                                 {showOnSite && <td className={`drb-num${r.judged ? '' : ' is-zero'}`}>{r.judged ? `${r.onSite} of ${r.judged}` : '—'}</td>}
                                 {showToday && <td className={`drb-num${r.todayStops ? '' : ' is-zero'}`}>{r.todayStops}</td>}
                             </tr>
@@ -75,6 +86,7 @@ export default function RepBreakdownTable({ rows, loading = false, showToday = f
                         <td className="drb-num">{total.resources}</td>
                         <td className="drb-num">{total.followUps}</td>
                         <td className={`drb-num${total.late ? ' is-late' : ''}`}>{total.late}</td>
+                        {showDue && <td className={`drb-num${dueTotal?.overdue ? ' is-late' : ''}`}>{dueTotal?.target ? `${dueTotal.done} of ${dueTotal.target}` : '—'}</td>}
                         {showOnSite && <td className="drb-num">{total.judged ? `${total.onSite} of ${total.judged}` : '—'}</td>}
                         {showToday && <td className="drb-num">{total.todayStops}</td>}
                     </tr>

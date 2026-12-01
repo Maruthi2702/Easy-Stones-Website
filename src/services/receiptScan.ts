@@ -26,7 +26,8 @@ export type ScanResult =
 
 export type ReceiptScanner = {
   model: string;
-  scan: (source: ReceiptSource, opts: { categories: ScanCategory[]; today: string }) => Promise<ScanResult>;
+  /** One file, or several read together as one payment (2026-11-30): the answer is for the whole payment. */
+  scan: (source: ReceiptSource | readonly ReceiptSource[], opts: { categories: ScanCategory[]; today: string }) => Promise<ScanResult>;
 };
 
 function contentBlock(source: ReceiptSource) {
@@ -60,13 +61,17 @@ export function createReceiptScanner({
     model,
     async scan(source, { categories, today }) {
       try {
+        const sources = Array.isArray(source) ? (source as readonly ReceiptSource[]) : [source as ReceiptSource];
+        const files = sources.length;
+        // Each file is labelled so the answer can tell "page 2" from "the payment slip".
+        const blocks = sources.flatMap((s, i) => (files > 1 ? [{ type: 'text' as const, text: `File ${i + 1} of ${files}:` }, contentBlock(s)] : [contentBlock(s)]));
         const response = await client.beta.messages.create({
           model,
           max_tokens: 4000,
           ...(fallbacks ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
           // Reading a receipt needs little thought; low effort keeps it quick and cheap.
-          output_config: { effort: 'low', format: { type: 'json_schema', schema: scanSchema(categories) } },
-          messages: [{ role: 'user', content: [contentBlock(source), { type: 'text', text: scanPrompt(categories, today) }] }]
+          output_config: { effort: 'low', format: { type: 'json_schema', schema: scanSchema(categories, { files }) } },
+          messages: [{ role: 'user', content: [...blocks, { type: 'text', text: scanPrompt(categories, today, { files }) }] }]
         });
         if (response.stop_reason === 'refusal') return { ok: false, reason: 'refused', message: 'Couldn’t read this receipt.' };
         const text = response.content.find((b) => b.type === 'text');

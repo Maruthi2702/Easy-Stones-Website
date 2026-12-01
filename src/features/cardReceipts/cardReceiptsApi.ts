@@ -55,7 +55,8 @@ export const listAllExpenses = (bank: string) =>
 export const listMonthForExport = (month: string, bank: string) =>
   call<{ expenses: Expense[]; truncated?: boolean }>('/expenses/export', { query: bank ? { month, bank } : { month } });
 export const addExpense =(id: string, body: ExpenseBody) => call<{ expense: Expense; alreadySaved?: boolean; replacedMissing?: string }>('/expenses', { method: 'POST', body: { id, ...body } });
-export const editExpense = (id: string, body: ExpenseBody) => call<{ expense: Expense; replacedMissing?: string }>(`/expenses/${id}`, { method: 'PUT', body });
+/** `seen`: the `updatedAt` of the receipt as the form opened it; the server answers 409 `changed` if it moved since (review 2026-11-30). */
+export const editExpense = (id: string, body: ExpenseBody, seen?: string) => call<{ expense: Expense; replacedMissing?: string }>(`/expenses/${id}`, { method: 'PUT', body: { ...body, expectedUpdatedAt: seen } });
 /** "Update the saved one" on a repeat: the saved receipt takes this one's photo, total and category (an approved one is refused). */
 export const mergeExpense = (id: string, body: ExpenseBody) => call<{ expense: Expense; replacedMissing?: string }>(`/expenses/${id}/merge`, { method: 'POST', body });
 /** A receipt of the holder's close to the charge behind a Missing receipt row (review B2). */
@@ -99,7 +100,9 @@ export type UploadResult = { url: string; duplicate?: PhotoDuplicate | null };
 export const uploadReceipt = (data: string, opts: UploadOptions = {}) =>
   call<UploadResult>('/attachments', { method: 'POST', body: { data, ...(opts.hash ? { hash: opts.hash } : {}), ...(opts.except ? { except: opts.except } : {}) } });
 /** What Claude read off an uploaded receipt (src/routes/cardReceiptScan.ts). Throws (status 503) when reading isn't set up. */
-export const scanReceipt = (url: string) => call<{ scan: ReceiptScan }>('/scan', { method: 'POST', body: { url } });
+/** One file, or several of one payment read together (the answer is for the whole payment). */
+export const scanReceipt = (url: string | readonly string[]) =>
+  call<{ scan: ReceiptScan }>('/scan', { method: 'POST', body: typeof url === 'string' ? { url } : { urls: url } });
 
 export const listCategories = () => call<{ categories: Category[] }>('/categories');
 export const addCategory = (body: Pick<Category, 'label' | 'fields'> & { subcategories?: unknown[] }) => call<{ category: Category }>('/categories', { method: 'POST', body });

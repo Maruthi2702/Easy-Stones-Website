@@ -45,7 +45,7 @@ import './CardReceipts.css';
 export type CardReceiptsPageProps = { currentUser: ReceiptsUser | null; sidebarToggle?: ReactNode };
 
 type Tab = 'expenses' | 'waiting' | 'statements' | 'cards';
-type Open = { kind: 'choose' } | { kind: 'export' } | { kind: 'camera' } | { kind: 'several' } | { kind: 'add'; lost?: boolean; file?: File } | { kind: 'edit'; expense: Expense; file?: File } | { kind: 'attach'; expense: Expense } | { kind: 'attach-camera'; expense: Expense } | { kind: 'void'; expense: Expense } | { kind: 'delete'; expense: Expense } | { kind: 'bulk'; mode: 'void' | 'delete'; expenses: Expense[] }
+type Open = { kind: 'choose' } | { kind: 'export' } | { kind: 'camera' } | { kind: 'several' } | { kind: 'add'; lost?: boolean; files?: File[] } | { kind: 'edit'; expense: Expense; files?: File[] } | { kind: 'attach'; expense: Expense } | { kind: 'attach-camera'; expense: Expense } | { kind: 'void'; expense: Expense } | { kind: 'delete'; expense: Expense } | { kind: 'bulk'; mode: 'void' | 'delete'; expenses: Expense[] }
   | { kind: 'ask'; expense: Expense } | { kind: 'sendback'; expense: Expense } | { kind: 'reopen'; expense: Expense } | { kind: 'remind'; expenses: Expense[] } | null;
 
 /**
@@ -203,12 +203,16 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
     if (c.months === 'all') {
       say('Getting every month…');
       const res = await listAllExpenses(c.bank);
+      // Review 2026-11-30: a file that quietly leaves receipts out is worse than none (it gets filed as complete).
+      if (res.truncated) throw new Error('There are too many receipts for one file. Export one month at a time instead.');
       await writeExcel(res.expenses, categories, file);
-      say(res.truncated ? 'Too many to list: the file holds the newest ones only.' : `Downloaded ${res.expenses.filter((e) => !e.voided).length} expenses`);
+      say(`Downloaded ${res.expenses.filter((e) => !e.voided).length} expenses`);
       return;
     }
     // This month's file is read from the server too: the Export switch is checked there and the export is logged.
-    const list = (await listMonthForExport(data.month || '', c.bank)).expenses.filter((e) => !e.voided && onBank(e, c.bank));
+    const month = await listMonthForExport(data.month || '', c.bank);
+    if (month.truncated) throw new Error('This month has too many receipts for one file. Narrow it with a custom range and try again.');
+    const list = month.expenses.filter((e) => !e.voided && onBank(e, c.bank));
     if (c.format === 'pdf') await writePdf(list, categories, exportScope(c, data.month ? monthLabel(data.month) : ''), file);
     else await writeExcel(list, categories, file);
     say(`Downloaded ${list.length} expenses`);
@@ -514,7 +518,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           onCamera={() => setOpen({ kind: 'camera' })}
           onLost={() => setOpen({ kind: 'add', lost: true })}
           onSeveral={canAddSeveral && addHolders.length ? () => setOpen({ kind: 'several' }) : undefined}
-          onFile={(file) => setOpen({ kind: 'add', file })}
+          onFiles={(files) => setOpen({ kind: 'add', files })}
         />
       ) : null}
 
@@ -523,12 +527,12 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           title="Upload receipt"
           onClose={() => setOpen(null)}
           onCamera={() => setOpen({ kind: 'attach-camera', expense: open.expense })}
-          onFile={(file) => setOpen({ kind: 'edit', expense: open.expense, file })}
+          onFiles={(files) => setOpen({ kind: 'edit', expense: open.expense, files })}
         />
       ) : null}
 
       {open?.kind === 'attach-camera' ? (
-        <CameraCapture onClose={() => setOpen({ kind: 'attach', expense: open.expense })} onFile={(file) => setOpen({ kind: 'edit', expense: open.expense, file })} />
+        <CameraCapture onClose={() => setOpen({ kind: 'attach', expense: open.expense })} onFile={(file) => setOpen({ kind: 'edit', expense: open.expense, files: [file] })} />
       ) : null}
 
       {open?.kind === 'several' ? (
@@ -548,15 +552,16 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
       ) : null}
 
       {open?.kind === 'camera' ? (
-        <CameraCapture onClose={() => setOpen({ kind: 'choose' })} onFile={(file) => setOpen({ kind: 'add', file })} />
+        <CameraCapture onClose={() => setOpen({ kind: 'choose' })} onFile={(file) => setOpen({ kind: 'add', files: [file] })} />
       ) : null}
 
       {open?.kind === 'add' || open?.kind === 'edit' ? (
         <ExpenseForm
           expense={open.kind === 'edit' ? open.expense : null}
           startLost={open.kind === 'add' && Boolean(open.lost)}
-          initialFile={open.file ?? null}
-          confirmCategory={open.kind === 'edit' && Boolean(open.file)}
+          initialFile={open.files?.[0] ?? null}
+          initialMore={open.files?.slice(1)}
+          confirmCategory={open.kind === 'edit' && Boolean(open.files?.length)}
           cardLabel={me?.card?.label || ''}
           cards={open.kind === 'edit' && !open.expense.mine ? [] : me?.cards || []}
           holders={canAddForOthers ? addHolders : []}
@@ -568,7 +573,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           scan={data.scan}
           onClose={() => setOpen(null)}
           onSave={async (body) => {
-            const saved = open.kind === 'edit' ? await data.edit(open.expense.id, body) : await data.add(body);
+            const saved = open.kind === 'edit' ? await data.edit(open.expense.id, body, open.expense.updatedAt) : await data.add(body);
             setOpen(null);
             if (tab === 'expenses' && (data.range ? !inRange(saved.date, data.range.from, data.range.to) : monthOf(saved.date) !== data.month)) data.setMonth(monthOf(saved.date));
             say(saved.status === 'waiting' ? 'Sent for approval' : 'Saved');

@@ -1,4 +1,5 @@
 import { Fragment } from 'react';
+import type { ReactNode } from 'react';
 import { Calendar } from 'lucide-react';
 import { StopActions, isPastStop, nowLineIndex, useNow } from '../../salesPlanner/stopActions';
 import { todayStops, panelFollowUps } from '../dashboardFocus';
@@ -28,6 +29,8 @@ export type DashboardAsideProps = {
     onOpenCustomerById?: (customerId: string) => void;
     /** A Today stop's ⋯ → View details: the customer's basic card. */
     onViewDetailsById?: (customerId: string, company: string) => void;
+    /** The "Visits due" panel (features/dashboard/visitsDue), shown between Today and Follow-ups. */
+    visitsDue?: ReactNode;
 };
 
 /** The NOW marker on the Today timeline. */
@@ -40,7 +43,7 @@ const NowRow = ({ now }: { now: Date }) => (
     </li>
 );
 
-const DashboardAside = ({ schedules, customerName, followUps, showWhoLogged = false, followUpCount, onOpenPlanner, onOpenFollowUps, onOpenCustomer, onOpenCustomerById, onViewDetailsById }: DashboardAsideProps) => {
+const DashboardAside = ({ schedules, customerName, followUps, showWhoLogged = false, followUpCount, onOpenPlanner, onOpenFollowUps, onOpenCustomer, onOpenCustomerById, onViewDetailsById, visitsDue }: DashboardAsideProps) => {
     const now = useNow();
     const stops = todayStops(schedules, customerName, now);
     // The red NOW line: before the first stop that starts after now.
@@ -94,6 +97,8 @@ const DashboardAside = ({ schedules, customerName, followUps, showWhoLogged = fa
                     </div>
                 )}
             </section>
+
+            {visitsDue}
 
             <section className="dfx-panel" aria-label="Follow-ups">
                 <div className="dfx-panel-head">

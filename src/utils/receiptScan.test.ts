@@ -27,10 +27,57 @@ describe('scanSchema / scanPrompt', () => {
   });
 });
 
+describe('reading several files as one payment (2026-11-30)', () => {
+  it('asks about one payment only when there is more than one file', () => {
+    expect(scanSchema(categories).properties).not.toHaveProperty('onePayment');
+    expect(scanSchema(categories).required).not.toContain('onePayment');
+    const several = scanSchema(categories, { files: 3 });
+    expect(several.properties).toHaveProperty('onePayment');
+    expect(several.required).toContain('onePayment');
+    expect(several.additionalProperties).toBe(false);
+  });
+  it('tells the reader the files are one payment and not to add page totals up', () => {
+    expect(scanPrompt(categories, today)).not.toContain('ONE payment');
+    const p = scanPrompt(categories, today, { files: 2 });
+    expect(p).toContain('Read these 2 files together');
+    expect(p).toContain('ONE payment');
+    expect(p).toContain('grand total');
+    expect(p).toContain('Do not add up');
+    expect(p).toContain('onePayment = false');
+    expect(p).toContain('- fuel: Fuel');
+  });
+  it('reads onePayment as true unless the reader said false', () => {
+    expect(cleanScan({ onePayment: false }, { categories, today }).onePayment).toBe(false);
+    expect(cleanScan({ onePayment: true }, { categories, today }).onePayment).toBe(true);
+    expect(cleanScan({}, { categories, today }).onePayment).toBe(true);
+  });
+  it('lets a reading replace what an earlier reading filled in, never what was typed', () => {
+    const afterPage1 = { ...blankForm, merchant: 'Concentra', total: '100.00', date: '2026-11-12', category: 'fuel' };
+    const all = read({ merchant: 'Concentra Addison', date: '2026-11-12', totalCents: 30700, category: 'fuel' });
+    // Without `replaceable` a filled total stays (as it always has).
+    expect(fillFromScan(afterPage1, all, { startDate: today })).toMatchObject({ values: { total: '100.00' }, filled: [] });
+    // The reader's own total and merchant give way; a field nobody lists (typed) does not.
+    const out = fillFromScan(afterPage1, all, { startDate: today, replaceable: ['total', 'date', 'category'] });
+    expect(out.values).toMatchObject({ total: '307.00', merchant: 'Concentra' });
+    expect(out.filled).toEqual(['total']);
+  });
+  it('does not call an unchanged value a fill', () => {
+    const same = { ...blankForm, total: '307.00', date: '2026-11-18', merchant: 'Chevron', category: 'fuel' };
+    expect(fillFromScan(same, read({ totalCents: 30700 }), { startDate: today, replaceable: ['total', 'merchant'] }).filled).toEqual([]);
+  });
+  it('words the line for several files', () => {
+    expect(scanLine(['total'], 3)).toBe('Read all 3 files together: filled in the total. Check it.');
+    expect(scanLine(['date', 'total'], 2)).toBe('Read all 2 files together: filled in the date and total. Check them.');
+    expect(scanLine([], 2)).toBe('Read all 2 files together. Nothing to change.');
+    expect(scanLine([], 1)).toBe('');
+    expect(scanLine(['total'], 1)).toBe('Filled in the total from the receipt. Check it.');
+  });
+});
+
 describe('cleanScan', () => {
   it('turns a good answer into cents', () => {
     const s = cleanScan({ isReceipt: true, date: '2026-11-18', merchant: '  Jinya   Ramen ', total: '98.17', subtotal: '80.00', fees: '', tax: '8.17', tip: '10.00', category: 'customer_lunch' }, { categories, today });
-    expect(s).toEqual({ isReceipt: true, date: '2026-11-18', merchant: 'Jinya Ramen', totalCents: 9817, subtotalCents: 8000, feesCents: null, taxCents: 817, tipCents: 1000, category: 'customer_lunch' });
+    expect(s).toEqual({ isReceipt: true, onePayment: true, date: '2026-11-18', merchant: 'Jinya Ramen', totalCents: 9817, subtotalCents: 8000, feesCents: null, taxCents: 817, tipCents: 1000, category: 'customer_lunch' });
   });
   it('blanks a date that is not real, in the future, or far back', () => {
     for (const date of ['2026-02-30', '11/18/2026', '2026-11-21', '2025-01-01', '']) {

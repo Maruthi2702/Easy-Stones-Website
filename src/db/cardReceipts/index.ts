@@ -40,10 +40,12 @@ export const changeCard = async (id: string, set: Loose) => onPostgres() ? pg.ch
 export const deleteCard = async (id: string) => onPostgres() ? pg.deleteCard(await appDb(), id) : mongo.deleteCard(id);
 
 // Expenses
-export const listExpenses = async (filter: ExpenseFilter) => onPostgres() ? pg.listExpenses(await appDb(), filter) : mongo.listExpenses(filter);
-export const approvedInCategory = async (name: string) => onPostgres() ? pg.approvedInCategory(await appDb(), name) : mongo.approvedInCategory(name);
+export const listExpenses = async (filter: ExpenseFilter, limit?: number) => onPostgres() ? pg.listExpenses(await appDb(), filter, limit) : mongo.listExpenses(filter, limit);
+export const finishedInCategory = async (name: string) => onPostgres() ? pg.finishedInCategory(await appDb(), name) : mongo.finishedInCategory(name);
 export const findExpense = async (id: string) => onPostgres() ? pg.findExpense(await appDb(), id) : mongo.findExpense(id);
 export const findExpenseByReceipt = async (receiptUrl: string) => onPostgres() ? pg.findExpenseByReceipt(await appDb(), receiptUrl) : mongo.findExpenseByReceipt(receiptUrl);
+/** Every expense that holds this receipt file (newest first, at most 50): who may open the file is decided over all of them. */
+export const expensesByReceipt = async (receiptUrl: string) => onPostgres() ? pg.expensesByReceipt(await appDb(), receiptUrl) : mongo.expensesByReceipt(receiptUrl);
 export const expensesWithReceiptHash = async (hash: string) =>
   onPostgres() ? pg.expensesWithReceiptHash(await appDb(), hash) : mongo.expensesWithReceiptHash(hash);
 export const sameDayAmount = async (userId: string, date: string, cents: number) =>

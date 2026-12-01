@@ -8,7 +8,9 @@ const withSite = (u: string) => (u.startsWith('/') ? `${window.location.origin}$
 
 export async function writeExcel(list: readonly Expense[], categories: readonly CategoryLike[], file: string) {
   const XLSX = await import('xlsx');
-  const ws = XLSX.utils.json_to_sheet(exportRows(list.map((e) => ({ ...e, receiptUrl: e.receiptUrl ? withSite(e.receiptUrl) : e.receiptUrl })), categories));
+  const ws = XLSX.utils.json_to_sheet(exportRows(list.map((e) => ({
+    ...e, receiptUrl: e.receiptUrl ? withSite(e.receiptUrl) : e.receiptUrl, moreReceipts: (e.moreReceipts || []).map(withSite)
+  })), categories));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Card receipts');
   XLSX.writeFile(wb, file);

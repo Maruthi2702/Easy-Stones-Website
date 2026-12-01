@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { FileText, Plus, X } from 'lucide-react';
 import BillCard, { type BillField, type BillValues } from './BillCard';
 import BillDetailsEdit from './BillDetailsEdit';
 import ReceiptPreview from './ReceiptPreview';
 import FormModal from '../../../components/shared/form/FormModal';
 import { FormSection, FormField, FormPicker, FormSearchPicker } from '../../../components/shared/form/FormControls';
 import type { FormOption } from '../../../components/shared/form/FormControls';
-import { categoryText } from '../cardReceiptsView';
+import { categoryText, isPdfUrl } from '../cardReceiptsView';
 import { goToField } from '../../../components/shared/form/formFocus';
 import { useCustomerOptions } from '../../../api/customerOptions';
 import { compressImage, fileToBase64 } from '../../../utils/attachmentFiles';
 import { duplicatePhotoLine, receiptFileProblem } from '../../../utils/receiptFile';
-import { billMismatchLine, centsText, cleanExpense, defaultSubOf, fieldsOf, mayStayIncomplete, typedBillMismatch, type ExpenseInput, type ExpenseProblems, type RepeatInfo } from '../../../utils/cardReceipts';
-import { fillFromScan, scanLine, type ReceiptScan } from '../../../utils/receiptScan';
+import { MAX_RECEIPT_FILES, billMismatchLine, centsText, cleanExpense, defaultSubOf, fieldsOf, mayStayIncomplete, typedBillMismatch, type ExpenseInput, type ExpenseProblems, type RepeatInfo } from '../../../utils/cardReceipts';
+import { NOT_ONE_PAYMENT_LINE, fillFromScan, scanIsEmpty, scanLine, type ReceiptScan, type ScanField } from '../../../utils/receiptScan';
 import type { ExpenseBody, UploadOptions, UploadResult } from '../cardReceiptsApi';
 import { fingerprintOf } from '../receiptFingerprint';
 import CardToggle from './CardToggle';
@@ -23,12 +24,12 @@ type Values = Required<Omit<ExpenseInput, 'recurring'>> & { recurring: boolean }
 
 const blank = (today: string): Values => ({
   date: today, merchant: '', total: '', subtotal: '', fees: '', tax: '', tip: '', category: '', subcategory: '', customerId: '', customerName: '',
-  attendees: [], purpose: '', note: '', recurring: false, receiptUrl: '', lostReason: ''
+  attendees: [], purpose: '', note: '', recurring: false, receiptUrl: '', moreReceipts: [], lostReason: ''
 });
 const fromExpense = (e: Expense): Values => ({
   date: e.date, merchant: e.merchant, total: centsText(e.cents), subtotal: centsText(e.subtotalCents), fees: centsText(e.feesCents), tax: centsText(e.taxCents),
   tip: centsText(e.tipCents), category: e.category, subcategory: e.subcategory, customerId: e.customerId, customerName: e.customerName, attendees: e.attendees,
-  purpose: e.purpose, note: e.note, recurring: e.recurring, receiptUrl: e.receiptUrl, lostReason: e.lostReason
+  purpose: e.purpose, note: e.note, recurring: e.recurring, receiptUrl: e.receiptUrl, moreReceipts: e.moreReceipts || [], lostReason: e.lostReason
 });
 
 const LABELS = { receipt: 'Receipt', lostReason: 'Why there’s no receipt', date: 'Date', merchant: 'Merchant', total: 'Total', subtotal: 'Subtotal', fees: 'Fees', tax: 'Tax', tip: 'Tip', category: 'Category', subcategory: 'Sub-category', customer: 'Customer', note: 'Note' };
@@ -46,6 +47,8 @@ export type ExpenseFormProps = {
   startLost?: boolean;
   /** A photo or file already chosen in Add receipt's first step: uploaded and read as the form opens. */
   initialFile?: File | null;
+  /** More files chosen with it in that step (2026-11-30): all for the same payment. They go up after the first and every file is read together. */
+  initialMore?: File[];
   /**
    * Upload receipt on an expense that came from the bank's report: once a receipt is on it, the person must confirm the
    * category (the reading's guess, or their own pick) before Save works. Off for every other add / edit.
@@ -63,8 +66,8 @@ export type ExpenseFormProps = {
   today: string;
   /** Stores the file; `duplicate` in the answer is a receipt that already has this photo. */
   upload: (data: string, opts?: UploadOptions) => Promise<UploadResult>;
-  /** Reads an uploaded receipt (src/routes/cardReceiptScan.ts); absent = no reading. */
-  scan?: (url: string) => Promise<{ scan: ReceiptScan }>;
+  /** Reads an uploaded receipt, or several files of one payment together (src/routes/cardReceiptScan.ts); absent = no reading. */
+  scan?: (url: string | readonly string[]) => Promise<{ scan: ReceiptScan }>;
   onSave: (values: ExpenseBody) => Promise<unknown>;
   /** "Update the saved one" on a repeat: the receipt already saved (by id) takes this one's photo, total and category. Absent = not offered. */
   onMerge?: (savedId: string, values: ExpenseBody) => Promise<unknown>;
@@ -87,7 +90,7 @@ export type ExpenseFormProps = {
  * (src/utils/receiptScan.ts); the card says which, so they get checked, and
  * when merchant or total are still blank the edit screen opens for them.
  */
-export default function ExpenseForm({ expense, startLost = false, initialFile = null, confirmCategory = false, cardLabel, cards: ownCards = [], holders = [], meId = '', categories, today, upload, scan, onSave, onMerge, onClose }: ExpenseFormProps) {
+export default function ExpenseForm({ expense, startLost = false, initialFile = null, initialMore = [], confirmCategory = false, cardLabel, cards: ownCards = [], holders = [], meId = '', categories, today, upload, scan, onSave, onMerge, onClose }: ExpenseFormProps) {
   const editing = Boolean(expense);
   const start = useMemo(() => (expense ? fromExpense(expense) : blank(today)), [expense, today]);
   const [values, setValues] = useState<Values>(start);
@@ -117,23 +120,35 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
   const [billSubmitted, setBillSubmitted] = useState(false);
   // The receipt shown large at the top of the window while the details are checked or typed.
   const [viewing, setViewing] = useState(false);
+  // Which of the payment's files the large view opens on (0 = the first).
+  const [viewAt, setViewAt] = useState(0);
+  // Uploading the other files of the same payment (a second invoice, the back of a receipt).
+  const [addingMore, setAddingMore] = useState(false);
   // Reading the receipt after an upload, and what it filled in.
   const [reading, setReading] = useState(false);
   const [readLine, setReadLine] = useState('');
   // The photo just picked is already on a receipt (a warning; Save still works).
   const [dupLine, setDupLine] = useState('');
+  // Several files read together and they look like different payments (a warning; Save still works).
+  const [splitLine, setSplitLine] = useState('');
   const [categoryConfirmed, setCategoryConfirmed] = useState(false);
+  const confirmedRef = useRef(false);
+  confirmedRef.current = categoryConfirmed;
+  // The fields that still hold a value the reader filled in (never one the person typed or changed): a later reading of
+  // all the files together may replace those, so the total read from page 1 alone gives way to the one from every page.
+  const readerFilled = useRef<Set<ScanField>>(new Set());
   const readSeq = useRef(0);
   const valuesRef = useRef(values);
   valuesRef.current = values;
   const fileRef = useRef<HTMLInputElement>(null);
+  const moreRef = useRef<HTMLInputElement>(null);
   const customers = useCustomerOptions();
 
   // A hidden category stays offered on the expense that already has it.
   const offered = categories.filter((c) => c.active || c.name === start.category);
   const category = offered.find((c) => c.name === values.category);
   const fields = fieldsOf(category, values.subcategory);
-  const body: ExpenseBody = { ...values, ...(choosing ? { cardId } : {}), ...(behalf ? { onBehalfOf: holderId } : {}), receiptUrl: lost ? '' : values.receiptUrl, lostReason: lost ? values.lostReason : '' };
+  const body: ExpenseBody = { ...values, ...(choosing ? { cardId } : {}), ...(behalf ? { onBehalfOf: holderId } : {}), receiptUrl: lost ? '' : values.receiptUrl, moreReceipts: lost ? [] : values.moreReceipts, lostReason: lost ? values.lostReason : '' };
   const check = cleanExpense(body, { today, categories: offered, currentSubcategory: start.subcategory, currentLostReason: expense?.lostReason || '', refund: (expense?.cents ?? 0) < 0 });
   // No drafts (owner, 2026-11-26): what's missing blocks the save like any other problem, except on a statement row or
   // an Admin's charge that needs no receipt (`mayStayIncomplete`, the server's rule too).
@@ -144,7 +159,12 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
   const awaitingConfirm = confirmCategory && !lost && Boolean(values.receiptUrl) && !categoryConfirmed;
   const confirmWords = values.category ? 'Confirm the category before saving.' : 'Pick the category before saving.';
 
-  const set = (patch: Partial<Values>) => { setValues((v) => ({ ...v, ...patch })); setServerProblems({}); setRepeat(null); };
+  const set = (patch: Partial<Values>) => {
+    for (const k of Object.keys(patch)) readerFilled.current.delete(k as ScanField); // a person's change is theirs, not the reader's
+    setValues((v) => ({ ...v, ...patch }));
+    setServerProblems({});
+    setRepeat(null);
+  };
   const dirty = (Object.keys(start) as (keyof Values)[]).filter((k) => JSON.stringify(values[k]) !== JSON.stringify(start[k])).length
     + (lost !== (Boolean(expense?.lostReason) || startLost) ? 1 : 0);
 
@@ -166,10 +186,11 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
     closeBill(true);
   };
 
-  const pickFile = async (file: File | undefined) => {
-    if (!file) return;
+  /** Uploads the first file and reads it. Answers its address ('' when it didn't go up). `skipRead`: the caller reads every file together afterwards. */
+  const pickFile = async (file: File | undefined, { skipRead = false }: { skipRead?: boolean } = {}): Promise<string> => {
+    if (!file) return '';
     const wrong = receiptFileProblem(file);
-    if (wrong) { setServerError(wrong); if (fileRef.current) fileRef.current.value = ''; return; }
+    if (wrong) { setServerError(wrong); if (fileRef.current) fileRef.current.value = ''; return ''; }
     setUploading(true);
     setServerError('');
     setReadLine('');
@@ -192,17 +213,71 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
     }
-    if (!url) return;
-    if (scan) readReceipt(url, file.type !== 'application/pdf');
+    if (!url || skipRead) return url;
+    if (scan) readReceipt([url, ...valuesRef.current.moreReceipts], file.type !== 'application/pdf');
     else askForDetails(valuesRef.current, file.type !== 'application/pdf');
+    return url;
   };
+
+  /**
+   * More files for the same payment: each goes up the moment it is picked, like the first, and is warned about if another
+   * receipt already has it. They are not read (the first file fills the details) and nothing here changes the total.
+   */
+  const addMore = async (list: ArrayLike<File> | null, { first }: { first?: string } = {}) => {
+    const picked = Array.from(list || []);
+    if (moreRef.current) moreRef.current.value = '';
+    if (!picked.length) return;
+    const room = MAX_RECEIPT_FILES - 1 - valuesRef.current.moreReceipts.length;
+    if (room <= 0) { setServerError(`A receipt can have up to ${MAX_RECEIPT_FILES} files.`); return; }
+    setAddingMore(true);
+    setServerError('');
+    const warnings: string[] = [];
+    // Every file of the payment once the new ones are in, the first first: read together afterwards.
+    // `first`: the first file was only just uploaded (the form may not have re-rendered with it yet).
+    const together = [first ?? valuesRef.current.receiptUrl, ...valuesRef.current.moreReceipts];
+    const before = together.length;
+    let skipped = Math.max(0, picked.length - room);
+    for (const file of picked.slice(0, room)) {
+      const wrong = receiptFileProblem(file);
+      if (wrong) { setServerError(wrong); skipped = 0; continue; }
+      try {
+        const [data, hash] = await Promise.all([
+          file.type === 'application/pdf' ? fileToBase64(file) : compressImage(file, 2000, 0.8),
+          fingerprintOf(file)
+        ]);
+        const res = await upload(data, { hash, except: expense?.id });
+        const line = duplicatePhotoLine(res.duplicate);
+        if (line) warnings.push(line);
+        setValues((v) => (v.moreReceipts.includes(res.url) || v.receiptUrl === res.url ? v : { ...v, moreReceipts: [...v.moreReceipts, res.url] }));
+        if (!together.includes(res.url)) together.push(res.url);
+        setServerProblems({});
+      } catch (err) {
+        setServerError((err as Error).message || 'Could not upload the file. Try again.');
+      }
+    }
+    if (warnings.length) setDupLine(warnings[0]!);
+    if (skipped) setServerError(`A receipt can have up to ${MAX_RECEIPT_FILES} files, so ${skipped} ${skipped === 1 ? 'was' : 'were'} left out.`);
+    setAddingMore(false);
+    // Read all the files together so the total is for the whole payment, not just the first page.
+    // Opened with several files: the first was not read on its own, so read them all now, even if only one made it up.
+    if (scan && (together.length > before || first)) readReceipt(together, false, { replace: true });
+    else if (!scan && first) askForDetails(valuesRef.current, false);
+  };
+  const removeMore = (url: string) => { set({ moreReceipts: valuesRef.current.moreReceipts.filter((u) => u !== url) }); setSplitLine(''); setViewing(false); };
+  /** The payment's files, the first first. */
+  const allFiles = lost ? [] : [values.receiptUrl, ...values.moreReceipts].filter(Boolean);
 
   // The file chosen in the first step goes up as soon as the form is on screen (once, even if React re-runs the effect).
   const startedWith = useRef<File | null>(null);
   useEffect(() => {
     if (!initialFile || startedWith.current === initialFile) return;
     startedWith.current = initialFile;
-    pickFile(initialFile);
+    if (!initialMore.length) { pickFile(initialFile); return; }
+    // Several files: the first goes up, then the rest, then all of them are read together once.
+    (async () => {
+      const url = await pickFile(initialFile, { skipRead: true });
+      if (url) await addMore(initialMore, { first: url });
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialFile]);
 
@@ -215,17 +290,27 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
 
   // Fills only the fields still empty when the answer comes back, so nothing typed meanwhile is lost.
   // A newer photo's reading wins over an older one still on its way.
-  const readReceipt = async (url: string, image: boolean) => {
+  // `urls` is every file of the payment, the first first: with more than one they are read together, once, for the whole
+  // payment. `replace` lets that reading overwrite what an earlier reading filled in (never what a person typed).
+  const readReceipt = async (urls: string[], image: boolean, { replace = false }: { replace?: boolean } = {}) => {
     const seq = ++readSeq.current;
     setReading(true);
     let after = valuesRef.current;
     try {
-      const { scan: read } = await scan!(url);
+      const { scan: read } = await scan!(urls.length > 1 ? urls : urls[0]!);
       if (seq !== readSeq.current) return;
       if (!read.isReceipt) { setReadLine('This doesn’t look like a receipt. Check the photo.'); return; }
-      const { values: next, filled } = fillFromScan(valuesRef.current, read, { startDate: editing ? '' : today });
-      if (filled.length) { set(next); after = next; }
-      setReadLine(scanLine(filled) || 'Couldn’t read the details. Type them in.');
+      setSplitLine(urls.length > 1 && read.onePayment === false ? NOT_ONE_PAYMENT_LINE : '');
+      const replaceable = replace ? [...readerFilled.current].filter((f) => f !== 'category' || !confirmedRef.current) : [];
+      const { values: next, filled } = fillFromScan(valuesRef.current, read, { startDate: editing ? '' : today, replaceable });
+      if (filled.length) {
+        // Only the fields the reading filled are written, never the whole snapshot: a file added since would be wiped by it.
+        const patch = Object.fromEntries(filled.map((f) => [f, next[f]])) as Partial<Values>;
+        setValues((v) => ({ ...v, ...patch })); setServerProblems({}); setRepeat(null);
+        filled.forEach((f) => readerFilled.current.add(f));
+        after = { ...valuesRef.current, ...patch };
+      }
+      setReadLine(scanIsEmpty(read) ? 'Couldn’t read the details. Type them in.' : scanLine(filled, urls.length) || 'Couldn’t read the details. Type them in.');
     } catch (err) {
       // 503 = reading isn't set up on this server: say nothing, the form works as before.
       if (seq === readSeq.current && (err as { status?: number }).status !== 503) setReadLine('Couldn’t read the details. Type them in.');
@@ -293,8 +378,10 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
   // The photo slot: take one when there is none, else see it large (a PDF too, drawn here).
   const onPhoto = () => {
     if (!values.receiptUrl || lost) { fileRef.current?.click(); return; }
+    setViewAt(0);
     setViewing((v) => !v);
   };
+  const openFile = (index: number) => { setViewAt(index); setViewing(true); };
 
   return (
     <FormModal
@@ -322,14 +409,15 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
       ) : null}
 
       {viewing && !lost && values.receiptUrl
-        ? <ReceiptPreview url={values.receiptUrl} onClose={() => setViewing(false)} />
+        ? <ReceiptPreview key={viewAt} url={values.receiptUrl} files={allFiles} startAt={viewAt} onClose={() => setViewing(false)} />
         : null}
 
-      {/* One file picker for both screens. */}
+      {/* One file picker for both screens, and one for the payment's other files. */}
       <input ref={fileRef} type="file" accept="image/*,application/pdf" hidden onChange={(e) => pickFile(e.target.files?.[0])} />
+      <input ref={moreRef} type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => addMore(e.target.files)} />
 
       {onBillScreen ? (
-        <BillDetailsEdit values={billOf(values)} errors={billSubmitted ? pick(problems, true) : {}} today={today} set={set} fromBank={expense?.status === 'missing'} warnings={[lost ? '' : dupLine]} />
+        <BillDetailsEdit values={billOf(values)} errors={billSubmitted ? pick(problems, true) : {}} today={today} set={set} fromBank={expense?.status === 'missing'} warnings={[lost ? '' : dupLine, lost ? '' : splitLine]} />
       ) : (
         <>
           {forOthers ? (
@@ -349,7 +437,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
             <FormField name="receipt" id="ccr-file-btn" label="Bill details" error={submitted ? problems.receipt : ''}>
               <BillCard {...billOf(values)} receiptUrl={lost ? '' : values.receiptUrl} lost={lost} uploading={uploading} note={cardNote} noteTone={!reading && readLine ? 'check' : undefined}
                 viewingLarge={viewing} onPhoto={onPhoto} onEdit={(focus) => openBill(focus)}
-                warnings={[lost ? '' : dupLine, billMismatchLine(typedBillMismatch(values))]} />
+                warnings={[lost ? '' : dupLine, lost ? '' : splitLine, billMismatchLine(typedBillMismatch(values))]} />
               <div className="ccr-bill-links">
                 {!lost ? (
                   <>
@@ -362,6 +450,28 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
                   <button type="button" className="ccr-textbtn" onClick={() => setLost(false)}>Found it? Upload the receipt instead</button>
                 )}
               </div>
+              {/* Two or three invoices for one payment: the first file is the one above, these are the rest. */}
+              {!lost && values.receiptUrl ? (
+                <div className="ccr-files">
+                  {values.moreReceipts.length ? (
+                    <ul className="ccr-files-list" aria-label="Other files for this payment">
+                      {values.moreReceipts.map((url, i) => (
+                        <li key={url}>
+                          <button type="button" className="ccr-file-chip" onClick={() => openFile(i + 1)}>
+                            <FileText size={14} aria-hidden="true" />File {i + 2}{isPdfUrl(url) ? ' · PDF' : ''}
+                          </button>
+                          <button type="button" className="ccr-file-x" aria-label={`Remove file ${i + 2}`} onClick={() => removeMore(url)} disabled={addingMore}><X size={14} aria-hidden="true" /></button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {values.moreReceipts.length + 1 < MAX_RECEIPT_FILES ? (
+                    <button type="button" className="ccr-textbtn ccr-addfile" onClick={() => moreRef.current?.click()} disabled={uploading || addingMore}>
+                      <Plus size={14} aria-hidden="true" />{addingMore ? 'Uploading…' : 'Add another invoice or receipt for this payment'}
+                    </button>
+                  ) : <span className="ccr-sub">{MAX_RECEIPT_FILES} files is the most for one payment.</span>}
+                </div>
+              ) : null}
             </FormField>
             {lost ? (
               <FormField name="lostReason" id="ccr-lost" label="Why there’s no receipt" required error={submitted ? (problems.lostReason || problems.receipt) : ''}>

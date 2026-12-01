@@ -17,14 +17,17 @@ export default function useActivityEditor(onScheduleChange?: () => void) {
     const [showAddModal, setShowAddModal] = useState(false);
     const [editingItem, setEditingItem] = useState<PlannerItem | null>(null);
     const [addingForDay, setAddingForDay] = useState<Date | null>(null);
+    // A customer to start a new entry on (Visits due → Plan visit); blank = the form asks.
+    const [addingForCustomer, setAddingForCustomer] = useState('');
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [itemToDelete, setItemToDelete] = useState<string | null>(null);
     // A new entry's own id, set each time Add opens: a repeated send books once.
     const [newEntryId, setNewEntryId] = useState(newScheduleId);
 
-    const openAdd = (day: Date | null) => {
+    const openAdd = (day: Date | null, customerId: string = '') => {
         setEditingItem(null);
         setAddingForDay(day ? new Date(day) : null);
+        setAddingForCustomer(typeof customerId === 'string' ? customerId : '');
         setSaveError(null);
         setNewEntryId(newScheduleId());
         setShowAddModal(true);
@@ -41,6 +44,7 @@ export default function useActivityEditor(onScheduleChange?: () => void) {
         setShowAddModal(false);
         setEditingItem(null);
         setAddingForDay(null);
+        setAddingForCustomer('');
         setSaveError(null);
     };
 
@@ -108,7 +112,7 @@ export default function useActivityEditor(onScheduleChange?: () => void) {
     };
 
     return {
-        saving, saveError, showAddModal, editingItem, addingForDay,
+        saving, saveError, showAddModal, editingItem, addingForDay, addingForCustomer,
         showDeleteModal, openAdd, openEdit, closeModal, handleSave,
         handleDelete, closeDelete, confirmDelete
     };

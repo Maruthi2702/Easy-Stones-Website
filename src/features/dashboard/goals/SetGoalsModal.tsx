@@ -10,7 +10,7 @@ import { MONTH_SHORT, annualGoal, moneyFull, readGoalMonths, spreadEvenly } from
  * only people on your team). One block per person for the year on screen: an annual goal that
  * spreads evenly across the months, and an arrow that opens the twelve months to set each by hand
  * (the owner's design: months can differ; they always add up to the annual goal shown). A blank
- * month is no goal. Weekly visits is held for later. On FormModal (FORM_TEMPLATE.md), no Cancel.
+ * month is no goal. The weekly visit number is not set here: it comes from each branch's visit schedule (Customers → ⋯ → Visit schedule). On FormModal (FORM_TEMPLATE.md), no Cancel.
  */
 const dollars = (cents: number | null) => (cents == null ? '' : String(Math.round(cents) / 100));
 const monthsOf = (p: GoalPerson) => p.goalCents.map(dollars);
@@ -113,7 +113,6 @@ export default function SetGoalsModal({ year, people, onSaved, onClose }: {
                                     </span>
                                 </label>
                                 <span className="gl-set-avg"><span className="gl-set-lbl">Average / month</span>{total == null ? '—' : moneyFull(total / 12)}</span>
-                                <span className="gl-vph gl-set-weekly">Weekly visits · coming soon</span>
                             </div>
                             {bad ? <p role="alert" className="gl-set-error">{bad}</p> : null}
                             {open && (

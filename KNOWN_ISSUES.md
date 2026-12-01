@@ -263,6 +263,14 @@ all already on `main`, kept as they were.
       (`.pl-*`), not a file of its own: moving them out would change the built
       CSS order, so they stay until that sheet is split.
 
+## Credit Card Receipts — other
+
+- [ ] (2026-11-30) `src/db/cardReceipts/cardReceipts.parity.test.ts` has 3 failing tests that predate the multi-file work (they also fail on a clean
+      checkout): "keeps an unfinished one as a draft…", "a $150+ receipt: Accounting, a question to the branch manager…" and "sub-categories …".
+      They save receipts with no category / receipt, which the routes have refused since "no drafts" (2026-11-26), so the test's `POST` answers 400.
+      The tests need complete bodies (a "who sees what" test next to them also failed on a clean checkout, and passes only because other tests now
+      add October receipts). Not fixed here.
+
 ## 3rd-Party Freight — other
 
 Found while moving the module into `src/features/freight` (2026-10-25); all
