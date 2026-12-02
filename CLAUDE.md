@@ -786,8 +786,12 @@ APNs key; the next phase). New HR / legal sign-off should cover the changed word
 
 ## Location tracking v2: complete data, live view, why-quiet, access log (2026-11-22, on `feat/location-tracking-v2`)
 
-The owner's calls: **completeness over battery** (full accuracy all window, Low Power Mode doesn't reduce it; a dead
-phone is the only gap and the screen says so), **live view by polling, not push** (Lambda can't hold sockets; 150–200
+The owner's calls: **completeness over battery** (all window, Low Power Mode doesn't reduce it; a dead
+phone is the only gap and the screen says so). **Battery tuning, 2026-12-01 (owner reported fast drain; `nativeCollector.ts`):** the watch
+used `BestForNavigation` and never paused, keeping GPS on all window. It now uses `High` (≈10 m), `distanceInterval` 50 m,
+`pausesUpdatesAutomatically: true` and `activityType: OtherNavigation`, and the "still here" fix is `Balanced`. iOS sleeps GPS while the phone
+is still, so a still phone sends only the "still here" points. **Needs a new app build; compare a full day's trail and battery on a real iPhone
+against build 18 before trusting it.** If still too heavy: `Balanced` and 100 m, **live view by polling, not push** (Lambda can't hold sockets; 150–200
 tracked people), **the access log is admin-only and the tracked person never sees it**, **no 24/7 tracking** (the 7–6
 window and Locate now stay; I advised against 24/7 — if it is ever built it is an opt-in tier with its own consent
 wording, the window then becomes per-person data). Tables (migration `0029`, Postgres only): `location_latest` (one
