@@ -27,7 +27,7 @@ const ports: Ports = {
   currentPosition: async () => {
     try {
       const p = await Promise.race([
-        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Highest }),
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 20_000))
       ]);
       const here = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy ?? null };
@@ -42,8 +42,11 @@ const ports: Ports = {
     if (!on) { if (started) await Location.stopLocationUpdatesAsync(WATCH_TASK).catch(() => undefined); return; }
     if (started) return;
     const background = (await Location.getBackgroundPermissionsAsync()).granted;
+    // Battery (2026-12-01): BestForNavigation + never pausing kept the GPS chip and motion sensors on all window long. `High` (nearest
+    // ten metres) is plenty, and iOS now sleeps the GPS while the phone sits still (it resumes on movement; the collector's "still here" fix covers the gap).
     await Location.startLocationUpdatesAsync(WATCH_TASK, {
-      accuracy: Location.Accuracy.BestForNavigation, distanceInterval: 25, pausesUpdatesAutomatically: false,
+      accuracy: Location.Accuracy.High, distanceInterval: 50, pausesUpdatesAutomatically: true,
+      activityType: Location.ActivityType.OtherNavigation,
       showsBackgroundLocationIndicator: background,
       ...(background ? { foregroundService: { notificationTitle: NOTIFICATION_TITLE, notificationBody: NOTIFICATION_BODY } } : {})
     });
