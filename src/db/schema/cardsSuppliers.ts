@@ -153,6 +153,17 @@ export const cardExpenseHistory = pgTable('card_expense_history', {
 }, t => [primaryKey({ columns: [t.expenseId, t.position] })]);
 
 /**
+ * A card-receipt digest already sent to a person on a day (src/utils/receiptDigest.ts), so one hourly run, a second server or a
+ * retry never sends one twice. Written BEFORE sending and given back when nobody could be reached, like `visit_reminder_stamps`.
+ * `day` is the day on the person's own branch clock. Postgres only.
+ */
+export const receiptDigestStamps = pgTable('receipt_digest_stamps', {
+  userId: objectId('user_id').notNull(),
+  day: day('day').notNull(),
+  sentAt: moment('sent_at').notNull().defaultNow()
+}, t => [primaryKey({ columns: [t.userId, t.day] })]);
+
+/**
  * A receipt deleted for good (2026-11-24, "Delete receipts"): the whole expense as it was, with who deleted it and why.
  * No link to card_expenses (the row is gone); an admin can read it back from here. Postgres only.
  */

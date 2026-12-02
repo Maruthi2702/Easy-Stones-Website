@@ -323,6 +323,13 @@
       "when": 1796082880425,
       "tag": "0045_visit_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796190902066,
+      "tag": "0046_receipt_digest_stamps",
+      "breakpoints": true
     }
   ]
 }

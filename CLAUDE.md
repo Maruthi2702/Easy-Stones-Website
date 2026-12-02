@@ -2023,6 +2023,25 @@ The drawer's fixed "<cardholder> added the receipt" Activity line now shows only
 (every expense has one: a person's upload, or the statement check's "Missing receipt: … charge …" under the uploader's name) —
 it used to name the cardholder on rows the statement upload made, before they had done anything, and doubled every other first line.
 
+## Card receipt reminders as one daily digest (2026-12-01, on `feat/receipt-digest`) — rules and data built, NOTHING SENDS YET
+
+Design and the owner's calls: claude.ai artifacts **Card Receipt Reminders** (https://claude.ai/artifact/D6LQyQLy1Kqdn9xCeyrotr, the
+schedule, quiet rules and build plan) and **Receipt Reminder Messages** (https://claude.ai/artifact/D7KqN5xyExfDwCcreQsXiY, every push
+title, email subject and headline). It replaces the 48 / 72 hour reminders; those (`missingReceiptReminders.ts`, `receiptReminders.ts`) still
+run, behind the same switch, until the digest job replaces them. **Every rule is `src/utils/receiptDigest.ts` (tested); never re-implement one.**
+One push and one email per person per day, Monday to Friday, 8:00–12:59 on their branch clock, nothing on a day of Personal Time Off.
+Missing receipt: cardholder day 2, day 3, then every 3rd working day; branch managers (Admins if none) day 2 and 3; Accounting and Admins day 3;
+a Monday summary for managers (their branches) and Accounting / Admins. Sent back: cardholder day 1 (push only), day 3, then every 3rd working
+day; managers once from day 5. Waiting: whoever still has to approve (`approverIds`) from 2 days, Admins from 4 (from 2 when only an Admin can
+give the second approval); the person asked a question from 1 day (email from 3). Month end: Accounting and Admins, email only. A digest lists at
+most 10 receipts. A weekend never loses a reminder: every rule is "due and not yet sent", so it goes out Monday. Each audience of a Missing /
+Sent back receipt keeps its own stamp in `reminders` (`digestOn/N`, `mgrOn/N`, `acctOn/N`, `digestKind`); a receipt reminded before the digest
+(`missing2At` / `missing3At`) counts as reminded. **Built:** the rules, `src/services/receiptDigestPlan.ts` (reads staff, open receipts, time
+off), `listOpenForReminders` / `claimDigest` / `releaseDigest` in `src/db/cardReceipts/reminders.ts`, table `receipt_digest_stamps` (migration
+`0046`, Postgres only), and `scripts/receipt-digest-dry-run.ts` (read-only; prints who would get what). **Not built:** the digest words
+(push and email), the job that sends and writes the stamps, the receipt a tap opens, the Admin's preview button, the count in the app. **Run
+`npm run pg:migrate -- --apply` on Render for `0046`** before the job exists; nothing reads the table until then. Never run on real data.
+
 ## Supplier POs and the supplier portal (2026-11-07, on `feat/supplier-portal`)
 
 Design and the owner's calls: the claude.ai artifact **Supplier Portal Design**

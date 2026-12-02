@@ -7,7 +7,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import mongoose from 'mongoose';
 import { appDb, areaOn } from '../appDb.ts';
 import type { Db } from '../copy/plan.ts';
-import { cardExpenses, cardExpenseHistory, companyCards } from '../schema/cardsSuppliers.ts';
+import { cardExpenses, cardExpenseHistory, companyCards, receiptDigestStamps } from '../schema/cardsSuppliers.ts';
 import { locations } from '../schema/reference.ts';
 import { CardExpense } from '../../models/CardReceipts.ts';
 import { expenseDoc } from './cardDocs.ts';
@@ -34,6 +34,24 @@ const selectExpenses = (db: Db) => db.select({ e: cardExpenses, locationName: sq
 export async function pgListMissing(db: Db): Promise<Loose[]> {
   const rows = await selectExpenses(db).where(and(eq(cardExpenses.status, 'missing'), isNull(cardExpenses.voidedAt), sql`${cardExpenses.userId} is not null`));
   return rows.map((r) => expenseDoc(r.e, r.locationName, []));
+}
+
+/** The statuses a digest reminds about: a charge with no receipt, a receipt sent back, and one waiting for approval. */
+export const OPEN_STATUSES = ['missing', 'sent_back', 'waiting'] as const;
+
+/**
+ * Every open receipt a digest may mention (not voided, with a cardholder). A waiting receipt carries its history, because the
+ * day it was last sent for approval is only written there; the others don't need it.
+ */
+export async function pgListOpen(db: Db): Promise<Loose[]> {
+  const rows = await selectExpenses(db).where(and(inArray(cardExpenses.status, [...OPEN_STATUSES]), isNull(cardExpenses.voidedAt), sql`${cardExpenses.userId} is not null`));
+  const waiting = rows.filter((r) => r.e.status === 'waiting').map((r) => r.e.id);
+  const history = new Map<string, (typeof cardExpenseHistory.$inferSelect)[]>();
+  for (let i = 0; i < waiting.length; i += 1000) {
+    const lines = await db.select().from(cardExpenseHistory).where(inArray(cardExpenseHistory.expenseId, waiting.slice(i, i + 1000)));
+    for (const h of lines) history.set(h.expenseId, [...(history.get(h.expenseId) ?? []), h]);
+  }
+  return rows.map((r) => expenseDoc(r.e, r.locationName, history.get(r.e.id) ?? []));
 }
 
 export async function pgListByIds(db: Db, ids: readonly string[]): Promise<Loose[]> {
@@ -70,6 +88,9 @@ export async function pgMarkReminded(db: Db, id: string, patch: Record<string, s
 const mongoListMissing = async () =>
   (await CardExpense.find({ status: 'missing', voidedAt: null, userId: { $nin: [null, ''] } }).lean()) as unknown as Loose[];
 
+const mongoListOpen = async () =>
+  (await CardExpense.find({ status: { $in: [...OPEN_STATUSES] }, voidedAt: null, userId: { $nin: [null, ''] } }).lean()) as unknown as Loose[];
+
 const mongoListByIds = async (ids: readonly string[]) => {
   const list = hexIds(ids).filter((i) => mongoose.isValidObjectId(i));
   return list.length ? (await CardExpense.find({ _id: { $in: list } }).lean()) as unknown as Loose[] : [];
@@ -91,6 +112,32 @@ async function mongoMarkReminded(id: string, patch: Record<string, string>, entr
 
 /** Every Missing-receipt row that isn't voided and has a cardholder (the hourly job). */
 export const listMissingForReminders = async (): Promise<Loose[]> => (onPostgres() ? pgListMissing(await appDb()) : mongoListMissing());
+/** Every open receipt the daily digest may mention (see `pgListOpen`). */
+export const listOpenForReminders = async (): Promise<Loose[]> => (onPostgres() ? pgListOpen(await appDb()) : mongoListOpen());
+
+/* ---- The digests already sent (Postgres only, like the statements) ---- */
+
+/**
+ * Claims a person's digest for a day: true the first time, false on every later try. Call it before sending (a crash after it
+ * loses one digest, never doubles one), and `releaseDigest` it when nobody could be reached so the next hour tries again.
+ */
+export async function claimDigest(userId: string, day: string, db?: Db): Promise<boolean> {
+  const d = db ?? await appDb();
+  const rows = await d.insert(receiptDigestStamps).values({ userId, day }).onConflictDoNothing().returning({ id: receiptDigestStamps.userId });
+  return rows.length > 0;
+}
+export async function releaseDigest(userId: string, day: string, db?: Db) {
+  const d = db ?? await appDb();
+  await d.delete(receiptDigestStamps).where(and(eq(receiptDigestStamps.userId, userId), eq(receiptDigestStamps.day, day)));
+}
+/** Whether a person's digest for a day was already sent (the dry run says so). */
+export async function digestSent(userId: string, day: string, db?: Db): Promise<boolean> {
+  const d = db ?? await appDb();
+  const rows = await d.select({ id: receiptDigestStamps.userId }).from(receiptDigestStamps)
+    .where(and(eq(receiptDigestStamps.userId, userId), eq(receiptDigestStamps.day, day))).limit(1);
+  return rows.length > 0;
+}
+
 /** These receipts (unknown ids are left out). */
 export const listByIds = async (ids: readonly string[]): Promise<Loose[]> => (onPostgres() ? pgListByIds(await appDb(), ids) : mongoListByIds(ids));
 /** Merge `patch` into the receipt's `reminders` and add one history line, `updatedAt` untouched. False when `guard` stopped it. */
