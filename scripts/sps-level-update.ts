@@ -5,6 +5,8 @@
  *   node scripts/sps-level-update.ts <file.xlsx>                  # dry run: every change, and what was left alone
  *   node scripts/sps-level-update.ts <file.xlsx> --apply          # back up, then write
  *   node scripts/sps-level-update.ts --undo <backup.json>         # put the saved levels back
+ *   add --location=Atlanta to consider only that branch's customers (a customer at any other
+ *   branch is not matched, so a same-named customer elsewhere is neither changed nor "ambiguous")
  *
  * Runs against DATABASE_URL (on Render: the service → Shell; the file has to be on that machine).
  * Rules are src/utils/customerLevelUpdate.ts (tested): company names match the way an SPS
@@ -27,6 +29,7 @@ const args = process.argv.slice(2);
 const apply = args.includes('--apply');
 const undoAt = args.includes('--undo') ? args[args.indexOf('--undo') + 1] : '';
 const file = args.find((a) => !a.startsWith('--') && a !== undoAt);
+const location = args.find((a) => a.startsWith('--location='))?.slice('--location='.length).trim() || '';
 const BACKUP_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'merge-backups');
 
 const url = process.env.DATABASE_URL;
@@ -79,13 +82,17 @@ try {
     }
     const rows: SheetRow[] = sheet.map((r) => ({ company: String(r.Company ?? ''), level: String(r.Level ?? '') }));
     const { rows: customers } = await client.query<{ id: string; company: string; level: string; priceLevel: number }>(
-      'SELECT id, company, level, price_level AS "priceLevel" FROM customers'
+      `SELECT c.id, c.company, c.level, c.price_level AS "priceLevel"
+         FROM customers c LEFT JOIN locations l ON l.id = c.location_id
+        WHERE $1::text = '' OR lower(l.name) = lower($1::text)`,
+      [location]
     );
+    if (location && customers.length === 0) throw new Error(`No customers at a location called "${location}".`);
     const plan = planLevelUpdates(rows, customers);
 
     const moves = new Map<string, number>();
     for (const c of plan.changes) moves.set(`${c.from} → ${c.to}`, (moves.get(`${c.from} → ${c.to}`) ?? 0) + 1);
-    console.log(`${rows.length} rows in the sheet, ${customers.length} customers in the database.`);
+    console.log(`${rows.length} rows in the sheet, ${customers.length} customers${location ? ` at ${location}` : ' in the database'}.`);
     console.log(`Will change: ${plan.changes.length}   Already right: ${plan.same}`);
     for (const [m, n] of [...moves].sort((a, b) => b[1] - a[1])) console.log(`  ${m}: ${n}`);
     const left = (label: string, list: string[]) => list.length && console.log(`\nLeft alone — ${label} (${list.length}):\n  ${list.join('\n  ')}`);
