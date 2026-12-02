@@ -52,6 +52,8 @@ export type CustomerProfileProps = {
     // Visits and resources
     onAddVisit: () => void;
     onAddResource: () => void;
+    /** Details → Visit schedule → Plan visit: the Dashboard's Calendar add form on this customer. Absent without a dashboard. */
+    onPlanVisit?: (customerId: string) => void;
     onReaction: (visitId: string, type: string) => void;
     onEditVisit: (visit: Loose) => void;
     onDeleteVisit: (visitId: string, customerId?: string | null) => void;
@@ -144,6 +146,9 @@ export default function CustomerProfile(p: CustomerProfileProps) {
                                 resetPassword={p.resetPassword}
                                 onResetPasswordChange={p.onResetPasswordChange}
                                 onResetPassword={p.onResetPassword}
+                                onPlanVisit={p.onPlanVisit ? () => p.onPlanVisit!(p.customerId) : undefined}
+                                onAddResource={p.canAddVisits ? p.onAddResource : undefined}
+                                historyLoading={p.historyLoading}
                             />
                         </div>
                     )}

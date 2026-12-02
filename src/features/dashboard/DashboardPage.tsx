@@ -49,6 +49,9 @@ export type DashboardPageProps = {
     onOpenCustomer: (customerId: string) => void;
     /** The planner picked a customer. */
     onSelectCustomer: (customer: Loose) => void;
+    /** A customer's profile asked to plan a visit: open the Calendar's add form on them (once; `onPlanRequestTaken` clears it). */
+    planRequest?: string | null;
+    onPlanRequestTaken?: () => void;
     /** Find a customer's "Add customer" when nothing matches (the form, the name filled in); absent without Add customer. */
     onAddCustomer?: (company: string) => void;
     /** The Leads tab is the Customers module's partner sheet. */
@@ -65,7 +68,7 @@ export default function DashboardPage({
     data, currentUser, currentUserId, customers, customerSelection, customerOptions, isDropdownLoading, fallback, showMenuButton,
     onOpenSidebar, loadingVisitId, loadingResourceId, onOpenCalendarSync, onAddVisit, onAddResource, onViewVisit, onEditVisit, onDeleteVisit,
     onOpenVisitCard, onViewResource, onEditResource, onDeleteResource, onOpenGallery, onOpenCustomer,
-    onSelectCustomer, onAddCustomer, renderLeads
+    onSelectCustomer, onAddCustomer, renderLeads, planRequest = null, onPlanRequestTaken
 }: DashboardPageProps) {
     const tab = data.activeDashboardTab;
     // Find a customer (the header's 🔍 and Ctrl / ⌘ K): anyone who can view customers.
@@ -104,6 +107,17 @@ export default function DashboardPage({
         setScheduleRequest({ customerId });
         if (tab !== 'planner') data.setActiveDashboardTab('planner');
     };
+    // Customer profile → Details → Plan visit: the same form, reached from the other side. The dashboard mounts fresh,
+    // so the request waits in the page until it is here, and is used once.
+    const { calendarIncludesMe, setActiveDashboardTab } = data;
+    useEffect(() => {
+        if (!planRequest) return;
+        if (calendarIncludesMe) {
+            setScheduleRequest({ customerId: planRequest });
+            setActiveDashboardTab('planner');
+        }
+        onPlanRequestTaken?.();
+    }, [planRequest, calendarIncludesMe, setActiveDashboardTab, onPlanRequestTaken]);
     const failed = Object.values(data.dashboardErrors || {}).filter(Boolean);
     const loadFailed = failed.length > 0;
     // The People filter, the same in the header (Sales Visits), Follow-up and Resources.

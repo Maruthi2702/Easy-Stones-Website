@@ -131,6 +131,8 @@ const SalesPage = () => {
 
     // "Plan route" from the customer list's selection bar: open Route Planner
     // with those customers already selected (RoutePlannerV2's preselect prop).
+    // Customer profile → Plan visit: the customer the Dashboard's Calendar should open its add form on, once it is showing.
+    const [planRequest, setPlanRequest] = useState<string | null>(null);
     const [routePreselect, setRoutePreselect] = useState<{ ids: string[]; nonce: number } | null>(null);
     const canPlanRoutes = !!currentUser?.permissions?.includes('view_route_planner');
     const handlePlanRoute = (rows: Loose[]) => {
@@ -407,6 +409,7 @@ const SalesPage = () => {
                         currentUserId={currentUserId}
                         canAddVisits={canAddVisits}
                         onOpenGallery={handleOpenGallery}
+                        onPlanVisit={currentUser?.permissions?.includes('view_dashboard') ? (customerId) => { setPlanRequest(customerId); handleCrmTabChange('dashboard'); } : undefined}
                         activeReactionMessageId={activeReactionMessageId}
                         setActiveReactionMessageId={setActiveReactionMessageId}
                         list={{
@@ -443,6 +446,8 @@ const SalesPage = () => {
                 onEditResource={handleEditResource}
                 onDeleteResource={handleDeleteResource}
                 onOpenGallery={handleOpenGallery}
+                planRequest={planRequest}
+                onPlanRequestTaken={() => setPlanRequest(null)}
                 onOpenCustomer={(customerId) => {
                     handleSelectCustomer({ _id: customerId });
                     setShowDashboard(false);

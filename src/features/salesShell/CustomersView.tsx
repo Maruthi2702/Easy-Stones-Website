@@ -24,6 +24,8 @@ export type CustomersViewProps = {
     currentUserId: string | null;
     canAddVisits: boolean;
     onOpenGallery: (images: string[], index: number) => void;
+    /** Details → Visit schedule → Plan visit: go to the Dashboard's Calendar with its add form on this customer. */
+    onPlanVisit?: (customerId: string) => void;
     /** Kept by the page so they survive a tab change. */
     activeReactionMessageId: string | null;
     setActiveReactionMessageId: (id: string | null) => void;
@@ -96,6 +98,7 @@ function CustomersContent(p: CustomersViewProps) {
                     onDeleteContact={actions.handleDeleteContact}
                     onAddVisit={visits.handleQuickAddVisit}
                     onAddResource={resources.handleAddResource}
+                    onPlanVisit={p.onPlanVisit}
                     onReaction={actions.handleReaction}
                     onEditVisit={visits.handleEditVisit}
                     onDeleteVisit={visits.handleDeleteVisit}

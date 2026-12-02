@@ -475,44 +475,112 @@ body.light-theme-active .cl-type.fabricator { background: rgba(15, 118, 110, 0.1
 }
 
 /* ── Profile Details tab (CustomerDetailsTab) ─────────────────────────────
-   Stats, pricing & Moda, marketing, quick note, admin account — what used
-   to be in the header and the dark "Details & notes" panel. */
-.cl-dt { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 24px; }
-.cl-dt-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; overflow: hidden; }
-.cl-dt-stat { display: flex; flex-direction: column; gap: 2px; padding: 14px 20px; border-left: 1px solid var(--cl-line-soft); min-width: 0; }
-.cl-dt-stat:first-child { border-left: 0; }
-.cl-dt-stat .v { font-size: 20px; font-weight: 750; letter-spacing: -0.3px; color: var(--cl-text); }
-.cl-dt-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
-.cl-dt-good { color: var(--cl-ok-ink) !important; }
+   Option C of the claude.ai artifact "Customer Details Tab Redesign": the visit schedule leads, the snapshot beside it,
+   a "worth a look" row, then Pricing & Moda / Marketing / Quick note, and (admin) Account & security.
+   Everything is scoped under .cl-dt: .cl-sec and .cl-kv are the drawer's (View details) too and stay as they are.
+   Layout follows the tab's own width (a container), not the screen's: the sidebar changes how much room it gets. */
+.cl-dt-box { container-type: inline-size; width: 100%; }
+.cl-dt { --dt-warn-bg: rgba(251, 191, 36, 0.14); --dt-late-bg: rgba(248, 113, 113, 0.14); display: flex; flex-direction: column; gap: 14px; padding: 4px 0 24px; }
+body.light-theme-active .cl-dt { --dt-warn-bg: #fdf0d3; --dt-late-bg: #fde4e1; }
+.cl-dt .cl-sec { padding: 16px 18px 18px; min-width: 0; }
+.cl-dt .cl-sec h4.cl-dt-h { margin: 0 0 14px; min-height: 30px; gap: 10px; }
+.cl-dt-ic { width: 28px; height: 28px; border-radius: 8px; background: var(--cl-gold-tint); color: var(--cl-gold-ink); display: inline-grid; place-items: center; flex: none; }
+.cl-dt-push { margin-left: auto; }
+.cl-dt-h .cl-dt-pill { text-transform: none; letter-spacing: 0; }
+.cl-dt-l { font-size: 12.5px; color: var(--cl-muted); text-transform: none; letter-spacing: 0; font-weight: 400; }
+.cl-dt-v { font-size: 17px; font-weight: 700; letter-spacing: -0.2px; color: var(--cl-text); font-variant-numeric: tabular-nums; }
+.cl-dt-s { font-size: 12.5px; color: var(--cl-muted); }
+.cl-dt-s.good { color: var(--cl-ok-ink); }
+
+/* the hero row and the three small cards */
+.cl-dt-hero, .cl-dt-trio { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.cl-dt-hero > :only-child { grid-column: 1 / -1; }
+@container (min-width: 940px) {
+  .cl-dt-hero { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: stretch; }
+  .cl-dt-hero > :only-child { grid-column: 1 / -1; }
+  .cl-dt-trio { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+}
+
+/* label over value cells, divided */
+.cl-dt-cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cl-dt-cell { padding: 0 18px; border-left: 1px solid var(--cl-line-soft); min-width: 0; display: flex; flex-direction: column; gap: 5px; align-items: flex-start; }
+.cl-dt-cell:first-child { padding-left: 0; border-left: 0; }
+.cl-dt-cells2 { row-gap: 20px; }
+.cl-dt-cells2 .cl-dt-cell:nth-child(odd) { padding-left: 0; border-left: 0; }
+.cl-dt-cells2 .cl-dt-cell:nth-child(even) { padding-left: 18px; border-left: 1px solid var(--cl-line-soft); }
+.cl-dt-cells2 .cl-dt-v { font-size: 20px; font-weight: 750; letter-spacing: -0.3px; }
+
+/* visit schedule */
+.cl-dt-due { display: flex; flex-direction: column; gap: 3px; margin-bottom: 18px; }
+.cl-dt-big { font-size: 32px; font-weight: 750; letter-spacing: -0.8px; line-height: 1.1; color: var(--cl-text); font-variant-numeric: tabular-nums; }
+.cl-dt-due .cl-dt-s { font-size: 13.5px; }
+.cl-dt-cyc { margin-bottom: 18px; }
+.cl-dt-track { position: relative; height: 8px; border-radius: 999px; background: var(--cl-hover); }
+.cl-dt-fill { position: absolute; left: 0; top: 0; bottom: 0; min-width: 8px; border-radius: 999px; background: var(--cl-gold); }
+.cl-dt-fill.warn { background: var(--cl-warn); }
+.cl-dt-fill.late { background: var(--cl-danger); }
+.cl-dt-today { position: absolute; top: -5px; width: 2px; height: 18px; margin-left: -1px; background: var(--cl-text); border-radius: 2px; }
+.cl-dt-cyc-l { display: flex; justify-content: space-between; gap: 12px; margin-top: 9px; font-size: 12.5px; color: var(--cl-muted); font-variant-numeric: tabular-nums; }
+.cl-dt-cyc-l b { color: var(--cl-text-2); font-weight: 600; }
+.cl-dt-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.cl-dt-visit .cl-dt-cells { padding-top: 2px; }
+
+/* chips and pills */
+.cl-dt-lvl { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 8px; background: var(--cl-gold-tint); color: var(--cl-gold-ink); border: 1px solid var(--cl-gold-line); font-weight: 700; font-size: 13.5px; }
+.cl-dt-pill { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border-radius: 999px; font-weight: 650; font-size: 13px; background: var(--cl-hover); color: var(--cl-text-2); border: 1px solid var(--cl-line); white-space: nowrap; }
+.cl-dt-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.cl-dt-pill.ok { background: var(--cl-ok-bg); color: var(--cl-ok-ink); border-color: transparent; }
+.cl-dt-pill.warn { background: var(--dt-warn-bg); color: var(--cl-warn); border-color: transparent; }
+.cl-dt-pill.late { background: var(--dt-late-bg); color: var(--cl-danger); border-color: transparent; }
+
+/* worth a look */
+.cl-dt-alerts { display: flex; flex-wrap: wrap; gap: 10px; }
+.cl-dt-alert { flex: 1 1 280px; display: flex; align-items: center; gap: 11px; min-height: 48px; padding: 8px 8px 8px 14px; border: 1px solid var(--cl-line); border-radius: 12px; background: var(--cl-surface); font-size: 13.5px; color: var(--cl-text-2); }
+.cl-dt-alert-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cl-faint); flex: none; }
+.cl-dt-alert.warn { background: var(--dt-warn-bg); border-color: transparent; }
+.cl-dt-alert.warn .cl-dt-alert-dot { background: var(--cl-warn); }
+.cl-dt-alert .cl-btn { margin-left: auto; }
+
+/* label / value rows (Pricing & Moda, Marketing) */
+.cl-dt-rows { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; align-items: center; margin: 0; font-size: 13.5px; }
+.cl-dt-rows dt { color: var(--cl-muted); }
+.cl-dt-rows dd { margin: 0; min-width: 0; font-weight: 550; color: var(--cl-text); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.cl-dt-link { color: var(--cl-gold-ink); text-decoration: none; overflow-wrap: anywhere; }
+.cl-dt-link:hover { text-decoration: underline; }
+.cl-dt-cp { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+
+/* quick note */
 .cl-dt-note { width: 100%; min-height: 96px; resize: vertical; border: 1px solid var(--cl-input-border); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 14px; line-height: 1.5; color: var(--cl-text); background: var(--cl-surface-2); box-sizing: border-box; }
 .cl-dt-note:focus, .cl-dt-input:focus { outline: none; border-color: var(--cl-gold); box-shadow: 0 0 0 3px var(--cl-gold-tint); }
 .cl-dt-note-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
-.cl-dt-admin { background: var(--cl-gold-tint); border-color: var(--cl-gold-line); }
-.cl-dt-badge { margin-left: auto; font-size: 10.5px; letter-spacing: 0.6px; padding: 3px 8px; border-radius: 999px; background: var(--cl-surface); color: var(--cl-gold-ink); border: 1px solid var(--cl-gold-line); }
+
+/* account & security (admin) */
+.cl-dt .cl-dt-admin { background: var(--cl-gold-tint); border-color: var(--cl-gold-line); }
+.cl-dt-admin .cl-dt-ic { background: var(--cl-surface); }
+.cl-dt-badge { margin-left: auto; font-size: 10.5px; letter-spacing: 0.6px; padding: 3px 9px; border-radius: 999px; background: var(--cl-surface); color: var(--cl-gold-ink); border: 1px solid var(--cl-gold-line); }
 .cl-dt-ok { color: var(--cl-ok-ink); font-size: 13px; margin-bottom: 8px; }
-.cl-dt-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; margin: 0; }
+.cl-dt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 18px; margin: 0; }
 .cl-dt-grid > div { min-width: 0; }
 .cl-dt-grid > div.wide { grid-column: 1 / -1; }
 .cl-dt-grid dt { font-size: 12.5px; color: var(--cl-muted); margin-bottom: 3px; }
-.cl-dt-grid dd { margin: 0; font-size: 14px; font-weight: 600; color: var(--cl-text); overflow-wrap: anywhere; }
-.cl-dt-admin-row { display: flex; align-items: center; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.cl-dt-grid dd { margin: 0; font-size: 14px; font-weight: 600; color: var(--cl-text); overflow-wrap: anywhere; display: flex; align-items: center; gap: 6px; }
+.cl-dt-admin-row { display: flex; align-items: center; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--cl-gold-line); flex-wrap: wrap; }
 .cl-dt-input { height: 36px; min-width: 0; width: 280px; max-width: 100%; border: 1px solid var(--cl-input-border); border-radius: 8px; padding: 0 12px; font: inherit; font-size: 14px; color: var(--cl-text); background: var(--cl-surface); box-sizing: border-box; }
 .cl-dt-danger { color: var(--cl-danger); }
-@media (max-width: 1024px) {
-  .cl-dt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (min-width: 700px) {
+  .cl-dt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-@media (max-width: 599px) {
-  .cl-dt-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cl-dt-stat { padding: 12px 16px; }
-  .cl-dt-stat:nth-child(odd) { border-left: 0; }
-  .cl-dt-stat:nth-child(n+3) { border-top: 1px solid var(--cl-line-soft); }
-  .cl-dt-stat .v { font-size: 18px; }
-  .cl-dt-pair { grid-template-columns: minmax(0, 1fr); }
+/* A phone, or any narrow tab: bigger touch targets, 16px text boxes (iOS zooms below that). */
+@container (max-width: 560px) {
+  .cl-dt-cell { padding: 0 12px; }
+  .cl-dt-big { font-size: 28px; }
+  .cl-dt-rows { grid-template-columns: 92px minmax(0, 1fr); }
   .cl-dt-note { font-size: 16px; }
-  .cl-dt-note-foot .cl-btn { height: 44px; padding: 0 18px; }
-  .cl-dt-grid { grid-template-columns: minmax(0, 1fr); }
+  .cl-dt-note-foot .cl-btn, .cl-dt-actions .cl-btn, .cl-dt-alert .cl-btn { height: 44px; padding: 0 18px; }
+  .cl-dt-actions .cl-btn { flex: 1 1 auto; justify-content: center; }
+  .cl-dt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cl-dt-input { width: 100%; height: 44px; font-size: 16px; }
-  .cl-dt-admin-row .cl-btn { flex: 1 1 auto; height: 44px; }
+  .cl-dt-admin-row .cl-btn { flex: 1 1 auto; height: 44px; justify-content: center; }
   .cl-dt-admin-row .cl-grow { display: none; }
   /* Room under the last card, so its buttons scroll clear of the screen's
      bottom edge (the other profile tabs keep the same spacer). */

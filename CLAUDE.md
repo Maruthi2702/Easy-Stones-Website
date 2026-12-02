@@ -561,6 +561,23 @@ clip, which is why `.resources-table tr:hover` no longer scales — a transforme
 row becomes the reference frame of a fixed menu inside it and sent the menu off
 the page. A new menu inside a table must be checked with the mouse over the row.
 
+## Customer profile → Details tab: the visit leads (2026-12-01, on `feat/details-tab-redesign`)
+
+Design: claude.ai artifact **Customer Details Tab Redesign** (https://claude.ai/artifact/VR5ddcQiC7HMp2zPK5vhyK), option **C**
+(the owner's pick of A–D). `list/CustomerDetailsTab.tsx` lays out: the **Visit schedule** card first (`profile/VisitScheduleSection.tsx`:
+next due in large type, a state pill — On track / Due soon / Due today / Overdue by N days — the cycle bar from last visit to due with a
+today mark, **Plan visit** and Override), the **Snapshot** beside it, a **worth-a-look row** (only unsubscribed marketing email and no
+resources placed — `headsUp` in `list/detailsRules.ts`, nothing before the history has loaded), then Pricing & Moda (the level as a chip
+with its margin, `splitLevel`), Marketing (state pill, a mailto link with copy) and Quick note, and Account & security for admins. The
+cycle maths is `profile/visitCycle.ts` (tested) and only presents what the server's schedule answer carries (`lastVisit`, `nextDue`,
+`today` on the branch's clock); the rhythm and the due day stay `src/utils/visitCadence.ts`'s. **Plan visit** reuses the Dashboard
+Calendar's add form: `onPlanVisit` (SalesPage → CustomersView → CustomerProfile → the tab) sets `planRequest`, goes to the Dashboard
+and `DashboardPage` opens the Calendar tab with `scheduleRequest = { customerId }` once (`onPlanRequestTaken` clears it); shown only
+with `view_dashboard`, and does nothing if the People filter excludes the viewer's own calendar. All new CSS is `.cl-dt-*`, scoped under
+`.cl-dt`, and lays out by the tab's own width with container queries (the sidebar changes how much room it gets); `.cl-sec` / `.cl-kv` are the
+drawer's (View details) too and were not touched. Checked in Chromium (dark, light, 390 / 820 / 1240px, an overdue customer) with a
+stubbed API; **never opened in the real app with real logins** — check a customer with no visits, a Not-tracked one, and Plan visit end to end.
+
 ## Visit types and Resource types: in the database, set by managers (2026-10-31, on `feat/admin-types`)
 
 The lists behind the Add visit and Add resource dropdowns are the `VisitType` /

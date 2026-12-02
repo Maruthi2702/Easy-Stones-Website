@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarClock } from 'lucide-react';
+import { CalendarClock, CalendarPlus } from 'lucide-react';
 import { clearOverride, saveOverride, useCustomerSchedule } from '../../../api/visitCadence';
 import type { CustomerSchedule } from '../../../api/visitCadence';
 import FormModal from '../../../components/shared/form/FormModal';
@@ -8,6 +8,7 @@ import { DatePicker } from '../../../components/shared/calendar/Calendar';
 import { todayISO } from '../../../components/shared/calendar/calendarDates';
 import { CADENCE_WEEKS, MAX_REASON, MIN_REASON, weeksLabel } from '../../../utils/visitCadence';
 import type { Weeks } from '../../../utils/visitCadence';
+import { cycleOf } from './visitCycle';
 
 /**
  * Customer profile → Details → "Visit schedule" (design: claude.ai artifact "Weekly Visit Targets"): how often this
@@ -92,7 +93,9 @@ function OverrideForm({ customerId, schedule, onSaved, onClose }: { customerId: 
     );
 }
 
-export default function VisitScheduleSection({ customerId }: { customerId: string }) {
+const shortDay = (iso: string) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
+
+export default function VisitScheduleSection({ customerId, onPlanVisit }: { customerId: string; /** Opens the Calendar's add form on this customer (the Visits due panel's Plan visit). */ onPlanVisit?: () => void }) {
     const { data, setData } = useCustomerSchedule(customerId);
     const [editing, setEditing] = useState(false);
     // No answer (no access, or the server could not be reached): the Details tab simply has no such card.
@@ -101,22 +104,44 @@ export default function VisitScheduleSection({ customerId }: { customerId: strin
     const why = s.override ? `Override: ${s.override.reason}${s.override.until ? ` (until ${dayText(s.override.until)})` : ''}`
         : s.source === 'level' ? `Level ${s.level} rule at ${s.location}`
         : s.branchStarted ? `No rule for Level ${s.level} at ${s.location}` : `${s.location} has no visit schedule yet`;
+    const due = s.tracked && s.nextDue;
+    const cycle = due ? cycleOf({ lastVisit: s.lastVisit, nextDue: s.nextDue, today: s.today }) : null;
     return (
-        <section className="cl-sec" aria-label="Visit schedule">
-            <h4><CalendarClock size={15} aria-hidden="true" />Visit schedule</h4>
-            <dl className="cl-kv">
-                <dt>Visit every</dt>
-                <dd>
-                    <b>{s.tracked ? weeksLabel(s.weeks) : 'Not tracked'}</b>
-                    {s.override && <span className="cl-dt-badge" style={{ marginLeft: 8 }}>Override</span>}
-                    <div className="cl-muted" style={{ fontSize: 12.5 }}>{s.tracked ? why : 'Inactive and closed-out customers are not on a visit list'}</div>
-                </dd>
-                <dt>Last visit</dt><dd>{s.lastVisit ? dayText(s.lastVisit) : 'None on record'}<span className="cl-muted" style={{ fontSize: 12.5 }}> · in person only</span></dd>
-                {s.nextDue && s.tracked && (<><dt>Next due</dt><dd>{dayText(s.nextDue)}</dd></>)}
-            </dl>
-            {s.canChange && s.tracked && (
-                <div style={{ marginTop: 10 }}>
-                    <button type="button" className="cl-btn sm" onClick={() => setEditing(true)}>{s.override ? 'Edit override' : 'Override'}</button>
+        <section className="cl-sec cl-dt-visit" aria-label="Visit schedule">
+            <h4 className="cl-dt-h">
+                <span className="cl-dt-ic"><CalendarClock size={15} aria-hidden="true" /></span>Visit schedule
+                {cycle && <span className={`cl-dt-pill ${cycle.tone} cl-dt-push`}>{cycle.pill}</span>}
+            </h4>
+            <div className="cl-dt-due">
+                <span className="cl-dt-l">Next visit due</span>
+                <span className="cl-dt-big">{due ? dayText(s.nextDue) : 'None'}</span>
+                <span className="cl-dt-s">{cycle ? `${cycle.inText} · ${weeksLabel(s.weeks).toLowerCase()}` : s.tracked ? 'No due day yet' : 'Not on a visit list'}</span>
+            </div>
+            {cycle && cycle.pct !== null && (
+                <div className="cl-dt-cyc" role="img" aria-label={`${cycle.todayText}, from ${shortDay(s.lastVisit)} to ${shortDay(s.nextDue)}`}>
+                    <div className="cl-dt-track">
+                        <div className={`cl-dt-fill ${cycle.tone}`} style={{ width: `${cycle.pct}%` }} />
+                        <div className="cl-dt-today" style={{ left: `${cycle.pct}%` }} />
+                    </div>
+                    <div className="cl-dt-cyc-l"><span><b>{shortDay(s.lastVisit)}</b> last visit</span><span>{cycle.todayText}</span><span><b>{shortDay(s.nextDue)}</b> due</span></div>
+                </div>
+            )}
+            <div className="cl-dt-cells">
+                <div className="cl-dt-cell">
+                    <span className="cl-dt-l">Visit every</span>
+                    <span className="cl-dt-v">{s.tracked ? weeksLabel(s.weeks) : 'Not tracked'}</span>
+                    <span className="cl-dt-s">{s.tracked ? why : 'Inactive and closed-out customers are not on a visit list'}</span>
+                </div>
+                <div className="cl-dt-cell">
+                    <span className="cl-dt-l">Last visit</span>
+                    <span className="cl-dt-v">{s.lastVisit ? dayText(s.lastVisit) : 'None on record'}</span>
+                    <span className="cl-dt-s">in person only</span>
+                </div>
+            </div>
+            {(onPlanVisit || (s.canChange && s.tracked)) && (
+                <div className="cl-dt-actions">
+                    {onPlanVisit && <button type="button" className="cl-btn gold sm" onClick={onPlanVisit}><CalendarPlus size={14} aria-hidden="true" />Plan visit</button>}
+                    {s.canChange && s.tracked && <button type="button" className="cl-btn sm" onClick={() => setEditing(true)}>{s.override ? 'Edit override' : 'Override'}</button>}
                 </div>
             )}
             {s.history.length > 0 && (
