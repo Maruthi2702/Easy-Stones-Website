@@ -79,11 +79,8 @@ export function useCustomerActions({ selectedCustomer, selectedCustomerId, selec
         }
     };
 
-    const handleUnlinkPartner = async (partnerId: string, partnerName: string) => {
-        if (!window.confirm(`Are you sure you want to remove the connection with "${partnerName}"?`)) {
-            return;
-        }
-
+    // The Network tab asks first (UnlinkPartnerDialog), so this just does it.
+    const handleUnlinkPartner = async (partnerId: string, _partnerName: string) => {
         try {
             const res = await authFetch(`${API_URL}/api/customers/${selectedCustomer!._id}/associations/${partnerId}`, {
                 method: 'DELETE'

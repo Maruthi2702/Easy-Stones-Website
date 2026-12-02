@@ -561,6 +561,28 @@ clip, which is why `.resources-table tr:hover` no longer scales — a transforme
 row becomes the reference frame of a fixed menu inside it and sent the menu off
 the page. A new menu inside a table must be checked with the mouse over the row.
 
+## Customer profile → Network: a table with a section per type (2026-12-01, on `feat/network-tab-grouped`)
+
+Design: claude.ai artifact **Network Tab Redesign** (https://claude.ai/artifact/TnoQWZsCCY6kDjf8r7mFdK), option **B**
+(owner's pick of A–D, both A and B were drawn grouped; B won on density). `profile/NetworkTab.tsx` over **`profile/networkRules.ts`
+(tested; never re-implement a rule)**: the sections, in the owner's order, are Fabricators · Builders (every builder in one) ·
+Contractors · Designers · Architects · Dealers · K&B · Other; a section with no partners isn't drawn, a type not named lands in Other
+(its chip sits beside the status, e.g. "Floor covering"). **Architect and K&B are not customer types yet** (`TYPE_OPTIONS`,
+`utils/customerForm.ts`): their sections appear on their own once those types are added — adding them is a separate decision (the
+Add/Edit customer form and the list filters read that list). Search (name, contact, phone), **All | Needs a visit** (not visited in
+more than `NEEDS_VISIT_DAYS` = 45, or never — my default, owner unanswered; the age turns amber past 30 and red past 45), sortable
+Partner / Last visit columns (per section; Last visit starts "longest ago, never first"), a collapsible heading per section with
+Collapse / Expand all, and the shared `Pagination` once there are more partners than rows per page (it cuts across sections,
+`pageGroups`). The row's ⋯ is the shared `RowMenu`: View profile, Unlink partner…; the whole row opens the profile. **Unlink asks
+first** with `UnlinkPartnerDialog` (Keep link is focused; a bottom sheet on a phone) — `handleUnlinkPartner` in
+`useCustomerActions.ts` no longer uses the browser's `window.confirm`. **Layout follows the tab's own width, not the screen's**
+(container queries in `NetworkTab.css`, like the Details tab, since the sidebar changes how much room it gets): 900px and up the
+table; 600–899px two lines per partner (name over status, contact over phone); under 600px a card per partner with a 44px Call
+pill and a Sort button. Checked in Chromium at 1440 / 1100 (760px panel) / 820 / 700 / 430 / 390 / 360, dark and light; **never on
+a real iPhone or iPad with real logins**. Not built from the canvas: Plan visit in the row menu (the Calendar's add form plans
+for the profile's own customer only), a Call item in the menu, a "contacted" date. The old `.network-*` / `.partner-*` rules were
+deleted from `SalesPage.css`.
+
 ## Customer profile → Details tab: the visit leads (2026-12-01, on `feat/details-tab-redesign`)
 
 Design: claude.ai artifact **Customer Details Tab Redesign** (https://claude.ai/artifact/VR5ddcQiC7HMp2zPK5vhyK), option **C**

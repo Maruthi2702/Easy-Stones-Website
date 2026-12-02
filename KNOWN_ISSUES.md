@@ -414,8 +414,10 @@ Found while building the redesigned header and tabs
 - [ ] Dead CSS after the redesign: `.cl-ph-top`, `.cl-ph-log`, `.cl-ct2-head`
       (CustomerList.css); `.add-visit-container`, `.icon-action-btn.secondary`,
       `.add-visit-btn`, `.add-resource-btn`, `.add-btn`, `.tab-header` rules for
-      the profile and `.network-empty-state` (SalesPage.css) — check the
-      Dashboard and Route Planner don't use them before deleting.
+      the profile (SalesPage.css) — check the Dashboard and Route Planner don't
+      use them before deleting. (`.network-empty-state` and the rest of the old
+      `.network-*` / `.partner-*` block went with the Network tab redesign,
+      2026-12-01.)
 - [ ] Delete customer's wording ("This also removes its 1 visit, 2 resources and
       2 contacts.") was written from the canvas; confirm what `DELETE
       /api/customers/:id` really removes.

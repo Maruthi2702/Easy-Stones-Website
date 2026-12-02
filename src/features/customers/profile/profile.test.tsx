@@ -6,7 +6,7 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 vi.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { permissions: [] }, loading: false }) }));
 vi.mock('../../../api/authFetch', () => ({ authFetch: () => Promise.resolve(new Response('{}')) }));
 
-const { ResourcesTab, NetworkTab, VisitsTab } = await import('./index');
+const { ResourcesTab, VisitsTab } = await import('./index');
 
 afterEach(() => cleanup());
 const noop = () => {};
@@ -54,25 +54,6 @@ describe('Resources tab', () => {
     fireEvent.click(screen.getByLabelText('Resource actions'));
     fireEvent.click(screen.getByText('Delete'));
     expect(onDeleteResource).toHaveBeenCalledWith('r1', 'c1');
-  });
-});
-
-describe('Network tab', () => {
-  const customer = { associatedCustomers: [{ _id: 'p1', company: 'Stone River', contactName: 'Max', customerType: 'Fabricator', status: 'Active' }] };
-  it('groups partners and opens or unlinks one', () => {
-    const onOpenCustomer = vi.fn(); const onUnlink = vi.fn();
-    render(<NetworkTab customer={customer} onOpenCustomer={onOpenCustomer} onUnlink={onUnlink} onLinkPartner={noop} />);
-    expect(screen.getByText('Associated Fabricators (1)')).toBeTruthy();
-    fireEvent.click(screen.getByText('View Profile'));
-    expect(onOpenCustomer).toHaveBeenCalledWith(customer.associatedCustomers[0]);
-    fireEvent.click(screen.getByText('Unlink'));
-    expect(onUnlink).toHaveBeenCalledWith('p1', 'Stone River');
-  });
-  it('invites the first link when there are none', () => {
-    const onLinkPartner = vi.fn();
-    render(<NetworkTab customer={{}} onOpenCustomer={noop} onUnlink={noop} onLinkPartner={onLinkPartner} />);
-    fireEvent.click(screen.getByText('Link partner'));
-    expect(onLinkPartner).toHaveBeenCalled();
   });
 });
 

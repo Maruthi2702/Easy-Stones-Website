@@ -1,0 +1,150 @@
+/*
+ * Customer profile → Network (design B of the claude.ai artifact "Network Tab
+ * Redesign", https://claude.ai/artifact/TnoQWZsCCY6kDjf8r7mFdK, 2026-12-01).
+ * Sits on the Customer list's tokens (--cl-*), so dark and light follow the app.
+ *
+ * It lays out by the TAB's own width, not the screen's (the sidebar changes how
+ * much room it gets), with container queries like the Details tab:
+ *   900px and up   the table: Partner · Status · Contact · Phone · Last visit · ⋯
+ *   600 – 899px    two lines per partner: name over status, contact over phone
+ *   under 600px    a card per partner: name and ⋯, status and last visit, contact and a 44px Call
+ * Every rule starts with `.nw ` (the root is `cl cp nw`) so `.cl button { font,
+ * color: inherit }` can't outweigh it. Rows and the column header share one grid
+ * template, so the columns line up across every section.
+ */
+
+.cl.nw { container: nw / inline-size; }
+
+/* ── Toolbar: search, the All / Needs a visit filter, Collapse all ── */
+.nw .nw-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; margin-bottom: 16px; }
+.nw .nw-search {
+  display: flex; align-items: center; gap: 8px; height: 42px; width: 320px; max-width: 100%; padding: 0 6px 0 12px;
+  border: 1px solid var(--cl-input-border); border-radius: 10px; background: var(--cl-input); color: var(--cl-muted);
+}
+.nw .nw-search:focus-within { border-color: var(--cl-gold); }
+.nw .nw-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--cl-text); font: inherit; font-size: 14px; }
+.nw .nw-search input::placeholder { color: var(--cl-muted); }
+.nw .nw-clear { width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--cl-muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.nw .nw-clear:hover { background: var(--cl-hover); color: var(--cl-text); }
+.nw .nw-chips { display: flex; gap: 8px; }
+.nw .nw-chip {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+  border: 1px solid var(--cl-input-border); background: var(--cl-surface); color: var(--cl-text-2); font-weight: 600; font-size: 13.5px;
+}
+.nw .nw-chip b { font-size: 12px; font-weight: 600; color: var(--cl-muted); }
+.nw .nw-chip:hover { border-color: var(--cl-muted); }
+.nw .nw-chip[aria-pressed="true"] { background: var(--cl-gold-tint); border-color: var(--cl-gold-line); color: var(--cl-gold-ink); }
+.nw .nw-chip[aria-pressed="true"] b { color: var(--cl-gold-ink); }
+.nw .nw-chip.warn:not([aria-pressed="true"]) b { color: var(--cl-danger); }
+.nw .nw-bar-end { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.nw .nw-link { height: 36px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: var(--cl-muted); font-weight: 600; font-size: 13.5px; cursor: pointer; white-space: nowrap; }
+.nw .nw-link:hover { background: var(--cl-hover); color: var(--cl-text); }
+.nw .nw-sortbtn { display: none; }
+.nw :is(.nw-chip, .nw-link, .nw-sh, .nw-gbtn, .nw-name, .nw-clear, .nw-tel):focus-visible { outline: 2px solid var(--cl-gold); outline-offset: 2px; }
+
+/* ── The list: column header, a section per type, a row per partner ── */
+.nw .nw-list { border: 1px solid var(--cl-line); border-radius: 14px; background: var(--cl-surface); }
+.nw .nw-cols, .nw .nw-row {
+  display: grid; align-items: center; column-gap: 16px; padding: 0 12px 0 16px;
+  grid-template-columns: minmax(0, 2.7fr) minmax(0, 1.6fr) minmax(0, 1.7fr) 150px 140px 44px;
+  grid-template-areas: "partner status contact phone last menu";
+}
+.nw .nw-a-partner { grid-area: partner; }
+.nw .nw-a-status { grid-area: status; }
+.nw .nw-a-contact { grid-area: contact; }
+.nw .nw-a-phone { grid-area: phone; }
+.nw .nw-a-last { grid-area: last; }
+.nw .nw-a-menu { grid-area: menu; }
+
+.nw .nw-cols { min-height: 44px; border-radius: 13px 13px 0 0; background: var(--cl-surface-2); color: var(--cl-muted); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.nw .nw-sh { display: inline-flex; align-items: center; gap: 6px; justify-self: start; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+.nw .nw-sh:hover, .nw .nw-sh.on { color: var(--cl-gold-ink); }
+
+.nw .nw-gh { margin: 0; font-size: inherit; }
+.nw .nw-gbtn {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0 16px; border: 0; border-top: 1px solid var(--cl-line);
+  background: var(--cl-hover); color: var(--cl-text); text-align: left; cursor: pointer;
+}
+.nw .nw-group:last-child .nw-gbtn[aria-expanded="false"] { border-radius: 0 0 13px 13px; }
+.nw .nw-gbtn:hover .nw-gname { color: var(--cl-gold-ink); }
+.nw .nw-chev { color: var(--cl-muted); transition: transform 0.15s ease; }
+.nw .nw-chev.shut { transform: rotate(-90deg); }
+.nw .nw-gname { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.nw .nw-gcount { font-size: 13px; font-weight: 700; color: var(--cl-gold-ink); }
+.nw .nw-gstale { margin-left: auto; font-size: 12.5px; font-weight: 600; color: var(--cl-danger); }
+
+.nw .nw-rows { margin: 0; padding: 0; list-style: none; }
+.nw .nw-row { min-height: 60px; border-top: 1px solid var(--cl-line-soft); cursor: pointer; }
+.nw .nw-group:last-child .nw-row:last-child { border-radius: 0 0 13px 13px; }
+.nw .nw-row:hover { background: var(--cl-surface-2); }
+
+.nw .nw-partner { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.nw .nw-av { width: 36px; height: 36px; border-radius: 9px; background: var(--cl-gold-tint); color: var(--cl-gold-ink); font-weight: 700; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.nw .nw-name { min-width: 0; padding: 0; border: 0; background: none; color: var(--cl-text); font-weight: 600; font-size: 14.5px; line-height: 1.3; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.nw .nw-name:hover { color: var(--cl-gold-ink); }
+.nw .nw-type { flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--cl-input-border); color: var(--cl-text-2); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.nw .nw-status { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.nw .nw-contact { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nw .nw-none { color: var(--cl-muted); }
+.nw .nw-tel { display: inline-flex; align-items: center; gap: 8px; color: var(--cl-text); text-decoration: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nw .nw-tel svg { color: var(--cl-gold-ink); }
+.nw .nw-tel:hover { color: var(--cl-gold-ink); }
+.nw .nw-ago { display: block; font-weight: 600; white-space: nowrap; }
+.nw .nw-ago.warn { color: var(--cl-warn); }
+.nw .nw-ago.bad { color: var(--cl-danger); }
+.nw .nw-date { display: block; font-size: 12.5px; color: var(--cl-muted); }
+.nw .nw-a-menu { display: flex; justify-content: center; }
+
+.nw .nw-empty { padding: 56px 16px; text-align: center; color: var(--cl-muted); border: 1px solid var(--cl-line); border-radius: 14px; background: var(--cl-surface); }
+.nw .nw-empty p { margin: 0 0 14px; }
+
+/* ── Tablet / narrow panel: two lines per partner ── */
+@container nw (max-width: 899px) {
+  .nw .nw-cols, .nw .nw-row {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.2fr) 140px 44px;
+    grid-template-areas: "partner contact last menu" "status phone last menu";
+  }
+  .nw .nw-cols { grid-template-areas: "partner contact last menu"; }
+  .nw .nw-cols .nw-a-status, .nw .nw-cols .nw-a-phone { display: none; }
+  .nw .nw-row { row-gap: 2px; padding-top: 10px; padding-bottom: 10px; }
+  .nw .nw-a-status { padding-left: 48px; }
+  .nw .nw-a-menu { align-self: center; }
+}
+
+/* ── Phone / very narrow panel: a card per partner ── */
+@container nw (max-width: 599px) {
+  .nw .nw-search { width: 100%; height: 44px; }
+  .nw .nw-search input { font-size: 16px; } /* 16px or iOS zooms the page */
+  .nw .nw-chips { flex: 1 1 100%; order: 3; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
+  .nw .nw-chips::-webkit-scrollbar { display: none; }
+  .nw .nw-chip { height: 44px; padding: 0 16px; }
+  .nw .nw-bar-end { order: 4; flex: 1 1 100%; margin-left: 0; justify-content: space-between; }
+  .nw .nw-link { height: 44px; padding: 0 4px; }
+  .nw .nw-sortbtn { display: inline-flex; align-items: center; }
+
+  .nw .nw-cols { display: none; }
+  .nw .nw-list { border-radius: 14px; overflow: clip; }
+  .nw .nw-gbtn { min-height: 48px; }
+  .nw .nw-row {
+    grid-template-columns: minmax(0, 1fr) auto 44px;
+    grid-template-areas: "partner partner menu" "status last last" "contact phone phone";
+    row-gap: 4px; padding: 10px 6px 10px 14px; min-height: 0;
+  }
+  .nw .nw-a-status { padding-left: 0; }
+  .nw .nw-a-last { text-align: right; }
+  .nw .nw-date { display: none; }
+  .nw .nw-a-menu { align-self: start; }
+  .nw .nw-a-menu .row-menu-btn { width: 44px; height: 44px; }
+  .nw .nw-contact { display: flex; align-items: center; min-height: 44px; white-space: normal; overflow-wrap: break-word; line-height: 1.3; }
+  .nw .nw-a-phone { justify-self: end; }
+  .nw .nw-tel { min-height: 44px; padding: 0 14px 0 12px; border: 1px solid var(--cl-input-border); border-radius: 22px; }
+  .nw .nw-none { padding-right: 8px; }
+  /* A long company name takes a second line instead of ending in "…" after a few words. */
+  .nw .nw-name { font-size: 15.5px; padding: 6px 0; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+}
+
+/* A finger, not a mouse (an iPad is wider than a phone but still a touch screen): the Call link is 44px tall. */
+@media (pointer: coarse) {
+  .nw .nw-tel { min-height: 44px; }
+  .nw .nw-a-menu .row-menu-btn { width: 44px; height: 44px; }
+}
