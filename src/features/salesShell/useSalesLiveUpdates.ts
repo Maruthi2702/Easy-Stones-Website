@@ -4,6 +4,7 @@ import { API_URL } from '../../config/api';
 import { followCheckIns } from '../../api/checkInLive';
 import { expireCacheKeys } from '../../utils/dataCache';
 import { refreshCustomers } from '../../api/customerOptions';
+import { loadStaff } from '../../api/salesRepOptions';
 import { cartActions } from '../holds';
 import { clearInventoryCache } from '../../api/inventoryAnalysisCache';
 import { clearListCache } from '../customers/list/listOptions';
@@ -82,6 +83,8 @@ export function useSalesLiveUpdates(handlers: LiveUpdateHandlers) {
             refreshCustomers();
             latest.current.onResourcesChanged();
             latest.current.onMySchedulesChanged();
+            // A staff change missed while offline is not replayed either.
+            loadStaff({ force: true });
         });
 
         // Through a ref: this handler is registered once, and calling
@@ -114,6 +117,13 @@ export function useSalesLiveUpdates(handlers: LiveUpdateHandlers) {
 
         socket.on('location_update', () => {
             onLocationsChanged();
+        });
+
+        // Someone was added, edited, deactivated or had a role change in Users &
+        // Roles: reload the shared staff list so every People filter, rep dropdown
+        // and team rule follows it (no page reload, no refresh on opening a panel).
+        socket.on('staff_update', () => {
+            loadStaff({ force: true });
         });
 
         // Slabs held, released or carted by anyone (src/holds/router.ts):

@@ -361,6 +361,11 @@ const bustUserCaches = () => {
   if (IS_LAMBDA) return relay.bust('users');
   memoryCache.salesreps.data = null;
   memoryCache.salesreps.lastFetched = 0;
+  // Open browsers hold their own copy of the staff list (/api/salesreps, loaded
+  // once per page); tell them it changed so a deactivated person leaves their
+  // filters without a reload. No payload: each one asks again with its own login.
+  // On Lambda the bust above is relayed here and lands in this function on Render.
+  io?.emit('staff_update');
 };
 
 // Base64 upload to the file store (S3 or Cloudinary — src/services/fileStore.ts)
