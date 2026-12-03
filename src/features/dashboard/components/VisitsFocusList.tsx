@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, MapPin, Eye, Loader, User } from 'lucide-react';
+import { ChevronDown, MapPin, Eye, Loader, User, Pencil, Trash2, Calendar, Handshake, Phone, Package, StickyNote } from 'lucide-react';
+import RowMenu from '../../../components/shared/RowMenu';
 import { API_URL } from '../../../config/api';
 import { authFetch } from '../../../api/authFetch';
 import { formatDate, parseAsLocal } from '../../../utils/dateUtils';
@@ -8,18 +9,20 @@ import VisitViewModal from './VisitViewModal';
 import type { VisitDetails } from './VisitViewModal';
 import { visitDetailRows } from './visitDetailRows';
 import { useVisitLocations } from '../../../api/visitLocations';
-import { LocationChip } from '../../location';
-import { VoiceChip } from '../../voiceAssistant';
 import type { Loose } from '../../../types/records';
 import './DashboardFocus.css';
 
 /**
  * Dashboard Sales Visits, the Focus board's list (design "Option A"): one row
  * per visit — date chip, company over contact, branch — that opens in place
- * to the visit's type, who logged it, follow-up date, notes, then Outcome /
- * Follow up / Manager and HQ comments / Next steps (visitDetailRows, shared
- * with the pop-up), with View / Edit / Delete; the customer's name opens their
- * card. View opens VisitViewModal, which reads the photos (and the comments
+ * as the "Story flow" card (owner, 2026-12-03; claude.ai artifact Dashboard —
+ * current state with all changes, https://claude.ai/artifact/91htHCTU4RJGAEkjNmc6zo):
+ * a header tile with the type and who logged it, then a timeline — Note,
+ * Outcome, Manager / HQ comment (red), Next · Follow-up (date pill; only when
+ * set), Next steps — from visitDetailRows (shared with the pop-up). No date in
+ * the card (the row has it). View / Edit / ⋯ are round icons top right on a
+ * computer or tablet and a labelled row at the bottom on a phone; Delete is
+ * only inside ⋯ (and asks first). The customer's name opens their card. View opens VisitViewModal, which reads the photos (and the comments
  * again, in case they changed) from the single-visit route. Edit / Delete / the name link are the page's own handlers.
  * canModify / canDelete say whether to offer them per visit; canOpenCustomer
  * is view_customers.
@@ -40,6 +43,32 @@ export type VisitsFocusListProps = {
 };
 
 const EMPTY_VISITS: Loose[] = [];
+
+/** The header tile's icon: by what kind of visit it is. */
+const typeIcon = (purpose: string) => {
+    if (/call|phone/i.test(purpose)) return Phone;
+    if (/drop/i.test(purpose)) return Package;
+    if (/quick note|resource/i.test(purpose)) return StickyNote;
+    return Handshake;
+};
+
+/** Note → Outcome → comments → Next · Follow-up → Next steps, each only when it has something to say. */
+type Step = { key: string; label: string; value: string; tone?: 'red' | 'next'; date?: string };
+const storySteps = (visit: Loose): Step[] => {
+    const rows = visitDetailRows(visit);
+    const by = (key: string) => rows.find(r => r.key === key)?.value || '';
+    const notes = String(visit.notes || '').trim();
+    const steps: Step[] = [];
+    if (notes) steps.push({ key: 'note', label: 'Note', value: notes });
+    if (by('outcome')) steps.push({ key: 'outcome', label: 'Outcome', value: by('outcome') });
+    if (by('manager')) steps.push({ key: 'manager', label: 'Manager comment', value: by('manager'), tone: 'red' });
+    if (by('hq')) steps.push({ key: 'hq', label: 'HQ comment', value: by('hq'), tone: 'red' });
+    const due = visit.followUpDate ? formatDate(visit.followUpDate as string, { month: 'short', day: 'numeric' }) : '';
+    if (by('follow-up') || due) steps.push({ key: 'follow-up', label: 'Next · follow-up', value: by('follow-up'), tone: 'next', date: due });
+    if (by('next')) steps.push({ key: 'next', label: 'Next steps', value: by('next'), tone: 'next' });
+    if (steps.length === 0) steps.push({ key: 'note', label: 'Note', value: 'No notes.' });
+    return steps;
+};
 
 const VisitsFocusList = ({ visits = EMPTY_VISITS, loading = false, busyVisitId = null, canModify, canDelete, canOpenCustomer = true, showWhoLogged = false, onOpenCustomer, onEdit, onDelete, onOpenGallery }: VisitsFocusListProps) => {
     const [openId, setOpenId] = useState<string | null>(visits[0]?._id ?? null);
@@ -121,8 +150,6 @@ const VisitsFocusList = ({ visits = EMPTY_VISITS, loading = false, busyVisitId =
                                     <span className="dfx-row-contact">{contact || ' '}{Boolean(visit.location) && <span className="dfx-phone-only"> · {visit.location as string}</span>}{Boolean(by) && <span className="dfx-phone-only"> · by {by}</span>}</span>
                                 </span>
                                 {Boolean(visit._saving) && <span className="dfx-saving" role="status"><Loader size={12} className="animate-spin" aria-hidden="true" />Saving…</span>}
-                                <LocationChip location={locations[String(visit._id)]} />
-                                <VoiceChip byVoice={visit.byVoice} />
                                 {Boolean(by) && <span className="dfx-pill dfx-pill--rep" title={`Logged by ${by}`}><User size={11} aria-hidden="true" />{by}</span>}
                                 {Boolean(visit.location) && <span className="dfx-pill"><MapPin size={11} aria-hidden="true" />{visit.location as string}</span>}
                                 <button
@@ -135,34 +162,43 @@ const VisitsFocusList = ({ visits = EMPTY_VISITS, loading = false, busyVisitId =
                             </div>
                             {open && (
                                 <div className="dfx-open">
-                                    <div className="dfx-chips">
-                                        <span><em>Type </em><strong>{(visit.purpose as string) || '—'}</strong></span>
-                                        <span><em>Logged by </em><strong>{(visit.createdByName as string) || '—'}</strong></span>
-                                        <span><em>Follow-up </em><strong>{visit.followUpDate ? formatDate(visit.followUpDate as string, { month: 'short', day: 'numeric' }) : 'None'}</strong></span>
-                                    </div>
-                                    <p>{(visit.notes as string) || 'No notes.'}</p>
                                     {(() => {
-                                        const rows = visitDetailRows(visit);
-                                        return rows.length > 0 && (
-                                            <dl className="dfx-details">
-                                                {rows.map(r => (
-                                                    <div key={r.key} className={`dfx-detail dfx-detail--${r.cls}`}>
-                                                        <dt>{r.label}</dt>
-                                                        <dd>{r.value}</dd>
-                                                    </div>
-                                                ))}
-                                            </dl>
+                                        const TypeIcon = typeIcon(String(visit.purpose || ''));
+                                        const saving = Boolean(visit._saving);
+                                        const canEdit = allowedEdit(visit);
+                                        const canDel = allowedDelete(visit);
+                                        return (
+                                            <>
+                                                <div className="dfx-open-head">
+                                                    <span className="dfx-open-tile" aria-hidden="true"><TypeIcon size={16} /></span>
+                                                    <span className="dfx-open-title">
+                                                        <strong>{(visit.purpose as string) || 'Visit'}</strong>
+                                                        <small>Logged by {(visit.createdByName as string) || '—'}</small>
+                                                    </span>
+                                                </div>
+                                                <ol className="dfx-tl">
+                                                    {storySteps(visit).map(st => (
+                                                        <li key={st.key} className={`dfx-step${st.tone ? ` dfx-step--${st.tone}` : ''}`}>
+                                                            <div className="dfx-step-head">
+                                                                <b>{st.label}</b>
+                                                                {Boolean(st.date) && <span className="dfx-due"><Calendar size={13} aria-hidden="true" />{st.date}</span>}
+                                                            </div>
+                                                            {Boolean(st.value) && <p>{st.value}</p>}
+                                                        </li>
+                                                    ))}
+                                                </ol>
+                                                <div className="dfx-ibs">
+                                                    <button type="button" className="dfx-ib dfx-ib--view" title="View" aria-label="View visit" onClick={() => setViewing(visit)} disabled={saving}><Eye size={16} aria-hidden="true" /><span>View</span></button>
+                                                    {canEdit && (
+                                                        <button type="button" className="dfx-ib" title="Edit" aria-label="Edit visit" onClick={() => onEdit?.(visit)} disabled={saving || busyVisitId === visit._id}><Pencil size={15} aria-hidden="true" /><span>Edit</span></button>
+                                                    )}
+                                                    {canDel && !saving && (
+                                                        <RowMenu label="More" items={[{ key: 'delete', label: 'Delete visit', icon: Trash2, danger: true, onClick: () => onDelete?.(visit) }]} />
+                                                    )}
+                                                </div>
+                                            </>
                                         );
                                     })()}
-                                    <div className="dfx-actions">
-                                        <button type="button" className="dfx-btn dfx-btn--dark" onClick={() => setViewing(visit)} disabled={Boolean(visit._saving)}><Eye size={15} aria-hidden="true" />View</button>
-                                        {allowedEdit(visit) && (
-                                            <button type="button" className="dfx-btn" onClick={() => onEdit?.(visit)} disabled={Boolean(visit._saving) || busyVisitId === visit._id}>Edit</button>
-                                        )}
-                                        {allowedDelete(visit) && (
-                                            <button type="button" className="dfx-btn dfx-btn--danger" onClick={() => onDelete?.(visit)} disabled={Boolean(visit._saving)}>Delete</button>
-                                        )}
-                                    </div>
                                 </div>
                             )}
                         </li>
