@@ -78,6 +78,16 @@ export const orderBoardColumns = <T extends ColumnLike>(columns: T[] = [], saved
   return ordered;
 };
 
+/**
+ * Whose saved order the board follows. The branch picked in Location; but a
+ * login that can reach only one branch has no choice to make, so its filter
+ * opens on All Locations (`defaultLocationFor`) and used to get the default
+ * order whatever the branch had arranged. That one branch is theirs. Someone
+ * with several branches who picked All Locations still gets the default.
+ */
+export const orderBranchFor = (locationFilter: string, reachableBranches: string[] = []) =>
+  locationFilter || (reachableBranches.length === 1 ? reachableBranches[0] : '');
+
 /** True when `ids` is just the default order for these columns (nothing to save). */
 export const isDefaultOrder = (columns: ColumnLike[] = [], ids: string[] = []) => {
   const def = defaultColumnOrder(columns).map((c) => c.id);

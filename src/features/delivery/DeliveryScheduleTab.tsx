@@ -88,7 +88,7 @@ const DeliveryScheduleTab = ({
   const { isPodOpen, setIsPodOpen, selectedPodDelivery, isPodViewerOpen, setIsPodViewerOpen, viewerDelivery,
     handleOpenPod, handleOpenPodViewer, handleSavePod, handleClearPod } = usePodDialogs({ applyUpdatedList });
   const { columnOrders, setColumnOrders, arrangeOpen, setArrangeOpen, canArrangeColumns, columnOrder }
-    = useColumnOrders({ role, currentUser, locationFilter });
+    = useColumnOrders({ role, currentUser, locationFilter, reachableBranches: filterableLocations });
 
   const handlePrevWeek = () => {
     const prev = new Date(currentMonday);

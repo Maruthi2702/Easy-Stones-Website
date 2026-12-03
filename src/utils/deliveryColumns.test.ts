@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   defaultColumnOrder,
   orderBoardColumns,
+  orderBranchFor,
   isDefaultOrder,
   cleanColumnOrder,
   moveItem,
@@ -84,6 +85,19 @@ describe('orderBoardColumns', () => {
   it('adds a new column at the end when nothing later in the default is saved', () => {
     const saved = [brock.id, angel.id];
     expect(ids(orderBoardColumns(all, saved))).toEqual([brock.id, angel.id, thirdParty.id, WILL_CALL_COLUMN_ID]);
+  });
+});
+
+describe('orderBranchFor', () => {
+  it('follows the branch picked in Location', () => {
+    expect(orderBranchFor('Salt Lake City', ['Salt Lake City', 'Seattle'])).toBe('Salt Lake City');
+  });
+  it('gives a one-branch login its own branch although its filter is All Locations', () => {
+    expect(orderBranchFor('', ['Salt Lake City'])).toBe('Salt Lake City');
+  });
+  it('leaves All Locations on the default for someone with several branches', () => {
+    expect(orderBranchFor('', ['Salt Lake City', 'Seattle'])).toBe('');
+    expect(orderBranchFor('', [])).toBe('');
   });
 });
 
