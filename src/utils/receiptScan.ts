@@ -153,11 +153,14 @@ export type ScanField = keyof ScanFillable;
  * which a new form starts on today: it is replaced while it still says
  * `startDate` (today) and nobody changed it.
  *
+ * `defaultSub` (2026-12-03): the sub-category a category starts on; when the reading fills the category, `values.subcategory`
+ * is set to it (the callers write it with the category).
+ *
  * `replaceable` (2026-11-30, several files read together): fields that still hold an earlier *reading's* value — never one
  * the person typed or changed. A new reading may overwrite those with a different value, so the total read from page 1
  * alone gives way to the one read from all the pages.
  */
-export function fillFromScan<V extends ScanFillable>(values: V, scan: ReceiptScan, { startDate, replaceable = [] }: { startDate: string; replaceable?: readonly ScanField[] }): { values: V; filled: ScanField[] } {
+export function fillFromScan<V extends ScanFillable>(values: V, scan: ReceiptScan, { startDate, replaceable = [], defaultSub }: { startDate: string; replaceable?: readonly ScanField[]; defaultSub?: (category: string) => string }): { values: V; filled: ScanField[] } {
   const next = { ...values };
   const filled: ScanField[] = [];
   const put = (field: ScanField, value: string, empty: boolean) => {
@@ -174,6 +177,9 @@ export function fillFromScan<V extends ScanFillable>(values: V, scan: ReceiptSca
   put('tax', centsText(scan.taxCents), !values.tax.trim());
   put('tip', centsText(scan.tipCents), !values.tip.trim());
   put('category', scan.category, !values.category);
+  // A category the reading chose gets its default sub-category, as picking it by hand does (2026-12-03: Gas read from a
+  // receipt left Sub-category empty). Not a "filled" field of its own: the line under the photo still says "category".
+  if (defaultSub && filled.includes('category')) (next as ScanFillable & { subcategory?: string }).subcategory = defaultSub(scan.category);
   return { values: next, filled };
 }
 

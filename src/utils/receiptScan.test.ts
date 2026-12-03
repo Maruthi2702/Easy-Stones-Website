@@ -61,6 +61,16 @@ describe('reading several files as one payment (2026-11-30)', () => {
     expect(out.values).toMatchObject({ total: '307.00', merchant: 'Concentra' });
     expect(out.filled).toEqual(['total']);
   });
+  it('gives a category the reading chose its default sub-category, and leaves a typed category alone', () => {
+    const form = { ...blankForm, subcategory: '' };
+    const defaultSub = (c: string) => (c === 'fuel' ? 'car_gas' : '');
+    const out = fillFromScan(form, read({ category: 'fuel' }), { startDate: today, defaultSub });
+    expect(out.values.subcategory).toBe('car_gas');
+    expect(out.filled).toContain('category');
+    expect(out.filled).not.toContain('subcategory');
+    const typed = fillFromScan({ ...form, category: 'fuel', subcategory: 'truck_gas' }, read({ category: 'fuel' }), { startDate: today, defaultSub });
+    expect(typed.values.subcategory).toBe('truck_gas');
+  });
   it('does not call an unchanged value a fill', () => {
     const same = { ...blankForm, total: '307.00', date: '2026-11-18', merchant: 'Chevron', category: 'fuel' };
     expect(fillFromScan(same, read({ totalCents: 30700 }), { startDate: today, replaceable: ['total', 'merchant'] }).filled).toEqual([]);

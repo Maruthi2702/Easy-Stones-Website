@@ -302,10 +302,11 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
       if (!read.isReceipt) { setReadLine('This doesn’t look like a receipt. Check the photo.'); return; }
       setSplitLine(urls.length > 1 && read.onePayment === false ? NOT_ONE_PAYMENT_LINE : '');
       const replaceable = replace ? [...readerFilled.current].filter((f) => f !== 'category' || !confirmedRef.current) : [];
-      const { values: next, filled } = fillFromScan(valuesRef.current, read, { startDate: editing ? '' : today, replaceable });
+      const { values: next, filled } = fillFromScan(valuesRef.current, read, { startDate: editing ? '' : today, replaceable, defaultSub: (c) => defaultSubOf(offered.find((o) => o.name === c))?.name || '' });
       if (filled.length) {
         // Only the fields the reading filled are written, never the whole snapshot: a file added since would be wiped by it.
         const patch = Object.fromEntries(filled.map((f) => [f, next[f]])) as Partial<Values>;
+        if (filled.includes('category')) patch.subcategory = next.subcategory;
         setValues((v) => ({ ...v, ...patch })); setServerProblems({}); setRepeat(null);
         filled.forEach((f) => readerFilled.current.add(f));
         after = { ...valuesRef.current, ...patch };

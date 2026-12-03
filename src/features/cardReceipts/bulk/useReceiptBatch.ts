@@ -3,7 +3,7 @@ import { newVisitId } from '../../../utils/visitForm';
 import { compressImage, fileToBase64 } from '../../../utils/attachmentFiles';
 import { duplicatePhotoLine, receiptFileProblem } from '../../../utils/receiptFile';
 import { fingerprintOf } from '../receiptFingerprint';
-import { cleanExpense, type ExpenseInput, type ExpenseProblems, type RepeatInfo } from '../../../utils/cardReceipts';
+import { cleanExpense, defaultSubOf, type ExpenseInput, type ExpenseProblems, type RepeatInfo } from '../../../utils/cardReceipts';
 import { fillFromScan, scanLine, type ReceiptScan } from '../../../utils/receiptScan';
 import { MAX_BATCH, batchLeftOut, batchRoom, rowReadiness } from '../../../utils/receiptBatch';
 import type { ExpenseBody, UploadOptions, UploadResult } from '../cardReceiptsApi';
@@ -108,7 +108,7 @@ export function useReceiptBatch({ today, categories, upload, scan, addOne, merge
           const { scan: read } = await scan(url);
           if (!read.isReceipt) { patch(key, { stage: 'ready', note: 'This doesn’t look like a receipt. Check the photo.', open: true }); return; }
           patch(key, (r) => {
-            const out = fillFromScan(r.values, read, { startDate: today });
+            const out = fillFromScan(r.values, read, { startDate: today, defaultSub: (c) => defaultSubOf(offered.find((o) => o.name === c))?.name || '' });
             return { values: out.values, stage: 'ready', note: scanLine(out.filled) || 'Couldn’t read the details. Type them in.', open: true };
           });
         } catch (err) {
