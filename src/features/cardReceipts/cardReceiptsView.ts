@@ -1,6 +1,7 @@
 import { displayNameOf } from '../../utils/salesReps';
 import { askAgeText } from '../../utils/receiptApproval';
 import { isBigReceipt, missingFor, missingLine, onBank, statusTotals, subLabel } from '../../utils/cardReceipts';
+import { daysOld } from '../../utils/receiptReminders';
 import { ALL_PEOPLE, viewerLocations, workLocationsOf } from '../../utils/teamScope';
 import type { PersonOption } from '../../api/myTeam';
 import type { Loose } from '../../types/records';
@@ -205,3 +206,45 @@ export function statusBandOf(e: Expense, categories: readonly Category[]): Statu
   if (e.status === 'draft') return { tone: 'draft', icon: '✎', title: 'Draft, not sent yet', sub: statusLine(e, categories), segs: [] };
   return null;
 }
+
+
+/** What one receipt is waiting for, for Send reminder's card: "Waiting for Accounting", "Missing receipt", … */
+export function remindStatus(e: Pick<Expense, 'status' | 'chips' | 'ask'>): string {
+  switch (e.status) {
+    case 'missing': return 'Missing receipt';
+    case 'draft': return 'Draft';
+    case 'sent_back': return 'Sent back';
+    case 'waiting': {
+      if (e.ask && !e.ask.answeredAt) return 'Question open';
+      const left = (e.chips ?? []).filter((c) => !c.done).map((c) => c.label);
+      return left.length ? `Waiting for ${left.join(' and ')}` : 'Waiting for approval';
+    }
+    default: return e.status ? `${e.status[0]!.toUpperCase()}${e.status.slice(1)}` : '';
+  }
+}
+
+/** The card over Send reminder's several receipts: how many, the total, a count per status, the oldest, how many are $150+. */
+export function remindSummary(list: readonly Pick<Expense, 'status' | 'cents' | 'date'>[], now: Date = new Date()) {
+  const words: Record<string, (n: number) => string> = {
+    waiting: () => 'waiting for approval', missing: (n) => (n === 1 ? 'missing a receipt' : 'missing receipts'),
+    draft: (n) => (n === 1 ? 'draft' : 'drafts'), sent_back: () => 'sent back'
+  };
+  const counts = new Map<string, number>();
+  for (const e of list) counts.set(e.status, (counts.get(e.status) ?? 0) + 1);
+  return {
+    count: list.length,
+    cents: list.reduce((sum, e) => sum + (Number(e.cents) || 0), 0),
+    statuses: [...counts].map(([status, n]) => ({ status, n, text: `${n} ${words[status]?.(n) ?? status}` })),
+    oldest: list.reduce((max, e) => Math.max(max, daysOld(e.date, now)), 0),
+    big: list.filter((e) => isBigReceipt(e.cents)).length
+  };
+}
+
+/** "Jeremy Earnest" / "Jeremy Earnest, Dana Whitfield +2": the people of a group that isn't ticked, on one line. */
+export function namesLine(names: readonly string[], max = 3): string {
+  const shown = names.slice(0, max).join(', ');
+  return names.length > max ? `${shown} +${names.length - max}` : shown;
+}
+
+/** Initials for a person's circle: "Maria Lopez" → "ML", "Karunakar" → "K". */
+export const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('');

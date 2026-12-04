@@ -69,16 +69,20 @@ export type AskTarget = { id: string; name: string; role: string; branch: string
 
 /** Send reminder… (POST /expenses/remind). */
 export type RemindGroups = { holder: boolean; managers: boolean; accounting: boolean; admins: boolean; approvers: boolean };
-export type RemindBody = { ids: string[]; to: RemindGroups; email: boolean; push: boolean; message?: string };
+export type RemindBody = { ids: string[]; to: RemindGroups; email: boolean; push: boolean; message?: string;
+  /** People (user ids) taken out of the groups ticked. */ exclude?: string[] };
 export type RemindResult = {
   sent: { people: number; receipts: number };
   skipped: { id: string; merchant: string; reason: string }[];
   noPhone: string[]; noEmail: string[];
   /** People with neither an email address nor a phone with the app. */ noContact?: string[];
+  /** Who got it and how (an email, a phone message, or both), with what to call them. */ reached?: { id: string; name: string; label: string; email: boolean; phone: boolean }[];
+  /** The sender was copied on the email. */ copied?: boolean;
 };
 
 /** Who each Send reminder group means for the receipts ticked (POST /expenses/remind/preview). */
-export type RemindPreview = { groups: Record<keyof RemindGroups, { names: string[]; ids?: string[]; self: boolean }>; contact?: Record<string, { email: boolean; phone: boolean }>; skipped?: { id: string; merchant: string; reason: string }[] };
+export type RemindPreview = { groups: Record<keyof RemindGroups, { names: string[]; ids?: string[]; self: boolean }>; contact?: Record<string, { email: boolean; phone: boolean }>; skipped?: { id: string; merchant: string; reason: string }[];
+  /** The one branch every receipt belongs to ('' for several), and whether every cardholder is an Admin (no managers row then). */ meta?: { branch: string; adminHolder: boolean } };
 
 /** Someone a receipt can be added for, with their active cards (GET /add-for-holders). */
 export type AddableHolder = { id: string; name: string; cards: Card[] };

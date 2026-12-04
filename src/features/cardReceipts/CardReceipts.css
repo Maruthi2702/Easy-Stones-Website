@@ -572,10 +572,6 @@ body.light-theme-active .ccr-drawer-root { --dr-sheet: #f8fafc; --dr-card: #ffff
 .ccr-dialog-lead { margin: 0 0 14px; font-size: 14px; color: var(--fm-label); overflow-wrap: anywhere; }
 .ccr-inline-actions { display: flex; justify-content: flex-end; }
 .ccr-inline-actions .fm-btn { min-height: 44px; }
-/* Send reminder…: the To / How ticks, 44px rows. */
-.ccr-remind-set { margin: 0 0 12px; padding: 0; border: 0; display: grid; gap: 0; min-width: 0; }
-.ccr-remind-set legend { padding: 0; margin-bottom: 4px; }
-.ccr-remind-opt { min-height: 44px; font-size: 15px; }
 /* The banner over the Expenses tab: "You have 2 missing receipts — upload them". */
 .ccr-banner { align-items: center; flex-wrap: wrap; }
 .ccr-banner > span { flex: 1 1 200px; min-width: 0; }
@@ -605,19 +601,78 @@ body.light-theme-active .ccr-drawer-root { --dr-sheet: #f8fafc; --dr-card: #ffff
 .ccr-cardline-main { display: grid; gap: 2px; min-width: 0; flex: 1; }
 .ccr-cardline-menu { margin-left: auto; }
 
-/* Send reminder: who each group means, and the answer */
-.ccr-remind-text { display: grid; gap: 1px; min-width: 0; }
-.ccr-remind-who { font-size: 13px; color: var(--fm-mut); overflow-wrap: anywhere; }
-.ccr-remind-out { display: grid; gap: 12px; }
-.ccr-remind-head { margin: 0; display: flex; align-items: center; gap: 12px; font-size: 16px; font-weight: 600; color: var(--fm-label); }
-.ccr-remind-icon { width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; flex: none; }
-.ccr-remind-head.ok .ccr-remind-icon { background: #e3f4e8; color: #1a7f3c; }
-.ccr-remind-head.none .ccr-remind-icon { background: #fde8e6; color: #b3261e; }
-.ccr-remind-sub { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--fm-label); }
-.ccr-remind-skip { display: grid; gap: 3px; padding: 12px 14px; border: 1px solid var(--fm-line, #e2e8f0); border-radius: 10px; font-size: 14px; color: var(--fm-label); overflow-wrap: anywhere; }
-.ccr-remind-skip + .ccr-remind-skip { margin-top: 8px; }
-.ccr-remind-skip span { font-size: 13px; color: var(--fm-mut); }
-.ccr-remind-note { margin: 0; font-size: 13px; color: var(--fm-mut); }
+/* Send reminder (2026-12-04; claude.ai artifact "Send reminder form — redesign"): the receipt, Who gets it, How, the answer. */
+.ccr-rm-ico { flex: none; }
+.ccr-rm-av { flex: none; display: inline-grid; place-items: center; border-radius: 50%; background: var(--fm-gold-tint); color: var(--fm-gold-tx); font-weight: 700; line-height: 1; }
+.ccr-rm-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--fm-bd); border-radius: 14px; background: var(--fm-gold-soft); min-width: 0; }
+.ccr-rm-card-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ccr-rm-card-who { display: grid; gap: 1px; min-width: 0; flex: 1; }
+.ccr-rm-card-who strong { font-size: 16px; color: var(--fm-tx); overflow-wrap: anywhere; }
+.ccr-rm-card-who span { font-size: 13px; color: var(--fm-mut); overflow-wrap: anywhere; }
+.ccr-rm-card-count { flex: 1; font-size: 16px; color: var(--fm-tx); }
+.ccr-rm-card-amt { font-size: 16px; color: var(--fm-tx); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ccr-rm-card-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; font-size: 13px; color: var(--fm-mut); min-width: 0; }
+.ccr-rm-wrap { flex-wrap: wrap; justify-content: flex-start; }
+.ccr-rm-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: var(--fm-gold-tint); color: var(--fm-gold-tx); font-size: 13px; font-weight: 600; }
+.ccr-rm-skipnote { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--fm-gold-soft); border: 1px solid var(--fm-gold-bd); font-size: 13px; color: var(--fm-label); overflow-wrap: anywhere; }
+.ccr-rm-skipnote .ccr-rm-ico { margin-top: 2px; color: var(--fm-gold-tx); }
+.ccr-rm-rows { display: grid; gap: 8px; }
+.ccr-rm-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; border: 1px solid var(--fm-bd); border-radius: 12px; background: var(--fm-card); cursor: pointer; min-width: 0; }
+.ccr-rm-row.is-on { align-items: flex-start; border-color: var(--fm-gold-bd); background: var(--fm-gold-soft); cursor: default; padding-top: 12px; padding-bottom: 12px; }
+.ccr-rm-row.is-off { cursor: default; opacity: 0.6; }
+.ccr-rm-row input[type="checkbox"], .ccr-rm-how input[type="checkbox"] { width: 20px; height: 20px; flex: none; accent-color: var(--fm-gold); cursor: pointer; }
+.ccr-rm-row.is-on > input { margin-top: 1px; }
+.ccr-rm-row-line { display: flex; align-items: baseline; gap: 6px 10px; flex-wrap: wrap; min-width: 0; flex: 1; }
+.ccr-rm-row-title { font-size: 15px; font-weight: 600; color: var(--fm-tx); }
+.ccr-rm-row-names { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--fm-mut); overflow-wrap: anywhere; min-width: 0; }
+.ccr-rm-row-body { display: grid; gap: 10px; min-width: 0; flex: 1; }
+.ccr-rm-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ccr-rm-row-count { font-size: 13px; color: var(--fm-mut); white-space: nowrap; }
+.ccr-rm-chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.ccr-rm-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 4px 4px 4px 6px; border: 1px solid var(--fm-bd); border-radius: 999px; background: var(--fm-card); font-size: 14px; color: var(--fm-tx); max-width: 100%; }
+.ccr-rm-chip-ways { display: inline-flex; gap: 4px; color: var(--fm-mut); }
+.ccr-rm-x, .ccr-rm-back, .ccr-rm-more { font: inherit; cursor: pointer; }
+.ccr-rm-x { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: var(--fm-mut); padding: 0; }
+.ccr-rm-x:hover { background: var(--fm-hover); color: var(--fm-tx); }
+.ccr-rm-chip.is-out { border-style: dashed; background: none; color: var(--fm-mut); padding-right: 10px; }
+.ccr-rm-chip.is-out s { color: var(--fm-mut); }
+.ccr-rm-chip.is-out .ccr-rm-av { opacity: 0.55; }
+.ccr-rm-back { border: 0; background: none; padding: 4px 2px; color: var(--fm-gold-tx); font-size: 13px; font-weight: 600; text-decoration: underline; }
+.ccr-rm-more { min-height: 36px; padding: 0 12px; border: 1px dashed var(--fm-bd); border-radius: 999px; background: none; color: var(--fm-mut); font-size: 13px; }
+.ccr-rm-hows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ccr-rm-how { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 64px; padding: 10px 12px; border: 1px solid var(--fm-bd); border-radius: 12px; background: var(--fm-card); cursor: pointer; min-width: 0; }
+.ccr-rm-how.is-on { border-color: var(--fm-gold-bd); background: var(--fm-gold-soft); }
+.ccr-rm-how-text { display: grid; gap: 3px; min-width: 0; }
+.ccr-rm-how-title { display: inline-flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 600; color: var(--fm-tx); }
+.ccr-rm-how-sub { font-size: 12.5px; color: var(--fm-mut); }
+.ccr-rm-copy { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--fm-mut); }
+/* The answer */
+.ccr-rm-out { display: grid; gap: 16px; }
+.ccr-rm-out-head { display: flex; align-items: center; gap: 14px; }
+.ccr-rm-out-icon { flex: none; display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
+.ccr-rm-out-icon.ok { background: color-mix(in srgb, var(--fm-ok) 18%, transparent); color: var(--fm-ok); }
+.ccr-rm-out-icon.none { background: var(--fm-err-bg); color: var(--fm-err); }
+.ccr-rm-out-title { margin: 0; font-size: 17px; font-weight: 700; color: var(--fm-tx); }
+.ccr-rm-out-sub { margin: 2px 0 0; font-size: 13px; color: var(--fm-mut); }
+.ccr-rm-sub { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--fm-label); }
+.ccr-rm-person { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--fm-bd); min-width: 0; }
+.ccr-rm-person-name { display: grid; flex: 1; min-width: 0; }
+.ccr-rm-person-name strong { font-size: 15px; color: var(--fm-tx); overflow-wrap: anywhere; }
+.ccr-rm-person-name span { font-size: 12.5px; color: var(--fm-mut); }
+.ccr-rm-person-ways { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; font-size: 13px; }
+.ccr-rm-person-ways span { display: inline-flex; align-items: center; gap: 4px; }
+.ccr-rm-person-ways .ok { color: var(--fm-ok); }
+.ccr-rm-person-ways .warn { color: var(--fm-gold-tx); }
+.ccr-rm-skips { padding: 12px 14px; border: 1px solid var(--fm-gold-bd); border-radius: 12px; background: var(--fm-gold-soft); }
+.ccr-rm-skip { margin: 0; font-size: 13.5px; color: var(--fm-label); overflow-wrap: anywhere; }
+.ccr-rm-skip + .ccr-rm-skip { margin-top: 6px; }
+.ccr-rm-note, .ccr-remind-note { margin: 0; font-size: 13px; color: var(--fm-mut); }
+@media (max-width: 639px) {
+  .ccr-rm-hows { grid-template-columns: 1fr; }
+  .ccr-rm-x { width: 36px; height: 36px; }
+  .ccr-rm-chip { min-height: 44px; }
+  .ccr-rm-back { min-height: 36px; }
+}
 
 /* ── Card choice on Add / Edit receipt (CardToggle.tsx): two cards in one track, the chosen one lifted ── */
 .ccr-tg { position: relative; display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); padding: 4px; border-radius: 14px; background: var(--fm-seg, var(--ccr-draft-bg)); border: 1px solid var(--fm-bd, var(--ccr-line)); }

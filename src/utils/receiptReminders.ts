@@ -138,7 +138,8 @@ export function approverIds(e: ReminderExpense, staff: StaffIndex): string[] {
  * `managersOrAdmins`: a branch with no manager / director has the Admins instead (day 2's email).
  */
 export function resolveGroups(groups: readonly ReminderGroup[] | GroupFlags, e: ReminderExpense, staff: StaffIndex,
-  { senderId = '', managersOrAdmins = false }: { senderId?: string; managersOrAdmins?: boolean } = {}): string[] {
+  { senderId = '', managersOrAdmins = false, exclude = [] }: { senderId?: string; managersOrAdmins?: boolean; exclude?: readonly string[] } = {}): string[] {
+  const left = new Set(exclude.map(String));
   const want = new Set<ReminderGroup>(Array.isArray(groups) ? groups : REMINDER_GROUPS.filter((g) => (groups as GroupFlags)[g]));
   const holder = String(e.userId ?? '');
   const ids: string[] = [];
@@ -153,15 +154,18 @@ export function resolveGroups(groups: readonly ReminderGroup[] | GroupFlags, e: 
   const out: string[] = [];
   for (const id of ids) {
     const p = staff.byId.get(id);
-    if (!id || id === String(senderId) || out.includes(id) || !p || !isActive(p)) continue;
+    if (!id || id === String(senderId) || left.has(id) || out.includes(id) || !p || !isActive(p)) continue;
     out.push(id);
   }
   return out;
 }
 
 /** Why a receipt had nobody to remind: the sender is the only one the ticked groups hold, or nobody is in them. */
-export function nobodyReason(groups: readonly ReminderGroup[] | GroupFlags, e: ReminderExpense, staff: StaffIndex, senderId: string): string {
+export function nobodyReason(groups: readonly ReminderGroup[] | GroupFlags, e: ReminderExpense, staff: StaffIndex, senderId: string, exclude: readonly string[] = []): string {
   const withSender = resolveGroups(groups, e, staff);
+  if (exclude.length && resolveGroups(groups, e, staff, { senderId }).length && !resolveGroups(groups, e, staff, { senderId, exclude }).length) {
+    return 'Everyone in the groups you picked was taken out.';
+  }
   if (withSender.length && withSender.every((id) => id === String(senderId))) {
     return 'You’re the only person in the groups you picked, and a reminder never goes to the person who sends it.';
   }
@@ -182,6 +186,26 @@ export function previewGroups(expenses: readonly ReminderExpense[], staff: Staff
     };
   }
   return out;
+}
+
+/**
+ * What the form needs beyond the names: the one branch all these receipts belong to ('' when several), and whether every
+ * cardholder is an Admin — a branch manager neither approves nor oversees an Admin's receipt, so the form leaves that group out.
+ */
+export function previewMeta(expenses: readonly ReminderExpense[], staff: StaffIndex): { branch: string; adminHolder: boolean } {
+  const branches = new Set(expenses.map((e) => String(e.location ?? '').trim()));
+  const holders = expenses.map((e) => staff.byId.get(String(e.userId ?? '')));
+  return {
+    branch: branches.size === 1 ? [...branches][0]! : '',
+    adminHolder: expenses.length > 0 && holders.every((h) => !!h && holderKindOf(h.role) === 'admin')
+  };
+}
+
+/** What to call a person in the answer: their role, or Cardholder for one who holds a receipt just reminded about. */
+export function reachedLabel(p: Person | undefined, holdsOne: boolean): string {
+  if (holdsOne) return 'Cardholder';
+  const role = String(p?.role ?? '').trim().toLowerCase();
+  return role === 'accounting' ? 'Accounting' : role === 'admin' ? 'Admin' : role === 'director' ? 'Director' : role === 'manager' ? 'Branch manager' : 'Staff';
 }
 
 /** A Missing row's people for its stage: { email, push } ids. A cardholder who is an Admin is never reminded (their charge waits for Accounting). */
@@ -231,7 +255,9 @@ export function remindProblem(sender: Sender, e: ReminderExpense, team: Team, to
 /** The groups the screen ticks first: the cardholder for a receipt they owe, whoever must approve one that's waiting. */
 export const defaultGroupsFor = (status: string): GroupFlags => (status === 'waiting' ? { approvers: true } : { holder: true });
 
-export type RemindBody = { ids: string[]; to: GroupFlags; email: boolean; push: boolean; message: string };
+/** `exclude`: people (user ids) taken out of the groups ticked — a reminder never goes to them. */
+export const MAX_REMIND_EXCLUDE = 200;
+export type RemindBody = { ids: string[]; to: GroupFlags; email: boolean; push: boolean; message: string; exclude: string[] };
 
 /** Checks Send reminder's body. */
 export function cleanRemindBody(body: unknown): { value: RemindBody | null; problems: Record<string, string> } {
@@ -246,12 +272,18 @@ export function cleanRemindBody(body: unknown): { value: RemindBody | null; prob
   const to: GroupFlags = {};
   for (const g of REMINDER_GROUPS) if (toRaw[g] === true) to[g] = true;
   if (!Object.keys(to).length) problems.to = 'Pick who to remind.';
+  let exclude: string[] = [];
+  if (b.exclude != null) {
+    if (!Array.isArray(b.exclude) || b.exclude.some((x) => typeof x !== 'string' || !x.trim() || x.length > 64)) problems.exclude = 'The people taken out must be a list of ids.';
+    else if (b.exclude.length > MAX_REMIND_EXCLUDE) problems.exclude = `Take out at most ${MAX_REMIND_EXCLUDE} people.`;
+    else exclude = [...new Set((b.exclude as string[]).map((x) => x.trim()))];
+  }
   const email = b.email === true, push = b.push === true;
   if (!email && !push) problems.how = 'Pick email, phone or both.';
   if (b.message != null && typeof b.message !== 'string') problems.message = 'The message must be text.';
   const message = typeof b.message === 'string' ? b.message.trim() : '';
   if (message.length > MAX_REMIND_MESSAGE) problems.message = `Keep the message under ${MAX_REMIND_MESSAGE} characters.`;
-  return Object.keys(problems).length ? { value: null, problems } : { value: { ids, to, email, push, message }, problems };
+  return Object.keys(problems).length ? { value: null, problems } : { value: { ids, to, email, push, message, exclude }, problems };
 }
 
 // ── Words ───────────────────────────────────────────────────────────────────
@@ -327,12 +359,18 @@ export function oldestFirst<T extends { date?: string | null }>(list: readonly T
   }).map((x) => x.e);
 }
 
-/** "31 days" / "1 day" since the receipt's day (Pacific), '' for today, a future day or no date. */
-export function ageOfDate(date: string | null | undefined, now: Date): string {
+/** Whole days since the receipt's day (Pacific), 0 for today, a future day or no date. */
+export function daysOld(date: string | null | undefined, now: Date): number {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(date ?? ''));
   const t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(pacificDay(now));
-  if (!m || !t) return '';
+  if (!m || !t) return 0;
   const days = Math.round((Date.UTC(+t[1]!, +t[2]! - 1, +t[3]!) - Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!)) / 86_400_000);
+  return days >= 1 ? days : 0;
+}
+
+/** "31 days" / "1 day" since the receipt's day (Pacific), '' for today, a future day or no date. */
+export function ageOfDate(date: string | null | undefined, now: Date): string {
+  const days = daysOld(date, now);
   return days >= 1 ? `${days} ${days === 1 ? 'day' : 'days'}` : '';
 }
 

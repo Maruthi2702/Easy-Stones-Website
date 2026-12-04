@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  previewMeta, reachedLabel,
   DAY2_MS, DAY3_MS, HOUR_MS, RECEIPT_REMINDER_MIGRATION, approverIds, cleanRemindBody, defaultGroupsFor, dueMissingReminders,
   groupByRecipient, missingRecipients, nobodyReason, previewGroups, missingStageOf, pacificDay, remindProblem, reminderEmailWords, reminderHistory,
   reminderPushWords, resolveGroups, staffIndex, oldestFirst, ageOfDate, type Person, type ReminderExpense
@@ -160,9 +161,36 @@ describe('Send reminder by hand', () => {
     expect(pacificDay(new Date('2026-11-24T05:00:00Z'))).toBe('2026-11-23');
     expect(pacificDay(new Date('2026-11-24T09:00:00Z'))).toBe('2026-11-24');
   });
+  it('takes people out of the groups ticked', () => {
+    expect(cleanRemindBody({ ids: [id(1)], to: { holder: true }, email: true, exclude: [P.mgr, P.mgr, ' ' + P.dir] }).value?.exclude).toEqual([P.mgr, P.dir]);
+    expect(cleanRemindBody({ ids: [id(1)], to: { holder: true }, email: true, exclude: 'x' }).problems.exclude).toBeTruthy();
+    expect(cleanRemindBody({ ids: [id(1)], to: { holder: true }, email: true, exclude: [5] }).problems.exclude).toBeTruthy();
+    expect(cleanRemindBody({ ids: [id(1)], to: { holder: true }, email: true, exclude: Array.from({ length: 201 }, (_, i) => `u${i}`) }).problems.exclude).toMatch(/200/);
+    const all = resolveGroups(['approvers'], waiting(), staff);
+    expect(all).toContain(P.acct);
+    expect(resolveGroups(['approvers'], waiting(), staff, { exclude: [P.acct] })).toEqual(all.filter((x) => x !== P.acct));
+    // Everyone taken out: the reason says so, rather than "Nobody to remind".
+    expect(nobodyReason(['accounting'], waiting(), staff, P.rep, [P.acct, P.acct2])).toMatch(/taken out/);
+    expect(nobodyReason(['accounting'], waiting(), staff, P.rep, [])).toBe('Nobody to remind.');
+  });
+  it('tells the form the branch and whether every cardholder is an Admin', () => {
+    expect(previewMeta([waiting()], staff)).toEqual({ branch: 'Seattle', adminHolder: false });
+    expect(previewMeta([waiting(), waiting({ location: 'Kent' })], staff).branch).toBe('');
+    expect(previewMeta([waiting({ userId: P.admin })], staff).adminHolder).toBe(true);
+    expect(previewMeta([waiting({ userId: P.admin }), waiting()], staff).adminHolder).toBe(false);
+    expect(previewMeta([], staff).adminHolder).toBe(false);
+  });
+  it('labels who was reached', () => {
+    expect(reachedLabel(staff.byId.get(P.acct), false)).toBe('Accounting');
+    expect(reachedLabel(staff.byId.get(P.admin), false)).toBe('Admin');
+    expect(reachedLabel(staff.byId.get(P.mgr), false)).toBe('Branch manager');
+    expect(reachedLabel(staff.byId.get(P.dir), false)).toBe('Director');
+    expect(reachedLabel(staff.byId.get(P.rep), true)).toBe('Cardholder');
+    expect(reachedLabel(undefined, false)).toBe('Staff');
+  });
   it('checks the body', () => {
     expect(cleanRemindBody({ ids: [id(1)], to: { holder: true }, email: true, push: false }).value)
-      .toEqual({ ids: [id(1)], to: { holder: true }, email: true, push: false, message: '' });
+      .toEqual({ ids: [id(1)], to: { holder: true }, email: true, push: false, message: '', exclude: [] });
     expect(cleanRemindBody({ ids: [], to: {}, email: false, push: false }).problems).toMatchObject({ ids: expect.any(String), to: expect.any(String), how: expect.any(String) });
     expect(cleanRemindBody({ ids: Array.from({ length: 201 }, (_, i) => id(i + 1)), to: { holder: true }, email: true }).problems.ids).toMatch(/200/);
     expect(cleanRemindBody({ ids: ['nope'], to: { holder: true }, email: true }).problems.ids).toBeTruthy();

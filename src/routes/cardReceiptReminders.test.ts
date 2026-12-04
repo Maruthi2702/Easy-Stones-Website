@@ -114,6 +114,27 @@ describe('POST /expenses/remind', () => {
     expect(pushes).toEqual([{ ids: [P.rep], title: 'Receipt reminder', body: '2 charges need a receipt (from Ann Count)' }]);
   });
 
+  it('leaves out the people taken out, and says who got it and how', async () => {
+    const res = await as(ACCT).remind(body([exp.waiting], { to: { holder: true, managers: true }, exclude: [P.mgr] })).expect(200);
+    expect(res.body.sent).toEqual({ people: 1, receipts: 1 });
+    expect(res.body.reached).toEqual([{ id: P.rep, name: 'Maria Lopez', label: 'Cardholder', email: true, phone: true }]);
+    expect(res.body.copied).toBe(true);
+    await flush();
+    expect(emails.map((m) => m.to)).toEqual(['maria@x.test']);
+    const saved = (await CardExpense.findById(exp.waiting).lean()) as Loose;
+    expect(saved.history[1].changes).toBe('to Maria Lopez · email + phone');
+  });
+
+  it('skips a receipt when everyone in the groups was taken out', async () => {
+    const res = await as(ACCT).remind(body([exp.waiting], { to: { managers: true }, exclude: [P.mgr] })).expect(200);
+    expect(res.body.sent).toEqual({ people: 0, receipts: 0 });
+    expect(res.body.skipped[0].reason).toBe('Everyone in the groups you picked was taken out.');
+    expect(res.body.reached).toEqual([]);
+    expect(emails).toHaveLength(0);
+    const saved = (await CardExpense.findById(exp.waiting).lean()) as Loose;
+    expect(saved.reminders ?? {}).toEqual({});
+  });
+
   it('writes the history line and the once-a-day stamp without moving updatedAt', async () => {
     await as(ACCT).remind(body([exp.waiting], { to: { holder: true, managers: true }, push: false, message: 'Thanks' })).expect(200);
     const saved = (await CardExpense.findById(exp.waiting).lean()) as Loose;

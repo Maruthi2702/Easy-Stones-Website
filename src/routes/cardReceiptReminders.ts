@@ -9,7 +9,7 @@ import { CARD_RECEIPTS } from '../utils/cardReceipts.ts';
 import { isAccountingSide } from '../utils/receiptApproval.ts';
 import { displayNameOf } from '../utils/salesReps.ts';
 import {
-  RECEIPTS_PATH, STAFF_FIELDS, cleanRemindBody, groupByRecipient, idOf, nameOfPerson, nobodyReason, pacificDay, previewGroups, remindProblem, reminderHistory, resolveGroups,
+  RECEIPTS_PATH, STAFF_FIELDS, cleanRemindBody, groupByRecipient, idOf, nameOfPerson, nobodyReason, pacificDay, previewGroups, previewMeta, reachedLabel, remindProblem, reminderHistory, resolveGroups,
   staffIndex, type Person, type ReminderExpense, type ReminderItem, type Sender, type Team
 } from '../utils/receiptReminders.ts';
 
@@ -81,8 +81,8 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
         const skip = (reason: string) => skipped.push({ id, merchant: String(e.merchant || ''), reason });
         const problem = remindProblem({ ...sender, id: me }, e, team, today);
         if (problem) { skip(problem); continue; }
-        const people = resolveGroups(body.to, e, staff, { senderId: me });
-        if (!people.length) { skip(nobodyReason(body.to, e, staff, me)); continue; }
+        const people = resolveGroups(body.to, e, staff, { senderId: me, exclude: body.exclude });
+        if (!people.length) { skip(nobodyReason(body.to, e, staff, me, body.exclude)); continue; }
         planned.push({ id, e, people });
       }
       const phones = body.push ? await phoneSetOf([...new Set(planned.flatMap((p) => p.people))], senders) : new Set<string>();
@@ -115,7 +115,8 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
       const noEmail = body.email ? everyone.filter((pid) => !hasEmail(pid)).map(nameOf) : [];
       const noPhone = body.push ? everyone.filter((pid) => !hasPhone(pid)).map(nameOf) : [];
       // Send before answering, so what we say happened did: a receipt nobody got a message about is not "reminded".
-      const delivery = await deliverReminders(batches, staff, { senderName, senderEmail: String(staff.byId.get(me)?.email ?? (sender as { email?: string }).email ?? ''), message: body.message, link: base ? `${base}${RECEIPTS_PATH}` : '', senders })
+      const senderEmail = String(staff.byId.get(me)?.email ?? (sender as { email?: string }).email ?? '').trim();
+      const delivery = await deliverReminders(batches, staff, { senderName, senderEmail, message: body.message, link: base ? `${base}${RECEIPTS_PATH}` : '', senders })
         .catch((err) => { console.error('Receipt reminders failed:', (err as Error)?.message || err); return { emails: 0, pushes: 0, failed: everyone }; });
       const failed = new Set(delivery.failed);
       let done = 0;
@@ -128,8 +129,14 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
           skipped.push({ id: idOf(item.expense), merchant: String(item.expense.merchant || ''), reason: 'The email and phone message could not be sent. Try again.' });
         } else done++;
       }
-      const people = batches.filter((b) => !failed.has(b.userId)).length;
-      res.json({ sent: { people: done ? people : 0, receipts: done }, skipped, noPhone, noEmail, noContact: [...noContact] });
+      const reachedBatches = batches.filter((b) => !failed.has(b.userId));
+      const holders = new Set(items.map((i) => String(i.expense.userId ?? '')));
+      // Who got it, and how: the answer's list (a person with a phone but no email, say, shows Phone only).
+      const reached = done ? reachedBatches.map((b) => ({
+        id: b.userId, name: nameOf(b.userId), label: reachedLabel(staff.byId.get(b.userId), holders.has(b.userId)),
+        email: b.email.length > 0 && hasEmail(b.userId), phone: b.push.length > 0 && hasPhone(b.userId)
+      })) : [];
+      res.json({ sent: { people: done ? reachedBatches.length : 0, receipts: done }, skipped, noPhone, noEmail, noContact: [...noContact], reached, copied: Boolean(senderEmail) && body.email && done > 0 && delivery.emails > 0 });
     } catch (error) {
       console.error('[card-receipts] remind failed:', error);
       res.status(500).json({ message: 'Could not send the reminders.' });
@@ -167,7 +174,7 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
       const everyone = [...new Set(Object.values(groups).flatMap((g) => g.ids))];
       const phones = await phoneSetOf(everyone, senders);
       const contact = Object.fromEntries(everyone.map((pid) => [pid, { email: !!String(staff.byId.get(pid)?.email ?? '').trim(), phone: phones === null || phones.has(pid) }]));
-      res.json({ groups, contact, skipped });
+      res.json({ groups, contact, skipped, meta: previewMeta(ok, staff) });
     } catch (error) {
       console.error('[card-receipts] remind preview failed:', error);
       res.status(500).json({ message: 'Could not work out who would be reminded.' });

@@ -74,7 +74,8 @@ const answer = (url: string, init?: RequestInit) => {
         contact: { 'Maria Lopez': { email: true, phone: true }, 'Ann Count': { email: true, phone: false }, 'Ada Min': { email: true, phone: true } } });
     }
     if (/\/use-receipt$/.test(u)) return ok({ expense: exp('near1', { merchant: 'Sushi Kai', cents: 4518, date: '2026-10-21', status: 'waiting' }), replacedMissing: u.split('/expenses/')[1]!.split('/')[0] });
-    if (/\/expenses\/remind$/.test(u)) return ok({ sent: { people: 3, receipts: 1 }, skipped: [{ id: 'c', merchant: 'Kashish Cuisine of India', reason: 'reminded today' }], noPhone: ['Dana Whitfield'], noEmail: [] });
+    if (/\/expenses\/remind$/.test(u)) return ok({ sent: { people: 3, receipts: 1 }, skipped: [{ id: 'c', merchant: 'Kashish Cuisine of India', reason: 'reminded today' }], noPhone: ['Dana Whitfield'], noEmail: [],
+      reached: [{ id: 'Maria Lopez', name: 'Maria Lopez', label: 'Cardholder', email: true, phone: true }, { id: 'Ada Min', name: 'Ada Min', label: 'Admin', email: true, phone: true }, { id: 'Dana Whitfield', name: 'Dana Whitfield', label: 'Accounting', email: true, phone: false }], copied: true });
     const which = fake.waiting.find((w) => u.includes(`/expenses/${w.id}/`)) || fake.waiting[0];
     if (/\/(approve|answer)$/.test(u)) return ok({ expense: { ...which, status: 'approved', canDecide: false, waitingReason: null, actions: NO_ACTIONS } });
     if (/\/expenses\/[^/]+\/(ask|ask\/withdraw|send-back|reopen|details|void)$/.test(u)) return ok({ expense: which });
@@ -570,22 +571,34 @@ describe('approvals, questions and reminders (2026-11-23)', () => {
     // A draft and a waiting one: the cardholder and whoever must approve start ticked.
     const box = (name: RegExp | string) => (screen.getByLabelText(name) as HTMLInputElement).checked;
     expect([box(/The cardholder/), box(/Branch managers/), box(/Accounting/), box(/Admins/), box(/Whoever still has to approve/)]).toEqual([true, false, false, false, true]);
-    expect(text()).toContain('Ann Count, Ada Min');
+    expect(text()).toContain('Ann Count');
+    expect(text()).toContain('Ada Min');
     expect([box('Email'), box('Phone notification')]).toEqual([true, true]);
+    expect(text()).toContain('3 of 3 can get it');
+    expect(text()).toContain('2 of 3 have the app');
+    // One person can be taken out, and put back.
+    fireEvent.click(screen.getByLabelText('Take Ann Count out'));
+    expect(screen.getByRole('button', { name: 'Send to 2 people' })).toBeTruthy();
+    expect(text()).toContain('1 of 2 people');
+    fireEvent.click(screen.getByLabelText('Add Ann Count back'));
+    expect(screen.getByRole('button', { name: 'Send to 3 people' })).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Take Ann Count out'));
     fireEvent.change(document.getElementById('ccr-remind-message')!, { target: { value: 'Please finish these today' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send to 3 people' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send to 2 people' }));
     await settle();
     const sent = fake.posted.at(-1)!;
     expect(sent.url).toMatch(/\/expenses\/remind$/);
     expect(new Set(sent.body.ids as string[])).toEqual(new Set(['b', 'c']));
     expect(sent.body).toMatchObject({
       to: { holder: true, managers: false, accounting: false, admins: false, approvers: true },
-      email: true, push: true, message: 'Please finish these today'
+      email: true, push: true, message: 'Please finish these today', exclude: ['Ann Count']
     });
     expect(text()).toContain('3 people reminded about 1 receipt');
     expect(text()).toContain('Kashish Cuisine of India');
     expect(text()).toContain('reminded today');
-    expect(text()).toContain('No phone with the app: Dana Whitfield (email only).');
+    expect(text()).toContain('A copy of the email went to you.');
+    expect(text()).toContain('Dana Whitfield');
+    expect(text()).toContain('No phone with the app');
     fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).find((b) => b.textContent === 'Close')!);
     await settle();
     expect(text()).not.toContain('selected');

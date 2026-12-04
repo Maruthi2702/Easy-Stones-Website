@@ -1,26 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { remindPreview } from '../cardReceiptsApi';
 import FormModal from '../../../components/shared/form/FormModal';
 import { FormSection, FormField } from '../../../components/shared/form/FormControls';
 import { remindDefaults } from '../cardReceiptsView';
+import { GroupRow, HowCard, Ico, Outcome, ReceiptCard } from './RemindParts';
 import type { Expense, RemindBody, RemindGroups, RemindPreview, RemindResult } from '../types';
 
 const MAX = 300;
-const GROUPS: readonly { key: keyof RemindGroups; label: string }[] = [
-  { key: 'approvers', label: 'Whoever still has to approve' },
-  { key: 'holder', label: 'The cardholder' },
-  { key: 'managers', label: 'Branch managers' },
-  { key: 'accounting', label: 'Accounting' },
-  { key: 'admins', label: 'Admins' }
-];
-
-/** "Dana Whitfield, Maria Lopez", or why it's empty (it's you, or nobody holds it). */
-function whoLine(g: RemindPreview['groups'][keyof RemindGroups] | undefined) {
-  if (!g) return '';
-  const names = g.names.slice(0, 3).join(', ') + (g.names.length > 3 ? ` +${g.names.length - 3} more` : '');
-  if (!g.names.length) return g.self ? 'That’s you, so it’s skipped' : 'Nobody';
-  return g.self ? `${names} (you’re skipped)` : names;
-}
 
 export type RemindDialogProps = {
   /** The receipts ticked (or the one open). */
@@ -31,17 +17,19 @@ export type RemindDialogProps = {
 
 /**
  * Send reminder… about one receipt or several (POST /expenses/remind,
- * src/routes/cardReceiptReminders.ts). Who it goes to starts ticked by what the
- * receipts need — missing / draft / sent back → the cardholder, waiting →
- * whoever must approve, both when they're mixed — by email and phone
- * notification. The server skips a receipt reminded today, approved, or not the
- * sender's to remind, and says so; its answer replaces the form until Close.
+ * src/routes/cardReceiptReminders.ts; design: claude.ai artifact "Send reminder
+ * form — redesign", 2026-12-04). The receipt(s) on top, then Who gets it: every
+ * group the receipts call for starts ticked, and one person can be taken out of
+ * a group (sent as `exclude`). How: email, phone notification, or both. The
+ * server skips a receipt reminded today, approved, or not the sender's to
+ * remind, and says so; its answer (who got it and how) replaces the form.
  */
 export default function RemindDialog({ expenses, onSend, onClose }: RemindDialogProps) {
   const [to, setTo] = useState<RemindGroups>(() => remindDefaults(expenses));
   const [email, setEmail] = useState(true);
   const [push, setPush] = useState(true);
   const [message, setMessage] = useState('');
+  const [out, setOut] = useState<ReadonlySet<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<RemindResult | null>(null);
@@ -53,12 +41,33 @@ export default function RemindDialog({ expenses, onSend, onClose }: RemindDialog
     return () => { live = false; };
   }, [idsKey]);
 
-  const anyone = Object.values(to).some(Boolean);
-  const anyWay = email || push;
+  const meta = preview?.meta;
+  const rows = useMemo(() => {
+    const list: { key: keyof RemindGroups; label: string }[] = [
+      { key: 'approvers', label: 'Whoever still has to approve' },
+      { key: 'holder', label: 'The cardholder' }
+    ];
+    // An Admin's own receipt has no branch manager to ask.
+    if (!meta?.adminHolder) list.push({ key: 'managers', label: meta?.branch ? `${meta.branch} managers` : 'Branch managers' });
+    list.push({ key: 'accounting', label: 'Accounting' }, { key: 'admins', label: 'Admins' });
+    return list;
+  }, [meta]);
+
   const n = expenses.length;
-  // Who would really get it: ticked, and reachable the way(s) chosen.
-  const reach = preview?.groups ? new Set(GROUPS.filter((g) => to[g.key]).flatMap((g) => preview.groups[g.key]?.ids ?? [])
-    .filter((id) => { const c = preview.contact?.[id]; return !c || (email && c.email) || (push && c.phone); })).size : 0;
+  const anyone = rows.some((g) => to[g.key]);
+  const anyWay = email || push;
+  // Everyone who would be asked: in a ticked group and not taken out.
+  const people = useMemo(() => {
+    if (!preview?.groups) return [] as string[];
+    return [...new Set(rows.filter((g) => to[g.key]).flatMap((g) => preview.groups[g.key]?.ids ?? []))].filter((id) => !out.has(id));
+  }, [preview, rows, to, out]);
+  const canEmail = people.filter((id) => !preview?.contact?.[id] || preview.contact[id]!.email).length;
+  const canPhone = people.filter((id) => !preview?.contact?.[id] || preview.contact[id]!.phone).length;
+  // Who would really get it: reachable the way(s) chosen.
+  const reach = people.filter((id) => { const c = preview?.contact?.[id]; return !c || (email && c.email) || (push && c.phone); }).length;
+  const known = !!preview?.groups;
+
+  const toggleOut = (id: string, on: boolean) => setOut((s) => { const next = new Set(s); if (on) next.add(id); else next.delete(id); return next; });
 
   return (
     <FormModal
@@ -71,7 +80,12 @@ export default function RemindDialog({ expenses, onSend, onClose }: RemindDialog
         setSaving(true);
         setError('');
         try {
-          const r = await onSend({ ids: expenses.map((e) => e.id), to, email, push, ...(message.trim() ? { message: message.trim() } : {}) });
+          const r = await onSend({
+            ids: expenses.map((e) => e.id),
+            to: { ...to, ...(meta?.adminHolder ? { managers: false } : {}) },
+            email, push, exclude: [...out],
+            ...(message.trim() ? { message: message.trim() } : {})
+          });
           setResult(r);
         } catch (e) {
           setError((e as Error).message);
@@ -79,71 +93,54 @@ export default function RemindDialog({ expenses, onSend, onClose }: RemindDialog
           setSaving(false);
         }
       }}
-      submitLabel={result ? 'Close' : reach ? `Send to ${reach} ${reach === 1 ? 'person' : 'people'}` : 'Send'}
+      submitLabel={result ? 'Close' : known && reach ? `Send to ${reach} ${reach === 1 ? 'person' : 'people'}` : 'Send'}
       savingLabel="Sending…"
       saving={saving}
-      submitDisabled={!result && (!anyone || !anyWay || !n || (!!preview?.groups && reach === 0))}
-      dirtyCount={result ? 0 : message ? 1 : 0}
+      submitDisabled={!result && (!anyone || !anyWay || !n || (known && reach === 0))}
+      dirtyCount={result ? 0 : message || out.size ? 1 : 0}
+      footerNote={!result && email ? <span className="ccr-rm-copy"><Ico name="mail" size={14} />You’ll get a copy of the email</span> : null}
     >
       {error ? <div className="ccr-form-error" role="alert">{error}</div> : null}
       {result ? (
         <FormSection>
-          <RemindOutcome result={result} onAgain={() => setResult(null)} />
+          <Outcome result={result} email={email} push={push} onAgain={() => setResult(null)} />
         </FormSection>
       ) : (
-      <FormSection>
-        <p className="ccr-dialog-lead">{n === 1 ? `${expenses[0].merchant} · ${expenses[0].holderName}` : `${n} receipts`}</p>
-        {preview?.skipped?.length ? (
-          <p className="ccr-remind-note">{preview.skipped.length === n ? 'None of these can be reminded' : `${preview.skipped.length} of these will be skipped`}: {preview.skipped.map((x) => `${x.merchant || 'A receipt'} (${x.reason.replace(/\.$/, '').toLowerCase()})`).join(', ')}.</p>
-        ) : null}
-        <fieldset className="ccr-remind-set">
-          <legend className="fm-label">To</legend>
-          {GROUPS.map((g) => (
-            <label key={g.key} className="ccr-check ccr-remind-opt">
-              <input type="checkbox" checked={to[g.key]} onChange={(e) => setTo((t) => ({ ...t, [g.key]: e.target.checked }))} />
-              <span className="ccr-remind-text">{g.label}<span className="ccr-remind-who">{whoLine(preview?.groups?.[g.key])}</span></span>
-            </label>
-          ))}
-        </fieldset>
-        <fieldset className="ccr-remind-set">
-          <legend className="fm-label">How</legend>
-          <label className="ccr-check ccr-remind-opt"><input type="checkbox" checked={email} onChange={(e) => setEmail(e.target.checked)} /> Email</label>
-          <label className="ccr-check ccr-remind-opt"><input type="checkbox" checked={push} onChange={(e) => setPush(e.target.checked)} /> Phone notification</label>
-        </fieldset>
-        <FormField name="message" id="ccr-remind-message" label="Message">
-          <textarea id="ccr-remind-message" className="fm-input fm-textarea" rows={2} maxLength={MAX} autoCapitalize="sentences"
-            value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Optional" />
-        </FormField>
-        <span className="ccr-counter">{message.length} / {MAX}</span>
-      </FormSection>
+        <>
+          <FormSection>
+            <ReceiptCard expenses={expenses} />
+            {preview?.skipped?.length ? (
+              <p className="ccr-rm-skipnote" role="note">
+                <Ico name="alert" size={15} />
+                <span>
+                  {preview.skipped.length === n ? 'None of these can be reminded' : `${preview.skipped.length} of these will be skipped`}: {preview.skipped.map((x) => `${x.merchant || 'A receipt'} (${x.reason.replace(/\.$/, '').toLowerCase()})`).join(', ')}.
+                </span>
+              </p>
+            ) : null}
+          </FormSection>
+          <FormSection title="Who gets it">
+            <div className="ccr-rm-rows">
+              {rows.map((g) => (
+                <GroupRow key={g.key} title={g.label} checked={to[g.key]} group={preview?.groups?.[g.key]} contact={preview?.contact} out={out}
+                  onToggle={(on) => setTo((t) => ({ ...t, [g.key]: on }))} onOut={(id) => toggleOut(id, true)} onBack={(id) => toggleOut(id, false)} />
+              ))}
+            </div>
+          </FormSection>
+          <FormSection title="How">
+            <div className="ccr-rm-hows">
+              <HowCard icon="mail" title="Email" sub={known && people.length ? `${canEmail} of ${people.length} can get it` : ''} checked={email} onChange={setEmail} />
+              <HowCard icon="phone" title="Phone notification" sub={known && people.length ? `${canPhone} of ${people.length} have the app` : ''} checked={push} onChange={setPush} />
+            </div>
+          </FormSection>
+          <FormSection>
+            <FormField name="message" id="ccr-remind-message" label="Message">
+              <textarea id="ccr-remind-message" className="fm-input fm-textarea" rows={2} maxLength={MAX} autoCapitalize="sentences"
+                value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Optional" />
+            </FormField>
+            <span className="ccr-counter">{message.length} / {MAX}</span>
+          </FormSection>
+        </>
       )}
     </FormModal>
-  );
-}
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-/** What Send reminder answered: who was reached, each receipt skipped with its reason, who only got one way. */
-function RemindOutcome({ result, onAgain }: { result: RemindResult; onAgain: () => void }) {
-  const { sent, skipped, noPhone, noEmail, noContact = [] } = result;
-  return (
-    <div className="ccr-remind-out" role="status">
-      <p className={`ccr-remind-head ${sent.people ? 'ok' : 'none'}`}>
-        <span className="ccr-remind-icon" aria-hidden="true">{sent.people ? '✓' : '!'}</span>
-        {sent.people ? `${plural(sent.people, 'person', 'people')} reminded about ${plural(sent.receipts, 'receipt')}` : 'Nothing was sent'}
-      </p>
-      {skipped.length ? (
-        <div className="ccr-remind-skips">
-          <p className="ccr-remind-sub">Skipped {skipped.length}</p>
-          {skipped.map((s) => (
-            <div key={s.id} className="ccr-remind-skip"><strong>{s.merchant || 'A receipt'}</strong><span>{s.reason}</span></div>
-          ))}
-        </div>
-      ) : null}
-      {noPhone.length ? <p className="ccr-remind-note">No phone with the app: {noPhone.join(', ')} (email only).</p> : null}
-      {noContact.length ? <p className="ccr-remind-note">Couldn’t be reached (no email address and no phone with the app): {noContact.join(', ')}.</p> : null}
-      {noEmail.length ? <p className="ccr-remind-note">No email address: {noEmail.join(', ')} (phone only).</p> : null}
-      {!sent.people ? <button type="button" className="ccr-btn" onClick={onAgain}>Choose who again</button> : null}
-    </div>
   );
 }
