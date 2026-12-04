@@ -43,13 +43,15 @@ export default function RemindDialog({ expenses, onSend, onClose }: RemindDialog
 
   const meta = preview?.meta;
   const rows = useMemo(() => {
+    // The cardholder first, then Accounting, then everyone else (owner, 2026-12-04).
     const list: { key: keyof RemindGroups; label: string }[] = [
-      { key: 'approvers', label: 'Whoever still has to approve' },
-      { key: 'holder', label: 'The cardholder' }
+      { key: 'holder', label: 'The cardholder' },
+      { key: 'accounting', label: 'Accounting' },
+      { key: 'approvers', label: 'Whoever still has to approve' }
     ];
     // An Admin's own receipt has no branch manager to ask.
     if (!meta?.adminHolder) list.push({ key: 'managers', label: meta?.branch ? `${meta.branch} managers` : 'Branch managers' });
-    list.push({ key: 'accounting', label: 'Accounting' }, { key: 'admins', label: 'Admins' });
+    list.push({ key: 'admins', label: 'Admins' });
     return list;
   }, [meta]);
 
