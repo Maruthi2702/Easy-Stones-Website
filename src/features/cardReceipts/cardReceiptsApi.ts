@@ -4,7 +4,7 @@ import { queryEntries, type ErrorBody, type Query } from '../../types/api';
 import type { ExpenseInput } from '../../utils/cardReceipts';
 import type { ReceiptScan } from '../../utils/receiptScan';
 import type { PhotoDuplicate } from '../../utils/receiptFile';
-import type { AskTarget, Card, Category, Expense, Me, Person, RemindBody, AddableHolder, RemindPreview, RemindResult } from './types';
+import type { AskTarget, Card, Category, Expense, Me, Person, RemindBody, AddableHolder, RemindPerson, RemindPreview, RemindResult } from './types';
 
 /**
  * Credit Card Receipts' calls to /api/card-receipts (src/routes/cardReceipts.ts).
@@ -119,5 +119,7 @@ export const deleteCard = (id: string) => call<{ deleted: true }>(`/cards/${id}`
 export const editCard = (id: string, body: Partial<Pick<Card, 'userId' | 'label' | 'issuer' | 'lastDigits' | 'amexName' | 'location' | 'active'>>) => call<{ card: Card }>(`/cards/${id}`, { method: 'PUT', body });
 /** Who each group would reach, so the form can name them before anything is sent. */
 export const remindPreview = (ids: string[]) => call<RemindPreview>('/expenses/remind/preview', { method: 'POST', body: { ids } });
+/** Who may be added to a reminder by hand ("Add someone"). */
+export const remindPeople = () => call<{ people: RemindPerson[] }>('/expenses/remind/people');
 /** Who a receipt can be added for, with their cards. */
 export const getAddForHolders = () => call<{ holders: AddableHolder[] }>('/add-for-holders');

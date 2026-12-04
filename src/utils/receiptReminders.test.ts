@@ -200,7 +200,7 @@ describe('Send reminder by hand', () => {
   });
   it('checks the body', () => {
     expect(cleanRemindBody({ ids: [id(1)], to: { holder: true }, email: true, push: false }).value)
-      .toEqual({ ids: [id(1)], to: { holder: true }, email: true, push: false, message: '', exclude: [] });
+      .toEqual({ ids: [id(1)], to: { holder: true }, email: true, push: false, message: '', exclude: [], extra: [] });
     expect(cleanRemindBody({ ids: [], to: {}, email: false, push: false }).problems).toMatchObject({ ids: expect.any(String), to: expect.any(String), how: expect.any(String) });
     expect(cleanRemindBody({ ids: Array.from({ length: 201 }, (_, i) => id(i + 1)), to: { holder: true }, email: true }).problems.ids).toMatch(/200/);
     expect(cleanRemindBody({ ids: ['nope'], to: { holder: true }, email: true }).problems.ids).toBeTruthy();

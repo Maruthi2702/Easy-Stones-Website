@@ -9,7 +9,7 @@ import { CARD_RECEIPTS } from '../utils/cardReceipts.ts';
 import { isAccountingSide } from '../utils/receiptApproval.ts';
 import { displayNameOf } from '../utils/salesReps.ts';
 import {
-  RECEIPTS_PATH, STAFF_FIELDS, cleanRemindBody, groupByRecipient, idOf, nameOfPerson, nobodyReason, pacificDay, previewGroups, previewMeta, reachedLabel, remindProblem, reminderHistory, resolveGroups,
+  RECEIPTS_PATH, STAFF_FIELDS, cleanRemindBody, extraCandidates, groupByRecipient, idOf, nameOfPerson, nobodyReason, pacificDay, previewGroups, previewMeta, reachedLabel, remindProblem, reminderHistory, resolveGroups,
   staffIndex, type Person, type ReminderExpense, type ReminderItem, type Sender, type Team
 } from '../utils/receiptReminders.ts';
 
@@ -71,6 +71,9 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
       ]);
       const staff = staffIndex(staffList);
       const byId = new Map(found.map((e) => [idOf(e), e]));
+      // People added by hand: only those the sender may add (a manager's team, never the sender or the shared admin); others are dropped.
+      const mayAdd = new Set(extraCandidates(staff, me, team).map(idOf));
+      const extra = body.extra.filter((pid) => mayAdd.has(pid));
       const skipped: { id: string; merchant: string; reason: string }[] = [];
       const channels = { email: body.email, push: body.push };
       // First who each receipt means, then who can actually be reached, so nothing is stamped that goes nowhere.
@@ -81,7 +84,7 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
         const skip = (reason: string) => skipped.push({ id, merchant: String(e.merchant || ''), reason });
         const problem = remindProblem({ ...sender, id: me }, e, team, today);
         if (problem) { skip(problem); continue; }
-        const people = resolveGroups(body.to, e, staff, { senderId: me, exclude: body.exclude });
+        const people = [...new Set([...resolveGroups(body.to, e, staff, { senderId: me, exclude: body.exclude }), ...extra])];
         if (!people.length) { skip(nobodyReason(body.to, e, staff, me, body.exclude)); continue; }
         planned.push({ id, e, people });
       }
@@ -140,6 +143,28 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
     } catch (error) {
       console.error('[card-receipts] remind failed:', error);
       res.status(500).json({ message: 'Could not send the reminders.' });
+    }
+  });
+
+  /** Who may be added to a reminder by hand, with how each can be reached (the form's "Add someone"). */
+  router.get('/expenses/remind/people', authenticate, async (req: Request, res: Response) => {
+    const sender = userOf(req);
+    if (!(sender.permissions || []).includes(CARD_RECEIPTS.REMIND)) return res.status(403).json({ message: 'Access denied.' });
+    try {
+      const me = userIdOf(req);
+      const team: Team = isAccountingSide(sender.role) ? '*' : await teamOfRequest(req) as Team;
+      const staff = staffIndex(await staffData.findUsers({}, { select: STAFF_FIELDS }) as Person[]);
+      const people = extraCandidates(staff, me, team);
+      const phones = await phoneSetOf(people.map(idOf), senders);
+      res.json({
+        people: people.map((p) => ({
+          id: idOf(p), name: nameOfPerson(p), role: String(p.role || ''), branch: String(p.location || ''),
+          email: !!String(p.email ?? '').trim(), phone: phones === null || phones.has(idOf(p))
+        })).sort((a, b) => a.name.localeCompare(b.name))
+      });
+    } catch (error) {
+      console.error('[card-receipts] remind people failed:', error);
+      res.status(500).json({ message: 'Could not load the people.' });
     }
   });
 

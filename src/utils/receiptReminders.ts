@@ -243,6 +243,13 @@ export type Sender = Person & { permissions?: readonly string[] | null };
 /** The sender's team: '*' (everyone) or the ids on it (src/services/teamDirectory.ts teamOfRequest). */
 export type Team = '*' | ReadonlySet<string>;
 
+/**
+ * Who a sender may add to a reminder by hand: active staff, never themselves or the shared `admin` login. Accounting and
+ * Admins may add anyone; a manager only their team (the same reach as Send Notification).
+ */
+export const extraCandidates = (staff: StaffIndex, senderId: string, team: Team): Person[] =>
+  staff.list.filter((p) => isActive(p) && !isSharedAdmin(p) && idOf(p) !== String(senderId) && (team === '*' || team.has(idOf(p))));
+
 /** Why `sender` may not remind about this receipt now, or ''. */
 export function remindProblem(sender: Sender, e: ReminderExpense, team: Team, today: string): string {
   if (!can(sender, CARD_RECEIPTS.REMIND)) return 'You can’t send reminders.';
@@ -259,7 +266,9 @@ export const defaultGroupsFor = (status: string): GroupFlags => (status === 'wai
 
 /** `exclude`: people (user ids) taken out of the groups ticked — a reminder never goes to them. */
 export const MAX_REMIND_EXCLUDE = 200;
-export type RemindBody = { ids: string[]; to: GroupFlags; email: boolean; push: boolean; message: string; exclude: string[] };
+/** `extra`: people (user ids) added beyond the groups — each gets every receipt picked (owner, 2026-12-04). */
+export const MAX_REMIND_EXTRA = 50;
+export type RemindBody = { ids: string[]; to: GroupFlags; email: boolean; push: boolean; message: string; exclude: string[]; extra: string[] };
 
 /** Checks Send reminder's body. */
 export function cleanRemindBody(body: unknown): { value: RemindBody | null; problems: Record<string, string> } {
@@ -273,7 +282,13 @@ export function cleanRemindBody(body: unknown): { value: RemindBody | null; prob
   const toRaw = (b.to && typeof b.to === 'object' ? b.to : {}) as Record<string, unknown>;
   const to: GroupFlags = {};
   for (const g of REMINDER_GROUPS) if (toRaw[g] === true) to[g] = true;
-  if (!Object.keys(to).length) problems.to = 'Pick who to remind.';
+  let extra: string[] = [];
+  if (b.extra != null) {
+    if (!Array.isArray(b.extra) || b.extra.some((x) => typeof x !== 'string' || !x.trim() || x.length > 64)) problems.extra = 'The people added must be a list of ids.';
+    else if (b.extra.length > MAX_REMIND_EXTRA) problems.extra = `Add at most ${MAX_REMIND_EXTRA} people.`;
+    else extra = [...new Set((b.extra as string[]).map((x) => x.trim()))];
+  }
+  if (!Object.keys(to).length && !extra.length) problems.to = 'Pick who to remind.';
   let exclude: string[] = [];
   if (b.exclude != null) {
     if (!Array.isArray(b.exclude) || b.exclude.some((x) => typeof x !== 'string' || !x.trim() || x.length > 64)) problems.exclude = 'The people taken out must be a list of ids.';
@@ -285,7 +300,7 @@ export function cleanRemindBody(body: unknown): { value: RemindBody | null; prob
   if (b.message != null && typeof b.message !== 'string') problems.message = 'The message must be text.';
   const message = typeof b.message === 'string' ? b.message.trim() : '';
   if (message.length > MAX_REMIND_MESSAGE) problems.message = `Keep the message under ${MAX_REMIND_MESSAGE} characters.`;
-  return Object.keys(problems).length ? { value: null, problems } : { value: { ids, to, email, push, message, exclude }, problems };
+  return Object.keys(problems).length ? { value: null, problems } : { value: { ids, to, email, push, message, exclude, extra }, problems };
 }
 
 // ── Words ───────────────────────────────────────────────────────────────────

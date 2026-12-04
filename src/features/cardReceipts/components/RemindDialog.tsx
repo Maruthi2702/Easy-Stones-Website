@@ -3,8 +3,10 @@ import { remindPreview } from '../cardReceiptsApi';
 import FormModal from '../../../components/shared/form/FormModal';
 import { FormSection, FormField } from '../../../components/shared/form/FormControls';
 import { remindDefaults } from '../cardReceiptsView';
-import { GroupRow, HowCard, Ico, Outcome, ReceiptCard } from './RemindParts';
-import type { Expense, RemindBody, RemindGroups, RemindPreview, RemindResult } from '../types';
+import useIsPhone from '../../../components/shared/form/useIsPhone';
+import { ExtraRow, GroupRow, HowCard, Ico, Outcome, ReceiptCard } from './RemindParts';
+import RemindPicker from './RemindPicker';
+import type { Expense, RemindBody, RemindGroups, RemindPerson, RemindPreview, RemindResult } from '../types';
 
 const MAX = 300;
 
@@ -30,6 +32,9 @@ export default function RemindDialog({ expenses, onSend, onClose }: RemindDialog
   const [push, setPush] = useState(true);
   const [message, setMessage] = useState('');
   const [out, setOut] = useState<ReadonlySet<string>>(new Set());
+  const [extra, setExtra] = useState<RemindPerson[]>([]);
+  const [adding, setAdding] = useState(false);
+  const phoneScreen = useIsPhone();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<RemindResult | null>(null);
@@ -56,17 +61,20 @@ export default function RemindDialog({ expenses, onSend, onClose }: RemindDialog
   }, [meta]);
 
   const n = expenses.length;
-  const anyone = rows.some((g) => to[g.key]);
+  const anyone = rows.some((g) => to[g.key]) || extra.length > 0;
   const anyWay = email || push;
   // Everyone who would be asked: in a ticked group and not taken out.
-  const people = useMemo(() => {
+  const groupPeople = useMemo(() => {
     if (!preview?.groups) return [] as string[];
     return [...new Set(rows.filter((g) => to[g.key]).flatMap((g) => preview.groups[g.key]?.ids ?? []))].filter((id) => !out.has(id));
   }, [preview, rows, to, out]);
-  const canEmail = people.filter((id) => !preview?.contact?.[id] || preview.contact[id]!.email).length;
-  const canPhone = people.filter((id) => !preview?.contact?.[id] || preview.contact[id]!.phone).length;
+  // People added by hand join them (unless they are already in a ticked group).
+  const people = useMemo(() => [...new Set([...groupPeople, ...extra.map((p) => p.id)])], [groupPeople, extra]);
+  const contact = useMemo(() => ({ ...(preview?.contact ?? {}), ...Object.fromEntries(extra.map((p) => [p.id, { email: p.email, phone: p.phone }])) }), [preview, extra]);
+  const canEmail = people.filter((id) => !contact[id] || contact[id]!.email).length;
+  const canPhone = people.filter((id) => !contact[id] || contact[id]!.phone).length;
   // Who would really get it: reachable the way(s) chosen.
-  const reach = people.filter((id) => { const c = preview?.contact?.[id]; return !c || (email && c.email) || (push && c.phone); }).length;
+  const reach = people.filter((id) => { const c = contact[id]; return !c || (email && c.email) || (push && c.phone); }).length;
   const known = !!preview?.groups;
 
   const toggleOut = (id: string, on: boolean) => setOut((s) => { const next = new Set(s); if (on) next.add(id); else next.delete(id); return next; });
@@ -85,7 +93,7 @@ export default function RemindDialog({ expenses, onSend, onClose }: RemindDialog
           const r = await onSend({
             ids: expenses.map((e) => e.id),
             to: { ...to, ...(meta?.adminHolder ? { managers: false } : {}) },
-            email, push, exclude: [...out],
+            email, push, exclude: [...out], ...(extra.length ? { extra: extra.map((p) => p.id) } : {}),
             ...(message.trim() ? { message: message.trim() } : {})
           });
           setResult(r);
@@ -99,7 +107,7 @@ export default function RemindDialog({ expenses, onSend, onClose }: RemindDialog
       savingLabel="Sending…"
       saving={saving}
       submitDisabled={!result && (!anyone || !anyWay || !n || (known && reach === 0))}
-      dirtyCount={result ? 0 : message || out.size ? 1 : 0}
+      dirtyCount={result ? 0 : message || out.size || extra.length ? 1 : 0}
       footerNote={!result && email ? <span className="ccr-rm-copy"><Ico name="mail" size={14} />You’ll get a copy of the email</span> : null}
     >
       {error ? <div className="ccr-form-error" role="alert">{error}</div> : null}
@@ -126,6 +134,11 @@ export default function RemindDialog({ expenses, onSend, onClose }: RemindDialog
                 <GroupRow key={g.key} title={g.label} checked={to[g.key]} group={preview?.groups?.[g.key]} contact={preview?.contact} out={out}
                   onToggle={(on) => setTo((t) => ({ ...t, [g.key]: on }))} onOut={(id) => toggleOut(id, true)} onBack={(id) => toggleOut(id, false)} />
               ))}
+              <ExtraRow people={extra} addOpen={adding && !phoneScreen} onRemove={(id) => setExtra((l) => l.filter((p) => p.id !== id))} onAdd={() => setAdding(true)} />
+              {adding ? (
+                <RemindPicker phone={phoneScreen} taken={new Set([...groupPeople, ...extra.map((p) => p.id)])} onClose={() => setAdding(false)}
+                  onAdd={(list) => { setExtra((l) => [...l, ...list.filter((p) => !l.some((x) => x.id === p.id))]); setAdding(false); }} />
+              ) : null}
             </div>
           </FormSection>
           <FormSection title="How">

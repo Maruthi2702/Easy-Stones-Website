@@ -135,6 +135,38 @@ describe('POST /expenses/remind', () => {
     expect(saved.reminders ?? {}).toEqual({});
   });
 
+  it('sends to someone added by hand, with the groups', async () => {
+    const res = await as(ACCT).remind(body([exp.waiting], { to: { holder: true }, extra: [P.admin] })).expect(200);
+    expect(res.body.sent).toEqual({ people: 2, receipts: 1 });
+    expect(res.body.reached.map((r: Loose) => r.id).sort()).toEqual([P.rep, P.admin].sort());
+    await flush();
+    expect(emails.map((m) => m.to).sort()).toEqual(['ada@x.test', 'maria@x.test']);
+  });
+
+  it('sends to only the people added when no group is ticked', async () => {
+    const res = await as(ACCT).remind(body([exp.waiting], { to: {}, extra: [P.admin] })).expect(200);
+    expect(res.body.sent).toEqual({ people: 1, receipts: 1 });
+    await flush();
+    expect(emails.map((m) => m.to)).toEqual(['ada@x.test']);
+  });
+
+  it('a manager can only add their own team; others are dropped, and never the sender or the shared admin', async () => {
+    const shared = oid();
+    await User.collection.insertOne({ _id: new mongoose.Types.ObjectId(shared), username: 'admin', displayName: 'Admin', role: 'admin', isActive: true, password: 'x'.repeat(10), email: 'shared@x.test', assignedLocations: ['*'] });
+    const res = await as(ACCT).remind(body([exp.waiting], { to: {}, extra: [shared, P.acct] })).expect(200);
+    expect(res.body.sent).toEqual({ people: 0, receipts: 0 });
+    emails.length = 0;
+    const mgr = await as(MGR).remind(body([exp.missing], { to: { holder: true }, extra: [P.rep2, P.mgr] })).expect(200);
+    expect(mgr.body.reached.map((r: Loose) => r.id)).toEqual([P.rep]);
+    await flush();
+    expect(emails.map((m) => m.to)).toEqual(['maria@x.test']);
+  });
+
+  it('checks the people added', async () => {
+    const res = await as(ACCT).remind(body([exp.waiting], { extra: 'nope' })).expect(400);
+    expect(Object.keys(res.body.problems)).toContain('extra');
+  });
+
   it('writes the history line and the once-a-day stamp without moving updatedAt', async () => {
     await as(ACCT).remind(body([exp.waiting], { to: { holder: true, managers: true }, push: false, message: 'Thanks' })).expect(200);
     const saved = (await CardExpense.findById(exp.waiting).lean()) as Loose;
@@ -253,5 +285,23 @@ describe('the automatic reminders switch is for Accounting and Admins only', () 
 
   it('refuses a value that is not true or false', async () => {
     await put(ADMIN, 'yes').expect(400);
+  });
+});
+
+describe('GET /expenses/remind/people', () => {
+  const people = (user: Loose) => request(app).get('/api/card-receipts/expenses/remind/people').set('x-test-user', JSON.stringify(user));
+  it('needs the switch', async () => {
+    await people(NOSWITCH).expect(403);
+  });
+  it('lists who may be added with how each can be reached, never the sender or the shared admin', async () => {
+    await User.collection.insertOne({ _id: new mongoose.Types.ObjectId(), username: 'admin', displayName: 'Admin', role: 'admin', isActive: true, password: 'x'.repeat(10), email: 'shared@x.test' });
+    const res = await people(ACCT).expect(200);
+    expect(res.body.people.map((p: Loose) => p.name)).toEqual(['Ada Min', 'Dana Whitfield', 'Maria Lopez', 'Ray Ortiz']);
+    expect(res.body.people.find((p: Loose) => p.name === 'Maria Lopez')).toMatchObject({ role: 'sales_rep', branch: 'Seattle', email: true, phone: true });
+    expect(res.body.people.find((p: Loose) => p.name === 'Ray Ortiz')).toMatchObject({ email: false, phone: false });
+  });
+  it('a manager sees their team only', async () => {
+    const res = await people(MGR).expect(200);
+    expect(res.body.people.map((p: Loose) => p.name)).toEqual(['Maria Lopez']);
   });
 });

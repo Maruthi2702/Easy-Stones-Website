@@ -13,6 +13,7 @@ const ICONS = {
   x: <path d="M6 6l12 12M18 6 6 18" />,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   lock: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
+  search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>,
   alert: <><path d="M12 3 2 20h20L12 3z" /><path d="M12 10v4M12 17h.01" /></>
 } as const;
 
@@ -24,7 +25,7 @@ export function Ico({ name, size = 16 }: { name: keyof typeof ICONS; size?: numb
   );
 }
 
-const Avatar = ({ name, size = 24 }: { name: string; size?: number }) => (
+export const Avatar = ({ name, size = 24 }: { name: string; size?: number }) => (
   <span className="ccr-rm-av" aria-hidden="true" style={{ width: size, height: size, fontSize: Math.round(size * 0.42) }}>{initialsOf(name)}</span>
 );
 
@@ -68,7 +69,7 @@ export function ReceiptCard({ expenses, now = new Date() }: { expenses: readonly
 type Group = RemindPreview['groups'][keyof RemindPreview['groups']];
 type Contact = NonNullable<RemindPreview['contact']>;
 
-function Chip({ id, name, contact, out, onOut, onBack }: { id: string; name: string; contact?: Contact; out: boolean; onOut: () => void; onBack: () => void }) {
+export function Chip({ id, name, contact, out, onOut, onBack }: { id: string; name: string; contact?: Contact; out: boolean; onOut: () => void; onBack: () => void }) {
   if (out) {
     return (
       <span className="ccr-rm-chip is-out" data-person={id}>
@@ -131,6 +132,30 @@ export function GroupRow({ title, checked, group, contact, out, onToggle, onOut,
         </div>
       </div>
     </div>
+  );
+}
+
+/** "Also send to": the people added by hand, each with a ✕ that takes them off again, and the dashed Add someone button. */
+export function ExtraRow({ people, onRemove, onAdd, addOpen }: { people: readonly { id: string; name: string; email: boolean; phone: boolean }[]; onRemove: (id: string) => void; onAdd: () => void; addOpen: boolean }) {
+  const contact = Object.fromEntries(people.map((p) => [p.id, { email: p.email, phone: p.phone }]));
+  return (
+    <>
+      {people.length ? (
+        <div className="ccr-rm-row is-on">
+          <input type="checkbox" checked readOnly disabled aria-label="Also send to" />
+          <div className="ccr-rm-row-body">
+            <div className="ccr-rm-row-head">
+              <span className="ccr-rm-row-title">Also send to</span>
+              <span className="ccr-rm-row-count">{people.length} {people.length === 1 ? 'person' : 'people'}</span>
+            </div>
+            <div className="ccr-rm-chips">
+              {people.map((p) => <Chip key={p.id} id={p.id} name={p.name} contact={contact} out={false} onOut={() => onRemove(p.id)} onBack={() => undefined} />)}
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {!addOpen ? <button type="button" className="ccr-rm-addbtn" onClick={onAdd}><span aria-hidden="true">+</span>Add someone</button> : null}
+    </>
   );
 }
 

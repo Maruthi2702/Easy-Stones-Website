@@ -81,6 +81,7 @@ const answer = (url: string, init?: RequestInit) => {
     if (/\/expenses\/[^/]+\/(ask|ask\/withdraw|send-back|reopen|details|void)$/.test(u)) return ok({ expense: which });
     return ok({ expense: exp(body.id || 'new', { merchant: body.merchant, cents: Math.round(Number(body.total) * 100), date: body.date, status: body.category ? 'waiting' : 'draft' }) });
   }
+  if (/\/expenses\/remind\/people$/.test(u)) return ok({ people: [{ id: 'Ray Ortiz', name: 'Ray Ortiz', role: 'sales_rep', branch: 'Kent', email: true, phone: true }, { id: 'Ann Count', name: 'Ann Count', role: 'accounting', branch: '', email: true, phone: false }, { id: 'Nobody Here', name: 'Nobody Here', role: 'manager', branch: 'Kent', email: false, phone: false }] });
   if (/\/me$/.test(u)) return ok({ user: { id: 'u1', name: 'Maruthi Ponugupati', location: 'Seattle' }, card: fake.card ? { _id: 'c1', userId: 'u1', label: 'MARU92069', issuer: 'amex', lastDigits: '92069', active: true } : null, categories: CATEGORIES, role: 'accounting', today: '2026-10-20' });
   if (/\/categories$/.test(u)) return ok({ categories: CATEGORIES });
   if (/scope=waiting/.test(u)) return ok({ expenses: fake.waiting });
@@ -583,15 +584,26 @@ describe('approvals, questions and reminders (2026-11-23)', () => {
     fireEvent.click(screen.getByLabelText('Add Ann Count back'));
     expect(screen.getByRole('button', { name: 'Send to 3 people' })).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Take Ann Count out'));
+    // Someone not in any group can be added by hand; a person who can't be reached is greyed out.
+    fireEvent.click(screen.getByRole('button', { name: /Add someone/ }));
+    await settle();
+    expect((screen.getByLabelText('Nobody Here') as HTMLInputElement).disabled).toBe(true);
+    expect(text()).toContain('No email and no phone with the app');
+    fireEvent.change(screen.getByLabelText('Search people'), { target: { value: 'ray' } });
+    expect(screen.queryByLabelText('Nobody Here')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Ray Ortiz'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 person' }));
+    expect(text()).toContain('Also send to');
+    expect(screen.getByRole('button', { name: 'Send to 3 people' })).toBeTruthy();
     fireEvent.change(document.getElementById('ccr-remind-message')!, { target: { value: 'Please finish these today' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send to 2 people' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send to 3 people' }));
     await settle();
     const sent = fake.posted.at(-1)!;
     expect(sent.url).toMatch(/\/expenses\/remind$/);
     expect(new Set(sent.body.ids as string[])).toEqual(new Set(['b', 'c']));
     expect(sent.body).toMatchObject({
       to: { holder: true, managers: false, accounting: false, admins: false, approvers: true },
-      email: true, push: true, message: 'Please finish these today', exclude: ['Ann Count']
+      email: true, push: true, message: 'Please finish these today', exclude: ['Ann Count'], extra: ['Ray Ortiz']
     });
     expect(text()).toContain('3 people reminded about 1 receipt');
     expect(text()).toContain('Kashish Cuisine of India');

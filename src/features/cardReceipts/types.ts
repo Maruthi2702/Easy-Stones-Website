@@ -70,7 +70,10 @@ export type AskTarget = { id: string; name: string; role: string; branch: string
 /** Send reminder… (POST /expenses/remind). */
 export type RemindGroups = { holder: boolean; managers: boolean; accounting: boolean; admins: boolean; approvers: boolean };
 export type RemindBody = { ids: string[]; to: RemindGroups; email: boolean; push: boolean; message?: string;
-  /** People (user ids) taken out of the groups ticked. */ exclude?: string[] };
+  /** People (user ids) taken out of the groups ticked. */ exclude?: string[];
+  /** People (user ids) added by hand beyond the groups. */ extra?: string[] };
+/** Someone who may be added to a reminder by hand (GET /expenses/remind/people), with how they can be reached. */
+export type RemindPerson = { id: string; name: string; role: string; branch: string; email: boolean; phone: boolean };
 export type RemindResult = {
   sent: { people: number; receipts: number };
   skipped: { id: string; merchant: string; reason: string }[];
