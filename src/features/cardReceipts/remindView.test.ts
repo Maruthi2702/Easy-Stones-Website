@@ -42,3 +42,20 @@ describe('namesLine and initialsOf', () => {
     expect(initialsOf('')).toBe('');
   });
 });
+
+import { skipNote } from './cardReceiptsView';
+describe('skipNote', () => {
+  const r = (over: object) => ({ status: 'waiting', voided: null, reminders: null, ...over }) as never;
+  it('says nothing when everything will be reminded', () => {
+    expect(skipNote([r({}), r({ status: 'missing' })], '2026-12-04')).toBe('');
+  });
+  it('names what is skipped and why', () => {
+    expect(skipNote([r({ reminders: { lastDay: '2026-12-04' } }), r({})], '2026-12-04')).toBe('1 was reminded today and will be skipped');
+    expect(skipNote([r({ reminders: { lastDay: '2026-12-04' } }), r({ reminders: { lastDay: '2026-12-04' } })], '2026-12-04')).toBe('2 were reminded today and will be skipped');
+    expect(skipNote([r({ status: 'approved' })], '2026-12-04')).toBe('1 is approved and will be skipped');
+    expect(skipNote([r({ status: 'approved' }), r({ reminders: { lastDay: '2026-12-04' } })], '2026-12-04')).toBe('2 will be skipped (1 reminded today, 1 approved)');
+  });
+  it('a reminder from another day is not skipped', () => {
+    expect(skipNote([r({ reminders: { lastDay: '2026-12-03' } })], '2026-12-04')).toBe('');
+  });
+});

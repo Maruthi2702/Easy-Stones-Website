@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Ban, Camera, ChevronLeft, ChevronRight, Clock, CreditCard, Download, FileText, Info, ReceiptText, Trash2 } from 'lucide-react';
+import { Ban, Camera, ChevronLeft, ChevronRight, Clock, CreditCard, Download, FileText, Info, ReceiptText, Trash2, X } from 'lucide-react';
 import useIsPhone from '../../components/shared/form/useIsPhone';
 import DashboardSearch from '../../components/shared/DashboardSearch';
 import LocationFilter from '../../components/shared/LocationFilter';
@@ -18,7 +18,7 @@ import { exportFileName, exportScope, type ExportChoice } from '../../utils/card
 import { writeExcel, writePdf } from './exportFiles';
 import { useSavedFilters } from './useSavedFilters';
 import { savedPeopleKey } from './savedFilters';
-import { NO_FILTERS, STATEMENT_FILTERS, TODO_SHOWN, WAIT_FILTERS, byWaitFilter, holderPeople, remindable, statusLine, visibleExpenses, waitCounts, type ReceiptFilters, type WaitFilter } from './cardReceiptsView';
+import { NO_FILTERS, STATEMENT_FILTERS, TODO_SHOWN, WAIT_FILTERS, byWaitFilter, holderPeople, remindable, skipNote, statusLine, visibleExpenses, waitCounts, type ReceiptFilters, type WaitFilter } from './cardReceiptsView';
 import ExpenseList, { type ListSelection } from './components/ExpenseList';
 import NeedsYou from './components/NeedsYou';
 import SendBackForm from './components/SendBackForm';
@@ -419,10 +419,15 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
 
             {remindRows.length && (ticked.length || (isPhone && selecting)) ? (
               <div className="ccr-selbar" role="region" aria-label="Selected receipts">
-                <span className="ccr-selbar-n">{ticked.length} selected</span>
-                {canRemind ? <button type="button" className="ccr-btn gold" disabled={!remindTicked.length} onClick={() => setOpen({ kind: 'remind', expenses: remindTicked })}>Send reminder</button> : null}
-                {!allShown ? <button type="button" className="ccr-btn" onClick={toggleAll}>Select all shown</button> : null}
-                <button type="button" className="ccr-btn" onClick={clearSelection}>{isPhone ? 'Cancel' : 'Clear'}</button>
+                <span className="ccr-selbar-info">
+                  <b>{ticked.length} selected · {formatMoney(ticked.reduce((sum, e) => sum + (Number(e.cents) || 0), 0))}</b>
+                  {canRemind && skipNote(ticked, me?.today || '') ? <span className="ccr-selbar-warn"><Clock size={12} aria-hidden="true" />{skipNote(ticked, me?.today || '')}</span> : null}
+                </span>
+                <span className="ccr-selbar-acts">
+                  {canRemind ? <button type="button" className="ccr-btn gold" disabled={!remindTicked.length} onClick={() => setOpen({ kind: 'remind', expenses: remindTicked })}>Send reminder</button> : null}
+                  {!allShown ? <button type="button" className="ccr-btn" onClick={toggleAll}>Select all {remindRows.length}</button> : null}
+                </span>
+                <button type="button" className="ccr-selbar-x" onClick={clearSelection} aria-label="Clear selection" title="Clear selection"><X size={18} aria-hidden="true" /></button>
               </div>
             ) : null}
 

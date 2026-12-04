@@ -562,8 +562,8 @@ describe('approvals, questions and reminders (2026-11-23)', () => {
     expect(screen.queryByLabelText(/Select McDonald's/)).toBeNull();
     fireEvent.click(screen.getByLabelText(/Select Kashish/));
     fireEvent.click(screen.getByLabelText(/Select JINYA/));
-    expect(text()).toContain('2 selected');
-    fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }));
+    expect(text()).toContain('2 selected · $173.08');
+    fireEvent.click(screen.getByRole('button', { name: /Select all \d+/ }));
     expect(text()).toContain('3 selected');
     fireEvent.click(screen.getByLabelText(/Select Staples/));
     fireEvent.click(screen.getByRole('button', { name: 'Send reminder' }));

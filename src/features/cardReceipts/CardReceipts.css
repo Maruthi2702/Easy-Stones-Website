@@ -583,7 +583,15 @@ body.light-theme-active .ccr-drawer-root { --dr-sheet: #f8fafc; --dr-card: #ffff
 /* The bar over ticked receipts floats at the bottom like the Customers list's (owner, 2026-12-04). */
 .ccr-selbar { position: fixed; left: 0; right: 0; margin-inline: auto; width: max-content; bottom: calc(24px + var(--app-bottom-h, 0px)); z-index: 70; display: flex; align-items: center; gap: 2px; padding: 6px 6px 6px 16px; border-radius: 12px; background: #2b2f38; border: 1px solid rgba(255, 255, 255, 0.14); color: #ffffff; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4); white-space: nowrap; max-width: calc(100vw - 24px); overflow-x: auto; }
 body.light-theme-active .ccr-selbar { background: #0f172a; border-color: #0f172a; }
-.ccr-selbar-n { font-weight: 650; margin-right: 10px; }
+.ccr-selbar { gap: 4px; padding: 8px 8px 8px 18px; border-radius: 14px; }
+.ccr-selbar-info { display: flex; flex-direction: column; margin-right: 10px; line-height: 1.25; }
+.ccr-selbar-info b { font-weight: 650; font-size: 14px; }
+.ccr-selbar-warn { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #f3d77a; }
+.ccr-selbar-acts { display: contents; }
+/* The form template's close button: round, red, white cross. */
+.ccr-selbar-x { flex: none; width: 36px; height: 36px; margin-left: 6px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%; background: #ef4444; color: #ffffff; cursor: pointer; transition: background 0.15s ease, transform 0.15s ease; }
+.ccr-selbar-x:hover { background: #dc2626; transform: scale(1.08); }
+.ccr-selbar-x:focus-visible { outline: 2px solid #ef4444; outline-offset: 2px; }
 .ccr-selbar .ccr-btn { height: 36px; padding: 0 12px; gap: 7px; border: 0; border-radius: 8px; background: none; color: #ffffff; font-size: 13.5px; font-weight: 550; }
 .ccr-selbar .ccr-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
 .ccr-selbar .ccr-btn.gold { background: var(--ccr-gold); color: var(--ccr-on-gold); }
@@ -595,8 +603,14 @@ body.light-theme-active .ccr-selbar { background: #0f172a; border-color: #0f172a
 .ccr-card.is-ticked .ccr-card-tick { background: var(--ccr-gold); border-color: var(--ccr-gold); }
 @media (max-width: 639px) {
   /* Above the round camera button, like the Customers bar above its own. */
-  .ccr-selbar { bottom: calc(88px + var(--app-bottom-h, 0px)); }
-  .ccr-selbar .ccr-btn, .ccr-banner-btn { height: 44px; }
+  .ccr-selbar { bottom: calc(88px + var(--app-bottom-h, 0px)); left: 12px; right: 12px; margin-inline: 0; width: auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "info x" "acts acts"; gap: 8px; padding: 12px; white-space: normal; overflow: visible; }
+  .ccr-selbar-info { grid-area: info; margin-right: 0; }
+  .ccr-selbar-x { grid-area: x; width: 40px; height: 40px; margin-left: 0; }
+  .ccr-selbar-acts { grid-area: acts; display: flex; gap: 8px; }
+  .ccr-selbar-acts .ccr-btn { height: 44px; border-radius: 10px; font-size: 14px; }
+  .ccr-selbar-acts .ccr-btn.gold { flex: 1; justify-content: center; font-size: 15px; font-weight: 700; }
+  .ccr-selbar-acts .ccr-btn:not(.gold) { background: rgba(255, 255, 255, 0.1); padding: 0 14px; font-weight: 600; }
+  .ccr-banner-btn { height: 44px; }
 }
 
 /* Cards: a person's cards (Amex, Encore) sit together under their name, 2026-11-21. */

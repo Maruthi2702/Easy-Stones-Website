@@ -248,3 +248,21 @@ export function namesLine(names: readonly string[], max = 3): string {
 
 /** Initials for a person's circle: "Maria Lopez" → "ML", "Karunakar" → "K". */
 export const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('');
+
+/**
+ * Under the floating bar's "N selected · $total": which ticked receipts Send reminder will skip and why
+ * ("1 was reminded today and will be skipped"); '' when none. Mirrors the server's skips for what it can see
+ * on the list — approved or voided, and a reminder already sent today.
+ */
+export function skipNote(ticked: readonly Pick<Expense, 'status' | 'voided' | 'reminders'>[], today: string): string {
+  let reminded = 0, approved = 0;
+  for (const e of ticked) {
+    if (e.voided || e.status === 'approved') approved++;
+    else if (today && e.reminders?.lastDay === today) reminded++;
+  }
+  const total = reminded + approved;
+  if (!total) return '';
+  if (reminded && approved) return `${total} will be skipped (${reminded} reminded today, ${approved} approved)`;
+  const one = total === 1;
+  return `${total} ${reminded ? (one ? 'was reminded today' : 'were reminded today') : (one ? 'is approved' : 'are approved')} and will be skipped`;
+}
