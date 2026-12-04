@@ -67,6 +67,8 @@ export default function VisitsPanel({
     const goalsEnabled = canViewGoals(currentUser);
     const [section, setSection] = useState<'visits' | 'goals'>('visits');
     const showingGoals = goalsEnabled && section === 'goals';
+    // The Goals card's year stepper and ⋯ are drawn by GoalsView into this spot, beside the Visits | Goals switch.
+    const [goalsTools, setGoalsTools] = useState<HTMLDivElement | null>(null);
     // By rep's "Due visits" column: this week's list for the people in the table (only real staff ids).
     const dueIds = showingByRep && byRep ? byRep.rows.map((r) => r.id).filter((id) => /^[0-9a-f]{24}$/i.test(id)).join(',') : '';
     const dueVisits = useVisitsDue(dueIds, Boolean(dueIds), visitsDueKey);
@@ -77,7 +79,7 @@ export default function VisitsPanel({
             {/* Title on the left, the dashboard's search box on the right (every tab). */}
             <div className="section-header dfx-tab-head">
                 <div className="dfx-tab-title">
-                    <h2>{showingGoals ? 'Sales Goals' : 'Sales Visits'}</h2>
+                    {!showingGoals && <h2>Sales Visits</h2>}
                     {goalsEnabled && (
                         <div className="dfx-range" role="group" aria-label="Show">
                             <button type="button" aria-pressed={!showingGoals} className={!showingGoals ? 'is-on' : ''} onClick={() => setSection('visits')}>Visits</button>
@@ -85,6 +87,7 @@ export default function VisitsPanel({
                         </div>
                     )}
                 </div>
+                {showingGoals && <div className="dfx-tab-tools gl-tools" ref={setGoalsTools} />}
                 {!showingByRep && !showingGoals && (
                     <DashboardSearch
                         value={searchTerm}
@@ -96,7 +99,7 @@ export default function VisitsPanel({
             </div>
 
             {showingGoals ? (
-                <GoalsView />
+                <GoalsView toolsSlot={goalsTools} />
             ) : showingByRep && byRep ? (
                 <RepBreakdownTable rows={byRep.rows} loading={tableLoading} showToday={byRep.showToday} showOnSite={byRep.showOnSite} onPick={byRep.onPick} dueVisits={dueByPerson} />
             ) : (

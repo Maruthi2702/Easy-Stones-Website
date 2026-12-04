@@ -44,9 +44,9 @@ describe('GoalsView', () => {
     expect(screen.getByText('Sales · Nov')).toBeTruthy();
     expect(screen.getByText('Sales · 2026')).toBeTruthy();
     expect(screen.getByText('94%')).toBeTruthy();   // November: 84.2k of 90k
-    expect(screen.getAllByText('On pace')).toHaveLength(2);   // the month (94% of 83% gone) and the year (92% of 90% gone)
+    expect(screen.getAllByText(/ahead of pace|^On pace$/)).toHaveLength(2);   // the month (94% of 83% gone) and the year (92% of 90% gone)
     expect(screen.getByText('92%')).toBeTruthy();   // the year: 921.4k of 1M
-    expect(screen.queryByRole('button', { name: /set goals/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^more$/i })).toBeNull();   // the ⋯ menu is only for people who may set goals
     expect(screen.queryByText('Total')).toBeNull();
   });
 
@@ -54,7 +54,7 @@ describe('GoalsView', () => {
     net.answer = answer(true);
     render(<GoalsView />);
     await screen.findByText('Daniel K');
-    expect(screen.getAllByText('No goal set').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('No goal').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('Total')).toBeTruthy();
     expect(screen.getByText('Reps with a goal')).toBeTruthy();
   });
@@ -64,9 +64,10 @@ describe('GoalsView', () => {
     render(<GoalsView />);
     fireEvent.click(await screen.findByRole('button', { name: /show maria r’s goals by month/i }));
     const months = screen.getByRole('table', { name: /maria r’s sales and goals by month, 2026/i });
-    expect(within(months).getByText('September')).toBeTruthy();
+    expect(within(months).getByText('Sep')).toBeTruthy();
     expect(within(months).getByText('This month')).toBeTruthy();
-    expect(within(months).getByText('Q4')).toBeTruthy();
+    expect(within(months).queryByText('Q4')).toBeNull();   // no quarter bands (owner, 2026-12-04)
+    expect(within(months).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Month', 'Goal', 'Progress', 'Sales', '% of goal', 'Status']);
     expect(within(months).getByText('To date')).toBeTruthy();
     expect(within(months).getByText('Upcoming')).toBeTruthy();   // December
     expect(within(months).getAllByText(/Goal met/).length).toBeGreaterThan(0);
@@ -74,10 +75,29 @@ describe('GoalsView', () => {
     expect(screen.queryByRole('table', { name: /by month/i })).toBeNull();
   });
 
+  it('clicking anywhere on a row opens its months and a second click closes them', async () => {
+    net.answer = answer(false, [maria]);
+    render(<GoalsView />);
+    const name = await screen.findByText('Maria R (you)');
+    fireEvent.click(name);
+    expect(screen.getByRole('table', { name: /by month/i })).toBeTruthy();
+    fireEvent.click(name);
+    expect(screen.queryByRole('table', { name: /by month/i })).toBeNull();
+  });
+
+  it('the ⋯ menu holds Import sales and Set goals for someone who may set goals', async () => {
+    net.answer = answer(true);
+    render(<GoalsView />);
+    fireEvent.click(await screen.findByRole('button', { name: /^more$/i }));
+    expect(screen.getByRole('menuitem', { name: /import sales/i })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /set goals/i })).toBeTruthy();
+  });
+
   it('Set goals saves each person that changed, spreading an annual goal over the months', async () => {
     net.answer = answer(true);
     render(<GoalsView />);
-    fireEvent.click(await screen.findByRole('button', { name: /set goals/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^more$/i }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /set goals/i }));
     const dialog = await screen.findByRole('dialog');
     const annual = within(dialog).getAllByLabelText(/annual goal/i);
     fireEvent.change(annual[1], { target: { value: '1,200,000' } });   // Daniel: had none
@@ -96,7 +116,8 @@ describe('GoalsView', () => {
     net.answer = answer(true);
     net.putStatus = 403;
     render(<GoalsView />);
-    fireEvent.click(await screen.findByRole('button', { name: /set goals/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^more$/i }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /set goals/i }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getAllByLabelText(/annual goal/i)[1], { target: { value: '1200000' } });
     fireEvent.click(within(dialog).getByRole('button', { name: /save goals/i }));
