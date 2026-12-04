@@ -348,3 +348,22 @@ describe('geocoding job', () => {
     await same(() => data.saveCustomerGeocode(nobody, geo('pending')));
   });
 });
+
+describe('customer session state', () => {
+  it('both databases give the same answer, and a new password changes the fingerprint', async () => {
+    const before = await same(() => data.customerSessionState(eve));
+    expect(before?.stamp).toBe('');
+    await same(() => data.resetCustomerPassword(eve, 'session-check-1'));
+    const after = await same(() => data.customerSessionState(eve));
+    expect(after?.stamp).toHaveLength(16);
+    await same(() => data.resetCustomerPassword(eve, 'session-check-2'));
+    const third = await same(() => data.customerSessionState(eve));
+    expect(third?.stamp).toHaveLength(16);
+    expect(third?.stamp).not.toBe(after?.stamp);
+  });
+
+  it('a customer who is gone, or an id that is not one: null from both', async () => {
+    expect(await same(() => data.customerSessionState(newId()))).toBeNull();
+    expect(await same(() => data.customerSessionState('not-an-id'))).toBeNull();
+  });
+});

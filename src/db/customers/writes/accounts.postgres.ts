@@ -15,8 +15,9 @@ import { customers, customerContacts, customerLinks, customerLogins } from '../.
 import { locations } from '../../schema/reference.ts';
 import type {
   NewContact, ContactFields, RegisterInput, RegisteredCustomer, PasswordReset,
-  CustomerSignIn, CustomerAccount, GeocodeCandidate, GeocodeResult
+  CustomerSignIn, CustomerAccount, GeocodeCandidate, GeocodeResult, CustomerSessionState
 } from './accounts.types.ts';
+import { passwordStamp } from '../../../utils/customerSession.ts';
 
 // ── What Mongoose would refuse ──
 
@@ -279,6 +280,15 @@ export async function customerAccount(db: Db, id: string): Promise<CustomerAccou
     _id: customers.id, contactName: customers.contactName, email: customers.email, company: customers.company
   }).from(customers).where(eq(customers.id, idArg(id)));
   return row ?? null;
+}
+
+/** A customer's session check (src/utils/customerSession.ts): switched off or not, and the password's fingerprint. null = no such customer. */
+export async function customerSessionState(db: Db, id: string): Promise<CustomerSessionState | null> {
+  if (!isId(id)) return null;
+  const [row] = await db.select({ isActive: customers.isActive, hash: customerLogins.passwordHash })
+    .from(customers).leftJoin(customerLogins, eq(customerLogins.customerId, customers.id))
+    .where(eq(customers.id, id.toLowerCase()));
+  return row ? { isActive: row.isActive, stamp: passwordStamp(row.hash) } : null;
 }
 
 // ── The geocoding job (src/services/customerGeocoding.ts) ──

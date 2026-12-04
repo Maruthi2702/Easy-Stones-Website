@@ -8,8 +8,9 @@ import Customer from '../../../models/Customer.ts';
 import type { Loose } from '../../../types/records.ts';
 import type {
   NewContact, ContactFields, RegisterInput, RegisteredCustomer, PasswordReset,
-  CustomerSignIn, CustomerAccount, GeocodeCandidate, GeocodeResult
+  CustomerSignIn, CustomerAccount, GeocodeCandidate, GeocodeResult, CustomerSessionState
 } from './accounts.types.ts';
+import { passwordStamp } from '../../../utils/customerSession.ts';
 
 // ── Contacts ──
 
@@ -131,6 +132,13 @@ export async function recordCustomerSignIn(id: string, ip: unknown): Promise<voi
 /** GET /api/customer/me (a customer's own token). */
 export async function customerAccount(id: string): Promise<CustomerAccount | null> {
   return Customer.findById(id).select('-password -visits -resources') as unknown as Promise<CustomerAccount | null>;
+}
+
+/** A customer's session check (src/utils/customerSession.ts): switched off or not, and the password's fingerprint. null = no such customer. */
+export async function customerSessionState(id: string): Promise<CustomerSessionState | null> {
+  if (!mongoose.Types.ObjectId.isValid(id)) return null;
+  const row = await Customer.findById(id).select('password isActive').lean() as { password?: string | null; isActive?: boolean | null } | null;
+  return row ? { isActive: row.isActive, stamp: passwordStamp(row.password) } : null;
 }
 
 // ── The geocoding job (src/services/customerGeocoding.ts) ──

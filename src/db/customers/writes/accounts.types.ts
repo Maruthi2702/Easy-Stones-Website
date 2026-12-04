@@ -51,6 +51,9 @@ export interface CustomerAccount {
   role?: string;
 }
 
+/** What the session check reads about a customer: switched off or not, and the password's fingerprint. */
+export type { CustomerSessionState } from '../../../utils/customerSession.ts';
+
 export interface GeocodeCandidate {
   _id: string;
   address?: Loose | null;

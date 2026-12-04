@@ -220,6 +220,9 @@ import {
   startStaffSession, clearPasswordSetup, readSetupToken, clearSignInLock
 } from './src/services/staffSession.ts';
 import { usernameProblem, isValidEmail, isValidDateInput, normalizePhone, phoneProblem, PASSWORD_MIN } from './src/utils/userForm.ts';
+import { applySecurityHeaders } from './src/utils/securityHeaders.ts';
+import { isCrossSiteWrite } from './src/utils/originGuard.ts';
+import { customerSessionProblem } from './src/utils/customerSession.ts';
 import { findDeliveries, movePending, freightDeliveries } from './src/db/deliveries/index.ts';
 import { withDbRetry } from './src/utils/dbRetry.ts';
 import { relay } from './src/lambda/relay.ts';
@@ -1188,6 +1191,15 @@ const allowedOrigins = [
 // Trust proxy - required for rate limiting behind proxies (Render, Vercel, etc.)
 app.set('trust proxy', 1);
 
+// Security headers on every response, and no "X-Powered-By: Express"
+// (src/utils/securityHeaders.ts, 2026-12-04). Before everything else so the
+// static files, the API and the error pages all carry them.
+app.disable('x-powered-by');
+app.use((req: Request, res: Response, next: NextFunction) => {
+  applySecurityHeaders(res, req.secure);
+  next();
+});
+
 app.use(cors({
   origin: function (origin, callback) {
     // No Origin header means a same-origin request, curl, or a server-to-server
@@ -1207,6 +1219,24 @@ app.use(cors({
   },
   credentials: true // Allow cookies
 }));
+
+// A write another website's page started (a form or a script on a site that
+// isn't ours, riding the SameSite=None session cookie) is refused. The Lambda
+// side skips it: it sits behind this server, which has already checked, and
+// sees API Gateway's host rather than ours (src/utils/originGuard.ts).
+if (!IS_LAMBDA) {
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    if (isCrossSiteWrite({
+      method: req.method,
+      origin: req.get('origin'),
+      hosts: [req.get('host'), req.get('x-forwarded-host')],
+      allowed: allowedOrigins
+    })) {
+      return res.status(403).json({ error: 'This request came from another website and was refused.' });
+    }
+    next();
+  });
+}
 
 // A backstop for the other 130+ routes, which had no rate limiting of any
 // kind before this — only /api/auth/login and /api/customer/login did.
@@ -1416,7 +1446,11 @@ const authenticate = async (req: Request, res: Response, next: NextFunction) => 
   try {
     if (tokenType === 'customer') {
       // ── Customer access ─────────────────────────────────────────────────────
-      // Customers have no CRM permissions — just identify them
+      // Customers have no CRM permissions — just identify them. But a customer
+      // switched off, removed, or given a new password since this token was
+      // issued is signed out here, as staff are (src/utils/customerSession.ts).
+      const ended = customerSessionProblem(decoded, await customerData.customerSessionState(String(userId)));
+      if (ended) return res.status(401).json({ error: ended });
       req.user = { id: userId, type: 'customer', role: 'customer', permissions: [] };
       req.customerId = userId;
       req.authType = 'customer';
@@ -2552,7 +2586,7 @@ app.post('/api/customer/register', async (req: Request, res: Response) => {
 
     // Generate JWT token
     const token = jwt.sign(
-      { id: customer._id, type: 'customer' },
+      { id: customer._id, type: 'customer', pv: (await customerData.customerSessionState(String(customer._id)))?.stamp },
       JWT_SECRET,
       { expiresIn: `${SESSION_HOURS}h` }
     );
@@ -2704,7 +2738,10 @@ app.post('/api/customer/login', loginLimiter, async (req: Request, res: Response
       const token = jwt.sign(
         {
           id: account._id,
-          type: accountType
+          type: accountType,
+          // The password this session was issued against: a new one ends it
+          // (src/utils/customerSession.ts).
+          pv: (await customerData.customerSessionState(String(account._id)))?.stamp
           // role intentionally omitted — DB is the source of truth
         },
         JWT_SECRET,
@@ -2773,6 +2810,8 @@ app.get('/api/customer/me', verifyCustomer, async (req: Request, res: Response) 
         return res.status(401).json({ message: 'Please sign in again.' });
       }
     } else {
+      const ended = customerSessionProblem(req.tokenClaims, await customerData.customerSessionState(String(req.customerId)));
+      if (ended) return res.status(401).json({ message: ended });
       account = await customerData.customerAccount(req.customerId!);
     }
 

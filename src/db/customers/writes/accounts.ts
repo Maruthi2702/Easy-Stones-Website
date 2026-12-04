@@ -8,7 +8,7 @@ import * as mongo from './accounts.mongo.ts';
 import * as pg from './accounts.postgres.ts';
 import type { NewContact, ContactFields, RegisterInput, GeocodeResult } from './accounts.types.ts';
 
-export type { NewContact, ContactFields, RegisterInput, RegisteredCustomer, PasswordReset, CustomerSignIn, CustomerAccount, GeocodeCandidate, GeocodeResult } from './accounts.types.ts';
+export type { NewContact, ContactFields, RegisterInput, RegisteredCustomer, PasswordReset, CustomerSignIn, CustomerAccount, GeocodeCandidate, GeocodeResult, CustomerSessionState } from './accounts.types.ts';
 
 const onPostgres = () => areaOn('customers') === 'postgres';
 
@@ -46,6 +46,10 @@ export async function recordCustomerSignIn(id: string, ip: unknown) {
 
 export async function customerAccount(id: string) {
   return onPostgres() ? pg.customerAccount(await appDb(), id) : mongo.customerAccount(id);
+}
+
+export async function customerSessionState(id: string) {
+  return onPostgres() ? pg.customerSessionState(await appDb(), id) : mongo.customerSessionState(id);
 }
 
 export async function customersToGeocode(ids: string[]) {
