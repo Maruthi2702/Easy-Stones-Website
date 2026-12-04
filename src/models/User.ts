@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
+import { PASSWORD_MIN } from '../utils/userForm.ts';
 
 const userDefinition = {
   // Login identifier. Forced lower-case so signing in is not case-sensitive —
@@ -22,7 +23,7 @@ const userDefinition = {
   password: {
     type: String,
     required: true,
-    minlength: 6
+    minlength: PASSWORD_MIN
   },
   email: {
     type: String,

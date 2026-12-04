@@ -192,7 +192,8 @@ describe('POST /api/auth/first-password — choosing their own', () => {
   it('refuses a short password, or the temporary one again, and changes nothing', async () => {
     await makeUser();
     const setup = cookieFrom(await login(), SETUP_COOKIE);
-    expect((await choose(setup, 'abc').expect(400)).body.message).toMatch(/at least 6/);
+    expect((await choose(setup, 'abc').expect(400)).body.message).toMatch(/at least 8/);
+    expect((await choose(setup, 'abcdefg').expect(400)).body.message).toMatch(/at least 8/);
     expect((await choose(setup, 'Granite-4821-Ridge').expect(400)).body.message).toMatch(/different/);
     expect(((await User.findOne({ username: 'rita' })))!.mustChangePassword).toBe(true);
     // The setup session still works for the next try.

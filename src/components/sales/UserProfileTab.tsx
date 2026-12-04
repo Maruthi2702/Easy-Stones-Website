@@ -5,6 +5,7 @@ import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
 import { setAuthToken } from '../../api/authToken';
 import { useAuth } from '../../context/AuthContext';
+import { PASSWORD_MIN } from '../../utils/userForm';
 import '../shared/form/FormModal.css';
 import './UserProfileTab.css';
 
@@ -42,8 +43,8 @@ const UserProfileTab = ({ sidebarToggle, theme, onClose }: { sidebarToggle?: Rea
             return;
         }
 
-        if (formData.newPassword.length < 6) {
-            setMessage({ type: 'error', text: 'New password must be at least 6 characters long.' });
+        if (formData.newPassword.length < PASSWORD_MIN) {
+            setMessage({ type: 'error', text: `New password must be at least ${PASSWORD_MIN} characters long.` });
             return;
         }
 

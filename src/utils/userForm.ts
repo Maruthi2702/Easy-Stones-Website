@@ -14,7 +14,7 @@ export const USERNAME_MAX = 32;
 // to type on a phone.
 const USERNAME_RE = /^[a-z0-9]+([._-][a-z0-9]+)*$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-export const PASSWORD_MIN = 6; // matches the User model's minlength
+export const PASSWORD_MIN = 8; // staff, customers and the User model's minlength; enforced when a password is set, so older shorter ones still sign in
 
 /**
  * The sign-in name the form suggests from a full name: "Alex Rivera" →

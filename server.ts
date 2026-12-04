@@ -2537,8 +2537,11 @@ app.post('/api/customer/register', async (req: Request, res: Response) => {
     const { contactName, email, password, phone, company } = req.body;
 
     // A non-text email (an object like {"$ne":null}) would run as a query operator.
-    if (typeof email !== 'string') {
+    if (typeof email !== 'string' || typeof password !== 'string') {
       return res.status(400).json({ message: 'Invalid input format' });
+    }
+    if (password.length < PASSWORD_MIN) {
+      return res.status(400).json({ message: `Choose a password of at least ${PASSWORD_MIN} characters.` });
     }
 
     // Check if the email is taken, then create the customer (src/db/customers: MongoDB, or Postgres once DB_CUSTOMERS=postgres).
@@ -4370,8 +4373,11 @@ app.put(['/api/customers/:id/password', '/api/admin/customers/:id'], verifyToken
   const requestParams = scalarParams(req);
   try {
     const { password } = req.body;
-    if (!password || !password.trim()) {
+    if (!password || typeof password !== 'string' || !password.trim()) {
       return res.status(400).json({ message: 'Password is required' });
+    }
+    if (password.length < PASSWORD_MIN) {
+      return res.status(400).json({ message: `Choose at least ${PASSWORD_MIN} characters.` });
     }
 
     // Hashed and saved in src/db/customers (MongoDB's bcrypt hook, or the same hash on Postgres).

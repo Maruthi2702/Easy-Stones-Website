@@ -11,7 +11,7 @@ import './AdminPage.css';
 import { authFetch } from '../api/authFetch';
 import { setAuthToken } from '../api/authToken';
 import { AddUserForm, EditUserForm, describeRole, isDriverRole, changeUserAccess } from '../features/users';
-import { lockedUntilTime } from '../utils/userForm';
+import { lockedUntilTime, PASSWORD_MIN } from '../utils/userForm';
 
 const AdminPage = () => {
   const navigate = useNavigate();
@@ -478,8 +478,8 @@ const AdminPage = () => {
       return;
     }
 
-    if (passwordData.newPassword.length < 6) {
-      setPasswordStatus({ type: 'error', message: 'Password must be at least 6 characters' });
+    if (passwordData.newPassword.length < PASSWORD_MIN) {
+      setPasswordStatus({ type: 'error', message: `Password must be at least ${PASSWORD_MIN} characters` });
       return;
     }
 

@@ -69,6 +69,15 @@ describe('isValidEmail / isValidDateInput', () => {
     });
 });
 
+describe('PASSWORD_MIN', () => {
+    it('is 8, and a 7-character temporary password is refused by the Add User form', () => {
+        expect(PASSWORD_MIN).toBe(8);
+        const base = { displayName: 'A B', email: 'a@b.com', assignedLocations: ['Seattle'], role: 'csr', signInMethod: 'password' };
+        expect(validateNewUser({ ...base, password: 'abcdefg' }, { checkUsername: false }).password).toBeTruthy();
+        expect(validateNewUser({ ...base, password: 'abcdefgh' }, { checkUsername: false }).password).toBeUndefined();
+    });
+});
+
 describe('generateTempPassword', () => {
     it('looks like Word-1234-Word, long enough to save, two different words', () => {
         for (let i = 0; i < 50; i++) {

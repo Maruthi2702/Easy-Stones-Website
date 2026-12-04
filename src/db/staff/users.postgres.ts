@@ -18,6 +18,7 @@ import { newId } from '../ids.ts';
 import { assignedLocationsOf } from './staffDoc.ts';
 import { matches, selectFields, sortDocs, applyUpdate } from './mongoQuery.ts';
 import type { Loose } from '../../types/records.ts';
+import { PASSWORD_MIN } from '../../utils/userForm.ts';
 
 export const SECRET_FIELDS = ['calendarFeedKey', 'inviteTokenHash'];
 export const MAX_LOGIN_ATTEMPTS = 5;
@@ -167,7 +168,7 @@ export class PgUser {
     const isNew = (this as Loose).__isNew as boolean;
     if (isNew) {
       if (!mine.username || !mine.password) throw new Error('User validation failed: username and password are required');
-      if (String(mine.password).length < 6) throw new Error('User validation failed: password is shorter than the minimum allowed length (6)');
+      if (String(mine.password).length < PASSWORD_MIN) throw new Error(`User validation failed: password is shorter than the minimum allowed length (${PASSWORD_MIN})`);
     }
     const saved = await db.transaction(async tx => {
       await lockUsers(tx);

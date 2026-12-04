@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
 import type { Loose } from '../../types/records';
+import { PASSWORD_MIN } from '../../utils/userForm';
 import type { DeleteRequest } from '../teamFiles/useTeamFiles';
 
 /** What the page gives the customer actions (MIGRATION_NOTES.md §4, step A5). */
@@ -249,6 +250,10 @@ export function useCustomerActions({ selectedCustomer, selectedCustomerId, selec
      */
     const handleResetCustomerPassword = async (id: string) => {
         if (!resetPasswordValue.trim()) return;
+        if (resetPasswordValue.length < PASSWORD_MIN) {
+            setAccountActionStatus({ type: 'error', message: `Choose at least ${PASSWORD_MIN} characters.` });
+            return;
+        }
         if (!window.confirm("Reset this customer's password?")) return;
         try {
             const response = await authFetch(`${API_URL}/api/customers/${id}/password`, {
