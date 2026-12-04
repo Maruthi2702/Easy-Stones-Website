@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Check, ChevronDown, Search } from 'lucide-react';
+import { Check, ChevronDown, Search, X } from 'lucide-react';
 import useIsPhone from '../form/useIsPhone';
 import { FormSheet } from '../form/FormControls';
 import { clipParentOf, useMenuPlacement } from '../form/formFocus';
@@ -82,11 +82,19 @@ export default function PeopleField({ options, value, me, onChange, onToggle, on
         return () => document.removeEventListener('mousedown', onDown);
     }, [open, sheet]);
 
-    const row = (key: string, on: boolean, label: ReactNode, onClick: () => void) => (
-        <button key={key} type="button" role="checkbox" aria-checked={on} className="fm-opt dp-opt" onClick={onClick}>
-            <span className="fm-check"><Check size={12} strokeWidth={3.2} aria-hidden="true" /></span>
-            <span className="fm-opt-label">{label}</span>
-        </button>
+    // `only` adds an "Only" button beside the row: pick just this one, in one
+    // tap, instead of unticking everyone else (it sits next to the checkbox,
+    // never inside it — a button can't hold a button).
+    const row = (key: string, on: boolean, label: ReactNode, onClick: () => void, only?: { name: string; pick: () => void }) => (
+        <div key={key} className="dp-row">
+            <button type="button" role="checkbox" aria-checked={on} className="fm-opt dp-opt" onClick={onClick}>
+                <span className="fm-check"><Check size={12} strokeWidth={3.2} aria-hidden="true" /></span>
+                <span className="fm-opt-label">{label}</span>
+            </button>
+            {only && (
+                <button type="button" className="dp-link dp-only" aria-label={`Only ${only.name}`} onClick={only.pick}>Only</button>
+            )}
+        </div>
     );
 
     const body = (
@@ -105,6 +113,16 @@ export default function PeopleField({ options, value, me, onChange, onToggle, on
                     spellCheck={false}
                     onChange={(e) => setQuery(e.target.value)}
                 />
+                {query && (
+                    <button
+                        type="button"
+                        className="fm-search-clear"
+                        aria-label="Clear search"
+                        onClick={() => { setQuery(''); searchRef.current?.focus({ preventScroll: true }); }}
+                    >
+                        <X size={14} strokeWidth={2.6} aria-hidden="true" />
+                    </button>
+                )}
             </div>
             <div className="fm-loc-list" role="group" aria-label="People">
                 {!typed && !hideMe && row('me', justMe, 'Me', () => onChange([me]))}
@@ -123,6 +141,7 @@ export default function PeopleField({ options, value, me, onChange, onToggle, on
                                         <div className="dp-group-actions">
                                             <button type="button" className="dp-link" aria-label={`Tick everyone in ${g.group}`} onClick={() => onBranch(ids, true)}>All</button>
                                             <button type="button" className="dp-link" aria-label={`Untick everyone in ${g.group}`} onClick={() => onBranch(ids, false)}>None</button>
+                                            <button type="button" className="dp-link" aria-label={`Only ${g.group}`} onClick={() => onChange(ids)}>Only</button>
                                         </div>
                                     )}
                                 </div>
@@ -132,7 +151,8 @@ export default function PeopleField({ options, value, me, onChange, onToggle, on
                             o.value,
                             team || value.includes(o.value),
                             <>{o.label}{o.inactive && <span className="fm-opt-branch"> · inactive</span>}</>,
-                            () => onToggle(o.value)
+                            () => onToggle(o.value),
+                            options.length > 1 ? { name: o.label, pick: () => onChange([o.value]) } : undefined
                         ))}
                     </div>
                 ))}
