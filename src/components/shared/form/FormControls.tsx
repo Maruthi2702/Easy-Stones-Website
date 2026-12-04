@@ -432,6 +432,17 @@ export function FormSearchPicker({
                     onChange={(e) => { setQuery(e.target.value); setActive(0); }}
                     onKeyDown={onSearchKeyDown}
                 />
+                {query && (
+                    <button
+                        type="button"
+                        className="fm-search-clear"
+                        aria-label="Clear search"
+                        tabIndex={-1}
+                        onClick={() => { setQuery(''); setActive(0); searchRef.current?.focus({ preventScroll: true }); }}
+                    >
+                        <X size={14} strokeWidth={2.6} aria-hidden="true" />
+                    </button>
+                )}
             </div>
             <div role="listbox" id={listId} aria-label={sheetTitle}>
                 {loading ? (

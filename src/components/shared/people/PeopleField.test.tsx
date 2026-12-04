@@ -89,3 +89,41 @@ describe('branch All / None', () => {
         expect(screen.getByText('Seattle (all 2)')).toBeTruthy();
     });
 });
+
+describe('Only', () => {
+    it('a branch\'s Only picks just that branch in one tap', () => {
+        const onChange = vi.fn();
+        render(<PeopleField options={options} value={[]} me="me1" onChange={onChange} onToggle={() => {}} onBranch={() => {}} />);
+        fireEvent.click(screen.getByLabelText('People'));
+        fireEvent.click(screen.getByRole('button', { name: 'Only Kent' }));
+        expect(onChange).toHaveBeenLastCalledWith(['bart']);
+    });
+
+    it('a person\'s Only picks just them, even when everyone is ticked', () => {
+        const onChange = vi.fn();
+        render(<PeopleField options={options} value={[]} me="me1" onChange={onChange} onToggle={() => {}} onBranch={() => {}} />);
+        fireEvent.click(screen.getByLabelText('People'));
+        fireEvent.click(screen.getByRole('button', { name: 'Only Jesus B.' }));
+        expect(onChange).toHaveBeenLastCalledWith(['jesus']);
+    });
+
+    it('leaves out the branch Only when the viewer sees one branch', () => {
+        render(<PeopleField options={options.slice(0, 2)} value={['me1']} me="me1" onChange={() => {}} onToggle={() => {}} onBranch={() => {}} />);
+        fireEvent.click(screen.getByLabelText('People'));
+        expect(screen.queryByRole('button', { name: /^Only (Seattle|Kent)$/ })).toBeNull();
+    });
+});
+
+describe('clear search', () => {
+    it('shows a round x once something is typed, and one tap empties the search and brings the list back', () => {
+        render(<PeopleField options={options} value={[]} me="me1" onChange={() => {}} onToggle={() => {}} onBranch={() => {}} />);
+        fireEvent.click(screen.getByLabelText('People'));
+        expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+        fireEvent.change(screen.getByLabelText('Search people'), { target: { value: 'bart' } });
+        expect(screen.queryByRole('checkbox', { name: /Jesus B\./ })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+        expect((screen.getByLabelText('Search people') as HTMLInputElement).value).toBe('');
+        expect(screen.getByRole('checkbox', { name: /Jesus B\./ })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+    });
+});

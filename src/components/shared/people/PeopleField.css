@@ -27,3 +27,14 @@
 }
 .dp-link:hover { background: var(--fm-hover); }
 .fm-sheet .dp-link { min-height: 36px; padding: 6px 12px; }
+
+/* "Only": pick just this person in one tap. Shown when the mouse is over the
+   row (or keyboard focus is in it); a touch screen has no hover, so there it
+   is always shown. */
+.dp-row { display: flex; align-items: center; gap: 2px; }
+.dp-row .dp-opt { flex: 1; min-width: 0; }
+.dp-only { flex: none; margin-right: 4px; }
+@media (hover: hover) {
+  .dp-row .dp-only { opacity: 0; }
+  .dp-row:hover .dp-only, .dp-row:focus-within .dp-only { opacity: 1; }
+}

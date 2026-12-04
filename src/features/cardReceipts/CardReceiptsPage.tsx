@@ -4,7 +4,7 @@ import { Ban, Camera, ChevronLeft, ChevronRight, Clock, CreditCard, Download, Fi
 import useIsPhone from '../../components/shared/form/useIsPhone';
 import DashboardSearch from '../../components/shared/DashboardSearch';
 import LocationFilter from '../../components/shared/LocationFilter';
-import { FormPicker, SegmentedToggle } from '../../components/shared/form/FormControls';
+import { FormPicker, FormSearchPicker, SegmentedToggle } from '../../components/shared/form/FormControls';
 import PeopleField from '../../components/shared/people/PeopleField';
 import { useStaffList } from '../../api/salesRepOptions';
 import usePeopleFilter from '../../components/shared/people/usePeopleFilter';
@@ -314,9 +314,9 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
             </div>
             <div className="lf-group">
               <label className="lf-group-label" htmlFor="ccr-f-category">Category</label>
-              <FormPicker id="ccr-f-category" value={filters.category} onChange={(category) => patchFilters({ category })}
+              <FormSearchPicker id="ccr-f-category" value={filters.category} onChange={(category) => patchFilters({ category })}
                 options={[{ value: '', label: `Every category · ${counts.category['']}` }, ...categories.map((c) => ({ value: c.name, label: `${c.label} · ${counts.category[c.name] ?? 0}` }))]}
-                sheetTitle="Category" keepInForm />
+                searchPlaceholder="Search categories" sheetTitle="Category" maxResults={200} keepInForm />
             </div>
           </div>
         </LocationFilter>

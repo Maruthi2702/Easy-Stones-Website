@@ -677,6 +677,21 @@ body.light-theme-active .fm-tokens {
     outline: none;
 }
 .fm-search-input::placeholder { color: var(--fm-mut); opacity: 1; }
+/* The round ✕ at the end of a search box (FormSearchPicker, PeopleField): one tap empties it. */
+.fm-search-clear {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: var(--fm-hover);
+    color: var(--fm-tx);
+    cursor: pointer;
+}
+.fm-search-clear:hover, .fm-search-clear:focus-visible { background: var(--fm-gold-tx); color: var(--fm-card); outline: none; }
+@media (max-width: 639px) { .fm-search-clear { width: 32px; height: 32px; } }
 .fm-menu-note { padding: 10px 12px; font-size: 13px; color: var(--fm-mut); }
 /* RepPicker (every sales rep dropdown): a branch heading over its reps, and
    the chosen rep's branch beside their name — the Customer List filter's look. */
