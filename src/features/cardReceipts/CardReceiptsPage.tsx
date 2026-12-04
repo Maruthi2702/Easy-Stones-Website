@@ -244,7 +244,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
     return failed;
   };
   const exportItems = canExport || canExportAll
-    ? [{ key: 'export', label: 'Export…', icon: Download, onClick: () => setOpen({ kind: 'export' }) }]
+    ? [{ key: 'export', label: 'Export…', icon: Download, accent: true, onClick: () => setOpen({ kind: 'export' }) }]
     : [];
 
   // The period on screen: a custom range on the Expenses tab, else the month.

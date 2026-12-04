@@ -44,9 +44,16 @@
 .row-menu-item:focus-visible { background: rgba(148, 163, 184, 0.18); outline: none; }
 .row-menu-item.danger { color: #f87171; }
 .row-menu-item.danger:hover { background: rgba(239, 68, 68, 0.14); }
+.row-menu-item.accent { color: #e6c25e; font-weight: 600; }
+.row-menu-item.accent:hover,
+.row-menu-item.accent:focus-visible { background: rgba(212, 175, 55, 0.16); }
 .row-menu-divider { height: 1px; margin: 0.3rem 0; background: rgba(148, 163, 184, 0.25); }
 
 body.light-theme-active .row-menu-popover,
 .light-theme-active .row-menu-popover { background: #fff; color: #1e293b; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18); }
 body.light-theme-active .row-menu-item.danger,
 .light-theme-active .row-menu-item.danger { color: #b91c1c; }
+body.light-theme-active .row-menu-item.accent,
+.light-theme-active .row-menu-item.accent { color: #7a5c00; }
+body.light-theme-active .row-menu-item.accent:hover,
+.light-theme-active .row-menu-item.accent:hover { background: rgba(184, 146, 29, 0.16); }

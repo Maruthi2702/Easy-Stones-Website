@@ -9,6 +9,7 @@ import './RowMenu.css';
  *
  * items: [{ key, label, icon: LucideIcon, onClick, danger?, title?, divider? }]
  *   `divider: true` draws a line above that item.
+ *   `accent: true` paints that one item gold (an opt-in highlight for a menu's main action; nothing else changes).
  *
  * The menu is portalled to <body> and positioned from the button, so a table's
  * scrolling wrapper can't clip it. It closes on a pick, Escape, a click
@@ -23,6 +24,8 @@ export type RowMenuItem = {
   icon?: React.ComponentType<{ size?: number }>;
   onClick: () => void;
   danger?: boolean;
+  /** Gold text and icon, for the menu's one main action (2026-12-04: Credit Card Receipts' Export…). */
+  accent?: boolean;
   title?: string;
   divider?: boolean;
 };
@@ -88,13 +91,13 @@ export default function RowMenu({ items, label = 'More actions' }: { items: RowM
           role="menu"
           style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: MENU_WIDTH }}
         >
-          {items.map(({ key, label: text, icon: Icon, onClick, danger, title, divider }) => (
+          {items.map(({ key, label: text, icon: Icon, onClick, danger, accent, title, divider }) => (
             <React.Fragment key={key}>
               {divider && <div className="row-menu-divider" role="separator" />}
               <button
                 type="button"
                 role="menuitem"
-                className={`row-menu-item ${danger ? 'danger' : ''}`}
+                className={`row-menu-item ${danger ? 'danger' : ''} ${accent ? 'accent' : ''}`}
                 title={title}
                 onClick={() => { setOpen(false); onClick(); }}
               >
