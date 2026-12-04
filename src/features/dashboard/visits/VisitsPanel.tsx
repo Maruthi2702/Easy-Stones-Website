@@ -79,7 +79,8 @@ export default function VisitsPanel({
             {/* Title on the left, the dashboard's search box on the right (every tab). */}
             <div className="section-header dfx-tab-head">
                 <div className="dfx-tab-title">
-                    {!showingGoals && <h2>Sales Visits</h2>}
+                    {/* With the Visits | Goals switch the switch is the title (owner, 2026-12-04); without it the title stays. */}
+                    {!goalsEnabled && <h2>Sales Visits</h2>}
                     {goalsEnabled && (
                         <div className="dfx-range" role="group" aria-label="Show">
                             <button type="button" aria-pressed={!showingGoals} className={!showingGoals ? 'is-on' : ''} onClick={() => setSection('visits')}>Visits</button>
