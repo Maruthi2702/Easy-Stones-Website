@@ -41,6 +41,8 @@ type EmailOptions = {
   subject: string;
   html: string;
   replyTo?: string;
+  /** Copied on the message (a person who should see that it went out). */
+  cc?: string | string[];
   defaultSenderName?: string;
   attachments?: { filename: string; content: Uint8Array }[];
 };
@@ -62,7 +64,7 @@ function sesClient(region: string): SESv2Client {
   return client;
 }
 
-function messageFrom(address: string, { to, subject, html, replyTo, defaultSenderName, attachments = [] }: EmailOptions): SendMailOptions {
+function messageFrom(address: string, { to, subject, html, replyTo, cc, defaultSenderName, attachments = [] }: EmailOptions): SendMailOptions {
   const message: SendMailOptions = {
     from: { name: defaultSenderName || DEFAULT_SENDER_NAME, address },
     to: Array.isArray(to) ? to.join(', ') : to,
@@ -70,6 +72,7 @@ function messageFrom(address: string, { to, subject, html, replyTo, defaultSende
     html
   };
   if (replyTo) message.replyTo = replyTo;
+  if (cc && (Array.isArray(cc) ? cc.length : cc)) message.cc = Array.isArray(cc) ? cc.join(', ') : cc;
   if (attachments.length) message.attachments = attachments.map(a => ({ filename: a.filename, content: Buffer.from(a.content) }));
   return message;
 }

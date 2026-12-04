@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   DAY2_MS, DAY3_MS, HOUR_MS, RECEIPT_REMINDER_MIGRATION, approverIds, cleanRemindBody, defaultGroupsFor, dueMissingReminders,
   groupByRecipient, missingRecipients, nobodyReason, previewGroups, missingStageOf, pacificDay, remindProblem, reminderEmailWords, reminderHistory,
-  reminderPushWords, resolveGroups, staffIndex, type Person, type ReminderExpense
+  reminderPushWords, resolveGroups, staffIndex, oldestFirst, ageOfDate, type Person, type ReminderExpense
 } from './receiptReminders.ts';
 
 const id = (n: number) => n.toString(16).padStart(24, '0');
@@ -191,10 +191,42 @@ describe('words', () => {
   });
   it('email rows carry the amount and a total only for several', () => {
     const item = { expense: missing(), stage: 'day2' as const, email: [], push: [] };
-    const one = reminderEmailWords({ readerId: P.rep, items: [item] });
-    expect(one.rows).toEqual([{ title: 'Shell', sub: '11-20-2026 · Upload the receipt', amount: '$61.20' }]);
+    const one = reminderEmailWords({ readerId: P.rep, items: [item], now: NOW });
+    expect(one.rows).toEqual([{ title: 'Shell', sub: '11-20-2026 · 3 days · Upload the receipt', amount: '$61.20' }]);
     expect(one.total).toBe('');
     expect(reminderEmailWords({ readerId: P.rep, items: [item, item] }).total).toBe('$122.40');
+  });
+  it('lists the oldest receipt first, with how many days old each is', () => {
+    const mk = (date: string, merchant: string) => ({ expense: missing({ date, merchant }), stage: 'manual' as const, email: [], push: [] });
+    const words = reminderEmailWords({ readerId: P.rep, items: [mk('2026-11-22', 'B'), mk('2026-11-02', 'A'), mk('2026-11-23', 'C')], now: NOW });
+    expect(words.rows.map((r) => r.title)).toEqual(['A', 'B', 'C']);
+    expect(words.rows.map((r) => r.sub.split(' · ')[1])).toEqual(['21 days', '1 day', 'Upload the receipt']);
+    expect(oldestFirst([{ date: null }, { date: '2026-01-02' }, { date: '2026-01-01' }]).map((e) => e.date)).toEqual(['2026-01-01', '2026-01-02', null]);
+    expect(ageOfDate('2026-11-22', NOW)).toBe('1 day');
+    expect(ageOfDate('2026-11-23', NOW)).toBe('');
+    expect(ageOfDate('2026-12-01', NOW)).toBe('');
+    expect(ageOfDate(null, NOW)).toBe('');
+  });
+  it('a waiting receipt says which approval it needs, for whoever reads it', () => {
+    const need = (reader: string, over: Partial<ReminderExpense> = {}) =>
+      reminderEmailWords({ readerId: reader, staff, now: NOW, items: [{ expense: waiting(over), stage: 'manual' as const, email: [], push: [] }] }).rows[0]!.sub.split(' · ').pop();
+    expect(need(P.acct)).toBe('Needs your Accounting approval');
+    expect(need(P.rep)).toBe('Waiting for Accounting');
+    expect(need(P.mgr)).toBe('Maria Lopez’s receipt is waiting for Accounting');
+    const big = { cents: 16270 };
+    expect(need(P.acct, big)).toBe('Needs your Accounting approval');
+    expect(need(P.mgr, big)).toBe('Needs your 2nd approval ($150+)');
+    expect(need(P.admin, big)).toBe('Needs your approval');
+    expect(need(P.rep, big)).toBe('Waiting for Accounting and a manager or Admin');
+    expect(need(P.rep, { ...big, approval: decision(P.acct) })).toBe('Waiting for a manager or Admin ($150+)');
+    expect(need(P.acct, { ...big, statementKind: 'fee' })).toBe('Needs your Accounting approval');
+    expect(need(P.rep, { ...big, statementKind: 'fee' })).toBe('Waiting for Accounting');
+    const asked = { ask: { to: P.mgr, toName: 'Dana Whitfield', by: P.acct, byName: 'Ann Count', at: NOW, question: 'Which job?', answer: '', answeredAt: null } };
+    expect(need(P.mgr, asked)).toBe('Needs your answer');
+    expect(need(P.rep, asked)).toBe('Waiting for Dana Whitfield to answer');
+    // Without the staff list it keeps the plain wording.
+    expect(reminderEmailWords({ readerId: P.acct, now: NOW, items: [{ expense: waiting(), stage: 'manual' as const, email: [], push: [] }] }).rows[0]!.sub)
+      .toBe('11-20-2026 · 3 days · Maria Lopez’s receipt is waiting for approval');
   });
   it('says when the sender is the only one in the groups, and names who each group means', () => {
     const solo = staffIndex(STAFF.filter((p) => p._id !== P.acct2));

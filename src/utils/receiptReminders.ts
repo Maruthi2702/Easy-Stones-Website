@@ -15,7 +15,7 @@
  */
 import { CARD_RECEIPTS, can, formatMoney, usDate } from './cardReceipts.ts';
 import {
-  branchManagersOf, holderKindOf, isAccountingRole, isAccountingSide, isAdminRole, isManagerRole, stillNeeded,
+  branchManagersOf, holderKindOf, isAccountingRole, isAccountingSide, isAdminRole, isBranchManagerOf, isManagerRole, stillNeeded,
   type ApprovalState
 } from './receiptApproval.ts';
 import { displayNameOf } from './salesReps.ts';
@@ -55,6 +55,8 @@ export type ReminderExpense = {
   date?: string | null; location?: string | null; status: string; voidedAt?: unknown;
   approval?: ApprovalState['approval']; secondApproval?: ApprovalState['secondApproval']; ask?: ApprovalState['ask'];
   reminders?: Reminders | null; createdAt?: string | Date | null; addedById?: string | null;
+  /** A refund / fee / refunded-charge row made from a statement line: Accounting alone approves it. */
+  statementKind?: string | null;
 };
 
 export const idOf = (x: { _id?: unknown; id?: unknown } | null | undefined) => String(x?._id ?? x?.id ?? '');
@@ -276,23 +278,70 @@ export function reminderHistory({ byName, names, email, push, message = '', stag
   return { by: byName, action: REMINDER_ACTION, changes: `${what}to ${namesLine(names)} · ${channelsLine(email, push)}${quote}` };
 }
 
+/** Who is reading and who is on the staff list, so a waiting receipt can say which approval it needs. */
+export type ReaderContext = { staff: StaffIndex; readerId: string };
+
+/**
+ * What a waiting receipt is waiting for, from the approval rules (owner, 2026-12-03): "Needs your Accounting approval",
+ * "Needs your 2nd approval ($150+)", "Waiting for Accounting", "Waiting for a manager or Admin ($150+)", or the open
+ * question. '' when nothing is outstanding (the caller then says "waiting for approval").
+ */
+function waitingLine(e: ReminderExpense, own: boolean, holder: string, ctx: ReaderContext) {
+  const s = { ...approvalStateOf(e, ctx.staff), statementKind: e.statementKind ?? null };
+  const need = stillNeeded(s);
+  const subject = own ? '' : `${holder}’s receipt `;
+  if (need.askedId) {
+    if (need.askedId === ctx.readerId) return 'Needs your answer';
+    return `${subject}${subject ? 'is waiting' : 'Waiting'} for ${clip(s.ask?.toName, 40) || 'an answer'} to answer`.trim();
+  }
+  if (!need.accounting && !need.second) return '';
+  const reader = ctx.staff.byId.get(ctx.readerId);
+  const viewer = reader && { id: ctx.readerId, role: reader.role, location: reader.location, assignedLocations: reader.assignedLocations };
+  const youAccounting = need.accounting && !own && Boolean(reader) && isAccountingSide(reader!.role);
+  const youSecond = need.second && !own && Boolean(viewer) && (isAdminRole(reader!.role) ||
+    (holderKindOf(s.holderRole) === 'staff' && isBranchManagerOf(viewer as never, s.location)));
+  if (youAccounting && youSecond) return 'Needs your approval';
+  if (youAccounting) return 'Needs your Accounting approval';
+  if (youSecond) return 'Needs your 2nd approval ($150+)';
+  const secondWho = holderKindOf(s.holderRole) === 'staff' ? 'a manager or Admin' : 'an Admin';
+  const what = need.accounting && need.second ? `Accounting and ${secondWho}` : need.accounting ? 'Accounting' : `${secondWho} ($150+)`;
+  return `${subject}${subject ? 'is waiting' : 'Waiting'} for ${what}`;
+}
+
 /** What the reader is asked to do about one receipt. */
-function needLine(e: ReminderExpense, own: boolean, holder: string) {
+function needLine(e: ReminderExpense, own: boolean, holder: string, ctx?: ReaderContext) {
   switch (e.status) {
     case 'missing': return own ? 'Upload the receipt' : `${holder} hasn’t uploaded the receipt`;
     case 'draft': return own ? 'Finish it and send it for approval' : `${holder} hasn’t finished it`;
     case 'sent_back': return own ? 'Fix it and send it again' : `Sent back to ${holder}`;
-    case 'waiting': return own ? 'Waiting for approval' : `${holder}’s receipt is waiting for approval`;
+    case 'waiting': return (ctx && waitingLine(e, own, holder, ctx)) || (own ? 'Waiting for approval' : `${holder}’s receipt is waiting for approval`);
     default: return '';
   }
 }
 
+/** Oldest receipt first, so the most overdue is on top (a missing date goes last; ties keep their order). */
+export function oldestFirst<T extends { date?: string | null }>(list: readonly T[]): T[] {
+  return list.map((e, i) => ({ e, i })).sort((a, b) => {
+    const da = a.e.date ? String(a.e.date) : '9999', db = b.e.date ? String(b.e.date) : '9999';
+    return da < db ? -1 : da > db ? 1 : a.i - b.i;
+  }).map((x) => x.e);
+}
+
+/** "31 days" / "1 day" since the receipt's day (Pacific), '' for today, a future day or no date. */
+export function ageOfDate(date: string | null | undefined, now: Date): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(date ?? ''));
+  const t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(pacificDay(now));
+  if (!m || !t) return '';
+  const days = Math.round((Date.UTC(+t[1]!, +t[2]! - 1, +t[3]!) - Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!)) / 86_400_000);
+  return days >= 1 ? `${days} ${days === 1 ? 'day' : 'days'}` : '';
+}
+
 /** One line per receipt: "10-03-2026 · Shell · $61.20 — Upload the receipt". */
-export function receiptLine(e: ReminderExpense, readerId: string) {
+export function receiptLine(e: ReminderExpense, readerId: string, ctx?: ReaderContext) {
   const own = String(e.userId ?? '') === readerId;
   const holder = clip(e.holderName, 40) || 'The cardholder';
   const head = [e.date ? usDate(String(e.date)) : '', merchantOf(e), formatMoney(Number(e.cents) || 0)].filter(Boolean).join(' · ');
-  const need = needLine(e, own, holder);
+  const need = needLine(e, own, holder, ctx);
   return need ? `${head} — ${need}` : head;
 }
 
@@ -300,10 +349,11 @@ export type EmailRow = { title: string; sub: string; amount: string };
 export type EmailWords = { subject: string; headline: string; intro: string; lines: string[]; rows: EmailRow[]; total: string; message: string; button: string };
 
 /** The email one person gets for their receipts in a run (or one Send reminder). */
-export function reminderEmailWords({ readerId, items, senderName = '', message = '' }: {
-  readerId: string; items: readonly ReminderItem[]; senderName?: string; message?: string;
+export function reminderEmailWords({ readerId, items, senderName = '', message = '', staff, now = new Date() }: {
+  readerId: string; items: readonly ReminderItem[]; senderName?: string; message?: string; staff?: StaffIndex; now?: Date;
 }): EmailWords {
-  const list = items.map((i) => i.expense);
+  const ctx = staff ? { staff, readerId } : undefined;
+  const list = oldestFirst(items.map((i) => i.expense));
   const n = list.length;
   const manual = items.every((i) => i.stage === 'manual');
   const late = items.some((i) => i.stage === 'day3');
@@ -328,16 +378,17 @@ export function reminderEmailWords({ readerId, items, senderName = '', message =
   }
   if (!allMissing && !manual) intro = 'These receipts need attention.';
   const rows = list.map((e) => {
-    const need = needLine(e, String(e.userId ?? '') === readerId, clip(e.holderName, 40) || 'The cardholder');
-    return { title: merchantOf(e), sub: [e.date ? usDate(String(e.date)) : '', need].filter(Boolean).join(' · '), amount: formatMoney(Number(e.cents) || 0) };
+    const need = needLine(e, String(e.userId ?? '') === readerId, clip(e.holderName, 40) || 'The cardholder', ctx);
+    return { title: merchantOf(e), sub: [e.date ? usDate(String(e.date)) : '', ageOfDate(e.date, now), need].filter(Boolean).join(' · '), amount: formatMoney(Number(e.cents) || 0) };
   });
   const total = n > 1 ? formatMoney(list.reduce((sum, e) => sum + (Number(e.cents) || 0), 0)) : '';
-  return { subject, headline, intro, lines: list.map((e) => receiptLine(e, readerId)), rows, total, message: clip(message, MAX_REMIND_MESSAGE), button: 'Open Credit Card Receipts' };
+  return { subject, headline, intro, lines: list.map((e) => receiptLine(e, readerId, ctx)), rows, total, message: clip(message, MAX_REMIND_MESSAGE), button: 'Open Credit Card Receipts' };
 }
 
 /** The push one person gets: title and body (opens Credit Card Receipts). */
-export function reminderPushWords({ readerId, items, senderName = '' }: { readerId: string; items: readonly ReminderItem[]; senderName?: string }) {
+export function reminderPushWords({ readerId, items, senderName = '', staff }: { readerId: string; items: readonly ReminderItem[]; senderName?: string; staff?: StaffIndex }) {
   const list = items.map((i) => i.expense);
+  const ctx = staff ? { staff, readerId } : undefined;
   const manual = items.every((i) => i.stage === 'manual');
   const late = items.some((i) => i.stage === 'day3');
   const title = manual ? 'Receipt reminder' : late ? 'Receipt still missing' : 'Missing receipt';
@@ -345,7 +396,7 @@ export function reminderPushWords({ readerId, items, senderName = '' }: { reader
     const e = list[0]!;
     const own = String(e.userId ?? '') === readerId;
     const what = `${merchantOf(e)} · ${formatMoney(Number(e.cents) || 0)}${e.date ? ` on ${usDate(String(e.date))}` : ''}`;
-    const need = needLine(e, own, clip(e.holderName, 40) || 'The cardholder');
+    const need = needLine(e, own, clip(e.holderName, 40) || 'The cardholder', ctx);
     return { title, body: clip(`${what}${need ? ` — ${need}` : ''}${manual && senderName ? ` (from ${senderName})` : ''}`, 220), path: RECEIPTS_PATH };
   }
   const own = list.every((e) => String(e.userId ?? '') === readerId);

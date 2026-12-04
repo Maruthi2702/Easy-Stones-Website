@@ -31,3 +31,22 @@ describe('deliverReminders: push', () => {
     quiet.mockRestore();
   });
 });
+
+describe('deliverReminders: the sender is copied', () => {
+  const staffWithEmail = staffIndex([{ _id: 'u1', displayName: 'Maria Lopez', email: 'maria@x.test', role: 'sales_rep', isActive: true }]);
+  const emailBatch: RecipientBatch[] = [{ userId: 'u1', email: [item], push: [] }];
+  it('copies the sender on each email, unless the sender is the recipient', async () => {
+    const sendEmail = vi.fn(async (_o: Record<string, unknown>) => ({ success: true }));
+    await deliverReminders(emailBatch, staffWithEmail, { senderEmail: 'ann@x.test', senders: { sendEmail } });
+    expect(sendEmail.mock.calls[0]![0]).toMatchObject({ to: 'maria@x.test', cc: 'ann@x.test' });
+    sendEmail.mockClear();
+    await deliverReminders(emailBatch, staffWithEmail, { senderEmail: 'MARIA@x.test', senders: { sendEmail } });
+    expect(sendEmail.mock.calls[0]![0]).not.toHaveProperty('cc');
+  });
+  it('sends no copy when there is no sender (the automatic job) or the sender has no address', async () => {
+    const sendEmail = vi.fn(async (_o: Record<string, unknown>) => ({ success: true }));
+    await deliverReminders(emailBatch, staffWithEmail, { senders: { sendEmail } });
+    await deliverReminders(emailBatch, staffWithEmail, { senderEmail: '  ', senders: { sendEmail } });
+    for (const call of sendEmail.mock.calls) expect(call[0]).not.toHaveProperty('cc');
+  });
+});

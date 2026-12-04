@@ -10,6 +10,9 @@
     "newArchEnabled": true,
     "ios": {
       "bundleIdentifier": "app.easysurfaces",
+      "associatedDomains": [
+        "applinks:easystones.onrender.com"
+      ],
       "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,

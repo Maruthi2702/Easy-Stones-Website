@@ -12,7 +12,7 @@ import {
 } from '../utils/receiptReminders.ts';
 
 export type ReminderSenders = {
-  sendEmail?: (o: { to: string; subject: string; html: string; defaultSenderName?: string; replyTo?: string }) => Promise<{ success: boolean; error?: string | null }>;
+  sendEmail?: (o: { to: string; subject: string; html: string; defaultSenderName?: string; replyTo?: string; cc?: string }) => Promise<{ success: boolean; error?: string | null }>;
   sendPush?: (userIds: string[], m: { title: string; body: string; path: string }) => Promise<{ sent: number; failed?: number; configured?: boolean } | void>;
   /** Of these people, who has a phone registered for push. */
   phonesOf?: (userIds: string[]) => Promise<string[]>;
@@ -88,8 +88,8 @@ export async function unreachable(ids: { email: readonly string[]; push: readonl
  * resolves to how many emails and pushes were handed over.
  */
 export async function deliverReminders(batches: readonly RecipientBatch[], staff: StaffIndex, {
-  senderName = '', message = '', link = '', senders = {}
-}: { senderName?: string; message?: string; link?: string; senders?: ReminderSenders } = {}) {
+  senderName = '', senderEmail = '', message = '', link = '', senders = {}
+}: { senderName?: string; /** Copied on every email, so the sender sees what went out (Send reminder only). */ senderEmail?: string; message?: string; link?: string; senders?: ReminderSenders } = {}) {
   const sendEmail = senders.sendEmail ?? realSendEmail;
   const sendPush = senders.sendPush ?? sendPushToUsers;
   const url = link || (siteBase() ? `${siteBase()}${RECEIPTS_PATH}` : '');
@@ -103,8 +103,9 @@ export async function deliverReminders(batches: readonly RecipientBatch[], staff
     if (b.email.length && to) {
       tried = true;
       try {
-        const words = reminderEmailWords({ readerId: b.userId, items: b.email, senderName, message });
-        const r = await sendEmail({ to, subject: words.subject, html: reminderEmailHtml(words, url), defaultSenderName: SENDER_NAME });
+        const words = reminderEmailWords({ readerId: b.userId, items: b.email, senderName, message, staff });
+        const cc = senderEmail.trim() && senderEmail.trim().toLowerCase() !== to.toLowerCase() ? senderEmail.trim() : '';
+        const r = await sendEmail({ to, subject: words.subject, html: reminderEmailHtml(words, url), defaultSenderName: SENDER_NAME, ...(cc ? { cc } : {}) });
         if (r?.success === false) console.error(`⚠️ Receipt reminder email to ${to} failed: ${r.error ?? ''}`);
         else { emails++; delivered = true; }
       } catch (err) {
@@ -114,7 +115,7 @@ export async function deliverReminders(batches: readonly RecipientBatch[], staff
     if (b.push.length) {
       tried = true;
       try {
-        const r = await sendPush([b.userId], reminderPushWords({ readerId: b.userId, items: b.push, senderName }));
+        const r = await sendPush([b.userId], reminderPushWords({ readerId: b.userId, items: b.push, senderName, staff }));
         // Review 2026-11-30: handing it to the sender isn't delivering it — it counts only when a phone accepted it (`sent`);
         // no registered phone, push not set up, or every phone refusing leaves the person unreached.
         if (r && r.sent > 0) { pushes++; delivered = true; }

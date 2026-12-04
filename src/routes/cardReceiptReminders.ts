@@ -115,7 +115,7 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
       const noEmail = body.email ? everyone.filter((pid) => !hasEmail(pid)).map(nameOf) : [];
       const noPhone = body.push ? everyone.filter((pid) => !hasPhone(pid)).map(nameOf) : [];
       // Send before answering, so what we say happened did: a receipt nobody got a message about is not "reminded".
-      const delivery = await deliverReminders(batches, staff, { senderName, message: body.message, link: base ? `${base}${RECEIPTS_PATH}` : '', senders })
+      const delivery = await deliverReminders(batches, staff, { senderName, senderEmail: String(staff.byId.get(me)?.email ?? (sender as { email?: string }).email ?? ''), message: body.message, link: base ? `${base}${RECEIPTS_PATH}` : '', senders })
         .catch((err) => { console.error('Receipt reminders failed:', (err as Error)?.message || err); return { emails: 0, pushes: 0, failed: everyone }; });
       const failed = new Set(delivery.failed);
       let done = 0;

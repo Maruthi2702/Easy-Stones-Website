@@ -14,7 +14,7 @@ const { default: User } = await import('../models/User.ts');
 
 let mongo!: MongoMemoryServer;
 let app!: import('express').Express;
-const emails: { to: string; subject: string; html: string }[] = [];
+const emails: { to: string; subject: string; html: string; cc?: string }[] = [];
 const pushes: { ids: string[]; title: string; body: string }[] = [];
 let failEmail = false;
 const flush = () => new Promise((r) => setTimeout(r, 20));
@@ -107,6 +107,7 @@ describe('POST /expenses/remind', () => {
     await flush();
     expect(emails).toHaveLength(1);
     expect(emails[0]!.to).toBe('maria@x.test');
+    expect(emails[0]!.cc).toBe('ann@x.test');
     expect(emails[0]!.subject).toBe('Reminder: 2 card receipts');
     expect(emails[0]!.html).toContain('Ann Count sent you a reminder');
     expect(emails[0]!.html).toContain('Please upload these today');
