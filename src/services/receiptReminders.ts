@@ -62,7 +62,11 @@ export function reminderEmailHtml(words: ReturnType<typeof reminderEmailWords>, 
           <td align="right" style="padding:12px 16px;border-top:1px solid #e2e8f0;background:#f8fafc;font-family:Inter,Arial,sans-serif;font-size:13px;font-weight:700;color:#0f172a">${escapeHtml(words.total)}</td>
         </tr>` : ''}
       </table>
-      ${link ? `<p style="margin:0 0 22px"><a href="${escapeHtml(link)}" style="display:inline-block;background:#c9a227;color:#1f1a08;font-weight:700;text-decoration:none;padding:13px 22px;border-radius:10px">${escapeHtml(words.button)}</a></p>` : ''}
+      ${link ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="left" width="100%"><tr><td align="left" style="padding:0 0 22px">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+          <td align="center" valign="middle" bgcolor="#c9a227" style="background-color:#c9a227;border-radius:10px;padding:13px 22px;font-family:Inter,Arial,sans-serif;font-size:15px;font-weight:700;color:#1f1a08"><a href="${escapeHtml(link)}" style="font-family:Inter,Arial,sans-serif;font-size:15px;font-weight:700;color:#1f1a08;text-decoration:none">${escapeHtml(words.button)}</a></td>
+        </tr></table>
+      </td></tr></table>` : ''}
       <p style="margin:0;font-size:13px;color:#5a6574;line-height:1.5;border-top:1px solid #e2e8f0;padding-top:14px">Sales → Credit Card Receipts</p>
     </div>`;
 }

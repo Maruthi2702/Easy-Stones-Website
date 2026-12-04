@@ -50,3 +50,13 @@ describe('deliverReminders: the sender is copied', () => {
     for (const call of sendEmail.mock.calls) expect(call[0]).not.toHaveProperty('cc');
   });
 });
+
+describe('reminderEmailHtml: the button survives a forward', () => {
+  it('is a table cell with the gold background, not a padded link (Outlook drops a link’s padding and size on forward)', async () => {
+    const { reminderEmailHtml } = await import('./receiptReminders.ts');
+    const html = reminderEmailHtml({ subject: '', headline: 'h', intro: 'i', lines: [], rows: [], total: '', message: '', button: 'Open Credit Card Receipts' }, 'https://x.test/sales?tab=card_receipts');
+    expect(html).toMatch(/<td[^>]*bgcolor="#c9a227"[^>]*padding:13px 22px[^>]*><a href="https:\/\/x\.test\/sales\?tab=card_receipts"/);
+    expect(html).not.toMatch(/<a [^>]*(display:inline-block|padding)/);
+    expect(reminderEmailHtml({ subject: '', headline: 'h', intro: 'i', lines: [], rows: [], total: '', message: '', button: 'Open' }, '')).not.toContain('bgcolor="#c9a227" style="background-color');
+  });
+});
