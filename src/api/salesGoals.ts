@@ -38,9 +38,24 @@ export type UseSalesGoals = {
     patchPerson: (person: GoalPerson) => void;
 };
 
+/*
+ * The last answer per year, kept while the Goals view is closed (it unmounts whenever the dashboard
+ * switches to Visits or another tab). Coming back shows it at once and asks again quietly behind it,
+ * so Goals never opens empty on "Loading…". It belongs to whoever loaded it, so signing out drops it
+ * (AuthProvider's forgetSessionData), like the other screens' caches.
+ */
+const answers = new Map<string, GoalsAnswer>();
+const keyOf = (year: number | null) => (year ? String(year) : 'current');
+export function clearSalesGoalsCache(): void { answers.clear(); }
+/** Keeps an answer under the year asked for, and under its real year when "this year" was asked. */
+const remember = (year: number | null, answer: GoalsAnswer) => {
+    answers.set(keyOf(year), answer);
+    answers.set(String(answer.year), answer);
+};
+
 /** The year's goals for everyone the viewer may see. `year` null asks for this year. Keeps the last answer while a new year loads. */
 export function useSalesGoals(year: number | null, enabled = true): UseSalesGoals {
-    const [data, setData] = useState<GoalsAnswer | null>(null);
+    const [data, setData] = useState<GoalsAnswer | null>(() => answers.get(keyOf(year)) ?? null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [tick, setTick] = useState(0);
@@ -48,6 +63,8 @@ export function useSalesGoals(year: number | null, enabled = true): UseSalesGoal
     useEffect(() => {
         if (!enabled) return;
         let cancelled = false;
+        const kept = answers.get(keyOf(year));
+        if (kept) setData(kept);
         setLoading(true);
         setError('');
         (async () => {
@@ -56,6 +73,7 @@ export function useSalesGoals(year: number | null, enabled = true): UseSalesGoal
                 const body = await res.json().catch(() => ({}));
                 if (cancelled) return;
                 if (!res.ok) { setError(body?.message || 'Could not load sales goals.'); return; }
+                remember(year, body as GoalsAnswer);
                 setData(body as GoalsAnswer);
             } catch {
                 if (!cancelled) setError('Could not load sales goals.');
@@ -68,7 +86,12 @@ export function useSalesGoals(year: number | null, enabled = true): UseSalesGoal
 
     const reload = useCallback(() => setTick((t) => t + 1), []);
     const patchPerson = useCallback((person: GoalPerson) => {
-        setData((d) => (d ? { ...d, people: d.people.map((p) => (p.id === person.id ? person : p)) } : d));
+        setData((d) => {
+            if (!d) return d;
+            const next = { ...d, people: d.people.map((p) => (p.id === person.id ? person : p)) };
+            for (const [k, v] of answers) if (v.year === d.year) answers.set(k, next);
+            return next;
+        });
     }, []);
     return { data, loading, error, reload, patchPerson };
 }

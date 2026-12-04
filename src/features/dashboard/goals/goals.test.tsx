@@ -21,6 +21,7 @@ vi.mock('../../../api/authFetch', () => ({
 }));
 
 const GoalsView = (await import('./GoalsView')).default;
+const { clearSalesGoalsCache } = await import('../../../api/salesGoals');
 
 const goals = (k: number[]) => k.map((v) => v * 100_000);
 const maria = {
@@ -33,7 +34,7 @@ const answer = (canSet: boolean, people = [maria, daniel]) => ({
   year: 2026, years: [2026, 2025], asOf: { year: 2026, month: 11, day: 25 }, canSet, canViewTeam: canSet, people
 });
 
-beforeEach(() => { net.calls = []; net.putStatus = 200; net.visits = { today: '2026-11-25', canViewTeam: false, people: [] }; });
+beforeEach(() => { clearSalesGoalsCache(); net.calls = []; net.putStatus = 200; net.visits = { today: '2026-11-25', canViewTeam: false, people: [] }; });
 afterEach(cleanup);
 
 describe('GoalsView', () => {
@@ -73,6 +74,28 @@ describe('GoalsView', () => {
     expect(within(months).getAllByText(/Goal met/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: /hide maria r’s goals by month/i }));
     expect(screen.queryByRole('table', { name: /by month/i })).toBeNull();
+  });
+
+  it('coming back to Goals shows the last answer at once instead of loading again from empty', async () => {
+    net.answer = answer(false, [maria]);
+    const first = render(<GoalsView />);
+    await screen.findByText('Maria R (you)');
+    first.unmount();   // the dashboard moved to another tab
+    render(<GoalsView />);
+    expect(screen.getByText('Maria R (you)')).toBeTruthy();   // there on the first paint, no "Loading…"
+    expect(screen.queryByText(/loading/i)).toBeNull();
+    await waitFor(() => expect(net.calls.filter((c) => c.url.includes('/api/sales-goals')).length).toBe(2));   // and it still asks again, quietly
+  });
+
+  it('signing out drops the kept answer, so the next person never sees it', async () => {
+    net.answer = answer(false, [maria]);
+    const first = render(<GoalsView />);
+    await screen.findByText('Maria R (you)');
+    first.unmount();
+    clearSalesGoalsCache();
+    render(<GoalsView />);
+    expect(screen.queryByText('Maria R (you)')).toBeNull();
+    expect(screen.getByText(/loading/i)).toBeTruthy();
   });
 
   it('clicking anywhere on a row opens its months and a second click closes them', async () => {
