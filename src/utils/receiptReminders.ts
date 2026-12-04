@@ -62,6 +62,8 @@ export type ReminderExpense = {
 export const idOf = (x: { _id?: unknown; id?: unknown } | null | undefined) => String(x?._id ?? x?.id ?? '');
 export const nameOfPerson = (p: Person | null | undefined) => displayNameOf(p as never);
 const isActive = (p: Person) => p.isActive !== false;
+/** The shared `admin` login is a role, not a person (owner, 2026-12-04: never shown or reminded until they say). */
+export const isSharedAdmin = (p: Person | null | undefined) => String(p?.username ?? '').trim().toLowerCase() === 'admin';
 const time = (v: unknown) => (v == null || v === '' ? NaN : new Date(v as string).getTime());
 
 /** The Pacific day of a moment, 'YYYY-MM-DD' (Send reminder's "once a day"). */
@@ -112,7 +114,7 @@ export const approvalStateOf = (e: ReminderExpense, staff: StaffIndex): Approval
   addedById: e.addedById ? String(e.addedById) : null
 });
 
-const activeWhere = (staff: StaffIndex, test: (p: Person) => boolean) => staff.list.filter((p) => isActive(p) && test(p)).map(idOf);
+const activeWhere = (staff: StaffIndex, test: (p: Person) => boolean) => staff.list.filter((p) => isActive(p) && !isSharedAdmin(p) && test(p)).map(idOf);
 
 /** Who still has to approve a waiting receipt (stillNeeded): Accounting (+ Admins), the second approvers, or the person asked. */
 export function approverIds(e: ReminderExpense, staff: StaffIndex): string[] {
@@ -154,7 +156,7 @@ export function resolveGroups(groups: readonly ReminderGroup[] | GroupFlags, e: 
   const out: string[] = [];
   for (const id of ids) {
     const p = staff.byId.get(id);
-    if (!id || id === String(senderId) || left.has(id) || out.includes(id) || !p || !isActive(p)) continue;
+    if (!id || id === String(senderId) || left.has(id) || out.includes(id) || !p || !isActive(p) || isSharedAdmin(p)) continue;
     out.push(id);
   }
   return out;

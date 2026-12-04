@@ -82,6 +82,16 @@ describe('who each stage reaches', () => {
   });
 });
 
+describe('the shared admin login', () => {
+  it('is never offered or reminded, in any group', () => {
+    const shared = id(99);
+    const withShared = staffIndex([...STAFF, { _id: shared, username: 'admin', displayName: 'Admin', role: 'admin', email: 'admin@x.test' }]);
+    expect(resolveGroups(['admins', 'approvers'], waiting({ cents: 1000 }), withShared)).not.toContain(shared);
+    expect(approverIds(waiting({ cents: 1000 }), withShared)).not.toContain(shared);
+    expect(previewGroups([waiting({ cents: 1000 })], withShared, P.mgr).admins.ids).not.toContain(shared);
+  });
+});
+
 describe('groups by hand', () => {
   it('never the sender, never twice, active only', () => {
     expect(resolveGroups({ holder: true, managers: true, accounting: true }, missing(), staff, { senderId: P.mgr }))
