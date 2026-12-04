@@ -537,6 +537,25 @@ describe('export of one month (review S2) and reusing a public receipt link (rev
     expect((await as(mine).get('/expenses/export?month=2026-10').expect(200)).body.expenses.map((e: Loose) => e.merchant)).toEqual(["McDonald's, Kent"]);
   });
 
+  it('Export follows a custom range (both ends included, across months) and needs the same switch and rules', async () => {
+    await as(REP).post('/expenses', receipt({ merchant: 'Early', date: '2026-09-10' })).expect(201);
+    await as(REP).post('/expenses', receipt({ merchant: 'Edge', date: '2026-09-14' })).expect(201);
+    await as(REP).post('/expenses', receipt({ merchant: 'Late', date: '2026-10-05' })).expect(201);
+    await as(REP).post('/expenses', receipt({ merchant: 'After', date: '2026-10-06' })).expect(201);
+    const range = '/expenses/export?from=2026-09-14&to=2026-10-05';
+    await as(ACCOUNTING).get(range).expect(403);
+    expect((await as(MONTH_EXPORTER).get(range).expect(200)).body.expenses.map((e: Loose) => e.merchant).sort()).toEqual(['Edge', 'Late']);
+    await as(MONTH_EXPORTER).get('/expenses/export?from=2026-09-14').expect(400);
+    await as(MONTH_EXPORTER).get('/expenses/export?from=2026-10-05&to=2026-09-14').expect(400);
+    await as(MONTH_EXPORTER).get('/expenses/export?from=2025-01-01&to=2026-10-05').expect(400);
+    // Without a month or a range it is still "every month", which needs Export all.
+    await as(MONTH_EXPORTER).get('/expenses/export').expect(403);
+    // A person with only their own view exports only their own receipts in the range.
+    await as(MANAGER).post('/expenses', receipt({ merchant: 'Staples', date: '2026-09-20' })).expect(201);
+    const mine = { ...REP, permissions: [USE, 'export_card_receipts'] };
+    expect((await as(mine).get(range).expect(200)).body.expenses.map((e: Loose) => e.merchant).sort()).toEqual(['Edge', 'Late']);
+  });
+
   it('a public receipt link already on someone else’s expense is refused; their own is fine', async () => {
     const url = 'https://res.cloudinary.com/test/CardReceipts/shared.webp';
     await as(REP).post('/expenses', receipt({ receiptUrl: url, merchant: 'Mine', total: '20.00' })).expect(201);

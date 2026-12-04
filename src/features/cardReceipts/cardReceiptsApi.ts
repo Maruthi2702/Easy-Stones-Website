@@ -51,9 +51,9 @@ export const listExpenses = (scope: 'mine' | 'all' | 'waiting' | 'todo', month: 
 /** Export all: every month for one bank ('amex' | 'encore') or both (''). Needs the Export all switch; `truncated` when the list hit its cap. */
 export const listAllExpenses = (bank: string) =>
   call<{ expenses: Expense[]; truncated?: boolean }>('/expenses/export', { query: bank ? { bank } : {} });
-/** Export: one month's, for one bank or both — the server checks the Export switch and logs it (review S2). */
-export const listMonthForExport = (month: string, bank: string) =>
-  call<{ expenses: Expense[]; truncated?: boolean }>('/expenses/export', { query: bank ? { month, bank } : { month } });
+/** Export: the period on screen — a month, or a custom From–To (`range` replaces `month`) — for one bank or both. The server checks the Export switch and logs it (review S2). */
+export const listPeriodForExport = (month: string, bank: string, range?: { from: string; to: string } | null) =>
+  call<{ expenses: Expense[]; truncated?: boolean }>('/expenses/export', { query: { ...(range ? { from: range.from, to: range.to } : { month }), ...(bank ? { bank } : {}) } });
 export const addExpense =(id: string, body: ExpenseBody) => call<{ expense: Expense; alreadySaved?: boolean; replacedMissing?: string }>('/expenses', { method: 'POST', body: { id, ...body } });
 /** `seen`: the `updatedAt` of the receipt as the form opened it; the server answers 409 `changed` if it moved since (review 2026-11-30). */
 export const editExpense = (id: string, body: ExpenseBody, seen?: string) => call<{ expense: Expense; replacedMissing?: string }>(`/expenses/${id}`, { method: 'PUT', body: { ...body, expectedUpdatedAt: seen } });

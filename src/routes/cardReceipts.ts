@@ -49,7 +49,7 @@ import type { Loose } from '../types/records.ts';
  *   POST   /attachments              { data } a photo or PDF → { url }, the moment it's picked
  *   GET    /expenses?scope=&month=   mine (default) · all (view all, or view branch: the caller's team) · waiting (what waits for the caller, any month)
  *                                     · todo (the caller's own Missing receipt / Draft / Sent back, any month)
- *   GET    /expenses/export?bank=    every month, one bank or both (export_all_card_receipts), the caller's own view's people
+ *   GET    /expenses/export?bank=    (?month= or ?from=&to= for one period) every month, one bank or both (export_all_card_receipts), the caller's own view's people
  *   POST   /expenses                 add, with the screen's own `id` (a repeat answers alreadySaved);
  *                                    the same day + total already saved answers 409 `repeat` unless `confirmRepeat`
  *   PUT    /expenses/:id             the cardholder, until it's approved
@@ -633,11 +633,16 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
    * else their own. Registered before anything with an :id.
    */
   router.get('/expenses/export', authenticate, anyOf(CARD_RECEIPTS.EXPORT, CARD_RECEIPTS.EXPORT_ALL), validateScalarRequest, async (req: Request, res: Response) => {
-    const { bank = '', month = '' } = scalarQuery(req) as { bank?: string; month?: string };
+    const { bank = '', month = '', from = '', to = '' } = scalarQuery(req) as { bank?: string; month?: string; from?: string; to?: string };
     if (bank && !BANK_FILTERS.some((b) => b.key === bank)) return res.status(400).json({ message: 'Pick Amex, Encore or every bank.' });
-    // Review S2 (2026-11-24): "Export" is one month's file, "Export all" every month — each enforced here, not only by the
-    // screen's buttons, and every export is logged (who, which scope, how many).
-    if (month ? !isMonth(month) : !has(req, CARD_RECEIPTS.EXPORT_ALL)) {
+    // Review S2 (2026-11-24): "Export" is one period's file, "Export all" every month — each enforced here, not only by the
+    // screen's buttons, and every export is logged (who, which scope, how many). A period is a month or, since 2026-12-04,
+    // the custom From–To the Expenses tab is on (the same rules as the list's range).
+    const isRange = Boolean(from || to);
+    if (isRange) {
+      const problem = rangeProblem(from, to);
+      if (problem) return res.status(400).json({ message: problem });
+    } else if (month ? !isMonth(month) : !has(req, CARD_RECEIPTS.EXPORT_ALL)) {
       return res.status(month ? 400 : 403).json({ message: month ? 'Provide a month as YYYY-MM.' : 'Access denied.' });
     }
     const me = userIdOf(req);
@@ -645,9 +650,9 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       const people = has(req, CARD_RECEIPTS.VIEW_ALL) ? {}
         : has(req, CARD_RECEIPTS.VIEW_BRANCH) ? await (async () => { const team = await teamOfRequest(req); return team === ALL_PEOPLE ? {} : { userIds: [...team] }; })()
           : { userId: me };
-      const filter: db.ExpenseFilter = month ? { kind: 'month', month, ...people } : { kind: 'all', ...people };
+      const filter: db.ExpenseFilter = isRange ? { kind: 'range', from, to, ...people } : month ? { kind: 'month', month, ...people } : { kind: 'all', ...people };
       const rows = await db.listExpenses(filter, EXPENSE_EXPORT_CAP);
-      console.log(`[card-receipts] export by ${me}: ${month || 'all months'}${bank ? ` · ${bank}` : ''} · ${rows.length} expenses`);
+      console.log(`[card-receipts] export by ${me}: ${isRange ? `${from}..${to}` : month || 'all months'}${bank ? ` · ${bank}` : ''} · ${rows.length} expenses`);
       const viewer = approvalViewerOf(req);
       const views = (await viewsOf(rows, viewer)).filter((v) => onBank(v, bank) && mayViewHolderReceipts(viewer, v.holderRole, v.userId));
       res.json({ expenses: views, ...(rows.length >= EXPENSE_EXPORT_CAP ? { truncated: true } : {}) });

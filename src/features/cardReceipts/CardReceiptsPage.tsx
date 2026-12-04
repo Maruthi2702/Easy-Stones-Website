@@ -13,8 +13,8 @@ import Pagination from '../../components/shared/Pagination';
 import { usePagination } from '../../components/shared/paginationConfig';
 import { BANK_FILTERS, CARD_RECEIPTS, STATUSES, can, formatMoney, inRange, rangeLabel, holderMayEdit, anyoneMayEdit, managerMayEdit, onBank, monthLabel, shiftMonth, monthOf, usDate } from '../../utils/cardReceipts';
 import { useCardReceipts } from './useCardReceipts';
-import { getAddForHolders, listAllExpenses, listMonthForExport } from './cardReceiptsApi';
-import { exportFileName, exportScope, type ExportChoice } from '../../utils/cardReceiptsExport';
+import { getAddForHolders, listAllExpenses, listPeriodForExport } from './cardReceiptsApi';
+import { exportFileName, exportPeriodKey, exportScope, type ExportChoice } from '../../utils/cardReceiptsExport';
 import { writeExcel, writePdf } from './exportFiles';
 import { useSavedFilters } from './useSavedFilters';
 import { savedPeopleKey } from './savedFilters';
@@ -195,11 +195,11 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
     if (tab === 'expenses') { data.setRange(null); if (me?.today) data.setMonth(monthOf(me.today)); }
   };
 
-  // Export…: one pop-up (Card, Months, Format). "This month" is that month's receipts for the bank picked,
-  // whatever the other filters say; "All months" asks the server and needs the Export all switch.
+  // Export…: one pop-up (Card, Period, Format). The period is what the page is on — the custom From–To when one is
+  // set, else the month shown (this one or an older one) — for the bank picked, whatever the other filters say; "All months" asks the server and needs the Export all switch.
   // A failure is thrown back to the pop-up, which stays open and says so.
   const runExport = async (c: ExportChoice) => {
-    const file = exportFileName(c, data.month || '');
+    const file = exportFileName(c, exportPeriodKey(data.month || '', periodRange));
     if (c.months === 'all') {
       say('Getting every month…');
       const res = await listAllExpenses(c.bank);
@@ -209,11 +209,11 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
       say(`Downloaded ${res.expenses.filter((e) => !e.voided).length} expenses`);
       return;
     }
-    // This month's file is read from the server too: the Export switch is checked there and the export is logged.
-    const month = await listMonthForExport(data.month || '', c.bank);
-    if (month.truncated) throw new Error('This month has too many receipts for one file. Narrow it with a custom range and try again.');
+    // The period's file is read from the server too: the Export switch is checked there and the export is logged.
+    const month = await listPeriodForExport(data.month || '', c.bank, periodRange);
+    if (month.truncated) throw new Error(`${periodRange ? 'This range' : 'This month'} has too many receipts for one file. ${periodRange ? 'Choose fewer days' : 'Pick one card or use a shorter custom range'} and try again.`);
     const list = month.expenses.filter((e) => !e.voided && onBank(e, c.bank));
-    if (c.format === 'pdf') await writePdf(list, categories, exportScope(c, data.month ? monthLabel(data.month) : ''), file);
+    if (c.format === 'pdf') await writePdf(list, categories, exportScope(c, periodName), file);
     else await writeExcel(list, categories, file);
     say(`Downloaded ${list.length} expenses`);
   };
@@ -593,7 +593,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
       ) : null}
 
       {open?.kind === 'export' ? (
-        <ExportDialog month={data.month || ''} canExport={canExport} canExportAll={canExportAll} startBank={filters.bank}
+        <ExportDialog month={data.month || ''} range={periodRange} canExport={canExport} canExportAll={canExportAll} startBank={filters.bank}
           onExport={runExport} onClose={() => setOpen(null)} />
       ) : null}
 

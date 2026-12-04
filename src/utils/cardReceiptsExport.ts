@@ -5,7 +5,8 @@ import { BANK_FILTERS } from './cardReceipts.ts';
  * claude.ai artifact "Card Receipts Export Pop-up"). One pop-up with three
  * choices — Card, Months, Format — instead of a menu item for every mix.
  *
- * - **This month** needs the Export switch, **All months** needs Export all.
+ * - **The period on screen** (the month shown, or the custom From–To when one is set; 2026-12-04) needs the Export
+ *   switch, **All months** needs Export all.
  * - A PDF is one month only (a company month is already ~1,000 lines; every
  *   month would run to hundreds of pages), so PDF and All months exclude each
  *   other: the one left out is greyed in its list.
@@ -23,7 +24,7 @@ export const startingChoice = (perms: ExportPermissions, bank = ''): ExportChoic
   format: 'xlsx'
 });
 
-/** A PDF is this month's only, and only for a login that may export a month. */
+/** A PDF is one period's only (a month or a custom range), and only for a login that may export a month. */
 export const pdfAllowed = (choice: ExportChoice, perms: ExportPermissions) => perms.canExport && choice.months === 'month';
 
 /** All months needs its own switch and is Excel's alone. */
@@ -35,10 +36,16 @@ export const thisMonthAllowed = (perms: ExportPermissions) => perms.canExport;
 /** The Months field is only worth showing a login that can pick between the two. */
 export const showMonths = (perms: ExportPermissions) => perms.canExportAll;
 
-/** card-receipts-2026-11-amex.pdf · card-receipts-all.xlsx */
-export const exportFileName = (choice: ExportChoice, month: string) =>
-  `card-receipts-${choice.months === 'all' ? 'all' : month}${choice.bank ? `-${choice.bank}` : ''}.${choice.format}`;
+/**
+ * The period the page is on, as the file name and the server's query know it: a custom From–To when there is one
+ * (2026-12-04, owner: Export follows the range on screen), else the month. '2026-10-27_2026-11-27' · '2026-11'.
+ */
+export const exportPeriodKey = (month: string, range?: { from: string; to: string } | null) => (range ? `${range.from}_${range.to}` : month);
 
-/** The line under the PDF's title: "November 2026 · Amex". */
-export const exportScope = (choice: ExportChoice, monthText: string) =>
-  [monthText, BANK_FILTERS.find((b) => b.key === choice.bank)?.label || 'Amex and Encore'].join(' · ');
+/** card-receipts-2026-11-amex.pdf · card-receipts-2026-10-27_2026-11-27.xlsx · card-receipts-all.xlsx */
+export const exportFileName = (choice: ExportChoice, period: string) =>
+  `card-receipts-${choice.months === 'all' ? 'all' : period}${choice.bank ? `-${choice.bank}` : ''}.${choice.format}`;
+
+/** The line under the PDF's title: "November 2026 · Amex" (or "Oct 27 – Nov 27, 2026 · Amex" for a custom range). */
+export const exportScope = (choice: ExportChoice, periodText: string) =>
+  [periodText, BANK_FILTERS.find((b) => b.key === choice.bank)?.label || 'Amex and Encore'].join(' · ');

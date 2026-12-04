@@ -1,20 +1,22 @@
 import { useState } from 'react';
 import FormModal from '../../../components/shared/form/FormModal';
 import { FormSection, FormField, FormPicker } from '../../../components/shared/form/FormControls';
-import { BANK_FILTERS, monthLabel } from '../../../utils/cardReceipts';
+import { BANK_FILTERS, monthLabel, rangeLabel } from '../../../utils/cardReceipts';
 import {
-  allMonthsAllowed, exportFileName, pdfAllowed, showMonths, startingChoice, thisMonthAllowed,
+  allMonthsAllowed, exportFileName, exportPeriodKey, pdfAllowed, showMonths, startingChoice, thisMonthAllowed,
   type ExportChoice, type ExportFormat, type ExportMonths
 } from '../../../utils/cardReceiptsExport';
 
 /**
- * Export… (2026-11-23): Card, Months and Format in one small pop-up, in place of
+ * Export… (2026-11-23): Card, Period and Format in one small pop-up, in place of
  * a menu item for every mix. Design: claude.ai artifact "Card Receipts Export
  * Pop-up". Which choices are open follows the login's two switches
  * (`cardReceiptsExport.ts`); the file's name shows under the fields.
  */
-export default function ExportDialog({ month, canExport, canExportAll, startBank, onExport, onClose }: {
+export default function ExportDialog({ month, range, canExport, canExportAll, startBank, onExport, onClose }: {
+  /** The period on screen: the month, or the custom From–To (which replaces it). The export follows it. */
   month: string;
+  range?: { from: string; to: string } | null;
   canExport: boolean;
   canExportAll: boolean;
   /** The Card filter's bank on the page ('' = both). */
@@ -26,7 +28,7 @@ export default function ExportDialog({ month, canExport, canExportAll, startBank
   const [choice, setChoice] = useState<ExportChoice>(() => startingChoice(perms, startBank));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const monthText = month ? monthLabel(month) : 'this month';
+  const periodText = range ? rangeLabel(range.from, range.to) : month ? monthLabel(month) : 'this month';
 
   return (
     <FormModal
@@ -48,7 +50,7 @@ export default function ExportDialog({ month, canExport, canExportAll, startBank
       submitLabel="Download"
       savingLabel="Preparing…"
       saving={saving}
-      footerNote={exportFileName(choice, month)}
+      footerNote={exportFileName(choice, exportPeriodKey(month, range))}
     >
       {error ? <div className="ccr-form-error" role="alert">{error}</div> : null}
       <FormSection>
@@ -58,13 +60,13 @@ export default function ExportDialog({ month, canExport, canExportAll, startBank
             sheetTitle="Card" keepInForm disabled={saving} />
         </FormField>
         {showMonths(perms) ? (
-          <FormField name="months" id="ccr-ex-months" label="Months">
+          <FormField name="months" id="ccr-ex-months" label="Period">
             <FormPicker<ExportMonths> id="ccr-ex-months" value={choice.months} onChange={(months) => setChoice((c) => ({ ...c, months }))}
               options={[
-                { value: 'month', label: `This month (${monthText})`, disabled: !thisMonthAllowed(perms) },
+                { value: 'month', label: periodText, disabled: !thisMonthAllowed(perms) },
                 { value: 'all', label: 'All months', disabled: !allMonthsAllowed(choice, perms) }
               ]}
-              sheetTitle="Months" keepInForm disabled={saving} />
+              sheetTitle="Period" keepInForm disabled={saving} />
           </FormField>
         ) : null}
         <FormField name="format" id="ccr-ex-format" label="Format">

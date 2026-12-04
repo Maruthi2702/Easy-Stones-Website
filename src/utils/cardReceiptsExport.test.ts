@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  allMonthsAllowed, exportFileName, exportScope, pdfAllowed, showMonths, startingChoice, thisMonthAllowed
+  allMonthsAllowed, exportFileName, exportPeriodKey, exportScope, pdfAllowed, showMonths, startingChoice, thisMonthAllowed
 } from './cardReceiptsExport';
 
 const both = { canExport: true, canExportAll: true };
@@ -43,6 +43,14 @@ describe('the Export pop-up rules', () => {
     expect(exportFileName({ bank: '', months: 'month', format: 'xlsx' }, '2026-11')).toBe('card-receipts-2026-11.xlsx');
     expect(exportFileName({ bank: 'amex', months: 'month', format: 'pdf' }, '2026-11')).toBe('card-receipts-2026-11-amex.pdf');
     expect(exportFileName({ bank: 'encore', months: 'all', format: 'xlsx' }, '2026-11')).toBe('card-receipts-all-encore.xlsx');
+  });
+
+  it('follows the period on screen: the custom range when there is one, else the month', () => {
+    expect(exportPeriodKey('2026-11', null)).toBe('2026-11');
+    expect(exportPeriodKey('2026-09', undefined)).toBe('2026-09');
+    expect(exportPeriodKey('2026-11', { from: '2026-10-27', to: '2026-11-27' })).toBe('2026-10-27_2026-11-27');
+    expect(exportFileName({ bank: 'amex', months: 'month', format: 'xlsx' }, exportPeriodKey('2026-11', { from: '2026-10-27', to: '2026-11-27' })))
+      .toBe('card-receipts-2026-10-27_2026-11-27-amex.xlsx');
   });
 
   it('says what the PDF covers', () => {
