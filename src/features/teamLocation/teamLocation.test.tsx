@@ -235,6 +235,25 @@ describe('phone rows', () => {
     ]);
     expect(deviceRows(person('r', 'Rita', 'live', ''))).toEqual([]);
   });
+
+  it('says when the phone last reported, and flags a report over a day old', () => {
+    const dev = (reportedAt: string) => ({ permission: 'always', lowPower: false, batteryPct: 75, charging: true, queued: 0, appVersion: '1.0.1+20', reportedAt });
+    const withDevice = (reportedAt: string) => ({ ...person('s', 'Sree', 'none', ''), branch: 'Atlanta', device: dev(reportedAt) });
+    const now = new Date('2026-12-05T09:05:00Z'); // 4:05 AM Atlanta
+    const lastReported = (iso: string) => deviceRows(withDevice(iso), now)[0]!;
+
+    // The row leads the list, ahead of the figures it dates.
+    expect(deviceRows(withDevice('2026-12-05T08:53:00Z'), now).map((r) => r.label)[0]).toBe('Last reported');
+    // Same day: just the time and how long ago, on the branch's clock.
+    expect(lastReported('2026-12-05T08:53:00Z')).toMatchObject({ value: '3:53 AM · 12 min ago', tone: 'plain' });
+    // Another day: the date too. Three days with nothing is the case that looked healthy before (Sree, Dec 1).
+    expect(lastReported('2026-12-01T22:59:00Z')).toMatchObject({ value: 'Dec 1, 5:59 PM · 3 d ago', tone: 'warn' });
+    // Just under a day is not flagged; just over is.
+    expect(lastReported('2026-12-04T09:06:00Z').tone).toBe('plain');
+    expect(lastReported('2026-12-04T09:04:00Z').tone).toBe('warn');
+    // A report with no usable time says so instead of showing "Invalid Date".
+    expect(lastReported('not a date')).toMatchObject({ value: 'Not reported', tone: 'plain' });
+  });
 });
 
 describe('reminders and stops', () => {
