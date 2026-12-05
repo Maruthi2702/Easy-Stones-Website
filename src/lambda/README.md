@@ -226,8 +226,18 @@ holding every permission the source names, `fetch` refused) and count every coll
     node scripts/lambda-postgres-audit-writes.ts   # every POST / PUT / PATCH / DELETE route (--json, --only /api/x)
 
 Both exit 1 when a route reaches Mongo. The write audit sends each route a body built from what its own handler reads off
-`req.body` (`src/lambda/auditRoutes.ts`, tested) and never calls routes that reach outside (permit pulls, the Anthropic API,
-push, the contact email — listed in `SKIPPED`). **It is a sweep, not a proof.** First run (2026-12-05): 273 write routes
-called, **0 reach Mongo**, 4 answer 5xx for empty-database reasons, but **232 answer 4xx** (a made-up id → "not found", a
-body the validator refuses) — those were stopped at the guard, so what happens after it is not checked. Deeper coverage needs
-seeded rows and real ids. `customerSpsImport.ts` (6 writes) is not found by the scan.
+`req.body` (`src/lambda/auditRoutes.ts`, tested) — or, for a route that hands `req.body` to a helper the scan can't see into, a whole
+body from `bodyOverride` in `scripts/lib/auditWorld.ts`. It first **seeds a small world through the app's own routes** (two branches, two
+customers, a contact, visit, resource, calendar stop, lost sale, check-in, truck, payment, delivery and transfer, a receipt category, two
+cards, two receipts, a supplier with a login and a PO, a carrier with charges and an invoice, a second staff person, a role, a team
+folder), so `:id`s are real and a write gets past "not found". Routes that reach outside (permit pulls, the Anthropic API, push, the
+contact email) are never called (`SKIPPED`). Deletes run after changes, deepest first; the audit admin's own session last.
+**It is a sweep, not a proof.** Latest run (2026-12-05): 273 write routes called, **0 reach Mongo**, 135 did their work, 2 answer 5xx
+for missing outside services (push, SES). The other ~130 stop at a 4xx, and a clean report does not cover them: file uploads (no S3
+in the audit), Holds, Purchasing and Fuel Man (need inventory rows and a PDF), the supplier portal (its own sign-in), sign-in, and a
+few business-rule refusals (409). `customerSpsImport.ts` (6 writes) is not found by the scan.
+
+PGlite has **one** connection, so a route that reads through a second connection while its own transaction is open hangs there for
+good (a real pool, 3 per Lambda, answers it). `DELETE /api/customers/:customerId/visits/:visitId` does (`await team()` inside the
+transaction); the audit runs it last and stops, listing what it did not run, if anything stalls. Worth knowing for the connection
+budget in `modules.ts`: such a request holds two connections, not one.

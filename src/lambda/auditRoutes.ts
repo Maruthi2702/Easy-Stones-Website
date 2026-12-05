@@ -97,12 +97,13 @@ export function valueFor(name: string): unknown {
   return 'x';
 }
 
-export function bodyFor(snippet: string): Record<string, unknown> {
-  return Object.fromEntries(bodyFieldsOf(snippet).map((f) => [f, valueFor(f)]));
+/** `known` may know a better value for a field (an id that exists in the audit's seeded data); otherwise the name decides. */
+export function bodyFor(snippet: string, known?: (field: string) => unknown): Record<string, unknown> {
+  return Object.fromEntries(bodyFieldsOf(snippet).map((f) => [f, known?.(f) ?? valueFor(f)]));
 }
 
 /** The write routes a mounted router and the server's own declarations make, each with the body to try; the skipped ones apart. */
-export function plan(found: Array<Found & { source: string }>): { routes: WriteRoute[]; skipped: Array<{ method: WriteMethod; route: string; why: string }> } {
+export function plan(found: Array<Found & { source: string }>, known?: (field: string) => unknown): { routes: WriteRoute[]; skipped: Array<{ method: WriteMethod; route: string; why: string }> } {
   const routes: WriteRoute[] = [];
   const skipped: Array<{ method: WriteMethod; route: string; why: string }> = [];
   const seen = new Set<string>();
@@ -112,7 +113,7 @@ export function plan(found: Array<Found & { source: string }>): { routes: WriteR
     seen.add(key);
     const why = skipReason(f.route);
     if (why) skipped.push({ method: f.method, route: f.route, why });
-    else routes.push({ method: f.method, route: f.route, source: f.source, body: bodyFor(f.snippet) });
+    else routes.push({ method: f.method, route: f.route, source: f.source, body: bodyFor(f.snippet, known) });
   }
   return { routes, skipped };
 }

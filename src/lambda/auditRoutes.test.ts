@@ -51,6 +51,10 @@ describe('the body a handler would read', () => {
     expect(valueFor('isActive')).toBe(true);
     expect(valueFor('note')).toBe('x');
   });
+  it('prefers a value the seeded data knows, and falls back to the name’s guess', () => {
+    const known = (f: string) => (f === 'customerId' ? 'real-id' : undefined);
+    expect(bodyFor('const { customerId, note } = req.body;', known)).toEqual({ customerId: 'real-id', note: 'x' });
+  });
   it('builds the body object', () => {
     expect(bodyFor('const { customerId, note } = req.body;')).toEqual({ customerId: 'aaaaaaaaaaaaaaaaaaaaaaaa', note: 'x' });
   });

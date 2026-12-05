@@ -49,6 +49,8 @@ export type AuditServer = {
   call: (method: string, path: string, body?: unknown, opts?: { timeoutMs?: number }) => Promise<Answer>;
   /** The names of the staff the audit made, so a script can add more people. */
   staff: typeof import('../../src/db/staff/index.ts');
+  /** The audit admin's id. */
+  adminId: string;
   close: () => Promise<void>;
 };
 
@@ -108,6 +110,7 @@ export async function bootAuditServer(): Promise<AuditServer> {
 
   return {
     staff,
+    adminId,
     async call(method, p, body, { timeoutMs = Number(process.env.AUDIT_TIMEOUT_MS || 8000) } = {}) {
       ops = [];
       const res = await withTimeout(send(method, p, { authorization: `Bearer ${await tokenNow()}` }, body), timeoutMs);
