@@ -6,7 +6,7 @@
  * lookups and Postgres, nothing else, so a connection storm after a deploy costs small cold starts.
  * Answers go back through the connection API at the address the event itself carries.
  */
-import { loadAppSecret } from './handler.ts';
+import { loadAppSecret } from './secrets.ts';
 import { createRealtimeHandlers } from '../realtime/handlers.ts';
 import type { RealtimeHandlers } from '../realtime/handlers.ts';
 import { createBroadcaster } from '../realtime/broadcaster.ts';

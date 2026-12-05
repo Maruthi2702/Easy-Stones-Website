@@ -2,6 +2,9 @@
  * Build the server's Lambda code and upload it (src/lambda/README.md).
  *
  *   node scripts/lambda-deploy.ts --module permits             build, zip, upload to easy-surfaces-<env>-api-permits
+ *   node scripts/lambda-deploy.ts --function jobs              the scheduled jobs function (easy-surfaces-<env>-jobs)
+ *   node scripts/lambda-deploy.ts --function realtime          the WebSocket function (easy-surfaces-<env>-realtime)
+ *   node scripts/lambda-deploy.ts --all                        every function, in the order that is safe (realtime, jobs, then each module)
  *   node scripts/lambda-deploy.ts --module permits --zip-only  build and zip; print where and how big; upload nothing
  *   --out <dir>   build there (kept) instead of a temporary folder
  *
@@ -47,6 +50,20 @@ export const EXTERNAL = [
   'pg-native', 'kerberos', '@mongodb-js/zstd', 'snappy', 'socks', 'aws4', 'mongodb-client-encryption', 'gcp-metadata',
   '@aws-sdk/credential-providers', 'fsevents', 'bufferutil', 'utf-8-validate', 'supports-color'
 ];
+
+export type Target = { kind: 'api' | 'jobs' | 'realtime'; module?: string; functionName: string; entry: string };
+
+/**
+ * The three kinds of function and what each is built from. All answer to `index.handler`.
+ * Realtime never loads server.ts, so it carries no native packages and no PDF assets.
+ */
+export function targetFor(kind: Target['kind'], module: string | undefined, env: string): Target {
+  const base = `easy-surfaces-${env}`;
+  if (kind === 'jobs') return { kind, functionName: `${base}-jobs`, entry: 'src/lambda/jobs.ts' };
+  if (kind === 'realtime') return { kind, functionName: `${base}-realtime`, entry: 'src/lambda/realtime.ts' };
+  if (!module || !/^[a-z][a-z0-9-]*$/.test(module)) throw new Error('--module <name> is needed (lowercase, e.g. permits)');
+  return { kind, module, functionName: `${base}-api-${module}`, entry: 'src/lambda/handler.ts' };
+}
 
 const PDFJS_FILES = ['package.json', 'LICENSE', 'legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs'];
 
@@ -95,7 +112,7 @@ const playwrightStub: Plugin = {
   }
 };
 
-async function bundle(outDir: string): Promise<string[]> {
+async function bundle(outDir: string, entry: string): Promise<string[]> {
   const { build } = await import('esbuild');
   const workers = new Set<string>();
   const built = new Set<string>();
@@ -116,7 +133,7 @@ async function bundle(outDir: string): Promise<string[]> {
     // works here and fails on Lambda.
     if (fs.readFileSync(outfile, 'utf8').includes(ROOT)) throw new Error(`${path.relative(outDir, outfile)} names a path in ${ROOT}`);
   };
-  await one(path.join(ROOT, 'src/lambda/handler.ts'), path.join(outDir, 'index.mjs'));
+  await one(path.join(ROOT, entry), path.join(outDir, 'index.mjs'));
   // Workers a worker starts, too.
   for (let todo = [...workers]; todo.length; todo = [...workers].filter((w) => !built.has(w))) {
     for (const w of todo) {
@@ -127,13 +144,14 @@ async function bundle(outDir: string): Promise<string[]> {
   return [...workers].map((w) => path.relative(ROOT, w));
 }
 
-function copyRuntimeFiles(outDir: string) {
-  for (const rel of RUNTIME_FILES) {
+function copyRuntimeFiles(outDir: string, kind: Target['kind']) {
+  for (const rel of kind === 'realtime' ? RUNTIME_FILES.slice(0, 1) : RUNTIME_FILES) {
     const from = path.join(ROOT, rel);
     if (!fs.existsSync(from)) throw new Error(`The server reads ${rel}, which isn't there`);
     fs.mkdirSync(path.dirname(path.join(outDir, rel)), { recursive: true });
     fs.copyFileSync(from, path.join(outDir, rel));
   }
+  if (kind === 'realtime') return;
   const pdfjs = path.join(ROOT, 'node_modules/pdfjs-dist');
   for (const rel of PDFJS_FILES) {
     const to = path.join(outDir, 'node_modules/pdfjs-dist', rel);
@@ -238,12 +256,13 @@ const sizeOf = (dir: string): number => fs.readdirSync(dir, { withFileTypes: tru
   .reduce((n, e) => n + (e.isDirectory() ? sizeOf(path.join(dir, e.name)) : fs.lstatSync(path.join(dir, e.name)).size), 0);
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
-export async function buildZip(outDir: string): Promise<{ zip: string; zipped: number; unzipped: number; workers: string[]; sharp: string }> {
+export async function buildZip(outDir: string, target: Pick<Target, 'kind' | 'entry'> = { kind: 'api', entry: 'src/lambda/handler.ts' }): Promise<{ zip: string; zipped: number; unzipped: number; workers: string[]; sharp: string }> {
   fs.mkdirSync(outDir, { recursive: true });
   for (const e of fs.readdirSync(outDir)) fs.rmSync(path.join(outDir, e), { recursive: true, force: true });
-  const sharp = await installNative(outDir);
-  const workers = await bundle(outDir);
-  copyRuntimeFiles(outDir);
+  const sharp = target.kind === 'realtime' ? 'not needed' : await installNative(outDir);
+  if (target.kind === 'realtime') fs.writeFileSync(path.join(outDir, 'package.json'), JSON.stringify({ name: 'easy-surfaces-realtime', private: true, type: 'module' }, null, 2));
+  const workers = await bundle(outDir, target.entry);
+  copyRuntimeFiles(outDir, target.kind);
   const unzipped = sizeOf(outDir);
   const zip = path.join(path.dirname(outDir), `${path.basename(outDir)}.zip`);
   fs.rmSync(zip, { force: true });
@@ -251,24 +270,35 @@ export async function buildZip(outDir: string): Promise<{ zip: string; zipped: n
   return { zip, zipped: fs.statSync(zip).size, unzipped, workers, sharp };
 }
 
-async function main() {
-  const moduleName = valueOf('--module');
-  if (!moduleName || !/^[a-z][a-z0-9-]*$/.test(moduleName)) throw new Error('--module <name> is needed (lowercase, e.g. permits)');
-  const functionName = `easy-surfaces-${process.env.LAMBDA_ENV || 'dev'}-api-${moduleName}`;
+async function deployOne(t: Target) {
   const given = valueOf('--out');
-  const outDir = given ? path.resolve(given) : fs.mkdtempSync(path.join(os.tmpdir(), `lambda-${moduleName}-`));
-  const { zip, zipped, unzipped, workers, sharp } = await buildZip(outDir);
+  const outDir = given ? path.resolve(given, t.functionName) : fs.mkdtempSync(path.join(os.tmpdir(), `lambda-${t.kind}-`));
+  const { zip, zipped, unzipped, workers, sharp } = await buildZip(outDir, t);
   console.log(`Built ${zip}: ${mb(zipped)} zipped, ${mb(unzipped)} unzipped (Lambda allows 50 MB / 250 MB).`);
-  console.log(`  sharp ${sharp} linux-arm64; workers: ${workers.join(', ') || 'none'}`);
+  console.log(`  ${t.functionName}: sharp ${sharp}; workers: ${workers.join(', ') || 'none'}`);
   if (zipped > 50 * 1024 * 1024 || unzipped > 250 * 1024 * 1024) throw new Error('Too big for Lambda.');
   if (flag('--zip-only')) { console.log(`--zip-only: nothing uploaded. The folder is ${outDir}`); return; }
 
   const { LambdaClient, UpdateFunctionCodeCommand, waitUntilFunctionUpdatedV2 } = await import('@aws-sdk/client-lambda');
   const lambda = new LambdaClient({ region: process.env.AWS_REGION || 'us-east-2' });
-  await lambda.send(new UpdateFunctionCodeCommand({ FunctionName: functionName, ZipFile: fs.readFileSync(zip) }));
-  await waitUntilFunctionUpdatedV2({ client: lambda, maxWaitTime: 300 }, { FunctionName: functionName });
-  console.log(`Deployed ${functionName}.`);
+  await lambda.send(new UpdateFunctionCodeCommand({ FunctionName: t.functionName, ZipFile: fs.readFileSync(zip) }));
+  await waitUntilFunctionUpdatedV2({ client: lambda, maxWaitTime: 300 }, { FunctionName: t.functionName });
+  console.log(`Deployed ${t.functionName}.`);
   if (!given) fs.rmSync(outDir, { recursive: true, force: true });
+}
+
+async function main() {
+  const env = process.env.LAMBDA_ENV || 'dev';
+  const fn = valueOf('--function');
+  if (flag('--all')) {
+    const { MODULE_NAMES } = await import('../src/lambda/modules.ts');
+    // The WebSocket function first (nothing calls it until the browser is switched), the jobs function next, then the APIs.
+    const targets = [targetFor('realtime', undefined, env), targetFor('jobs', undefined, env), ...MODULE_NAMES.map((m) => targetFor('api', m, env))];
+    for (const t of targets) await deployOne(t);
+    return;
+  }
+  if (fn && fn !== 'jobs' && fn !== 'realtime') throw new Error('--function is jobs or realtime (for an API function use --module <name>)');
+  await deployOne(targetFor(fn === 'jobs' || fn === 'realtime' ? fn : 'api', valueOf('--module'), env));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
