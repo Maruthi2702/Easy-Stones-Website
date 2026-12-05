@@ -165,6 +165,7 @@ flipped; Render stays in charge (`LAMBDA_ROUTES` empty = nothing forwarded).
 | Work after the answer | `src/services/pendingWork.ts` (`track` / `settlePending`), `backgroundJob.ts`; SPS import in 12-minute slices | automatic |
 | Big uploads straight to S3 | `src/services/s3Presign.ts`, `stagedUploads.ts`, `routes/uploads.ts`, `src/api/stagedUpload.ts` (`stageFile`, `fileBody`, `dataUrlBody`); every file-taking route, see below | `STAGED_UPLOADS=on` |
 | Answers over 6 MB | `src/services/largeAnswers.ts` (the Lambda stores it, answers a 303), the forwarder follows it (`src/server/lambdaForward.ts`), rules in `src/utils/largeAnswerRules.ts` | `LARGE_ANSWERS=off` to disable; needs `FILES_BUCKET` |
+| Migrations and start-up seeds | job `startup-seeds` (`src/services/startupJob.ts`, `startupSeeds.ts`, `pgMigrations.ts`), run by `node scripts/lambda-seeds.ts [--migrations apply]` | on demand, after a deploy |
 | Build and upload | `scripts/lambda-deploy.ts` (`--module`, `--function jobs|realtime`, `--all`, `--canary`, `--promote`, `--rollback`) | — |
 | Settings for aws-infra | `scripts/lambda-infra-config.ts` writes `config/lambda-app.yaml` there | `npm run lambda:infra-config -- --write ../aws-infra` |
 
@@ -172,7 +173,7 @@ flipped; Render stays in charge (`LAMBDA_ROUTES` empty = nothing forwarded).
 
 Order for the first real run (each step is the owner's `cdk deploy` / command; none has been done):
 1. aws-infra `feat/lambda-wave0-infra`: `make diff ENV=prod`, read it (one NAT gateway, two subnet groups, 9 functions, a WebSocket API, paused schedules), deploy.
-2. `node scripts/lambda-secrets.ts` to fill the app secret, then `node scripts/lambda-deploy.ts --all` (`LAMBDA_ENV=prod`).
+2. `node scripts/lambda-secrets.ts` to fill the app secret, then `node scripts/lambda-deploy.ts --all` (`LAMBDA_ENV=prod`), then `node scripts/lambda-seeds.ts --migrations apply` (the migrations and seeds Render ran at every start; see below).
 3. Add the NAT gateway's Elastic IP to the Google geocoding key (a Lambda's address is the NAT's).
 4. Wave 1: `LAMBDA_ROUTES=<forwardSpec(1)>`, first with `LAMBDA_SHADOW`, then `LAMBDA_CANARY=10`, then all. Watch `/api/health`, the Lambda errors alarm and the log lines `[shadow]` / `[canary]`.
 5. Jobs: turn Render's timers off (`JOBS=off`), then `api.workers.schedulesEnabled: true` in aws-infra. Never both clocks.
@@ -191,6 +192,19 @@ sent twice (a preview, then the import) is staged twice. **Left on the ordinary 
 block photos and the supplier PO photos (shrunk on the phone, well under 6 MB), the delivery packing-list PDF, and the sales
 imports that send rows as JSON (the browser reads the sheet). Inventory's `uploadId` shortcut lives in one instance's
 memory, so on Lambda it usually answers 410 and the client sends the file again; that works, it just uploads twice.
+**Migrations and start-up seeds (2026-12-05):** Render ran these inside `startServer` at every boot; a Lambda never boots that way, so
+nothing would have made the standard roles, given a new feature's permissions to existing roles (`NEW_PERMISSION_GRANTS`,
+`ACTION_MIGRATIONS`), started an empty type list or colour catalog, or applied `drizzle/`. They are now `runStartupSeeds`
+(`src/services/startupSeeds.ts`, moved out of server.ts unchanged — Render's start-up calls it too) and the on-demand job `startup-seeds`
+on the jobs function. `node scripts/lambda-seeds.ts` checks migrations and **refuses to seed while any are pending**; `--migrations apply`
+runs them first (what `npm run pg:migrate -- --apply` does by hand; the jobs bundle carries the SQL and the journal, not drizzle's 18 MB
+of snapshots); `--migrations skip` seeds only. Every step is safe to repeat (a role is never overwritten, a grant reaches a role once and is
+remembered in `seededPermissions`, a list is seeded only while empty) and the job holds a lease, so two runs never overlap. A step that
+fails is logged and the run ends failed (exit code 1) after the others ran. MongoDB-only steps — index sync, default locations, the
+marketing-email copy, Seattle's report recipients — run only while MongoDB is connected (always on Render, never on a Postgres-only
+Lambda); the Postgres copy of those was made by the cutover. **Run it after every deploy that adds a migration or a permission grant.**
+**Not verified:** the database user a Lambda signs in as has never been shown to be allowed to create tables, so `--migrations apply` may be
+refused on RDS (it then says so; `npm run pg:migrate` on Render still works); the seeds ran against Postgres only in tests (PGlite).
 **Big answers (over 6 MB, 2026-12-05):** a PDF, CSV or JSON list too big for Lambda is stored at
 `private/exports/<random>/<file name>` (the CDN refuses `private/`; the bucket expires it after a day) and the function
 answers `303` with a five-minute S3 link and `x-es-large-answer: <real status>`. Render's forwarder fetches the link itself
@@ -200,4 +214,4 @@ into a download. With Render out of the path the browser follows the 303 itself 
 Content-Type and Content-Disposition, and a script's `fetch` needs the bucket's GET CORS rule (files stack `corsAllowOrigins`,
 already there). The route has already checked who may see the answer before it made the bytes; the link is the only way in.
 The permits function now has bucket access for this. **Not built:** a streaming answer (a Lambda response is built in memory,
-150 MB at most), start-up seeds as a migrate function, a CloudFront front door, Postgres audit of mutating routes.
+150 MB at most), a CloudFront front door, Postgres audit of mutating routes.

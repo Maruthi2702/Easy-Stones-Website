@@ -18,6 +18,7 @@
  *   index.mjs                 src/lambda/handler.ts and server.ts, bundled (esbuild, ESM, node24)
  *   src/…/<worker>.mjs        each worker thread a file starts with new URL('./x.ts', import.meta.url)
  *   public/…                  the files the server reads from disk (PDF logos, mockup templates)
+ *   drizzle/*.sql, _journal    (jobs only) the migrations `startup-seeds` can apply
  *   node_modules/sharp        native, for linux-arm64 (Lambda's arm64, glibc)
  *   node_modules/pdfjs-dist   pdf.js reads its own worker file next to it, so it isn't bundled
  * Playwright (the ERP scraper) is replaced by a stub that says it runs on Render only.
@@ -164,7 +165,22 @@ async function bundle(outDir: string, entry: string): Promise<string[]> {
   return [...workers].map((w) => path.relative(ROOT, w));
 }
 
+/**
+ * What the jobs function needs to run `startup-seeds` with migrations=apply: each migration's SQL and the journal that
+ * orders them (drizzle's migrator reads nothing else) — not drizzle/meta's 18 MB of snapshots.
+ */
+export function migrationFiles(root = ROOT): string[] {
+  const dir = path.join(root, 'drizzle');
+  return [...fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort().map((f) => `drizzle/${f}`), 'drizzle/meta/_journal.json'];
+}
+
 function copyRuntimeFiles(outDir: string, kind: Target['kind']) {
+  if (kind === 'jobs') {
+    for (const rel of migrationFiles()) {
+      fs.mkdirSync(path.dirname(path.join(outDir, rel)), { recursive: true });
+      fs.copyFileSync(path.join(ROOT, rel), path.join(outDir, rel));
+    }
+  }
   for (const rel of kind === 'realtime' ? RUNTIME_FILES.slice(0, 1) : RUNTIME_FILES) {
     const from = path.join(ROOT, rel);
     if (!fs.existsSync(from)) throw new Error(`The server reads ${rel}, which isn't there`);

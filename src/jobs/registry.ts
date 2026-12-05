@@ -21,6 +21,7 @@ import { leaseOf } from '../db/lambdaRuntime/index.ts';
 import { broadcasterFromEnv, realtimeMode, sendsOverWebSocket } from '../realtime/realtimeIo.ts';
 import { presenceTick } from '../realtime/presenceTick.ts';
 import { runItems, runningRunIds } from '../services/spsImportRunner.ts';
+import { runStartupJob } from '../services/startupJob.ts';
 
 type PermitSync = ReturnType<typeof createPermitSync>;
 
@@ -134,6 +135,11 @@ export const JOB_SPECS = {
       }
       return started.length ? `started ${started.length}` : 'none waiting';
     }
+  },
+  'startup-seeds': {
+    about: 'Database migrations (payload migrations=apply) and the start-up seeds Render runs at every start: standard roles, new permission grants, type lists, colours',
+    schedule: null, leaseMs: 15 * MIN,
+    run: async ({ payload }) => runStartupJob(payload)
   },
   'permits-tick': {
     about: 'Permits: finds the sources due for a pull and starts one invocation for each',

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { X509Certificate } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { RUNTIME_FILES, aliasPlan, promotePlan, targetFor } from './lambda-deploy.ts';
+import { RUNTIME_FILES, aliasPlan, migrationFiles, promotePlan, targetFor } from './lambda-deploy.ts';
 
 describe('Lambda Postgres TLS assets', () => {
   it('ships the RDS trust bundle at the path the bundled connection code reads', () => {
@@ -44,5 +44,17 @@ describe('what the live alias holds after a deploy', () => {
   it('promotes the version a canary tests, and refuses when there is none', () => {
     expect(promotePlan({ version: '4', extra: { '5': 0.1 } })).toEqual({ version: '5', extra: {} });
     expect(() => promotePlan({ version: '4' })).toThrow(/No canary/);
+  });
+});
+
+describe('the migrations the jobs function carries', () => {
+  it('are every migration the journal lists, as SQL, plus the journal, and none of drizzle/meta’s snapshots', () => {
+    const root = path.resolve(import.meta.dirname, '..');
+    const files = migrationFiles(root);
+    const journal = JSON.parse(fs.readFileSync(path.join(root, 'drizzle/meta/_journal.json'), 'utf8')) as { entries: { tag: string }[] };
+    expect(files).toContain('drizzle/meta/_journal.json');
+    for (const e of journal.entries) expect(files).toContain(`drizzle/${e.tag}.sql`);
+    expect(files.some((f) => /snapshot/.test(f))).toBe(false);
+    expect(files.reduce((n, f) => n + fs.statSync(path.join(root, f)).size, 0)).toBeLessThan(2 * 1024 * 1024);
   });
 });
