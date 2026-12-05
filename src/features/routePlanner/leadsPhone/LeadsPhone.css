@@ -367,3 +367,6 @@ body.light-theme-active .lp {
     font-weight: 500;
 }
 .lp-msg .lp-lab { padding: 0; }
+
+/* The one-tap searches in the focused search panel: inside its side padding, compact rows. */
+.lp-panel .lp-chips { margin: 4px 16px 8px; }

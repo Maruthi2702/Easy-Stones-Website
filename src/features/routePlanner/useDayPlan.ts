@@ -161,6 +161,14 @@ export function useDayPlan({ pins, visible, origin, setOrigin, setDrawMode, setS
         setDrawMode(null);
     }, [visible, setDrawMode]);
 
+    // "Plan my day": these customers become the selection, exactly as a draw would have made it
+    // (minus a shape — nothing was drawn).
+    const selectIds = useCallback((ids: string[]) => {
+        setSelectedIds(new Set(ids.map(String)));
+        setSelectionShape(null);
+        setDrawMode(null);
+    }, [setDrawMode]);
+
     const removeSelectedPoint = (pin: Customer) => {
         setSelectedIds(prev => {
             const next = new Set(prev);
@@ -207,7 +215,7 @@ export function useDayPlan({ pins, visible, origin, setOrigin, setDrawMode, setS
     return {
         date, setDate, startAt, setStartAt, stopMinutes, setStopMinutes, replaceExisting, setReplaceExisting,
         selectionShape, selectedPins, unselectedPins, day, summary, orderById,
-        handleRadiusSelect, handleLassoSelect, removeSelectedPoint, reorderStop, clearSelection,
+        handleRadiusSelect, handleLassoSelect, selectIds, removeSelectedPoint, reorderStop, clearSelection,
         reoptimize, manuallyOrdered: manualOrderIds !== null
     };
 }

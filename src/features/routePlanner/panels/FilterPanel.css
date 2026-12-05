@@ -137,3 +137,8 @@
 }
 .rpv2-colour-switch button.is-on { background: #d4af37; color: #141414; }
 .rpv2-colour-switch + .rpv2-panel-close { margin-left: 0; }
+
+/* The Visit schedule key: the due states and how many customers are in each (a legend, not a filter — the chips on the map filter). */
+.rpv2-filter-key { list-style: none; margin: 0; padding: 0 0.15rem; display: flex; flex-direction: column; gap: 2px; }
+.rpv2-filter-key li { display: flex; align-items: center; gap: 0.5rem; min-height: 32px; font-size: 0.82rem; color: var(--cd2-ink-2); }
+.rpv2-filter-key-gap { width: 18px; flex: none; }

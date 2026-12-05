@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Search, Users, X } from 'lucide-react';
 import { nameOf, real, visitRecency } from '../helpers';
+import { dueLabel } from '../dueVisits';
 import { CUSTOMER_PAGE, SORT_LABELS, listCustomers, milesFrom, milesLabel } from '../customerList';
 import type { CustomerSort } from '../customerList';
 import type { LatLng, Pin } from '../types';
@@ -29,6 +30,8 @@ export type CustomersPanelProps = {
 };
 
 const CustomersPanel = ({ onClose, pins, onSelectCustomer, from = null }: CustomersPanelProps) => {
+    // On a phone the panel is a bottom sheet: focusing the search on open would raise the keyboard over it, and the first tap on anything else would only dismiss the keyboard.
+    const onPhoneSheet = typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 720px)').matches;
     const [query, setQuery] = useState('');
     const [sort, setSort] = useState<CustomerSort>('name');
     // A few thousand customers would be a few thousand rows drawn on every keystroke:
@@ -36,9 +39,11 @@ const CustomersPanel = ({ onClose, pins, onSelectCustomer, from = null }: Custom
     const [shown, setShown] = useState(CUSTOMER_PAGE);
     useEffect(() => { setShown(CUSTOMER_PAGE); }, [query, sort]);
     const results = useMemo(() => listCustomers(pins, query, sort, from), [pins, query, sort, from]);
-    const sorts = (['name', 'nearest', 'longest'] as CustomerSort[]).filter(key => key !== 'nearest' || from);
+    // Due first only means something when the Visit schedule has said who is due.
+    const hasDue = pins.some(p => p.due);
+    const sorts = (['name', 'nearest', 'longest', 'due'] as CustomerSort[]).filter(key => (key !== 'nearest' || from) && (key !== 'due' || hasDue));
     // A rep who loses the position while on Nearest goes back to A–Z, not to an unexplained order.
-    useEffect(() => { if (sort === 'nearest' && !from) setSort('name'); }, [sort, from]);
+    useEffect(() => { if ((sort === 'nearest' && !from) || (sort === 'due' && !hasDue)) setSort('name'); }, [sort, from, hasDue]);
 
     return (
         <div className="rpv2-panel" data-dialog="customers" data-sheet>
@@ -56,11 +61,11 @@ const CustomersPanel = ({ onClose, pins, onSelectCustomer, from = null }: Custom
                     <Search size={14} className="rpv2-customers-search-icon" aria-hidden="true" />
                     <input
                         type="text"
-                        className="rpv2-customers-search-input"
+                        className="rpv2-customers-search-input no-capitalize"
                         placeholder="Search by name, city, or sales rep"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
-                        autoFocus
+                        autoFocus={!onPhoneSheet}
                         aria-label="Search customers by name, city, or sales rep"
                     />
                     {query && (
@@ -94,6 +99,7 @@ const CustomersPanel = ({ onClose, pins, onSelectCustomer, from = null }: Custom
                 {results.slice(0, shown).map(pin => {
                     const miles = milesFrom(pin, from);
                     const visit = visitRecency(pin.lastVisitAt).label;
+                    const due = dueLabel(pin.due);
                     return (
                     <div key={pin._id} className="rpv2-panel-list-row">
                         <div
@@ -108,6 +114,7 @@ const CustomersPanel = ({ onClose, pins, onSelectCustomer, from = null }: Custom
                                 {[real(pin.city), real(pin.salesRepName), visit].filter(Boolean).join(' · ')}
                             </span>
                         </div>
+                        {pin.due && pin.due.status !== 'done' && <span className={`rpv2-customers-due is-${pin.due.status}`}>{due}</span>}
                         {miles !== null && <span className="rpv2-customers-miles">{milesLabel(miles)}</span>}
                     </div>
                     );

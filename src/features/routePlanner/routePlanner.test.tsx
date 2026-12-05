@@ -458,3 +458,249 @@ describe('Route Planner: Plan day', () => {
     expect((screen.getByRole('button', { name: /what.s booked that day/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+// Phase 3: the Visit schedule on the map (quick chips, Due colours), Plan my day, and the Leads panel.
+describe('Route Planner: due visits, Plan my day and Leads', () => {
+  const weekAnswer = (items: Record<string, unknown>[], onLeave = false) => ({
+    today: day(0), canViewTeam: false,
+    people: [{ id: 'u1', name: 'Krish', branch: 'Seattle', today: day(0), week: { start: day(-3), end: day(3) }, you: true, canRemind: false, onLeave, daysOff: [], summary: {}, lastWeek: {}, items, notDue: 0 }]
+  });
+  const item = (customerId: string, status: string, extra: Record<string, unknown> = {}) => ({ customerId, company: customerId, status, dueOn: day(1), daysOverdue: status === 'overdue' ? 6 : 0, plannedOn: '', ...extra });
+  const withWeek = (answer: unknown) => { routes.unshift([/\/api\/visit-cadence\/week/, answer]); };
+  afterEach(() => { while (routes[0] && String(routes[0][0]).includes('visit-cadence')) routes.shift(); });
+  const chipButton = (name: RegExp) => screen.getByRole('button', { name });
+
+  it('shows who is due this week as chips, with counts, and a chip narrows the pins', async () => {
+    withWeek(weekAnswer([item('c2', 'overdue'), item('c1', 'due')]));
+    await open();
+    expect(calls.some((u) => /\/api\/visit-cadence\/week\?reps=/.test(u))).toBe(true);
+    expect(chipButton(/^Due this week/).textContent).toContain('2');
+    expect(chipButton(/^Overdue/).textContent).toContain('1');
+    expect(chipButton(/^Not planned/).textContent).toContain('2');
+    fireEvent.click(chipButton(/^Overdue/));
+    await settle();
+    expect(marker('Stone River')).toBeTruthy();
+    expect(marker('Pacific Granite')).toBeUndefined();
+    expect(chipButton(/^Overdue/).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(chipButton(/^Overdue/));
+    await settle();
+    expect(marker('Pacific Granite')).toBeTruthy();
+  });
+
+  it('a customer with a visit already planned this week is not "Not planned"', async () => {
+    withWeek(weekAnswer([item('c2', 'overdue', { plannedOn: day(2) }), item('c1', 'due')]));
+    await open();
+    expect(chipButton(/^Not planned/).textContent).toContain('1');
+  });
+
+  it('without the schedule there are no due chips — only Never visited and Plan my day', async () => {
+    await open();
+    expect(screen.queryByRole('button', { name: /^Due this week/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Overdue/ })).toBeNull();
+    expect(chipButton(/^Never visited/).textContent).toContain('1');
+    expect(chipButton(/Plan my day/)).toBeTruthy();
+  });
+
+  describe('on a phone', () => {
+    const realMatchMedia = window.matchMedia;
+    beforeEach(() => {
+      window.matchMedia = ((query: string) => ({ matches: query.includes('720'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
+    });
+    afterEach(() => { window.matchMedia = realMatchMedia; });
+
+    it('keeps the chips behind one icon that says how many are due', async () => {
+      withWeek(weekAnswer([item('c2', 'overdue'), item('c1', 'due')]));
+      await open();
+      // No row of chips on the map, one icon with the count.
+      expect(screen.queryByRole('button', { name: /^Overdue/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Plan my day/ })).toBeNull();
+      const icon = screen.getByRole('button', { name: /^Due visits, 2 due this week/ });
+      expect(icon.getAttribute('aria-expanded')).toBe('false');
+      fireEvent.click(icon);
+      expect(icon.getAttribute('aria-expanded')).toBe('true');
+      expect(screen.getByRole('button', { name: /Plan my day/ })).toBeTruthy();
+      expect(screen.getByRole('button', { name: /Overdue/ }).textContent).toContain('1');
+    });
+
+    it('a chip picked from the card narrows the map, closes the card and shows a pill that clears it', async () => {
+      withWeek(weekAnswer([item('c2', 'overdue'), item('c1', 'due')]));
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: /^Due visits/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Overdue/ }));
+      await settle();
+      expect(marker('Stone River')).toBeTruthy();
+      expect(marker('Pacific Granite')).toBeUndefined();
+      expect(screen.getByRole('button', { name: /^Due visits/ }).getAttribute('aria-expanded')).toBe('false');
+      const pill = screen.getByRole('button', { name: /Overdue, 1\. Clear/ });
+      fireEvent.click(pill);
+      await settle();
+      expect(marker('Pacific Granite')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /Overdue, 1\. Clear/ })).toBeNull();
+    });
+
+    it('Plan my day from the card opens Plan day on Order', async () => {
+      withWeek(weekAnswer([item('c2', 'overdue'), item('c1', 'due')]));
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: /^Due visits/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Plan my day/ }));
+      await settle();
+      expect(screen.getByRole('tab', { name: /Order/ }).getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('Customers does not raise the keyboard when the sheet opens', async () => {
+      await open();
+      fireEvent.click(screen.getByLabelText('Customers'));
+      expect(document.activeElement).not.toBe(screen.getByLabelText('Search customers by name, city, or sales rep'));
+    });
+  });
+
+  it('a rep on leave has nobody due', async () => {
+    withWeek(weekAnswer([item('c2', 'overdue')], true));
+    await open();
+    expect(screen.queryByRole('button', { name: /^Due this week/ })).toBeNull();
+  });
+
+  it('Filter: a Due colour switch and key appear with the schedule, and not without it', async () => {
+    withWeek(weekAnswer([item('c2', 'overdue'), item('c1', 'done')]));
+    await open();
+    fireEvent.click(screen.getByLabelText('Filter customers'));
+    const due = screen.getByRole('button', { name: 'Due' });
+    expect(due.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(due);
+    expect(screen.getByRole('button', { name: 'Due' }).getAttribute('aria-pressed')).toBe('true');
+    const key = screen.getByRole('list', { name: 'Due this week' });
+    expect(within(key).getByText('Overdue').nextSibling?.textContent).toBe('1');
+    expect(within(key).getByText('Visited this week').nextSibling?.textContent).toBe('1');
+    cleanup();
+    routes.shift();
+    await open();
+    fireEvent.click(screen.getByLabelText('Filter customers'));
+    expect(screen.queryByRole('button', { name: 'Due' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Last visit' })).toBeTruthy();
+  });
+
+  it('Plan my day picks the due customers and opens Plan day on Order', async () => {
+    withWeek(weekAnswer([item('c2', 'overdue'), item('c1', 'due')]));
+    await open();
+    fireEvent.click(chipButton(/Plan my day/));
+    await settle();
+    expect(screen.getByRole('tab', { name: /Order/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText(/2 stops · about/)).toBeTruthy();
+    expect(screen.getByText(/2 customers · 1 overdue/)).toBeTruthy();
+    // Closed and reopened by hand, Plan day starts on Pick again.
+    fireEvent.click(screen.getByLabelText('Plan day'));
+    fireEvent.click(screen.getByLabelText('Plan day'));
+    expect(screen.getByRole('tab', { name: /Pick/ }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('Plan my day leaves out customers already planned and ones that are done', async () => {
+    withWeek(weekAnswer([item('c2', 'overdue', { plannedOn: day(1) }), item('c1', 'done')]));
+    await open();
+    fireEvent.click(chipButton(/Plan my day/));
+    await settle();
+    expect(screen.getByText(/Nobody on the map is due a visit/)).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /Order/, selected: true })).toBeNull();
+  });
+
+  it('Plan my day with no schedule uses the oldest visits and says so', async () => {
+    await open();
+    fireEvent.click(chipButton(/Plan my day/));
+    await settle();
+    expect(screen.getByText(/1 customer · about/)).toBeTruthy();
+    expect(screen.getByText(/by oldest visit \(no visit schedule\)/)).toBeTruthy();
+    expect(screen.getByText(/1 stop · about/)).toBeTruthy();
+  });
+
+  it('Customers: Due first and a due pill appear with the schedule; the open customer says how due it is', async () => {
+    withWeek(weekAnswer([item('c2', 'overdue'), item('c1', 'due')]));
+    await open();
+    fireEvent.click(screen.getByLabelText('Customers'));
+    fireEvent.click(screen.getByRole('button', { name: 'Due first' }));
+    const names = [...document.querySelectorAll('[data-dialog="customers"] .rpv2-panel-list-name')].map((e) => e.textContent);
+    expect(names).toEqual(['Stone River', 'Pacific Granite', 'Harbor Floors']);
+    expect(screen.getByText('Overdue by 6 days')).toBeTruthy();
+    fireEvent.click(screen.getByText('Stone River'));
+    await settle();
+    expect(screen.getAllByText('Overdue by 6 days').length).toBeGreaterThan(0);
+  });
+
+  it('Customers: no Due first sort without the schedule', async () => {
+    await open();
+    fireEvent.click(screen.getByLabelText('Customers'));
+    expect(screen.queryByRole('button', { name: 'Due first' })).toBeNull();
+  });
+
+  it('Plan day\'s Pick step offers the same shortcut while nothing is selected', async () => {
+    await open();
+    fireEvent.click(screen.getByLabelText('Plan day'));
+    fireEvent.click(screen.getByRole('button', { name: /Plan my day for me/ }));
+    await settle();
+    expect(screen.getByRole('tab', { name: /Order/ }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  describe('Leads panel', () => {
+    const searches: { textQuery?: string }[] = [];
+    beforeEach(() => {
+      searches.length = 0;
+      (window as unknown as { google: { maps: Record<string, unknown> } }).google.maps.importLibrary = async () => ({
+        Place: {
+          searchByText: async (req: { textQuery: string }) => {
+            searches.push(req);
+            return { places: [
+              { id: 'p1', displayName: 'Harbor Floors', formattedAddress: '1 Harbor St, Seattle', internationalPhoneNumber: '+1 206 555 0100', types: ['store'], location: { lat: () => 47.65, lng: () => -122.35 }, addressComponents: [] },
+              { id: 'p2', displayName: 'New Stone Co', formattedAddress: '9 Far St, Kent', internationalPhoneNumber: '+1 253 555 0188', types: ['store'], location: { lat: () => 47.38, lng: () => -122.23 }, addressComponents: [] }
+            ] };
+          }
+        }
+      });
+    });
+
+    const openPanel = async () => {
+      await open();
+      fireEvent.click(screen.getByLabelText('Find leads'));
+      await settle();
+      return document.querySelector('[data-dialog="leads"]') as HTMLElement;
+    };
+
+    it('opens from the rail with a search box, one preset per customer type and the Saved tab', async () => {
+      const panel = await openPanel();
+      expect(panel).toBeTruthy();
+      expect(within(panel).getByLabelText('Search for new leads by business type')).toBeTruthy();
+      for (const label of ['Fabricators', 'Builders', 'Contractors', 'Designers', 'Dealers', 'Floor covering']) expect(within(panel).getByRole('button', { name: label })).toBeTruthy();
+      expect(within(panel).getByRole('tab', { name: 'Results (0)' })).toBeTruthy();
+      expect(within(panel).getByRole('tab', { name: 'Saved (1)' })).toBeTruthy();
+    });
+
+    it('a preset searches the map for that kind of business; results show distance, Call and Save, and mark places that are already customers', async () => {
+      const panel = await openPanel();
+      fireEvent.click(within(panel).getByRole('button', { name: 'Fabricators' }));
+      await settle();
+      expect(searches.map((q) => q.textQuery)).toEqual(['countertop fabricator']);
+      expect(within(panel).getByRole('tab', { name: 'Results (2)' })).toBeTruthy();
+      // Harbor Floors is a customer already (a saved lead): marked, nothing to save. The other can be called and saved.
+      expect(within(panel).getByText('Customer')).toBeTruthy();
+      expect(within(panel).queryByLabelText('Save Harbor Floors as a lead')).toBeNull();
+      expect(within(panel).getByLabelText('Save New Stone Co as a lead')).toBeTruthy();
+      expect(within(panel).getByLabelText('Call New Stone Co').getAttribute('href')).toBe('tel:+12535550188');
+      // A customer goes last.
+      const names = [...panel.querySelectorAll('.rpv2-panel-list-name')].map((e) => e.textContent);
+      expect(names).toEqual(['New Stone Co', 'Harbor Floors']);
+    });
+
+    it('Saved lists the New Lead customers and one tap opens the customer', async () => {
+      const panel = await openPanel();
+      fireEvent.click(within(panel).getByRole('tab', { name: 'Saved (1)' }));
+      expect(within(panel).getByText('Harbor Floors')).toBeTruthy();
+      fireEvent.click(within(panel).getByLabelText('Show Harbor Floors on the map'));
+      await settle();
+      expect(screen.getByText('Add to calendar')).toBeTruthy();
+    });
+
+    it('is one panel in the column: opening Filter puts it away', async () => {
+      await openPanel();
+      fireEvent.click(screen.getByLabelText('Filter customers'));
+      expect(document.querySelector('[data-dialog="leads"]')).toBeNull();
+      expect(document.querySelector('[data-dialog="filters"]')).toBeTruthy();
+    });
+  });
+});

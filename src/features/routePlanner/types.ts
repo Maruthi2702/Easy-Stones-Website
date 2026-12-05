@@ -1,4 +1,5 @@
 import type { Loose } from '../../types/records';
+import type { DueInfo } from './dueVisits';
 
 /** A point on the map. */
 export type LatLng = { lat: number; lng: number };
@@ -30,6 +31,8 @@ export type Pin = Loose & {
     level?: string;
     status?: string;
     lastVisitAt?: string;
+    /** What the Visit schedule says about this customer this week; absent when it says nothing (useDueVisits). */
+    due?: DueInfo;
 };
 /** A pin with its visit age worked out (what the map, lists and panel read). */
 export type MapPin = Pin & { recency: Recency };
@@ -78,7 +81,7 @@ export type SelectionShape =
     | { type: 'lasso'; path: LatLng[] };
 
 /** A panel the customer panel replaced, brought back when it closes. */
-export type ReturnPanel = 'tools' | 'customers' | 'schedule' | null;
+export type ReturnPanel = 'tools' | 'customers' | 'schedule' | 'leads' | null;
 
 /** What this login may do here. */
 export type PlannerPermissions = {
@@ -94,7 +97,7 @@ export type RepOption = { key: string; label: string; group: string | null };
 /** On/off per key (a rep id, a customer type, a visit-age bucket). */
 export type Toggles = Record<string, boolean>;
 /** What the pins' colour means. */
-export type ColorMode = 'type' | 'visit';
+export type ColorMode = 'type' | 'visit' | 'due';
 
 /** "Plan route" from the Customers list: these customers become the selection. */
 export type Preselect = { ids: string[]; nonce: unknown } | null;

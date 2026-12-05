@@ -290,3 +290,13 @@
     .rpv2-plan-start-link { padding: 0.85rem 0.8rem; }
     .rpv2-plan-linkbtn { padding: 0.5rem 0.8rem; }
 }
+
+/* "Plan my day for me" — the Pick step's shortcut when nothing is selected yet. */
+.rpv2-plan-suggest {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.45rem;
+    width: 100%; padding: 0.6rem 0.75rem; margin: 0.15rem 0 0.5rem;
+    border: 1px solid #d4af37; border-radius: 10px; background: rgba(212, 175, 55, 0.12);
+    color: var(--cd2-ink); font: inherit; font-size: 0.85rem; font-weight: 700; text-align: left; cursor: pointer;
+}
+.rpv2-plan-suggest span { flex-basis: 100%; font-size: 0.74rem; font-weight: 500; color: var(--cd2-ink-2); padding-left: 1.45rem; }
+.rpv2-plan-suggest:hover { background: rgba(212, 175, 55, 0.2); }

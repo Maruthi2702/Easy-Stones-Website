@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronLeft, Clock, MapPin, Navigation, Phone, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { leadLine, leadsHeading, milesText, SEARCH_STEPS, typeText } from './leadsPhoneRules';
 import type { NumberedLead } from './leadsPhoneRules';
+import { LEAD_PRESETS } from '../leadsPanelRules';
 import type { LeadsPhoneState } from './useLeadsPhone';
 import './LeadsPhone.css';
 
@@ -207,6 +208,10 @@ const LeadsPhone = ({ phone, query, onQueryChange, recent, onRemoveRecent, searc
                     <div className="lp-scope">
                         <MapPin size={18} aria-hidden="true" />
                         <span>{phone.capped ? <>Searching <b>{SEARCH_STEPS[0]} mi around the map centre</b></> : <>Searching <b>the map area on screen</b></>}</span>
+                    </div>
+                    <div className="lp-lab">Search for</div>
+                    <div className="lp-chips" role="group" aria-label="Quick searches">
+                        {LEAD_PRESETS.map((preset) => <button key={preset.key} type="button" className="lp-chip" onClick={() => pickRecent(preset.query)}>{preset.label}</button>)}
                     </div>
                     {shownRecent.length > 0 && <div className="lp-lab">Recent</div>}
                     {shownRecent.map((term) => (

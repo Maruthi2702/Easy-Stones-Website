@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { RECENCY_DARK_TEXT, LEAD_PIN_COLOR, OPEN_PIN_COLOR, typeColors } from '../helpers';
 import type { PinColors } from '../helpers';
+import { DUE_DARK_INK, DUE_COLORS, dueKeyOf } from '../dueVisits';
 import type { ColorMode, MapPin as Customer, RecencyColors } from '../types';
 
 // A classic map-pin silhouette (rounded head, pointed tail) in a 24x24
@@ -79,10 +80,15 @@ export const bookedStopIcon = (): google.maps.Icon | undefined => {
     };
 };
 
-// The fill and number colour a pin wears: its customer type, or how long since
-// the last visit, per the Filter's "colour pins by" switch.
-export const pinLook = (colors: RecencyColors, colorMode: ColorMode, pin: Customer): PinColors => {
+// The fill and number colour a pin wears: its customer type, how long since
+// the last visit, or what the Visit schedule says about it this week, per the
+// Filter's "colour pins by" switch.
+export const pinLook = (colors: RecencyColors, colorMode: ColorMode, pin: Customer, theme: 'dark' | 'light' = 'dark'): PinColors => {
     if (colorMode === 'type') return typeColors(pin.customerType);
+    if (colorMode === 'due') {
+        const key = dueKeyOf(pin);
+        return { color: DUE_COLORS[theme][key], ink: DUE_DARK_INK.has(key) ? '#141414' : '#ffffff' };
+    }
     return { color: colors[pin.recency.key], ink: RECENCY_DARK_TEXT.has(pin.recency.key) ? '#141414' : '#ffffff' };
 };
 
@@ -158,16 +164,16 @@ export const buildMarkerIcon = ({ color, ink }: PinColors, order: number | undef
 // same object every render, so Google isn't told "new icon" for every pin
 // each time anything changes. Keyed by the look itself, so a theme or
 // colour-mode change needs no invalidation.
-export function usePinIcons(colors: RecencyColors, colorMode: ColorMode) {
+export function usePinIcons(colors: RecencyColors, colorMode: ColorMode, theme: 'dark' | 'light' = 'dark') {
     const iconCache = useRef(new Map<string, google.maps.Icon>());
     return useCallback((pin: Customer, order: number | undefined, isOpen = false) => {
         if (!window.google) return undefined;
-        const look = pinLook(colors, colorMode, pin);
+        const look = pinLook(colors, colorMode, pin, theme);
         const key = `${look.color}|${look.ink}|${order || ''}|${isOpen ? 1 : 0}`;
         const hit = iconCache.current.get(key);
         if (hit) return hit;
         const made = buildMarkerIcon(look, order, isOpen);
         iconCache.current.set(key, made);
         return made;
-    }, [colors, colorMode]);
+    }, [colors, colorMode, theme]);
 }

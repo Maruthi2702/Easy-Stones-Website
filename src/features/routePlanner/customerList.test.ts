@@ -47,3 +47,18 @@ describe('distances', () => {
 });
 
 it('draws a page at a time', () => { expect(CUSTOMER_PAGE).toBe(100); });
+
+describe('Due first', () => {
+    const due = (status: 'overdue' | 'due' | 'done', extra: Record<string, unknown> = {}) => ({ status, dueOn: '2026-12-04', daysOverdue: 0, plannedOn: '', ...extra });
+    const list = [
+        { ...pin('a', 'Alpha', 47.6), due: due('due', { dueOn: '2026-12-05' }) },
+        { ...pin('b', 'Bravo', 47.6) },
+        { ...pin('c', 'Charlie', 47.6), due: due('overdue', { daysOverdue: 3 }) },
+        { ...pin('d', 'Delta', 47.6), due: due('overdue', { daysOverdue: 14 }) },
+        { ...pin('e', 'Echo', 47.6), due: due('due', { dueOn: '2026-12-03' }) },
+        { ...pin('f', 'Foxtrot', 47.6), due: due('done') }
+    ] as Pin[];
+    it('puts the most overdue first, then due soonest, then everyone else A–Z', () => {
+        expect(listCustomers(list, '', 'due', null).map(p => p._id)).toEqual(['d', 'c', 'e', 'a', 'b', 'f']);
+    });
+});

@@ -4,6 +4,8 @@ import { groupRepOptions } from '../../utils/salesReps';
 import { UNASSIGNED, scopeLocationsOf } from '../../utils/routePlannerScope';
 import { hasPoint } from '../../utils/routePlan';
 import { KNOWN_TYPES, LEVELS, levelOf, visitRecency } from './helpers';
+import { applyChip, chipCountsOf, dueKeyOf } from './dueVisits';
+import type { DueState, QuickChip } from './dueVisits';
 import type { CurrentUser, StaffMember } from '../../types/records';
 import type { MapPin as Customer, Pin, RecencyKey, RepOption, Toggles } from './types';
 
@@ -27,6 +29,8 @@ export type FilterViewDeps = {
     activeLevels: Toggles;
     setActiveLevels: Dispatch<SetStateAction<Toggles>>;
     activeBuckets: Toggles;
+    /** The quick chip on the map, if one is on (dueVisits.ts) — it narrows what is shown, like a filter. */
+    chip?: QuickChip | null;
 };
 
 /**
@@ -36,9 +40,10 @@ export type FilterViewDeps = {
  */
 export function useFilterView({
     currentUser, myId, pins, repCounts, scopedReps,
-    activeSalesReps, setActiveSalesReps, activeTypes, setActiveTypes, activeLevels, setActiveLevels, activeBuckets
+    activeSalesReps, setActiveSalesReps, activeTypes, setActiveTypes, activeLevels, setActiveLevels, activeBuckets, chip = null
 }: FilterViewDeps) {
-    const visible = useMemo((): Customer[] => {
+    // What the Filter alone leaves on the map; the chip narrows it further below.
+    const filtered = useMemo((): Customer[] => {
         return pins
             .filter(p => hasPoint(p))
             // Absent-from-activeSalesReps reads as "hidden", the opposite
@@ -56,6 +61,19 @@ export function useFilterView({
             .map(p => ({ ...p, recency: visitRecency(p.lastVisitAt) }))
             .filter(p => activeBuckets[p.recency.key]);
     }, [pins, activeSalesReps, activeTypes, activeLevels, activeBuckets]);
+
+    const visible = useMemo(() => applyChip(filtered, chip), [filtered, chip]);
+    // What each chip would leave (counted on what the Filter leaves, so a chip's number is what tapping it shows).
+    const chipCounts = useMemo(() => chipCountsOf(filtered), [filtered]);
+    // How many of the checked reps' customers are in each due state (Filter's "Due colours" key).
+    const dueCounts = useMemo(() => {
+        const tally: Record<DueState | 'none', number> = { overdue: 0, due: 0, done: 0, none: 0 };
+        pins
+            .filter(p => hasPoint(p))
+            .filter(p => activeSalesReps[repKey(p.salesRep)] === true)
+            .forEach(p => { tally[dueKeyOf(p)] += 1; });
+        return tally;
+    }, [pins, activeSalesReps]);
 
     // The six types customers can be given are always offered, with or without
     // customers loaded (they're also the colour key); any other type found in
@@ -177,5 +195,5 @@ export function useFilterView({
         });
     };
 
-    return { visible, types, counts, typeCounts, levelCounts, toggleAllLevels, salesRepOptions, scopeLocations, filtersActive, toggleAllTypes, toggleAllSalesReps };
+    return { visible, chipCounts, dueCounts, types, counts, typeCounts, levelCounts, toggleAllLevels, salesRepOptions, scopeLocations, filtersActive, toggleAllTypes, toggleAllSalesReps };
 }

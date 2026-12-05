@@ -63,7 +63,7 @@ export const levelLabel = (level: string) => level.replace(/^Level - /, 'Level '
 export const isNotInterested = (pin: { status?: string } | null | undefined) => pin?.status === 'Not Interested';
 
 /** What the pins' colour means: the customer's type, or how long since the last visit. */
-export const PIN_COLOR_MODES: string[] = ['type', 'visit'];
+export const PIN_COLOR_MODES: string[] = ['type', 'visit', 'due'];
 
 export const FALLBACK_CENTER: LatLng = { lat: 47.6062, lng: -122.3321 };
 

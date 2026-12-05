@@ -1,0 +1,29 @@
+.rpv2-lp-search { display: flex; flex-direction: column; gap: 0.55rem; }
+.rpv2-lp-field {
+    display: flex; align-items: center; gap: 0.4rem; height: 40px; padding: 0 0.35rem 0 0.65rem;
+    border: 1px solid var(--cd2-line); border-radius: 10px; background: var(--cd2-hover); color: var(--cd2-ink-2);
+}
+.rpv2-lp-field input {
+    flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: var(--cd2-ink);
+    font: inherit; font-size: 16px; /* 16px so iOS doesn't zoom */ outline: none;
+}
+.rpv2-lp-clear, .rpv2-lp-go {
+    flex: none; display: inline-flex; align-items: center; justify-content: center; border: 0; cursor: pointer; font: inherit;
+}
+.rpv2-lp-clear { width: 26px; height: 26px; border-radius: 50%; background: transparent; color: var(--cd2-ink-2); padding: 0; }
+.rpv2-lp-go { height: 30px; padding: 0 0.75rem; border-radius: 8px; background: #d4af37; color: #141414; font-size: 0.78rem; font-weight: 700; }
+.rpv2-lp-go:disabled { opacity: 0.45; cursor: not-allowed; }
+.rpv2-lp-spin { animation: rpv2-lp-spin 0.9s linear infinite; }
+@keyframes rpv2-lp-spin { to { transform: rotate(360deg); } }
+.rpv2-lp-presets, .rpv2-lp-recent { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.rpv2-lp-chip {
+    height: 30px; padding: 0 0.7rem; border-radius: 999px; cursor: pointer; font: inherit; font-size: 0.76rem; font-weight: 600;
+    border: 1px solid var(--cd2-line); background: transparent; color: var(--cd2-ink);
+}
+.rpv2-lp-chip:hover:not(:disabled) { border-color: #d4af37; }
+.rpv2-lp-chip:disabled { opacity: 0.5; cursor: progress; }
+.rpv2-lp-error { margin: 0 1rem 0.5rem; font-size: 0.8rem; color: #ec835a; }
+@media (max-width: 720px) {
+    .rpv2-lp-chip { height: 36px; }
+    .rpv2-lp-go { height: 34px; }
+}
