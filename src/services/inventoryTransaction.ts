@@ -11,6 +11,13 @@ import { inventoryRevision as revisionTable } from '../db/schema/index.ts';
  * reader reads it from there, so the one counter still says "stock or holds changed".
  */
 const revisionOnPostgres = () => areaOn('inventory') === 'postgres';
+/**
+ * Whether a unit of work may skip MongoDB altogether. Stock, in-transit and Purchasing share the one
+ * `DB_INVENTORY` switch, so the only writer that still needs a MongoDB session while it is on Postgres is
+ * Holds on MongoDB. With Holds on Postgres too nothing does: a Lambda has no route to Atlas, and a Mongo
+ * session started there would wait out its ten-second buffer for every Hold and Purchasing write.
+ */
+export const noMongoSession = () => revisionOnPostgres() && areaOn('holds') === 'postgres';
 async function pgRevision(tx: unknown = null): Promise<number> {
   const [row] = await ((tx as Awaited<ReturnType<typeof appDb>> | null) ?? await appDb()).select().from(revisionTable).where(eq(revisionTable.id, 'inventory'));
   return row?.revision || 0;
@@ -40,6 +47,13 @@ export async function inventoryRevision(session: ClientSession | null = null, tx
   return (await InventoryRevision.findById('inventory').session(session).lean())?.revision || 0;
 }
 export async function inInventoryTransaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
+  if (noMongoSession()) {
+    // Postgres holds the counter and every store works in its own Postgres transaction: nothing here is a
+    // Mongo session. The callers that reach this with Postgres on only want the counter bumped after they commit.
+    const result = await work(null as unknown as ClientSession);
+    await pgBumpRevision();
+    return result;
+  }
   await prepareInventoryRevision();
   const session = await mongoose.startSession();
   let result!: T;
@@ -56,6 +70,7 @@ export async function inInventoryTransaction<T>(work: (session: ClientSession) =
 
 /** Coherent multi-source read without incrementing the publication revision. */
 export async function inInventorySnapshot<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
+  if (noMongoSession()) return work(null as unknown as ClientSession); // the Postgres store opens its own read-only transaction
   const session = await mongoose.startSession();
   let result!: T;
   try {

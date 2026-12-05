@@ -1,0 +1,127 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_MODULE, MODULES, MODULE_NAMES, NON_API_CONNECTIONS, RDS_CONNECTION_BUDGET, UNMAPPED_OK, WAVES, forwardSpec, isListed, isModuleName, moduleFor, routesFor
+} from './modules.ts';
+import { parseLambdaRoutes, shouldForward } from '../server/lambdaForward.ts';
+
+const root = join(import.meta.dirname, '..', '..');
+
+describe('which function serves a path', () => {
+  it('matches by prefix on a slash boundary, longest first', () => {
+    expect(moduleFor('/api/deliveries')).toBe('ops');
+    expect(moduleFor('/api/deliveries/12/status?x=1')).toBe('ops');
+    expect(moduleFor('/api/card-receipts/expenses')).toBe('ops');
+    expect(moduleFor('/api/card-receipts/scan')).toBe('heavy');
+    expect(moduleFor('/api/card-receipts/files/abc.jpg')).toBe('files');
+    expect(moduleFor('/api/customers/5/visits')).toBe('sales');
+    expect(moduleFor('/api/customers/import/preview')).toBe('heavy');
+  });
+  it('keeps the website customer and the staff customers apart', () => {
+    expect(moduleFor('/api/customer/login')).toBe('public');
+    expect(moduleFor('/api/customers/dropdown')).toBe('sales');
+    expect(moduleFor('/api/permitsx')).toBe(DEFAULT_MODULE);
+  });
+  it('puts sign-in and users in auth, and the rest of /api/admin in the default', () => {
+    expect(moduleFor('/api/auth/login')).toBe('auth');
+    expect(moduleFor('/api/admin/users/3/active')).toBe('auth');
+    expect(moduleFor('/api/admin/products/list')).toBe('ops');
+    expect(moduleFor('/api/admin/data')).toBe(DEFAULT_MODULE);
+  });
+  it('knows a path is only the default by chance', () => {
+    expect(isListed('/api/deliveries')).toBe(true);
+    expect(isListed('/api/admin/data')).toBe(false);
+  });
+  it('lists a function’s routes and recognises names', () => {
+    expect(routesFor('permits')).toEqual(['/api/permits']);
+    expect(isModuleName('ops')).toBe(true);
+    expect(isModuleName('nope')).toBe(false);
+    expect(isModuleName('toString')).toBe(false);
+  });
+});
+
+describe('the registry is consistent', () => {
+  it('names a prefix once, and every prefix starts with /api', () => {
+    const seen = new Map<string, string>();
+    for (const name of MODULE_NAMES) {
+      for (const p of MODULES[name].prefixes) {
+        expect(p.startsWith('/api/')).toBe(true);
+        expect(p.endsWith('/')).toBe(false);
+        expect(seen.get(p), `${p} is in ${name} and ${seen.get(p)}`).toBeUndefined();
+        seen.set(p, name);
+      }
+    }
+  });
+  it('keeps every function within API Gateway’s 30 s and Lambda’s memory range', () => {
+    for (const name of MODULE_NAMES) {
+      const m = MODULES[name];
+      expect(m.timeoutSeconds).toBeLessThanOrEqual(29);
+      expect(m.memoryMb).toBeGreaterThanOrEqual(128);
+      expect(m.memoryMb).toBeLessThanOrEqual(10240);
+    }
+  });
+  it('caps every function, and the caps fit inside what RDS allows', () => {
+    const caps = MODULE_NAMES.map((n) => MODULES[n].reservedConcurrency);
+    expect(caps.every((c) => typeof c === 'number' && c > 0)).toBe(true);
+    const typical = (caps as number[]).reduce((a, b) => a + b, 0) * 2; // two connections each is what a request with a transaction uses
+    expect(typical + NON_API_CONNECTIONS).toBeLessThanOrEqual(RDS_CONNECTION_BUDGET);
+  });
+  it('gives only sign-in a warm instance', () => {
+    expect(MODULE_NAMES.filter((n) => MODULES[n].provisioned > 0)).toEqual(['auth']);
+  });
+});
+
+describe('rollout waves', () => {
+  it('only add prefixes, in the order the plan says (sign-in last)', () => {
+    expect(WAVES.map((w) => w.wave)).toEqual([1, 2, 3, 4]);
+    const last = WAVES[3].add;
+    expect(last).toContain('/api/auth');
+    for (const w of WAVES.slice(0, 3)) expect(w.add).not.toContain('/api/auth');
+    expect(forwardSpec(0)).toBe('');
+    expect(forwardSpec(1).split(',').length).toBeLessThan(forwardSpec(2).split(',').length);
+    expect(forwardSpec(2).startsWith(forwardSpec(1))).toBe(true);
+  });
+  it('produce a LAMBDA_ROUTES the forwarder reads without complaint', () => {
+    const parsed = parseLambdaRoutes(forwardSpec(4));
+    expect(parsed.invalid).toEqual([]);
+    expect(shouldForward('/api/permits/meta', parsed)).toBe(true);
+    expect(shouldForward('/api/permits/refresh', parsed)).toBe(false);
+    expect(shouldForward('/api/internal/relay', parsed)).toBe(false);
+  });
+  it('never put a path in a wave that names a prefix nobody serves', () => {
+    for (const w of WAVES) {
+      for (const entry of w.add) {
+        const p = entry.replace(/^!/, '');
+        expect(p.startsWith('/api/'), p).toBe(true);
+      }
+    }
+  });
+});
+
+/** The `/api/<name>` the server answers: server.ts, and the three routers it mounts at /api. */
+function serverSegments(): string[] {
+  const found = new Set<string>();
+  const server = readFileSync(join(root, 'server.ts'), 'utf8');
+  for (const m of server.matchAll(/app\.(?:get|post|put|patch|delete|use|all)\(\s*'\/api\/([a-z0-9-]+)/g)) found.add(m[1]);
+  for (const file of ['schedule', 'deliveries', 'userOnboarding']) {
+    const text = readFileSync(join(root, 'src', 'routes', `${file}.ts`), 'utf8');
+    for (const m of text.matchAll(/router\.(?:get|post|put|patch|delete|use)\(\s*'\/([a-z0-9-]+)/g)) found.add(m[1]);
+  }
+  return [...found].sort();
+}
+
+describe('nothing is routed by accident', () => {
+  it('has a decision for every top-level /api name the server answers', () => {
+    const undecided = serverSegments().filter((seg) => {
+      if (UNMAPPED_OK.includes(seg)) return false;
+      return !isListed(`/api/${seg}`) && !MODULE_NAMES.some((n) => MODULES[n].prefixes.some((p) => p.startsWith(`/api/${seg}/`)));
+    });
+    expect(undecided, 'add these to a module in src/lambda/modules.ts (or UNMAPPED_OK on purpose)').toEqual([]);
+  });
+  it('still finds the routes it is checking (so the scan can not pass by finding nothing)', () => {
+    const segs = serverSegments();
+    for (const expected of ['customers', 'deliveries', 'permits', 'card-receipts', 'daily-reports', 'auth']) expect(segs).toContain(expected);
+    expect(readdirSync(join(root, 'src', 'routes')).length).toBeGreaterThan(20);
+  });
+});

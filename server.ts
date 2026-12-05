@@ -58,7 +58,8 @@ import * as small from './src/db/small/index.ts';
 import Customer from './src/models/Customer.ts';
 import * as customerData from './src/db/customers/index.ts';
 const { resolveDuplicates, undoDuplicates } = customerData;
-import { areasOnPostgres } from './src/db/appDb.ts';
+import { areasOnPostgres, pingPostgres } from './src/db/appDb.ts';
+import { mongoWanted, postgresOnlyProblems } from './src/lambda/boot.ts';
 import { startReferenceSync } from './src/db/reference/referenceSync.ts';
 import { customerWritesPauseGate, customerWritesPaused } from './src/utils/customerWritesPause.ts';
 import { deliveriesWritesPauseGate, deliveriesWritesPaused } from './src/utils/deliveriesWritesPause.ts';
@@ -94,7 +95,6 @@ import { canSeeHiddenLocations } from './src/utils/hiddenLocations.ts';
 import { prettifyUsername } from './src/utils/textUtils.ts';
 import { sendContactFormEmail } from './src/services/emailService.ts';
 import { alertGeocodeFailure } from './src/services/geocodeAlert.ts';
-import { scrapeErpCustomers, scrapeErpInventory, scrapeErpSales } from './src/services/erpImportService.ts';
 // Shared with the client so an import can only assign a customer to someone the
 // Sales Rep dropdown would also have offered.
 import { isSalesRep, displayNameOf } from './src/utils/salesReps.ts';
@@ -1171,8 +1171,18 @@ const started: Promise<unknown> = IS_LAMBDA ? Promise.resolve() : startServer();
 let lambdaConnection: Promise<unknown> | null = null;
 export function databaseReady(): Promise<unknown> {
   if (!IS_LAMBDA) return started;
-  lambdaConnection ??= mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/easy-stones', mongoOptions)
-    .catch((err) => { lambdaConnection = null; throw err; });
+  // A Lambda is Postgres-only unless MONGO_URI is set (src/lambda/boot.ts): it has no route to Atlas,
+  // so a model call that still reaches for Mongo must fail at once, not wait ten seconds.
+  lambdaConnection ??= (async () => {
+    if (!mongoWanted()) {
+      mongoose.set('bufferCommands', false);
+      const problems = postgresOnlyProblems();
+      if (problems.length) throw new Error(`Postgres-only start refused: ${problems.join('; ')}`);
+      await pingPostgres();
+      return;
+    }
+    await mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/easy-stones', mongoOptions);
+  })().catch((err) => { lambdaConnection = null; throw err; });
   return lambdaConnection;
 }
 
@@ -4396,31 +4406,6 @@ app.post(['/api/customers/import/apply', '/api/admin/customers/import/apply'], v
   }
 });
 
-// ERP import — scrapes the ERP's web UI directly via Playwright (no API
-// available). Returns rows for review only; nothing here writes to Mongo,
-// since erpImportService.js's selectors are still placeholders pending the
-// real ERP's markup. Wiring the reviewed rows into Customer/Product/sales
-// writes is follow-up work, same shape as /api/admin/customers/import/apply
-// above.
-app.post('/api/admin/erp-import/:type', authenticate, requirePermission('manage_customers'), validateScalarRequest, async (req: Request, res: Response) => {
-  const requestParams = scalarParams(req);
-  const scrapers: Record<string, () => Promise<unknown[]>> = {
-    customers: scrapeErpCustomers,
-    inventory: scrapeErpInventory,
-    sales: scrapeErpSales
-  };
-  const scrape = scrapers[requestParams.type];
-  if (!scrape) return res.status(400).json({ message: `Unknown import type: ${requestParams.type}` });
-
-  try {
-    const rows = await scrape();
-    res.json({ success: true, count: rows.length, rows });
-  } catch (error) {
-    console.error('ERP import error:', error);
-    res.status(500).json({ message: `ERP import failed: ${(error as Error).message}` });
-  }
-});
-
 // ── INVENTORY ANALYSIS ──
 // Lives in src/routes/inventoryAnalysis.ts: the summary, stock list, reorder
 // and velocity reads, and the SPS stock/sales imports. Mounted here, where the
@@ -4929,13 +4914,21 @@ app.get('/api/health', async (req: Request, res: Response) => {
   } catch (err) {
     dbPing = `error: ${(err as Error).message}`;
   }
+  // Postgres is the database now; a Lambda with no Mongo says so instead of "disconnected".
+  const mongoUsed = !IS_LAMBDA || mongoWanted();
+  let postgresPing = 'not used';
+  if (process.env.DATABASE_URL) {
+    try { await pingPostgres(); postgresPing = 'success'; } catch (err) { postgresPing = `error: ${(err as Error).message}`; }
+  }
 
   res.json({
     status: 'ok',
     timestamp: new Date().toISOString(),
-    dbStatus: dbStatusMap[mongoose.connection.readyState] || 'unknown',
-    dbPing: dbPing,
+    dbStatus: mongoUsed ? (dbStatusMap[mongoose.connection.readyState] || 'unknown') : 'not used',
+    dbPing: mongoUsed ? dbPing : 'not used',
     dbHost: mongoose.connection.host,
+    postgresPing,
+    runtime: IS_LAMBDA ? `lambda:${process.env.MODULE || 'api'}` : 'render',
     // Which commit is running (Render sets RENDER_GIT_COMMIT): a failed deploy
     // leaves the old build serving, so this is how a push is seen to be live.
     commit: process.env.RENDER_GIT_COMMIT ? process.env.RENDER_GIT_COMMIT.slice(0, 7) : null,
