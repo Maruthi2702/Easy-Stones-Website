@@ -42,3 +42,66 @@
 }
 
 .rpv2-customers-search-clear:hover { color: var(--cd2-ink); background: var(--cd2-line); }
+
+/* Sort chips under the search, the distance on a row, and the "Show more" row. */
+.rpv2-customers-sort {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.45rem 0.9rem;
+    border-bottom: 1px solid var(--cd2-line);
+    flex-wrap: wrap;
+}
+
+.rpv2-customers-sort button {
+    border: 1px solid var(--cd2-line);
+    background: transparent;
+    color: var(--cd2-ink-2);
+    font: inherit;
+    font-size: 0.74rem;
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.rpv2-customers-sort button.is-on {
+    border-color: #d4af37;
+    color: #d4af37;
+    font-weight: 700;
+}
+
+.rpv2-customers-count {
+    margin-left: auto;
+    font-size: 0.7rem;
+    color: var(--cd2-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.rpv2-customers-miles {
+    flex-shrink: 0;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--cd2-ink-2);
+    font-variant-numeric: tabular-nums;
+}
+
+.rpv2-customers-more {
+    display: block;
+    width: calc(100% - 1.4rem);
+    margin: 0.5rem 0.7rem 0.8rem;
+    padding: 0.6rem;
+    border: 1px dashed var(--cd2-line);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--cd2-ink-2);
+    font: inherit;
+    font-size: 0.78rem;
+    cursor: pointer;
+}
+
+.rpv2-customers-more:hover { background: var(--cd2-hover); color: var(--cd2-ink); }
+
+@media (max-width: 720px) {
+    .rpv2-customers-sort button { padding: 0.5rem 0.8rem; font-size: 0.82rem; }
+    .rpv2-customers-more { padding: 0.8rem; font-size: 0.88rem; }
+}

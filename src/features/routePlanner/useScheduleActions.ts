@@ -13,6 +13,8 @@ export type ScheduleActionsDeps = {
     /** May replace stops already planned that day (edit_route_plan). */
     canReplace: boolean;
     setError: (message: string) => void;
+    /** The page's own "are you sure?" (useConfirm). */
+    confirm: (message: string) => Promise<boolean>;
 };
 
 /**
@@ -21,7 +23,7 @@ export type ScheduleActionsDeps = {
  * and the Schedule panel's add, edit and remove. Each reloads the bookings
  * after.
  */
-export function useScheduleActions({ schedule, date, replaceExisting, canReplace, setError }: ScheduleActionsDeps) {
+export function useScheduleActions({ schedule, date, replaceExisting, canReplace, setError, confirm }: ScheduleActionsDeps) {
     const { scheduled, setScheduleById, loadScheduled } = schedule;
     const [saving, setSaving] = useState(false);
     const [saved, setSaved] = useState<SavedDay | null>(null);
@@ -90,7 +92,7 @@ export function useScheduleActions({ schedule, date, replaceExisting, canReplace
     // customer detail panel's "booked" badge) stays in sync too.
     const deleteScheduledVisit = async (visit: ScheduleRow) => {
         const label = nameOf({ company: customerOf(visit)?.company, contactName: customerOf(visit)?.contactName });
-        if (!window.confirm(`Remove ${label}'s ${whenLabel(visit.startTime)} visit from the schedule?`)) return;
+        if (!(await confirm(`Remove ${label}'s ${whenLabel(visit.startTime)} visit from the schedule?`))) return;
         try {
             const res = await authFetch(`${API_URL}/api/schedule/${visit._id}`, { method: 'DELETE' });
             if (!res.ok) {
@@ -179,7 +181,7 @@ export function useScheduleActions({ schedule, date, replaceExisting, canReplace
 
     const clearPlannedDay = async () => {
         if (saving) return;
-        if (!window.confirm(`Remove the stops the map put on ${date}? Anything you added by hand stays.`)) return;
+        if (!(await confirm(`Remove the stops the map put on ${date}? Anything you added by hand stays.`))) return;
         setSaving(true);
         setError('');
         try {

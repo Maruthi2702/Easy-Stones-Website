@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
 import type { Loose } from '../../types/records';
+import { pinsNeedReload } from './pinsFreshness';
 import type { Pin, Toggles } from './types';
 
 export type MapPinsDeps = {
@@ -42,15 +43,26 @@ export function useMapPins({ isActive, activeSalesReps, repsReady, setError }: M
     const wantedRepKeysRef = useRef(wantedRepKeys);
     useEffect(() => { wantedRepKeysRef.current = wantedRepKeys; }, [wantedRepKeys]);
 
+    // When every customer was last fetched, and whether anything has said customers
+    // changed since (the app's `customers:changed` — a customer saved, a visit logged,
+    // by this browser or anyone's). See pinsNeedReload.
+    const loadedAt = useRef(0);
+    const dirty = useRef(false);
+    useEffect(() => {
+        const mark = () => { dirty.current = true; };
+        window.addEventListener('customers:changed', mark);
+        return () => window.removeEventListener('customers:changed', mark);
+    }, []);
+
     const [repCountsAll, setRepCountsAll] = useState<Record<string, number>>({});
 
-    const fetchPins = useCallback(async (keys: string[], replace: boolean) => {
+    const fetchPins = useCallback(async (keys: string[], replace: boolean): Promise<boolean> => {
         const epoch = replace ? ++loadEpoch.current : loadEpoch.current;
         if (replace) loadedRepsRef.current = new Set(keys);
         else keys.forEach(k => loadedRepsRef.current.add(k));
         if (keys.length === 0) {
             if (replace) { setPins([]); setLoading(false); }
-            return;
+            return true;
         }
         setLoading(true);
         setError('');
@@ -58,17 +70,19 @@ export function useMapPins({ isActive, activeSalesReps, repsReady, setError }: M
             const res = await authFetch(`${API_URL}/api/customers/map?reps=${encodeURIComponent(keys.join(','))}`);
             if (!res.ok) throw new Error(`Map data unavailable (${res.status})`);
             const data = await res.json();
-            if (epoch !== loadEpoch.current) return;
+            if (epoch !== loadEpoch.current) return false;
             const got: Pin[] = Array.isArray(data) ? data : [];
             setPins(prev => {
                 if (replace) return got;
                 const have = new Set(prev.map(p => p._id));
                 return [...prev, ...got.filter(p => !have.has(p._id))];
             });
+            return true;
         } catch (err) {
-            if (epoch !== loadEpoch.current) return;
+            if (epoch !== loadEpoch.current) return false;
             keys.forEach(k => loadedRepsRef.current.delete(k));
             setError((err as Error).message || 'Could not load customer locations');
+            return false;
         } finally {
             if (epoch === loadEpoch.current) setLoading(false);
         }
@@ -88,7 +102,11 @@ export function useMapPins({ isActive, activeSalesReps, repsReady, setError }: M
     // Everything currently checked, again — after a customer is added or deleted.
     const load = useCallback(async () => {
         detailsCache.current.clear();
-        await Promise.all([fetchPins(wantedRepKeysRef.current, true), loadRepCounts()]);
+        // Cleared before the fetch: a change that lands while it is under way
+        // marks it again, and is not lost when this one finishes.
+        dirty.current = false;
+        const [ok] = await Promise.all([fetchPins(wantedRepKeysRef.current, true), loadRepCounts()]);
+        if (ok) loadedAt.current = Date.now(); else dirty.current = true;
     }, [fetchPins, loadRepCounts]);
 
     // Keyed on isActive, not just mount: this view stays mounted-but-hidden
@@ -97,12 +115,14 @@ export function useMapPins({ isActive, activeSalesReps, repsReady, setError }: M
     // mount-only fetch would leave every pin frozen at whatever `pins` was
     // the last time this tab was visible — an edit made elsewhere (Customers
     // tab, a visit/resource save) would never show up here short of a full
-    // page reload. Refetching every time the tab becomes active again keeps
-    // it current without needing every other screen to know this one exists.
+    // page reload. Coming back fetches again when something said customers
+    // changed or what is held is old (pinsNeedReload); a quick hop to another
+    // tab and back keeps the pins on screen as they were.
     // Waits for the saved rep filter to load first (repsReady), or the
     // first load would fetch everyone and then hide most of it.
     useEffect(() => {
-        if (isActive && repsReady) load();
+        if (!isActive || !repsReady) return;
+        if (pinsNeedReload({ loadedAt: loadedAt.current, dirty: dirty.current, now: Date.now() })) load();
     }, [isActive, repsReady, load]);
 
     // A rep ticked since: fetch just their customers.

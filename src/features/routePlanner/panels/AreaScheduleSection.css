@@ -162,3 +162,5 @@ body.light-theme-active .rpv2-area-schedule-field input {
 body.light-theme-active .rpv2-area-schedule-check { color: #161514; }
 
 body.light-theme-active .rpv2-area-schedule-secondary { color: #6b6a63; }
+
+.rpv2-area-schedule-summary .rpv2-area-schedule-start { line-height: 1.35; }

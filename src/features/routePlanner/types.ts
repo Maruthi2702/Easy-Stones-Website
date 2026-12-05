@@ -65,6 +65,9 @@ export type Lead = {
     types: string[];
     coordinates: LatLng;
     addressParts: { street: string; city: string; state: string; zipCode: string };
+    /** Set by the search when this business is already a customer on the map (leadMatch.ts). */
+    customerId?: string;
+    customerName?: string;
 };
 
 /** Which draw gesture is armed in the Tools panel. */

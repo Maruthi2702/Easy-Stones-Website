@@ -19,7 +19,7 @@ const LeadPanel = ({ lead, onClose, onSave, saving, canSave }: LeadPanelProps) =
         <div className="rpv2-panel" data-dialog="lead">
             <div className="rpv2-panel-head" style={{ background: LEAD_PIN_COLOR }}>
                 <Sparkles size={14} />
-                <span className="rpv2-panel-head-title">New lead</span>
+                <span className="rpv2-panel-head-title">{lead.customerId ? 'Already a customer' : 'New lead'}</span>
                 <button type="button" className="rpv2-panel-close" onClick={onClose} aria-label="Close">
                     <X size={18} />
                 </button>
@@ -52,11 +52,13 @@ const LeadPanel = ({ lead, onClose, onSave, saving, canSave }: LeadPanelProps) =
                 </div>
 
                 <p className="rpv2-panel-sub" style={{ marginTop: '0.85rem' }}>
-                    Not in your CRM yet — from a map search, not a saved account.
+                    {lead.customerId
+                        ? `This is already in your CRM as ${lead.customerName || lead.name} — find it on the map or in Customers.`
+                        : 'Not in your CRM yet — from a map search, not a saved account.'}
                 </p>
             </div>
 
-            {canSave && (
+            {canSave && !lead.customerId && (
                 <div className="rpv2-panel-actions">
                     <button className="is-primary" disabled={saving} onClick={() => onSave(lead)}>
                         {saving ? 'Saving…' : 'Save as lead'}

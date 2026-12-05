@@ -198,3 +198,22 @@
     }
     .rpv2-tools-tabs button { padding: 0.65rem 0.3rem; font-size: 0.74rem; }
 }
+
+/* The ▲ ▼ pair on a stop's row: the way to reorder without dragging. */
+.rpv2-panel-move { display: flex; flex-shrink: 0; }
+@media (max-width: 720px) {
+    .rpv2-tools-list .rpv2-panel-move .rpv2-panel-icon-btn { width: 36px; height: 38px; }
+}
+
+/* A lead that is already a customer: a tag where the + would be. */
+.rpv2-lead-customer {
+    flex-shrink: 0;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--cd2-muted);
+    border: 1px solid var(--cd2-line);
+    border-radius: 999px;
+    padding: 0.2rem 0.55rem;
+}

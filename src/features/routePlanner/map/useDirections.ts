@@ -20,14 +20,19 @@ export function useDirections({ day, origin, mapReady }: { day: DayStop[]; origi
     // has to reset state when the params go invalid — the render is gated on
     // this instead. Same order as the numbered pins; stops are never
     // re-sequenced, which would desync the line from the numbers on top of it.
+    //
+    // Keyed on the points themselves, not on `day`: `day` is rebuilt whenever the
+    // start time, the minutes per stop or the date change, and each rebuild used to
+    // send the same road line to Google again. Only a different route sends one.
+    const points = origin ? [origin, ...day.map(s => s.coordinates)] : day.map(s => s.coordinates);
+    const routeKey = day.length === 0 || (!origin && day.length < 2) ? '' : points.map(p => `${p.lat},${p.lng}`).join('|');
     const directionsRequest = useMemo((): RouteRequest[] | null => {
-        if (day.length === 0 || (!origin && day.length < 2)) return null;
-
-        const points = origin ? [origin, ...day.map(s => s.coordinates)] : day.map(s => s.coordinates);
+        if (!routeKey) return null;
         // One call holds 25 intermediates, so a big day goes as chained
         // requests (each ends where the next starts) and the lines are joined.
         return splitRoute(points);
-    }, [day, origin]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [routeKey]);
 
     useEffect(() => {
         const key = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;

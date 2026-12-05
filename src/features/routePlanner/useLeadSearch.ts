@@ -1,11 +1,12 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
-import { parseAddressComponents, loadRecentLeadSearches, saveRecentLeadSearch, removeRecentLeadSearch } from './helpers';
+import { parseAddressComponents, loadRecentLeadSearches, saveRecentLeadSearch, removeRecentLeadSearch, nameOf } from './helpers';
 import type { CurrentUser } from '../../types/records';
 import { leadsInShape, shapeBounds } from './leadsInShape';
-import type { Lead, SelectionShape } from './types';
+import { customerForLead } from './leadMatch';
+import type { Lead, Pin, SelectionShape } from './types';
 
 export type LeadSearchDeps = {
     mapRef: MutableRefObject<google.maps.Map | null>;
@@ -16,6 +17,8 @@ export type LeadSearchDeps = {
     closeLeadInfo: () => void;
     /** Reloads the map's customers after a lead is saved as one. */
     reload: () => Promise<void>;
+    /** The customers on the map: a result that is already one is marked, not offered for saving. */
+    pins: Pin[];
 };
 
 /**
@@ -24,7 +27,9 @@ export type LeadSearchDeps = {
  * from the customer pins: these are transient search results, not customer
  * data, until saveLead() turns one into a real Customer.
  */
-export function useLeadSearch({ mapRef, currentUser, setLeadInfo, closeLeadInfo, reload }: LeadSearchDeps) {
+export function useLeadSearch({ mapRef, currentUser, setLeadInfo, closeLeadInfo, reload, pins }: LeadSearchDeps) {
+    const pinsRef = useRef(pins);
+    useEffect(() => { pinsRef.current = pins; }, [pins]);
     const [leadQuery, setLeadQuery] = useState('');
     const [leadResults, setLeadResults] = useState<Lead[]>([]);
     const [leadSearching, setLeadSearching] = useState(false);
@@ -62,7 +67,7 @@ export function useLeadSearch({ mapRef, currentUser, setLeadInfo, closeLeadInfo,
                 locationRestriction: bounds,
                 maxResultCount: 20
             });
-            const found = (places || []).map(p => ({
+            const found: Lead[] = (places || []).map(p => ({
                 placeId: p.id,
                 name: p.displayName || 'Unnamed business',
                 address: p.formattedAddress || '',
@@ -70,7 +75,10 @@ export function useLeadSearch({ mapRef, currentUser, setLeadInfo, closeLeadInfo,
                 types: p.types || [],
                 coordinates: { lat: p.location!.lat(), lng: p.location!.lng() },
                 addressParts: parseAddressComponents(p.addressComponents as Parameters<typeof parseAddressComponents>[0])
-            }));
+            })).map(lead => {
+                const customer = customerForLead(lead, pinsRef.current);
+                return customer ? { ...lead, customerId: String(customer._id), customerName: nameOf(customer) } : lead;
+            });
             const kept = area ? leadsInShape(found, area) : found;
             setLeadResults(kept);
             setLeadInfo(null);
@@ -88,6 +96,7 @@ export function useLeadSearch({ mapRef, currentUser, setLeadInfo, closeLeadInfo,
     // Answers whether it was saved.
     const saveLead = async (place: Lead, options: { keepInResults?: boolean } = {}): Promise<boolean> => {
         if (savingLead) return false;
+        if (place.customerId) { setLeadError(`${place.customerName || place.name} is already a customer.`); return false; }
         setSavingLead(true);
         setLeadError('');
         try {

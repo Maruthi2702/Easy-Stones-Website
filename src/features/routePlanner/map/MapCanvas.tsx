@@ -348,6 +348,7 @@ const MapCanvas = ({
                     onReplaceExistingChange={onReplaceExistingChange}
                     onClearPlannedDay={onClearPlannedDay}
                     saved={saved}
+                    startsFromYou={Boolean(origin)}
                     scheduleOpen={scheduleOpen}
                     onToggleSchedule={() => setScheduleOpen(v => !v)}
                     leads={{
@@ -366,6 +367,7 @@ const MapCanvas = ({
                 <CustomersPanel
                     onClose={onCloseCustomersPanel}
                     pins={allCustomers}
+                    from={myPosition || origin}
                     onSelectCustomer={onSelectCustomer}
                 />
             )}

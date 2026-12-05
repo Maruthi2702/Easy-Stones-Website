@@ -61,10 +61,14 @@ export function useMyLocation({ mapRef, isActive, setError }: MyLocationDeps) {
     // that instead of depending on it.
     useEffect(() => {
         if (!autoLocate || !isActive || !navigator.geolocation) return undefined;
+        // The first read is precise (it becomes the day's starting point); the ones after it only keep the dot about right.
+        let first = true;
         const poll = () => {
             if (document.visibilityState === 'hidden') return;
+            const precise = first;
+            first = false;
             navigator.geolocation.getCurrentPosition(
-                // A fresh object every 15s re-rendered the whole map even when
+                // A fresh object every poll re-rendered the whole map even when
                 // the rep hadn't moved; only a move of ~20 m or more updates it.
                 (pos) => {
                     const next: LatLng = { lat: pos.coords.latitude, lng: pos.coords.longitude };
@@ -76,11 +80,13 @@ export function useMyLocation({ mapRef, isActive, setError }: MyLocationDeps) {
                     // Refused (code 1): stop trying until Locate is tapped again.
                     if (err?.code === 1) { forgetLocationOk(); setAutoLocate(false); }
                 },
-                { enableHighAccuracy: true, timeout: 8000 }
+                // Keeping the GPS chip at full power every few seconds drains a phone driving between
+                // stops, and the dot only needs to be about right. Locate (below) still asks for a precise fix.
+                precise ? { enableHighAccuracy: true, timeout: 8000 } : { enableHighAccuracy: false, timeout: 10000, maximumAge: 20000 }
             );
         };
         poll();
-        const intervalId = setInterval(poll, 15000);
+        const intervalId = setInterval(poll, 30000);
         document.addEventListener('visibilitychange', poll);
         return () => {
             clearInterval(intervalId);

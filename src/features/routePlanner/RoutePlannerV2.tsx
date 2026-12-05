@@ -28,6 +28,7 @@ import { useScheduleData } from './useScheduleData';
 import { useScheduleActions } from './useScheduleActions';
 import { useLeadSearch } from './useLeadSearch';
 import { useCustomerEdit } from './useCustomerEdit';
+import { useConfirm } from './useConfirm';
 import type { CurrentUser, Loose } from '../../types/records';
 import type { MapPin as Customer, PlannerPermissions, Preselect, RecencyBucket } from './types';
 import './RoutePlannerV2.css';
@@ -105,11 +106,12 @@ const RoutePlannerV2 = ({ currentUser = null, theme = 'dark', onOpenCustomer = n
         pins, visible: view.visible, origin: location.origin, setOrigin: location.setOrigin,
         setDrawMode: panels.setDrawMode, setShowToolsPanel: panels.setShowToolsPanel, preselect
     });
+    const { confirm, dialog: confirmDialog } = useConfirm();
     const schedule = useScheduleData();
-    const actions = useScheduleActions({ schedule, date: plan.date, replaceExisting: plan.replaceExisting, canReplace: can.replace, setError });
-    const leads = useLeadSearch({ mapRef, currentUser, setLeadInfo: panels.setLeadInfo, closeLeadInfo: panels.closeLeadInfo, reload: pinsData.load });
+    const actions = useScheduleActions({ schedule, date: plan.date, replaceExisting: plan.replaceExisting, canReplace: can.replace, setError, confirm });
+    const leads = useLeadSearch({ mapRef, currentUser, setLeadInfo: panels.setLeadInfo, closeLeadInfo: panels.closeLeadInfo, reload: pinsData.load, pins });
     const leadsPhone = useLeadsPhone({ mapRef, leads });
-    const edit = useCustomerEdit({ setPins: pinsData.setPins, setInfo: panels.setInfo, setReturnPanel: panels.setReturnPanel, reload: pinsData.load, setError });
+    const edit = useCustomerEdit({ setPins: pinsData.setPins, setInfo: panels.setInfo, setReturnPanel: panels.setReturnPanel, reload: pinsData.load, setError, confirm });
 
     // This component stays mounted behind display:none when you navigate
     // away (see SalesTabViews.tsx), so the map instance survives.
@@ -374,6 +376,8 @@ const RoutePlannerV2 = ({ currentUser = null, theme = 'dark', onOpenCustomer = n
                     error={leads.leadError}
                 />
             )}
+
+            {confirmDialog}
 
             {/* Same modal features/customers/list/PartnersSheet.tsx uses for editing a customer —
                 editingCustomer puts it in edit mode; passing it here rather

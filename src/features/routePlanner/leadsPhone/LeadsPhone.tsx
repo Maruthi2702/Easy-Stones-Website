@@ -26,6 +26,7 @@ const directionsOf = (row: NumberedLead) =>
     `https://www.google.com/maps/dir/?api=1&destination=${row.lead.coordinates.lat},${row.lead.coordinates.lng}`;
 
 const SaveButton = ({ row, phone, saving }: { row: NumberedLead; phone: LeadsPhoneState; saving: boolean }) => {
+    if (row.lead.customerId) return <span className="lp-saved">Customer</span>;
     if (phone.savedIds.has(row.lead.placeId)) {
         return <span className="lp-saved"><Check size={16} aria-hidden="true" />Saved</span>;
     }
@@ -141,7 +142,8 @@ const LeadsPhone = ({ phone, query, onQueryChange, recent, onRemoveRecent, searc
                 {selected.lead.phone && <a className="lp-btn" href={telOf(selected.lead.phone)}><Phone size={18} aria-hidden="true" />Call</a>}
                 <a className="lp-btn" href={directionsOf(selected)} target="_blank" rel="noopener noreferrer"><Navigation size={18} aria-hidden="true" />Directions</a>
             </div>
-            {canSave && (phone.savedIds.has(selected.lead.placeId)
+            {selected.lead.customerId && <div className="lp-btn lp-btn--done"><Check size={18} aria-hidden="true" />Already a customer{selected.lead.customerName ? `: ${selected.lead.customerName}` : ''}</div>}
+            {canSave && !selected.lead.customerId && (phone.savedIds.has(selected.lead.placeId)
                 ? <div className="lp-btn lp-btn--done"><Check size={18} aria-hidden="true" />Saved as a New Lead</div>
                 : <button type="button" className="lp-btn lp-btn--gold" disabled={saving} onClick={() => { void phone.save(selected.lead); }}><Plus size={18} aria-hidden="true" />{saving ? 'Saving…' : 'Save as lead'}</button>)}
         </div>

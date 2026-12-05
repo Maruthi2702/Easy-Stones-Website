@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Search, Users, X } from 'lucide-react';
-import { nameOf, real, searchCustomerPins } from '../helpers';
-import type { Pin } from '../types';
+import { nameOf, real, visitRecency } from '../helpers';
+import { CUSTOMER_PAGE, SORT_LABELS, listCustomers, milesFrom, milesLabel } from '../customerList';
+import type { CustomerSort } from '../customerList';
+import type { LatLng, Pin } from '../types';
 import './CustomersPanel.css';
 
 /**
@@ -17,11 +19,25 @@ import './CustomersPanel.css';
  * tested there rather than inlined, same reasoning as every other
  * pure/testable bit in this tree (see CLAUDE.md).
  */
-export type CustomersPanelProps = { onClose: () => void; pins: Pin[]; onSelectCustomer: (pin: Pin) => void };
+export type CustomersPanelProps = {
+    onClose: () => void;
+    pins: Pin[];
+    onSelectCustomer: (pin: Pin) => void;
+    /** Where the rep is (or last was), for Nearest and the distance on each row; null when unknown. */
+    from?: LatLng | null;
+};
 
-const CustomersPanel = ({ onClose, pins, onSelectCustomer }: CustomersPanelProps) => {
+const CustomersPanel = ({ onClose, pins, onSelectCustomer, from = null }: CustomersPanelProps) => {
     const [query, setQuery] = useState('');
-    const results = useMemo(() => searchCustomerPins(pins, query), [pins, query]);
+    const [sort, setSort] = useState<CustomerSort>('name');
+    // A few thousand customers would be a few thousand rows drawn on every keystroke:
+    // show a page, and add more on request.
+    const [shown, setShown] = useState(CUSTOMER_PAGE);
+    useEffect(() => { setShown(CUSTOMER_PAGE); }, [query, sort]);
+    const results = useMemo(() => listCustomers(pins, query, sort, from), [pins, query, sort, from]);
+    const sorts = (['name', 'nearest', 'longest'] as CustomerSort[]).filter(key => key !== 'nearest' || from);
+    // A rep who loses the position while on Nearest goes back to A–Z, not to an unexplained order.
+    useEffect(() => { if (sort === 'nearest' && !from) setSort('name'); }, [sort, from]);
 
     return (
         <div className="rpv2-panel" data-dialog="customers">
@@ -58,13 +74,25 @@ const CustomersPanel = ({ onClose, pins, onSelectCustomer }: CustomersPanelProps
                 </div>
             </div>
 
+            <div className="rpv2-customers-sort" role="group" aria-label="Sort customers">
+                {sorts.map(key => (
+                    <button key={key} type="button" className={sort === key ? 'is-on' : ''} aria-pressed={sort === key} onClick={() => setSort(key)}>
+                        {SORT_LABELS[key]}
+                    </button>
+                ))}
+                <span className="rpv2-customers-count">{results.length} customer{results.length === 1 ? '' : 's'}</span>
+            </div>
+
             <div className="rpv2-panel-list rpv2-customers-list">
                 {results.length === 0 && (
                     <p className="rpv2-panel-list-empty">
                         {query ? `No customers match "${query}".` : 'No customers to show.'}
                     </p>
                 )}
-                {results.map(pin => (
+                {results.slice(0, shown).map(pin => {
+                    const miles = milesFrom(pin, from);
+                    const visit = visitRecency(pin.lastVisitAt).label;
+                    return (
                     <div key={pin._id} className="rpv2-panel-list-row">
                         <div
                             className="rpv2-panel-list-body"
@@ -75,11 +103,18 @@ const CustomersPanel = ({ onClose, pins, onSelectCustomer }: CustomersPanelProps
                         >
                             <span className="rpv2-panel-list-name">{nameOf(pin)}</span>
                             <span className="rpv2-panel-list-meta">
-                                {[real(pin.city), real(pin.salesRepName)].filter(Boolean).join(' · ')}
+                                {[real(pin.city), real(pin.salesRepName), visit].filter(Boolean).join(' · ')}
                             </span>
                         </div>
+                        {miles !== null && <span className="rpv2-customers-miles">{milesLabel(miles)}</span>}
                     </div>
-                ))}
+                    );
+                })}
+                {results.length > shown && (
+                    <button type="button" className="rpv2-customers-more" onClick={() => setShown(n => n + CUSTOMER_PAGE)}>
+                        Show {Math.min(CUSTOMER_PAGE, results.length - shown)} more ({results.length - shown} not shown)
+                    </button>
+                )}
             </div>
         </div>
     );

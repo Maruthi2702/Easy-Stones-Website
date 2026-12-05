@@ -111,7 +111,8 @@ const AreaLeads = ({ shape, leads, search, onSelect, onSave, saving, canSave }: 
                             <span className="rpv2-panel-list-name">{lead.name}</span>
                             <span className="rpv2-panel-list-meta">{metaOf(lead) || lead.address}</span>
                         </div>
-                        {canSave && (
+                        {lead.customerId && <span className="rpv2-lead-customer" title={`Already a customer: ${lead.customerName || lead.name}`}>Customer</span>}
+                        {canSave && !lead.customerId && (
                             <button
                                 type="button"
                                 className="rpv2-panel-icon-btn"

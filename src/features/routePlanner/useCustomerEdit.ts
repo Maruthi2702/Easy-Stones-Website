@@ -13,6 +13,8 @@ export type CustomerEditDeps = {
     setReturnPanel: Dispatch<SetStateAction<ReturnPanel>>;
     reload: () => Promise<void>;
     setError: (message: string) => void;
+    /** The page's own "are you sure?" (useConfirm). */
+    confirm: (message: string) => Promise<boolean>;
 };
 
 /**
@@ -23,7 +25,7 @@ export type CustomerEditDeps = {
  * delete_customers — the same canEditCustomers / canDeleteCustomers rules as
  * the Customers page, gating the two actions separately in the panel.
  */
-export function useCustomerEdit({ setPins, setInfo, setReturnPanel, reload, setError }: CustomerEditDeps) {
+export function useCustomerEdit({ setPins, setInfo, setReturnPanel, reload, setError, confirm }: CustomerEditDeps) {
     const [editingCustomer, setEditingCustomer] = useState<Loose | null>(null);
     const [savingCustomerEdit, setSavingCustomerEdit] = useState(false);
     const [, setLoadingEditCustomer] = useState(false);
@@ -101,7 +103,7 @@ export function useCustomerEdit({ setPins, setInfo, setReturnPanel, reload, setE
     };
 
     const deleteCustomer = async (customer: Customer) => {
-        if (!window.confirm(`Delete ${nameOf(customer)}? This can't be undone.`)) return;
+        if (!(await confirm(`Delete ${nameOf(customer)}? This can't be undone.`))) return;
         setError('');
         try {
             const res = await authFetch(`${API_URL}/api/customers/${customer._id}`, { method: 'DELETE' });

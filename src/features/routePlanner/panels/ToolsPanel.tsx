@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Target, Circle, Lasso, X, CalendarPlus, ChevronUp, GripVertical } from 'lucide-react';
+import { Target, Circle, Lasso, X, CalendarPlus, ChevronUp, ChevronDown, GripVertical } from 'lucide-react';
 import { nameOf } from '../helpers';
 import AreaScheduleSection from './AreaScheduleSection';
 import AreaLeads from './AreaLeads';
@@ -48,6 +48,8 @@ export type ToolsPanelProps = DayScheduleProps & {
     onToggleSchedule: () => void;
     /** The Leads tab: found leads inside the drawn shape, and the search that looks only there. */
     leads: AreaLeadsProps;
+    /** Where the day starts: the rep's own location (true) or its first stop. */
+    startsFromYou?: boolean;
 };
 
 const ToolsPanel = ({
@@ -57,7 +59,7 @@ const ToolsPanel = ({
     can, saving,
     date, onDateChange, startAt, onStartAtChange, stopMinutes, onStopMinutesChange,
     day, summary, onScheduleDay, replaceExisting, onReplaceExistingChange, onClearPlannedDay, saved,
-    scheduleOpen, onToggleSchedule, leads
+    scheduleOpen, onToggleSchedule, leads, startsFromYou = false
 }: ToolsPanelProps) => {
     // Which stop is mid-drag, and which row it's currently hovering over —
     // both null outside a drag. Local to this panel: the drop only needs to
@@ -65,6 +67,9 @@ const ToolsPanel = ({
     const [dragId, setDragId] = useState<string | null>(null);
     const [overId, setOverId] = useState<string | null>(null);
     const [view, setView] = useState<'customers' | 'leads'>('customers');
+    // The list in stop order — what is drawn, and what the ▲ ▼ buttons move within.
+    const ordered = [...selectedPins].sort((a, b) => (orderById.get(a._id) ?? Infinity) - (orderById.get(b._id) ?? Infinity));
+    const routedIds = ordered.filter(p => orderById.has(p._id)).map(p => p._id);
 
     return (
     <div className="rpv2-panel" data-dialog="tools">
@@ -123,8 +128,7 @@ const ToolsPanel = ({
             {/* Stop order, not whatever order selectedPins itself happens
                 to be in — reads as an itinerary rather than an arbitrary
                 list. */}
-            {[...selectedPins]
-                .sort((a, b) => (orderById.get(a._id) ?? Infinity) - (orderById.get(b._id) ?? Infinity))
+            {ordered
                 .map(pin => {
                     // Only routed stops (the ones a "Stop N" badge shows for)
                     // are draggable — a pin orderStops couldn't place has no
@@ -178,6 +182,31 @@ const ToolsPanel = ({
                             <span className="rpv2-panel-list-meta">{[pin.city, pin.customerType].filter(Boolean).join(' · ')}</span>
                         </div>
                         {orderById.has(pin._id) && <span className="rpv2-panel-stop">Stop {orderById.get(pin._id)}</span>}
+                        {canDrag && (
+                            // A tap-sized way to reorder: dragging a row needs a mouse (and is unproven under a finger).
+                            <span className="rpv2-panel-move">
+                                <button
+                                    type="button"
+                                    className="rpv2-panel-icon-btn"
+                                    disabled={routedIds[0] === pin._id}
+                                    onClick={() => onReorderStop(pin._id, routedIds[routedIds.indexOf(pin._id) - 1])}
+                                    aria-label={`Move ${nameOf(pin)} earlier`}
+                                    title="Move earlier"
+                                >
+                                    <ChevronUp size={14} />
+                                </button>
+                                <button
+                                    type="button"
+                                    className="rpv2-panel-icon-btn"
+                                    disabled={routedIds[routedIds.length - 1] === pin._id}
+                                    onClick={() => onReorderStop(pin._id, routedIds[routedIds.indexOf(pin._id) + 1])}
+                                    aria-label={`Move ${nameOf(pin)} later`}
+                                    title="Move later"
+                                >
+                                    <ChevronDown size={14} />
+                                </button>
+                            </span>
+                        )}
                         <button
                             type="button"
                             className="rpv2-panel-icon-btn is-danger"
@@ -210,6 +239,7 @@ const ToolsPanel = ({
                 onReplaceExistingChange={onReplaceExistingChange}
                 onClearPlannedDay={onClearPlannedDay}
                 saved={saved}
+                startsFromYou={startsFromYou}
             />
         )}
 

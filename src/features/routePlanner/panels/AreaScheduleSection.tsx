@@ -30,12 +30,14 @@ export type DayScheduleProps = {
     onReplaceExistingChange: (on: boolean) => void;
     onClearPlannedDay: () => void;
     saved: SavedDay | null;
+    /** The day starts from where the rep is (location is on), rather than from its first stop. */
+    startsFromYou?: boolean;
 };
 
 const AreaScheduleSection = ({
     date, onDateChange, startAt, onStartAtChange, stopMinutes, onStopMinutesChange,
     day, summary, can, saving, onScheduleDay, replaceExisting, onReplaceExistingChange,
-    onClearPlannedDay, saved
+    onClearPlannedDay, saved, startsFromYou = false
 }: DayScheduleProps) => {
     const hasDay = day.length > 0;
 
@@ -63,8 +65,13 @@ const AreaScheduleSection = ({
 
             {hasDay && (
                 <div className="rpv2-area-schedule-summary">
-                    <strong>{summary.stops} stops · {summary.miles} mi</strong>
+                    <strong>{summary.stops} stops · about {summary.miles} mi</strong>
                     <span>{Math.round(summary.drivingMinutes / 6) / 10} hrs driving · ends {summary.endsAt?.slice(11, 16)}</span>
+                    <span className="rpv2-area-schedule-start">
+                        {startsFromYou
+                            ? 'Starts from where you are. Times are estimates from straight-line distances.'
+                            : 'Starts at the first stop — turn on location to start from where you are. Times are estimates from straight-line distances.'}
+                    </span>
                 </div>
             )}
 
