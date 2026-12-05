@@ -226,6 +226,7 @@ import { customerSessionProblem } from './src/utils/customerSession.ts';
 import { readSocketToken, signSocketToken } from './src/services/shortTokens.ts';
 import { PostgresRateLimitStore } from './src/services/rateLimitStore.ts';
 import { spendPasswordCheck, unknownNameAttempt } from './src/services/unknownAccountGuard.ts';
+import { upgradedHash } from './src/services/passwordHash.ts';
 import { findDeliveries, movePending, freightDeliveries } from './src/db/deliveries/index.ts';
 import { withDbRetry } from './src/utils/dbRetry.ts';
 import { relay } from './src/lambda/relay.ts';
@@ -1350,6 +1351,22 @@ app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
+// After a correct password: if the stored hash is an older kind (bcrypt) and
+// argon2id is switched on (PASSWORD_HASH), swap it for a current one of the
+// same password — once, never failing the sign-in over it, and only while the
+// stored hash is still the one just checked (src/services/passwordHash.ts).
+async function upgradeStoredHash(kind: 'customer' | 'internal', account: Loose, password: string) {
+  try {
+    const stored: string | null = account.passwordHash ?? account.password ?? null;
+    const next = await upgradedHash(password, stored);
+    if (!next || !stored) return;
+    if (kind === 'customer') await customerData.upgradeCustomerPasswordHash(String(account._id), stored, next);
+    else await staffData.updateUser({ _id: String(account._id), password: stored }, { $set: { password: next } });
+  } catch (error) {
+    console.error('Password hash upgrade skipped:', error);
+  }
+}
+
 // Rate limiters for sign-in (2026-12-04, from the security review). Both count
 // in Postgres, so a deploy or a second instance doesn't reset them
 // (passOnStoreError: if the database blips, a sign-in still goes through).
@@ -1717,6 +1734,7 @@ app.post('/api/auth/login', loginLimiter, failedLoginLimiter, async (req: Reques
     if ((user.loginAttempts ?? 0) > 0) {
       await user.resetLoginAttempts();
     }
+    await upgradeStoredHash('internal', user, password);
 
     // On a temporary password: a setup session only, and the app opens on
     // "Choose your password" (src/services/staffSession.ts). 200 as before,
@@ -1751,7 +1769,9 @@ app.post('/api/auth/login', loginLimiter, failedLoginLimiter, async (req: Reques
     res.json({
       success: true,
       message: 'Login successful',
-      token,
+      // The page's in-memory copy is a socket token, never the session token
+      // that was just put in the httpOnly cookie (src/services/shortTokens.ts).
+      token: signSocketToken({ id: user._id, type: 'internal', sv: sessionVersionOf(user) }, JWT_SECRET),
       admin: {
         username: user.username,
         displayName: user.displayName || '',
@@ -2765,6 +2785,7 @@ app.post('/api/customer/login', loginLimiter, failedLoginLimiter, async (req: Re
         $unset: { lockUntil: 1 }
       });
     }
+    await upgradeStoredHash(accountType === 'customer' ? 'customer' : 'internal', account, password);
 
     // Generate JWT token — identity only, NO role stored in token
     // Role is always fetched live from DB by the authenticate middleware.

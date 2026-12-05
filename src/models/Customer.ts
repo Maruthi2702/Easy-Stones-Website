@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import bcrypt from 'bcryptjs';
+import { hashPassword, verifyPassword } from '../services/passwordHash.ts';
 
 const visitDefinition = {
   resourceId: { type: mongoose.Schema.Types.ObjectId, default: null },
@@ -294,8 +294,7 @@ customerSchema.pre('save', async function () {
   if (!this.isModified('password')) return;
 
   try {
-    const salt = await bcrypt.genSalt(10);
-    this.password = await bcrypt.hash(this.password!, salt);
+    this.password = await hashPassword(this.password!);
   } catch (error) {
     throw new Error(error as string);
   }
@@ -303,7 +302,7 @@ customerSchema.pre('save', async function () {
 
 // Method to compare passwords
 customerSchema.methods.comparePassword = async function (candidatePassword: string) {
-  return await bcrypt.compare(candidatePassword, this.password!);
+  return await verifyPassword(candidatePassword, this.password);
 };
 
 // Check if account is locked

@@ -5,7 +5,7 @@
  * writes what a re-copy of MongoDB would. A PO's or block's children (lines, bundles, history) are rebuilt
  * whole on every save, inside the one transaction that holds the parent row's lock.
  */
-import bcrypt from 'bcryptjs';
+import { hashPassword } from '../../services/passwordHash.ts';
 import { and, asc, desc, eq, gte, inArray, ne, or, sql, isNull, type SQL } from 'drizzle-orm';
 import type { Db } from '../copy/plan.ts';
 import {
@@ -39,7 +39,6 @@ async function guarded<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-const SALT_ROUNDS = 10;
 
 export function pgStore(conn: Db | Tx): SuppliersStore {
   const db = conn as Db;
@@ -188,7 +187,7 @@ export function pgStore(conn: Db | Tx): SuppliersStore {
       const now = new Date();
       const row = supplierLoginRowOf(lowerEmail({ ...doc, createdAt: now, updatedAt: now }), await existing(x, suppliers, [doc.supplierId]), []);
       if (!row) throw new Error('That login can’t be stored: it has no supplier.');
-      if (row.password) row.password = await bcrypt.hash(row.password, SALT_ROUNDS);
+      if (row.password) row.password = await hashPassword(row.password);
       await x.insert(supplierLogins).values(row);
       return loginDoc((await x.select().from(supplierLogins).where(eq(supplierLogins.id, row.id)))[0]);
     })),
@@ -199,7 +198,7 @@ export function pgStore(conn: Db | Tx): SuppliersStore {
       if (!found) return null;
       const change = lowerEmail(set);
       // A new password arrives in plain; only its hash is kept (as the model's save hook does on MongoDB).
-      if (typeof change.password === 'string' && change.password) change.password = await bcrypt.hash(change.password, SALT_ROUNDS);
+      if (typeof change.password === 'string' && change.password) change.password = await hashPassword(change.password);
       const row = supplierLoginRowOf({ ...loginDoc(found), ...change, updatedAt: new Date() }, new Set([found.supplierId]), []);
       if (!row) return null;
       const { id: _id, createdAt: _created, ...columns } = row;

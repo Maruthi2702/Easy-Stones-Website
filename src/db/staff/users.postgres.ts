@@ -9,7 +9,7 @@
  * and it hashes a changed `password`. Every write takes one transaction-scoped lock, so a
  * read-then-write can't interleave with another.
  */
-import bcrypt from 'bcryptjs';
+import { hashPassword, verifyPassword } from '../../services/passwordHash.ts';
 import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../copy/plan.ts';
 import { users, roles, locations, userLocations } from '../schema/reference.ts';
@@ -153,7 +153,7 @@ export class PgUser {
   get id() { return String(this._id); }
   toJSON(): Loose { return { ...(this as Loose) }; }
   isLocked(): boolean { return !!(this.lockUntil && (this.lockUntil as Date).getTime() > Date.now()); }
-  comparePassword(candidate: string): Promise<boolean> { return bcrypt.compare(candidate, String(this.password)); }
+  comparePassword(candidate: string): Promise<boolean> { return verifyPassword(candidate, String(this.password)); }
   private db(): Promise<Db> { return ((this as Loose).store as () => Promise<Db>)(); }
   async incLoginAttempts() { return incLoginAttempts(await this.db(), String(this._id)); }
   async resetLoginAttempts() { return resetLoginAttempts(await this.db(), String(this._id)); }
@@ -182,7 +182,7 @@ export class PgUser {
         doc = { ...current };
         for (const [k, v] of Object.entries(changed)) { if (v === undefined) delete doc[k]; else doc[k] = v; }
       }
-      if (isNew || 'password' in changed) doc.password = await bcrypt.hash(String(doc.password), await bcrypt.genSalt(10));
+      if (isNew || 'password' in changed) doc.password = await hashPassword(String(doc.password));
       doc = tidy(doc);
       doc.updatedAt = now;
       await writeUser(tx, doc);

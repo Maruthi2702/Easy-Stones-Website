@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import bcrypt from 'bcryptjs';
+import { hashPassword } from '../services/passwordHash.ts';
 
 /**
  * Supplier POs (rules: src/utils/supplierBlocks.ts; staff API:
@@ -79,7 +79,7 @@ supplierLoginSchema.index({ linkTokenHash: 1 }, { partialFilterExpression: { lin
 
 supplierLoginSchema.pre('save', async function () {
   if (!this.isModified('password') || !this.password) return;
-  this.password = await bcrypt.hash(this.password, await bcrypt.genSalt(10));
+  this.password = await hashPassword(this.password);
 });
 
 // ── PO ─────────────────────────────────────────────────────────────────────

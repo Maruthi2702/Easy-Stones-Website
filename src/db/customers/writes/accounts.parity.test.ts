@@ -7,6 +7,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import Customer from '../../../models/Customer.ts';
+import { hashPassword } from '../../../services/passwordHash.ts';
 import * as data from '../index.ts';
 import { normalize } from '../parity.ts';
 import { newId } from '../../ids.ts';
@@ -281,8 +282,8 @@ describe('website sign-in: attempts and the lock', () => {
     }
   });
 
-  it('a customer with no password on record: both refuse the attempt', async () => {
-    await bothRefuse(() => attempt('cat@acme.example', 'anything'));
+  it('a customer with no password on record: any attempt is a wrong password on both (it used to be an error)', async () => {
+    expect(await same(() => attempt('cat@acme.example', 'anything'))).toBe('wrong');
   });
 
   it('a wrong password on a customer with no login row creates one with one failed attempt', async () => {
@@ -365,5 +366,40 @@ describe('customer session state', () => {
   it('a customer who is gone, or an id that is not one: null from both', async () => {
     expect(await same(() => data.customerSessionState(newId()))).toBeNull();
     expect(await same(() => data.customerSessionState('not-an-id'))).toBeNull();
+  });
+});
+
+describe('upgrading a customer’s password hash', () => {
+  const storedHash = async () => {
+    const a = await data.findCustomerForSignIn('eve@acme.example') as unknown as { passwordHash?: string | null; password?: string | null };
+    return String(a.passwordHash ?? a.password ?? '');
+  };
+
+  it('swaps a bcrypt hash for an argon2 one of the same password, on both databases, and the customer still signs in', async () => {
+    await same(() => data.resetCustomerPassword(eve, 'upgrade-me-1')); // bcrypt, the same salt on both
+    const old = await same(storedHash);
+    expect(old).toMatch(/^\$2/);
+    process.env.PASSWORD_HASH = 'argon2id';
+    try {
+      const next = await hashPassword('upgrade-me-1'); // one string, handed to both databases
+      expect(await same(() => data.upgradeCustomerPasswordHash(eve, old, next))).toBe(true);
+      expect(await same(storedHash)).toBe(next);
+      const row = await data.findCustomerForSignIn('eve@acme.example');
+      expect(await row!.comparePassword('upgrade-me-1')).toBe(true);
+      expect(await row!.comparePassword('upgrade-me-2')).toBe(false);
+    } finally { delete process.env.PASSWORD_HASH; }
+  });
+
+  it('does nothing when the stored hash is no longer the one that was checked (a password changed in between)', async () => {
+    await same(() => data.resetCustomerPassword(eve, 'changed-meanwhile'));
+    const before = await same(storedHash);
+    expect(await same(() => data.upgradeCustomerPasswordHash(eve, '$2b$10$not-the-stored-one', '$argon2id$v=19$m=1,t=1,p=1$a$b'))).toBe(false);
+    expect(await same(storedHash)).toBe(before);
+  });
+
+  it('a customer who is gone, a bad id, or empty hashes: false from both', async () => {
+    expect(await same(() => data.upgradeCustomerPasswordHash(newId(), 'a', 'b'))).toBe(false);
+    expect(await same(() => data.upgradeCustomerPasswordHash('nope', 'a', 'b'))).toBe(false);
+    expect(await same(() => data.upgradeCustomerPasswordHash(eve, '', 'b'))).toBe(false);
   });
 });

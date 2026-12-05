@@ -134,6 +134,17 @@ export async function customerAccount(id: string): Promise<CustomerAccount | nul
   return Customer.findById(id).select('-password -visits -resources') as unknown as Promise<CustomerAccount | null>;
 }
 
+/**
+ * Swaps a customer's password hash for a stronger one of the SAME password (src/services/passwordHash.ts),
+ * only while the stored hash is still the one that was just checked: a password changed in between is kept.
+ * Raw write, so the model's hash hook does not hash it again and nothing else changes.
+ */
+export async function upgradeCustomerPasswordHash(id: string, oldHash: string, newHash: string): Promise<boolean> {
+  if (!mongoose.Types.ObjectId.isValid(id) || !oldHash || !newHash) return false;
+  const r = await Customer.collection.updateOne({ _id: new mongoose.Types.ObjectId(id), password: oldHash }, { $set: { password: newHash } });
+  return r.modifiedCount === 1;
+}
+
 /** A customer's session check (src/utils/customerSession.ts): switched off or not, and the password's fingerprint. null = no such customer. */
 export async function customerSessionState(id: string): Promise<CustomerSessionState | null> {
   if (!mongoose.Types.ObjectId.isValid(id)) return null;

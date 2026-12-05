@@ -5,7 +5,7 @@
  *
  * None of these routes writes an activity-log line today, so none is written here.
  */
-import bcrypt from 'bcryptjs';
+import { hashPassword, verifyPassword } from '../../../services/passwordHash.ts';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { Db } from '../../copy/plan.ts';
 import { toLocalTime } from '../../copy/values.ts';
@@ -168,7 +168,6 @@ export async function unlinkPartners(db: Db, customerId: string, partnerId: stri
 
 // ── Website sign-in and password ──
 
-const hashPassword = async (password: string) => bcrypt.hash(password, await bcrypt.genSalt(10));
 
 const STATUSES = ['New Lead', 'Trying to Onboard', 'Contacted / In Discussion', 'Onboarded', 'Different Sales Person', 'Not Interested', 'Inactive'];
 const TYPES = ['Fabricator', 'Contractor', 'Dealer', 'Floor Covering', 'Designer', 'Builder', 'Internal Office'];
@@ -240,7 +239,8 @@ export async function findCustomerForSignIn(db: Db, email: string): Promise<Cust
     _id: id, contactName: row.c.contactName, email: row.c.email, company: row.c.company, isActive: row.c.isActive,
     isLocked,
     // No password on record: bcrypt refuses, as it does for the model.
-    comparePassword: (candidate: string) => bcrypt.compare(candidate, (row.hash ?? undefined) as string),
+    comparePassword: (candidate: string) => verifyPassword(candidate, row.hash),
+    passwordHash: row.hash ?? null,
     incLoginAttempts: async () => {
       let attempts: number | ReturnType<typeof sql>; let lock: Date | null;
       if (lockUntil && lockUntil.getTime() < Date.now()) {
@@ -280,6 +280,15 @@ export async function customerAccount(db: Db, id: string): Promise<CustomerAccou
     _id: customers.id, contactName: customers.contactName, email: customers.email, company: customers.company
   }).from(customers).where(eq(customers.id, idArg(id)));
   return row ?? null;
+}
+
+/** Swaps a customer's password hash for a stronger one of the same password, only while it is still the one just checked (see the MongoDB twin). */
+export async function upgradeCustomerPasswordHash(db: Db, id: string, oldHash: string, newHash: string): Promise<boolean> {
+  if (!isId(id) || !oldHash || !newHash) return false;
+  const done = await db.update(customerLogins).set({ passwordHash: newHash })
+    .where(and(eq(customerLogins.customerId, id.toLowerCase()), eq(customerLogins.passwordHash, oldHash)))
+    .returning({ id: customerLogins.customerId });
+  return done.length === 1;
 }
 
 /** A customer's session check (src/utils/customerSession.ts): switched off or not, and the password's fingerprint. null = no such customer. */

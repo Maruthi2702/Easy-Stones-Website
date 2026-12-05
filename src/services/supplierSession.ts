@@ -16,7 +16,7 @@
  */
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
-import bcrypt from 'bcryptjs';
+import { verifyPassword, needsRehash } from './passwordHash.ts';
 import type { CookieOptions, NextFunction, Request, Response } from 'express';
 import { suppliersStore } from '../db/suppliers/index.ts';
 import { suppliersWritesPaused } from '../utils/suppliersWritesPause.ts';
@@ -123,7 +123,7 @@ export const isLocked = (login: { lockUntil?: Date | null }, now = Date.now()) =
  */
 export async function checkPassword(login: { _id: unknown; password?: string | null; active?: boolean | null; loginAttempts?: number | null; lockUntil?: Date | null }, password: string, now = Date.now()) {
   if (isLocked(login, now)) return 'locked' as const;
-  const ok = Boolean(login.password) && await bcrypt.compare(String(password || ''), String(login.password));
+  const ok = Boolean(login.password) && await verifyPassword(String(password || ''), String(login.password));
   if (!ok) {
     const expired = login.lockUntil && new Date(login.lockUntil).getTime() <= now;
     const attempts = (expired ? 0 : Number(login.loginAttempts) || 0) + 1;
@@ -131,6 +131,11 @@ export async function checkPassword(login: { _id: unknown; password?: string | n
     return attempts >= MAX_ATTEMPTS ? 'locked' as const : 'wrong' as const;
   }
   if (login.active === false) return 'off' as const;
+  // A bcrypt hash becomes a current one right after a correct password, once
+  // argon2id is switched on (src/services/passwordHash.ts); the store hashes it.
+  if (needsRehash(login.password)) {
+    try { await (await suppliersStore()).updateLogin(String(login._id), { password: String(password) }); } catch { /* sign-in goes on */ }
+  }
   return 'ok' as const;
 }
 

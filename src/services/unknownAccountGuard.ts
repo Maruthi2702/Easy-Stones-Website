@@ -35,6 +35,9 @@ export async function unknownNameAttempt(identifier: string, hit: Hit = counters
   }
 }
 
+// bcrypt, because that is what nearly every stored password still is. Once
+// PASSWORD_HASH=argon2id has been on long enough for people to sign in and be
+// upgraded, switch this to hashPassword() so the unknown-name time matches.
 let dummyHash: Promise<string> | null = null;
 
 /** The same bcrypt work a real password check does, for a name that matched nobody. */
