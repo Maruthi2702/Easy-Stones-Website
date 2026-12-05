@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { X509Certificate } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { RUNTIME_FILES, targetFor } from './lambda-deploy.ts';
+import { RUNTIME_FILES, aliasPlan, promotePlan, targetFor } from './lambda-deploy.ts';
 
 describe('Lambda Postgres TLS assets', () => {
   it('ships the RDS trust bundle at the path the bundled connection code reads', () => {
@@ -31,5 +31,18 @@ describe('which function a deploy targets', () => {
       const text = fs.readFileSync(path.resolve(import.meta.dirname, '..', t.entry), 'utf8');
       expect(text).toMatch(/export const handler\b/);
     }
+  });
+});
+
+describe('what the live alias holds after a deploy', () => {
+  it('moves to the new version, or weights it as a canary', () => {
+    expect(aliasPlan({ version: '4' }, '5')).toEqual({ version: '5', extra: {} });
+    expect(aliasPlan({ version: '4' }, '5', 10)).toEqual({ version: '4', extra: { '5': 0.1 } });
+    expect(() => aliasPlan({ version: '4' }, '5', 0)).toThrow(/1 to 99/);
+    expect(() => aliasPlan({ version: '4' }, '5', 100)).toThrow(/1 to 99/);
+  });
+  it('promotes the version a canary tests, and refuses when there is none', () => {
+    expect(promotePlan({ version: '4', extra: { '5': 0.1 } })).toEqual({ version: '5', extra: {} });
+    expect(() => promotePlan({ version: '4' })).toThrow(/No canary/);
   });
 });

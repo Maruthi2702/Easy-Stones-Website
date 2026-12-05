@@ -4,6 +4,9 @@
  *   node scripts/lambda-deploy.ts --module permits             build, zip, upload to easy-surfaces-<env>-api-permits
  *   node scripts/lambda-deploy.ts --function jobs              the scheduled jobs function (easy-surfaces-<env>-jobs)
  *   node scripts/lambda-deploy.ts --function realtime          the WebSocket function (easy-surfaces-<env>-realtime)
+ *   --canary 10   (API modules) keep `live` on the old version and send 10% of requests to the new one
+ *   --promote     (API modules) no build: send everything to the version a canary is testing
+ *   --rollback    (API modules) no build: point `live` back at the version it ran before the last deploy
  *   node scripts/lambda-deploy.ts --all                        every function, in the order that is safe (realtime, jobs, then each module)
  *   node scripts/lambda-deploy.ts --module permits --zip-only  build and zip; print where and how big; upload nothing
  *   --out <dir>   build there (kept) instead of a temporary folder
@@ -63,6 +66,23 @@ export function targetFor(kind: Target['kind'], module: string | undefined, env:
   if (kind === 'realtime') return { kind, functionName: `${base}-realtime`, entry: 'src/lambda/realtime.ts' };
   if (!module || !/^[a-z][a-z0-9-]*$/.test(module)) throw new Error('--module <name> is needed (lowercase, e.g. permits)');
   return { kind, module, functionName: `${base}-api-${module}`, entry: 'src/lambda/handler.ts' };
+}
+
+/**
+ * What `live` should hold after a deploy. `current` is what the alias holds now; `fresh` the version
+ * just published. A canary leaves the alias on `current` and weights `fresh`; without one `fresh` takes all.
+ */
+export function aliasPlan(current: { version: string; extra?: Record<string, number> }, fresh: string, canaryPercent?: number): { version: string; extra: Record<string, number> } {
+  if (canaryPercent === undefined) return { version: fresh, extra: {} };
+  if (!Number.isFinite(canaryPercent) || canaryPercent < 1 || canaryPercent > 99) throw new Error('--canary is a percent from 1 to 99');
+  return { version: current.version, extra: { [fresh]: canaryPercent / 100 } };
+}
+
+/** `--promote`: the version a canary is testing takes everything. */
+export function promotePlan(current: { version: string; extra?: Record<string, number> }): { version: string; extra: Record<string, number> } {
+  const [next] = Object.keys(current.extra ?? {});
+  if (!next) throw new Error('No canary is running on this alias.');
+  return { version: next, extra: {} };
 }
 
 const PDFJS_FILES = ['package.json', 'LICENSE', 'legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs'];
@@ -279,17 +299,50 @@ async function deployOne(t: Target) {
   if (zipped > 50 * 1024 * 1024 || unzipped > 250 * 1024 * 1024) throw new Error('Too big for Lambda.');
   if (flag('--zip-only')) { console.log(`--zip-only: nothing uploaded. The folder is ${outDir}`); return; }
 
-  const { LambdaClient, UpdateFunctionCodeCommand, waitUntilFunctionUpdatedV2 } = await import('@aws-sdk/client-lambda');
+  const { LambdaClient, UpdateFunctionCodeCommand, PublishVersionCommand, GetAliasCommand, UpdateAliasCommand, waitUntilFunctionUpdatedV2 } = await import('@aws-sdk/client-lambda');
   const lambda = new LambdaClient({ region: process.env.AWS_REGION || 'us-east-2' });
   await lambda.send(new UpdateFunctionCodeCommand({ FunctionName: t.functionName, ZipFile: fs.readFileSync(zip) }));
   await waitUntilFunctionUpdatedV2({ client: lambda, maxWaitTime: 300 }, { FunctionName: t.functionName });
+  console.log(`Uploaded the code to ${t.functionName}.`);
+  if (t.kind === 'api') {
+    // API Gateway calls the `live` alias: publish what was just uploaded and move the alias to it.
+    const { Version } = await lambda.send(new PublishVersionCommand({ FunctionName: t.functionName, Description: `deployed ${new Date().toISOString()}` }));
+    const alias = await lambda.send(new GetAliasCommand({ FunctionName: t.functionName, Name: 'live' }));
+    const canary = valueOf('--canary');
+    const plan = aliasPlan({ version: alias.FunctionVersion!, extra: alias.RoutingConfig?.AdditionalVersionWeights }, Version!, canary === undefined ? undefined : Number(canary));
+    await lambda.send(new UpdateAliasCommand({ FunctionName: t.functionName, Name: 'live', FunctionVersion: plan.version, RoutingConfig: { AdditionalVersionWeights: plan.extra }, Description: `before: ${alias.FunctionVersion}` }));
+    console.log(canary === undefined ? `live -> version ${Version} (was ${alias.FunctionVersion}).` : `live stays on ${plan.version}; ${canary}% go to version ${Version}. Finish with --promote, undo with --rollback.`);
+  }
   console.log(`Deployed ${t.functionName}.`);
   if (!given) fs.rmSync(outDir, { recursive: true, force: true });
+}
+
+/** `--promote` / `--rollback`: move the alias, no build. */
+async function moveAlias(t: Target, how: 'promote' | 'rollback') {
+  const { LambdaClient, GetAliasCommand, UpdateAliasCommand } = await import('@aws-sdk/client-lambda');
+  const lambda = new LambdaClient({ region: process.env.AWS_REGION || 'us-east-2' });
+  const alias = await lambda.send(new GetAliasCommand({ FunctionName: t.functionName, Name: 'live' }));
+  const current = { version: alias.FunctionVersion!, extra: alias.RoutingConfig?.AdditionalVersionWeights };
+  let plan: { version: string; extra: Record<string, number> };
+  if (how === 'promote') plan = promotePlan(current);
+  else {
+    // The alias's description says which version it held before the last deploy (set above); a canary's own weights just go.
+    const before = /^before: (\d+)$/.exec(alias.Description ?? '')?.[1];
+    if (Object.keys(current.extra ?? {}).length) plan = { version: current.version, extra: {} };
+    else if (before) plan = { version: before, extra: {} };
+    else throw new Error('Nothing to go back to: this alias has no "before" note. Give the version by hand in the console.');
+  }
+  await lambda.send(new UpdateAliasCommand({ FunctionName: t.functionName, Name: 'live', FunctionVersion: plan.version, RoutingConfig: { AdditionalVersionWeights: plan.extra }, Description: `before: ${current.version}` }));
+  console.log(`${t.functionName}: live -> version ${plan.version}${how === 'rollback' && Object.keys(current.extra ?? {}).length ? ' (canary stopped)' : ''}.`);
 }
 
 async function main() {
   const env = process.env.LAMBDA_ENV || 'dev';
   const fn = valueOf('--function');
+  if (flag('--promote') || flag('--rollback')) {
+    await moveAlias(targetFor('api', valueOf('--module'), env), flag('--promote') ? 'promote' : 'rollback');
+    return;
+  }
   if (flag('--all')) {
     const { MODULE_NAMES } = await import('../src/lambda/modules.ts');
     // The WebSocket function first (nothing calls it until the browser is switched), the jobs function next, then the APIs.

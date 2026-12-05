@@ -149,3 +149,36 @@ on after the answer (Render owns the pull and its "running" state).
 `scripts/lambda-local.ts` serves a handler as API Gateway would (payload 2.0) on a local
 port; a local MongoDB copy (port 27027, never the live database) behind both a local
 Render (`server.ts`, `LAMBDA_API_URL=http://localhost:<port>`) and the local Lambda.
+
+## Wave 0 build (2026-12-05, branch `feat/lambda-wave0`) — code only, nothing deployed or run on AWS
+
+What the architecture in MIGRATION_NOTES.md §5 turned into. Every piece is off or paused until a switch is
+flipped; Render stays in charge (`LAMBDA_ROUTES` empty = nothing forwarded).
+
+| Piece | Where | Switch |
+| --- | --- | --- |
+| Seven grouped functions + wave plan | `src/lambda/modules.ts` (`MODULES`, `WAVES`, `forwardSpec`) | `LAMBDA_ROUTES` on Render |
+| Canary and shadow compare | `src/server/lambdaCanary.ts`, `lambdaShadow.ts` | `LAMBDA_CANARY`, `LAMBDA_SHADOW` |
+| Postgres-only boot, pool of 3, RDS budget | `src/lambda/boot.ts`, `modules.test.ts` | every area `DB_*=postgres`, no `MONGO_URI` |
+| Jobs on a clock | `src/jobs/registry.ts`, `runJob.ts`, `src/lambda/jobs.ts`; leases in `job_leases` | EventBridge schedules (paused in aws-infra) |
+| Realtime on a WebSocket API | `src/realtime/*`, `src/lambda/realtime.ts`, `src/api/liveSocket.ts`; table `ws_connections` | `REALTIME_MODE`, `VITE_REALTIME_WS_URL` |
+| Work after the answer | `src/services/pendingWork.ts` (`track` / `settlePending`), `backgroundJob.ts`; SPS import in 12-minute slices | automatic |
+| Big uploads straight to S3 | `src/services/s3Presign.ts`, `stagedUploads.ts`, `routes/uploads.ts`, `src/api/stagedUpload.ts` (Team Files so far) | `STAGED_UPLOADS=on` |
+| Build and upload | `scripts/lambda-deploy.ts` (`--module`, `--function jobs|realtime`, `--all`, `--canary`, `--promote`, `--rollback`) | — |
+| Settings for aws-infra | `scripts/lambda-infra-config.ts` writes `config/lambda-app.yaml` there | `npm run lambda:infra-config -- --write ../aws-infra` |
+
+**Run `npm run pg:migrate -- --apply` on Render for `0047_lambda_runtime`** (`job_leases`, `ws_connections`) before any of it runs.
+
+Order for the first real run (each step is the owner's `cdk deploy` / command; none has been done):
+1. aws-infra `feat/lambda-wave0-infra`: `make diff ENV=prod`, read it (one NAT gateway, two subnet groups, 9 functions, a WebSocket API, paused schedules), deploy.
+2. `node scripts/lambda-secrets.ts` to fill the app secret, then `node scripts/lambda-deploy.ts --all` (`LAMBDA_ENV=prod`).
+3. Add the NAT gateway's Elastic IP to the Google geocoding key (a Lambda's address is the NAT's).
+4. Wave 1: `LAMBDA_ROUTES=<forwardSpec(1)>`, first with `LAMBDA_SHADOW`, then `LAMBDA_CANARY=10`, then all. Watch `/api/health`, the Lambda errors alarm and the log lines `[shadow]` / `[canary]`.
+5. Jobs: turn Render's timers off (`JOBS=off`), then `api.workers.schedulesEnabled: true` in aws-infra. Never both clocks.
+6. Realtime: `REALTIME_MODE=both`, build the site with `VITE_REALTIME_WS_URL`, then `websocket`.
+
+**Not verified:** nothing here has run on real AWS (API Gateway, EventBridge Scheduler, WebSocket API, S3 POST, NAT);
+SigV4 signing (S3 presign, `@connections`) matches AWS's published test vectors but never talked to AWS; cold-start,
+latency and cost figures in the plan are estimates; a Lambda that sends an email waits up to ~10 s for it before answering.
+**Not built:** the other big-upload routes (resources, visit attachments, card receipts, statement sheets), links for
+exports over 6 MB, start-up seeds as a migrate function, a CloudFront front door, Postgres audit of mutating routes.
