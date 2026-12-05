@@ -330,6 +330,13 @@
       "when": 1796190902066,
       "tag": "0046_receipt_digest_stamps",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796465413586,
+      "tag": "0047_lambda_runtime",
+      "breakpoints": true
     }
   ]
 }

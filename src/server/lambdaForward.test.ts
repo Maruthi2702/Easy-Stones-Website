@@ -394,3 +394,37 @@ describe('createLambdaForward', () => {
     await closed; // the upstream saw its request go away well before the 30 s timeout
   });
 });
+
+describe('the canary', () => {
+  const token = (id: string) => `h.${Buffer.from(JSON.stringify({ id })).toString('base64url')}.s`;
+  const ME = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+  const THEM = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+
+  it('sends only the listed people to Lambda; everyone else is served on Render', async () => {
+    const base = await render({ canary: `users:${ME}` });
+    const mine = await fetch(`${base}/api/permits/list`, { headers: { authorization: `Bearer ${token(ME)}` } });
+    expect(await mine.text()).toBe('ok'); // the upstream's answer
+    const theirs = await fetch(`${base}/api/permits/list`, { headers: { authorization: `Bearer ${token(THEM)}` } });
+    expect(await theirs.json()).toMatchObject({ local: true });
+    const nobody = await fetch(`${base}/api/permits/list`);
+    expect(await nobody.json()).toMatchObject({ local: true });
+    expect(seen).toHaveLength(1);
+  });
+
+  it('"none" pauses the move without touching LAMBDA_ROUTES; "all" and no setting move everyone', async () => {
+    let base = await render({ canary: 'none' });
+    expect(await (await fetch(`${base}/api/permits/list`)).json()).toMatchObject({ local: true });
+    expect(seen).toHaveLength(0);
+    for (const canary of ['all', undefined]) {
+      base = await render({ canary });
+      expect(await (await fetch(`${base}/api/permits/list`)).text()).toBe('ok');
+    }
+    expect(seen).toHaveLength(2);
+  });
+
+  it('lets a curl test opt in with the header', async () => {
+    const base = await render({ canary: 'header' });
+    expect(await (await fetch(`${base}/api/permits/list`)).json()).toMatchObject({ local: true });
+    expect(await (await fetch(`${base}/api/permits/list`, { headers: { 'x-use-lambda': '1' } })).text()).toBe('ok');
+  });
+});

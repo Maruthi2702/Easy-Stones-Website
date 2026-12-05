@@ -20,6 +20,7 @@ import { resolveSocketToken } from './src/services/staffIdentity.ts';
 import { registerBranchRoomJoins } from './src/services/socketAccess.ts';
 import createPublicProductsRouter from './src/routes/publicProducts.ts';
 import { createLambdaForward } from './src/server/lambdaForward.ts';
+import { createLambdaShadow } from './src/server/lambdaShadow.ts';
 import { createSocketRelayRouter } from './src/server/socketRelay.ts';
 import { createTeamAccess, requireAction, requireArea } from './src/services/teamAccess.ts';
 import { USERS, ROLES, LOCATIONS, canOpenArea, can } from './src/utils/usersAccess.ts';
@@ -1283,11 +1284,24 @@ if (!IS_LAMBDA) {
     routes: process.env.LAMBDA_ROUTES,
     secret: process.env.FORWARD_SECRET,
     before: [apiLimiter],
+    canary: process.env.LAMBDA_CANARY, // for whom those routes go to Lambda (src/server/lambdaCanary.ts)
   }));
 }
 
 // Compression middleware - reduces response sizes by 70-90%
 app.use(compression());
+
+// Before a module moves: a share of its reads is mirrored to the Lambda and the two answers
+// compared in the log (LAMBDA_SHADOW, LAMBDA_SHADOW_SAMPLE; src/server/lambdaShadow.ts). After
+// compression so Render's body is the plain one; reads Render still answers only.
+if (!IS_LAMBDA) {
+  app.use('/api', createLambdaShadow({
+    apiUrl: process.env.LAMBDA_API_URL,
+    secret: process.env.FORWARD_SECRET,
+    prefixes: process.env.LAMBDA_SHADOW,
+    sample: process.env.LAMBDA_SHADOW_SAMPLE === undefined ? 0.1 : Number(process.env.LAMBDA_SHADOW_SAMPLE),
+  }));
+}
 
 // Card receipts' JSON is a receipt at most: a PDF up to 20 MB as base64 (about 27 MB); parse no more than that for them (review S7, 2026-11-24).
 app.use('/api/card-receipts', express.json({ limit: '30mb' }));

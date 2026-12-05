@@ -17,6 +17,8 @@ import https from 'node:https';
 import { randomUUID } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders } from 'node:http';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import { inCanary, parseCanary } from './lambdaCanary.ts';
+import type { CanaryRule } from './lambdaCanary.ts';
 
 export type LambdaRoutes = {
   /** Prefixes that go to Lambda. */
@@ -166,6 +168,8 @@ export type LambdaForwardOptions = {
   secret: string | null | undefined;
   /** Run first, only for requests that are forwarded (the /api rate limiter). */
   before?: RequestHandler[];
+  /** LAMBDA_CANARY (src/server/lambdaCanary.ts): for whom the routes above go to Lambda. Unset = everyone. */
+  canary?: CanaryRule | string | null;
   timeoutMs?: number;
   maxBodyBytes?: number;
   log?: LambdaForwardLog;
@@ -197,6 +201,7 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
   const routes = typeof options.routes === 'object' && options.routes !== null
     ? options.routes : parseLambdaRoutes(options.routes);
   const base = String(apiUrl ?? '').trim().replace(/\/+$/, '');
+  const canary = typeof options.canary === 'object' && options.canary !== null ? options.canary : parseCanary(options.canary);
 
   if (!base || routes.include.length === 0) return (_req, _res, next) => next();
 
@@ -336,6 +341,7 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
     const path = req.originalUrl;
     if (!shouldForward(path, routes)) return next();
     if (!forwardableBody(req.headers, maxBodyBytes)) return next(); // too big for Lambda: Render serves it
+    if (!inCanary(canary, req.headers, req.socket.remoteAddress)) return next(); // not in the canary: Render serves it
     runBefore(before, req, res, next, () => forward(req, res, next));
   };
 }
