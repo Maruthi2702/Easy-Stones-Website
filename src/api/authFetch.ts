@@ -9,7 +9,6 @@
 // throws on failure still throws and one that already falls back to cache
 // (several do, on purpose, for someone working out of signal) still does.
 
-import { getAuthToken } from './authToken';
 
 let sessionExpiredNotified = false;
 
@@ -30,10 +29,10 @@ function notifySessionExpired(): void {
 }
 
 export async function authFetch(url: string, options: RequestInit = {}): Promise<Response> {
-  const token = getAuthToken();
+  // The session is the httpOnly cookie; the page holds no session token to send
+  // (it holds a socket token, which is good for nothing else).
   const headers: HeadersInit = {
     ...(options.body && !(options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers as Record<string, string> | undefined)
   };
 

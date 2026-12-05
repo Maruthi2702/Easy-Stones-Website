@@ -21,6 +21,7 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import type { CookieOptions, Request } from 'express';
+import { signSocketToken } from './shortTokens.ts';
 
 type CookieResponse = {
   cookie: (name: string, value: string, options: CookieOptions) => unknown;
@@ -107,15 +108,16 @@ export const signStaffSession = (user: SessionAccount, secret: string) => jwt.si
 /**
  * Signs `user` in on this browser: their session cookie, and nothing else —
  * a leftover legacy adminToken (read first by authenticate) or setup cookie
- * would otherwise win over the session just issued. Returns the token, for the
- * page's in-memory copy (src/api/authToken.js).
+ * would otherwise win over the session just issued. Returns a **socket token**
+ * for the page's in-memory copy (src/api/authToken.ts) — never the session
+ * token, which stays in the httpOnly cookie (src/services/shortTokens.ts).
  */
 export const startStaffSession = (res: CookieResponse, user: SessionAccount, secret: string) => {
   const token = signStaffSession(user, secret);
   res.clearCookie(LEGACY_SESSION_COOKIE, cookieBase());
   res.clearCookie(SETUP_COOKIE, { ...cookieBase(), path: SETUP_COOKIE_PATH });
   res.cookie(SESSION_COOKIE, token, { ...cookieBase(), maxAge: SESSION_MS });
-  return token;
+  return signSocketToken({ id: user._id, type: 'internal', sv: sessionVersionOf(user) }, secret);
 };
 
 // ── Setup sessions ───────────────────────────────────────────────────────────

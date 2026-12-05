@@ -1,6 +1,6 @@
 import { io, type Socket } from 'socket.io-client';
 import { API_URL } from '../config/api';
-import { getAuthToken, onAuthTokenChange } from './authToken';
+import { getAuthToken, setAuthToken, onAuthTokenChange } from './authToken';
 
 /**
  * Tells the server this tab is open and in use, for Users & Roles' Online
@@ -29,12 +29,27 @@ type PresenceSubscriber = (list: PresenceList) => void;
 let latest: PresenceList | null = null;
 const subscribers = new Set<PresenceSubscriber>();
 
+let refreshed = false;
 const hello = () => {
   if (!socket) return;
   const token = getAuthToken();
   if (!token) return;
   lastReportedAt = Date.now();
-  socket.emit('presence_hello', { token });
+  socket.emit('presence_hello', { token }, async (res: { ok?: boolean } | undefined) => {
+    if (res?.ok) { refreshed = false; return; }
+    // Refused: the socket token (an hour long) ran out while the tab stayed
+    // open. Fetch a fresh one from the session cookie, once; a new token
+    // triggers hello again through onAuthTokenChange.
+    if (refreshed) return;
+    refreshed = true;
+    try {
+      const r = await fetch(`${API_URL}/api/auth/token`, { credentials: 'include' });
+      const data = r.ok ? await r.json() : null;
+      if (data?.token && data.token !== token) setAuthToken(data.token);
+    } catch {
+      // The next connect tries again.
+    }
+  });
 };
 
 const reportActive = () => {

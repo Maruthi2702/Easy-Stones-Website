@@ -1,6 +1,5 @@
 import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
-import { getAuthToken } from '../../api/authToken';
 
 /**
  * Calendar sync's calls (server.ts: /api/auth/google/calendar/*,
@@ -16,12 +15,12 @@ export const fetchGoogleStatus = () => authFetch(`${API_URL}/api/auth/google/cal
 export const fetchICloudStatus = () => authFetch(`${API_URL}/api/auth/icloud/status`);
 
 /**
- * Starts Google's sign-in. The token still travels as a URL parameter (the
- * backend's OAuth `state` round-trip needs it — see server.ts's
- * /api/auth/google/calendar), just no longer from a localStorage copy.
+ * Starts Google's sign-in. This is the browser itself going to the server, so
+ * the session cookie goes with it: no token in the address (the page doesn't
+ * hold the session token any more, and an address ends up in logs and history).
  */
 export const googleLinkUrl = (): string =>
-  `${API_URL || window.location.origin}/api/auth/google/calendar?token=${getAuthToken()}`;
+  `${API_URL || window.location.origin}/api/auth/google/calendar`;
 
 // tz: the server builds each outbound event's UTC instant from it —
 // schedule.startTime is a naive wall-clock string with no zone of its own, so

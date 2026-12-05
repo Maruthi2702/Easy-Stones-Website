@@ -16,7 +16,7 @@ import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import { createPresence, deviceFromUserAgent } from './src/services/presence.ts';
-import { resolveStaffToken } from './src/services/staffIdentity.ts';
+import { resolveSocketToken } from './src/services/staffIdentity.ts';
 import { registerBranchRoomJoins } from './src/services/socketAccess.ts';
 import createPublicProductsRouter from './src/routes/publicProducts.ts';
 import { createLambdaForward } from './src/server/lambdaForward.ts';
@@ -223,6 +223,7 @@ import { usernameProblem, isValidEmail, isValidDateInput, normalizePhone, phoneP
 import { applySecurityHeaders } from './src/utils/securityHeaders.ts';
 import { isCrossSiteWrite } from './src/utils/originGuard.ts';
 import { customerSessionProblem } from './src/utils/customerSession.ts';
+import { readSocketToken, signSocketToken } from './src/services/shortTokens.ts';
 import { findDeliveries, movePending, freightDeliveries } from './src/db/deliveries/index.ts';
 import { withDbRetry } from './src/utils/dbRetry.ts';
 import { relay } from './src/lambda/relay.ts';
@@ -464,7 +465,8 @@ const PRESENCE_VIEWERS_ROOM = 'presence-viewers';
 // person may see the list (Users & Roles' own permission, manage_users).
 async function resolveSocketStaff(token: string) {
   if (!token) return null;
-  const decoded = (jwt.verify(token, process.env.JWT_SECRET!) as jwt.JwtPayload);
+  // The page's socket token, or (an older tab) the session token itself.
+  const decoded = readSocketToken(token, process.env.JWT_SECRET!) || (jwt.verify(token, process.env.JWT_SECRET!) as jwt.JwtPayload);
   const userId = decoded.userId || decoded.id || decoded.sub;
   if (!userId || decoded.type === 'customer' || !mongoose.isValidObjectId(userId)) return null;
   const user = await staffData.userById(userId, { select: 'role isActive mustChangePassword sessionVersion' });
@@ -518,7 +520,7 @@ io?.on('connection', (socket) => {
   }
 
   registerBranchRoomJoins(socket, {
-    resolveStaff: (token) => resolveStaffToken(token, process.env.JWT_SECRET!)
+    resolveStaff: (token) => resolveSocketToken(token, process.env.JWT_SECRET!)
   });
 
   // Who is online (Users & Roles). A tab says who it is once per connection
@@ -1749,7 +1751,10 @@ app.get('/api/auth/token', (req: Request, res: Response) => {
   }
   try {
     const decoded = (jwt.verify(token, JWT_SECRET) as jwt.JwtPayload);
-    res.json({ token, role: decoded.role, username: decoded.username });
+    // Not the session itself: a socket token, an hour long, good for joining
+    // the sockets and nothing else (src/services/shortTokens.ts). The session
+    // stays in the httpOnly cookie where a script on the page can't read it.
+    res.json({ token: signSocketToken(decoded, JWT_SECRET), role: decoded.role, username: decoded.username });
   } catch {
     res.status(401).json({ error: 'Session expired' });
   }
