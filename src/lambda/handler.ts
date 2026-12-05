@@ -11,6 +11,7 @@
  */
 import { secretMatches } from '../server/socketRelay.ts';
 import { flushRelay } from './relay.ts';
+import { settlePending } from '../services/pendingWork.ts';
 import { capAnswerSize, jsonResult, runHttpApiEvent } from './httpApi.ts';
 import type { HttpApiEvent, HttpApiResult, NodeApp } from './httpApi.ts';
 
@@ -97,7 +98,8 @@ export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = l
       log.error(`[lambda] ${what} failed:`, err);
       return jsonResult(500, { error: 'Something went wrong on the server.' });
     } finally {
-      // A frozen Lambda would drop them: Render gets the live updates first.
+      // A frozen Lambda would stop emails, pushes and the like half-done: let them finish, then send the live updates they made.
+      await settlePending(10_000, log as Pick<Console, 'warn'>);
       await flush();
     }
   };

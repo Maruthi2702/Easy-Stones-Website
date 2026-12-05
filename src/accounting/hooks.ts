@@ -7,6 +7,8 @@
  * missed here (a crash, a write path that doesn't call this) is caught by the
  * regular reconcile run (src/accounting/sync.ts).
  */
+import { track } from '../services/pendingWork.ts';
+
 let handler: ((ids: string[]) => unknown) | null = null;
 
 /** server.ts registers the sync once it's ready. */
@@ -17,7 +19,7 @@ export function deliveriesChanged(ids: string[]) {
   if (!handler) return;
   const list = [...new Set((Array.isArray(ids) ? ids : [ids]).filter(Boolean).map(String))];
   if (!list.length) return;
-  Promise.resolve()
+  track(Promise.resolve()
     .then(() => handler!(list))
-    .catch((err) => console.error('[accounting] freight sync after delivery change failed:', err));
+    .catch((err) => console.error('[accounting] freight sync after delivery change failed:', err)));
 }

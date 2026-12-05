@@ -33,6 +33,7 @@ import {
   mergeableRepeat, mergeIntoSaved, repeatInfoOf, chooseCard, isMonth, rangeProblem, monthOf, BANK_FILTERS, onBank, matchedChangeProblem, isReceiptFolderUrl, isPrivateReceiptName, privateReceiptNameOf, privateReceiptUrlOfKey, PRIVATE_RECEIPT_ROUTE, PRIVATE_RECEIPT_KEY_PREFIX, storedReceiptFiles, type CleanExpense, type StoredReceiptFile
 } from '../utils/cardReceipts.ts';
 import type { Loose } from '../types/records.ts';
+import { track } from '../services/pendingWork.ts';
 
 /**
  * Credit Card Receipts (Accounting). Rules: src/utils/cardReceipts.ts.
@@ -953,7 +954,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     return res.status(403).json({ message: otherwise });
   };
   const fire = (label: string, job: () => unknown) => {
-    void Promise.resolve().then(job).catch((e) => console.error(`[card-receipts] ${label} notice failed:`, (e as Error)?.message || e));
+    void track(Promise.resolve().then(job).catch((e) => console.error(`[card-receipts] ${label} notice failed:`, (e as Error)?.message || e)));
   };
   const personViewer = (p: Loose): ApprovalViewer => ({ id: String(p._id), role: String(p.role || ''), location: p.location || '', assignedLocations: p.assignedLocations || [] });
   // Who can be asked: someone who can approve (an answer approves), so their role must hold the Approve switch.

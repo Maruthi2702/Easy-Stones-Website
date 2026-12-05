@@ -3,6 +3,7 @@ import { connect } from 'node:http2';
 import { IOS_BUNDLE_ID, IOS_TEAM_ID } from '../utils/appLinks.ts';
 import * as deviceStore from '../db/pushDevices/index.ts';
 import { fcmConfigFromEnv, fcmConfigured, sendToAndroid, type FcmConfig, type FcmTransport, type TokenFetcher } from './fcm.ts';
+import { track } from './pendingWork.ts';
 
 /**
  * Push notifications to the iOS app through Apple's APNs (2026-11-19), with no
@@ -84,7 +85,10 @@ type Store = Pick<typeof deviceStore, 'devicesFor' | 'removeTokens' | 'setEnviro
 export type SendSummary = { sent: number; failed: number; removed: number; configured: boolean; reasons?: string[] };
 
 /** Sends to every phone of the given people, iPhones through Apple and Android phones through Firebase. Never throws: push is a nicety, not part of any save. */
-export async function sendPushToUsers(
+/** Tracked, so a Lambda finishes sending before it is frozen even when the caller does not wait (src/services/pendingWork.ts). */
+export const sendPushToUsers = (...args: Parameters<typeof sendPushToUsersNow>): ReturnType<typeof sendPushToUsersNow> => track(sendPushToUsersNow(...args));
+
+async function sendPushToUsersNow(
   userIds: string[], message: PushMessage,
   { transport = httpTransport, store = deviceStore, config = configFromEnv(), now = () => Date.now(), fcm = {} }:
   { transport?: Transport; store?: Store; config?: ApnsConfig | null; now?: () => number;

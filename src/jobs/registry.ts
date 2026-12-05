@@ -20,6 +20,7 @@ import { STALE_RUN_MS } from '../permits/staleRun.ts';
 import { leaseOf } from '../db/lambdaRuntime/index.ts';
 import { broadcasterFromEnv, realtimeMode, sendsOverWebSocket } from '../realtime/realtimeIo.ts';
 import { presenceTick } from '../realtime/presenceTick.ts';
+import { runItems, runningRunIds } from '../services/spsImportRunner.ts';
 
 type PermitSync = ReturnType<typeof createPermitSync>;
 
@@ -29,6 +30,8 @@ export type ServerJobs = {
   runHoldExpiry: () => Promise<unknown>;
   permitSync: Pick<PermitSync, 'dueSources' | 'runSource' | 'runChecks' | 'sourceIds'>;
   permitsWritesPaused: () => boolean;
+  /** Socket emits (`customer_update` when an import ends). */
+  io: { emit: (event: string, ...args: unknown[]) => unknown };
 };
 
 export type JobContext = {
@@ -107,6 +110,31 @@ export const JOB_SPECS = {
       return r.note;
     }
   },
+  'sps-import-run': {
+    about: 'Customers: works an SPS import run in time slices; the sweeper starts the next slice',
+    schedule: null, leaseMs: 15 * MIN,
+    run: async ({ server, payload }) => {
+      const runId = String(payload.runId ?? '');
+      if (!runId) throw new Error('No runId');
+      const finished = await runItems(runId, { stopAfterMs: 12 * MIN });
+      if (finished) server.io.emit('customer_update');
+      return finished ? 'finished' : 'paused — the sweeper carries on';
+    }
+  },
+  'sps-import-sweep': {
+    about: 'Customers: any SPS import still running with no worker (a lost hand-off, a slice that ended) gets one',
+    schedule: { rate: 'rate(2 minutes)' }, leaseMs: 90_000,
+    run: async ({ invoke, now }) => {
+      const started: string[] = [];
+      for (const runId of await runningRunIds()) {
+        const held = await leaseOf(`sps-import-run:${runId}`);
+        if (held && held.leasedUntil.getTime() > now.getTime()) continue;
+        await invoke('sps-import-run', { runId });
+        started.push(runId);
+      }
+      return started.length ? `started ${started.length}` : 'none waiting';
+    }
+  },
   'permits-tick': {
     about: 'Permits: finds the sources due for a pull and starts one invocation for each',
     schedule: { rate: 'rate(10 minutes)' }, leaseMs: 5 * MIN,
@@ -161,7 +189,7 @@ export const SERVER_TIMERS: Record<string, string> = {
   startMissingReceiptReminders: 'missing-receipt-reminders',
   startVisitDueReminders: 'visit-due-reminders',
   'permitSync.start': 'permits-tick',
-  resumeRunningImports: '(SQS import worker — src/lambda/importWorker.ts)',
+  resumeRunningImports: 'sps-import-sweep',
   startReferenceSync: '(not needed: Lambda has no MongoDB)',
   announcePresence: 'realtime-tick',
   keepAlive: '(not needed on Lambda)'

@@ -13,6 +13,7 @@ import { runWorkbookParse } from '../utils/runWorkbookParse.ts';
 import { CARD_RECEIPTS, isMonth, suggestCardLabel } from '../utils/cardReceipts.ts';
 import { missingFromFor, suggestHolder, issuerLabel, type Issuer } from '../utils/amexStatement.ts';
 import type { Loose } from '../types/records.ts';
+import { track } from '../services/pendingWork.ts';
 
 /**
  * Credit Card Receipts → Statements: the weekly Amex and Encore check (rules src/utils/amexStatement.ts and
@@ -179,7 +180,7 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
           preview
         });
         // After the answer, and only with the automatic-reminders switch on: tell each holder their new Missing receipts.
-        if (!preview && newlyMissing.length) void notifyNewMissingReceipts(newlyMissing);
+        if (!preview && newlyMissing.length) void track(notifyNewMissingReceipts(newlyMissing));
       } catch (err) {
         if (cardError(res, err)) return;
         // A preview that met a real upload mid-write (lock_timeout): nothing is wrong, look again in a moment.

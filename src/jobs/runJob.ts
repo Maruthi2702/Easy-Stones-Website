@@ -15,9 +15,11 @@ export type JobResult = { job: string; ok: boolean; skipped?: boolean; note: str
 
 type Log = Pick<Console, 'log' | 'warn' | 'error'>;
 
-/** One lease per job, except the permit pulls, which have one per source so different sources run side by side. */
-export const leaseKeyOf = (job: string, payload: Record<string, unknown>) =>
-  typeof payload.source === 'string' && payload.source ? `${job}:${payload.source}` : job;
+/** One lease per job, except the permit pulls (one per source) and import runs (one per run), so different ones run side by side. */
+export const leaseKeyOf = (job: string, payload: Record<string, unknown>) => {
+  const part = typeof payload.source === 'string' && payload.source ? payload.source : typeof payload.runId === 'string' && payload.runId ? payload.runId : '';
+  return part ? `${job}:${part}` : job;
+};
 
 export async function runJob(
   job: unknown,

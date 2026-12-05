@@ -23,7 +23,7 @@ describe('running a job under its lease', () => {
   afterAll(async () => { await client?.close(); });
 
   const server = (over: Partial<ServerJobs> = {}): ServerJobs => ({
-    reconcileFreight: async () => {}, runHoldExpiry: async () => {}, permitsWritesPaused: () => false,
+    reconcileFreight: async () => {}, runHoldExpiry: async () => {}, permitsWritesPaused: () => false, io: { emit: () => true },
     permitSync: { dueSources: async () => [], runSource: async () => ({ ok: true, added: 2, updated: 1 }), runChecks: async () => ({}), sourceIds: () => ['whatcom', 'kitsap'] } as ServerJobs['permitSync'],
     ...over
   });
@@ -84,5 +84,11 @@ describe('running a job under its lease', () => {
     it('a pull for a source that is not on the list is refused', async () => {
       expect(await runJob('permit-source', { source: 'nowhere' }, deps(server()))).toMatchObject({ ok: false });
     });
+  });
+});
+
+describe('SPS import jobs', () => {
+  it('keeps a lease per run', () => {
+    expect(leaseKeyOf('sps-import-run', { runId: 'abc' })).toBe('sps-import-run:abc');
   });
 });

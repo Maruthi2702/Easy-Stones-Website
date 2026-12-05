@@ -3,8 +3,10 @@
  * and the permits tick calls it again, asynchronously, with `{ "job": "permit-source", "source": "<id>" }`.
  * Same bundle and cold start as the API functions (secrets, then server.ts in Lambda mode); no HTTP.
  */
-import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
+import type { LambdaSender } from '../services/backgroundJob.ts';
+import { invokeJob } from '../services/backgroundJob.ts';
 import { flushRelay } from './relay.ts';
+import { settlePending } from '../services/pendingWork.ts';
 import { loadAppSecret, loadServer } from './handler.ts';
 import { runJob } from '../jobs/runJob.ts';
 import type { JobContext, ServerJobs } from '../jobs/registry.ts';
@@ -15,10 +17,8 @@ type Log = Pick<Console, 'log' | 'warn' | 'error'>;
 export type JobEvent = { job?: unknown; payload?: Record<string, unknown>; source?: unknown };
 
 /** Starts a job in its own invocation of this same function and returns at once (an "Event" invoke). */
-export function invokeSelf(arn: string, client: Pick<LambdaClient, 'send'> = new LambdaClient({})): JobContext['invoke'] {
-  return async (job, payload = {}) => {
-    await client.send(new InvokeCommand({ FunctionName: arn, InvocationType: 'Event', Payload: Buffer.from(JSON.stringify({ job, payload })) }));
-  };
+export function invokeSelf(arn: string, client?: LambdaSender): JobContext['invoke'] {
+  return (job, payload = {}) => invokeJob(arn, job, payload, client);
 }
 
 type Parts = {
@@ -53,6 +53,7 @@ export function createJobsHandler({
         server: jobs, invoke: invoker(context.invokedFunctionArn ?? process.env.AWS_LAMBDA_FUNCTION_NAME ?? ''), db, log
       });
     } finally {
+      await settlePending(30_000, log); // emails and pushes a job started
       await flush(); // hold expiry emits live updates: they go out before the function freezes
     }
   };

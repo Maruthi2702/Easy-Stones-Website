@@ -18,7 +18,7 @@ describe('the jobs function', () => {
   }, 60_000);
   afterAll(async () => { await client?.close(); });
 
-  const jobs = (runHoldExpiry = vi.fn(async () => {})): ServerJobs => ({ reconcileFreight: async () => {}, runHoldExpiry, permitsWritesPaused: () => false, permitSync: {} as ServerJobs['permitSync'] });
+  const jobs = (runHoldExpiry = vi.fn(async () => {})): ServerJobs => ({ reconcileFreight: async () => {}, runHoldExpiry, permitsWritesPaused: () => false, io: { emit: () => true }, permitSync: {} as ServerJobs['permitSync'] });
 
   it('loads its settings once, runs the named job and sends live updates before it ends', async () => {
     const loadSecrets = vi.fn(async () => {}); const flush = vi.fn(async () => {}); const run = vi.fn(async () => {});

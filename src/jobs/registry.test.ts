@@ -34,7 +34,7 @@ describe('the job registry', () => {
     }
   });
   it('only leaves unscheduled the job another job starts', () => {
-    expect(JOB_NAMES.filter((n) => JOB_SPECS[n].schedule === null)).toEqual(['permit-source']);
+    expect(JOB_NAMES.filter((n) => JOB_SPECS[n].schedule === null)).toEqual(['sps-import-run', 'permit-source']);
   });
 });
 

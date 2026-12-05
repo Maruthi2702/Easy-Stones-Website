@@ -8,6 +8,7 @@ import User from '../models/User.ts';
 import { pushReportLog } from '../db/dailyReports/index.ts';
 import { logEntry } from './dailyReportLog.ts';
 import { pushReportSubmitted } from '../services/pushEvents.ts';
+import { track } from '../services/pendingWork.ts';
 import { recipientEmails, seedFromAddresses, SEATTLE_RECIPIENTS_BEFORE_2026_10_15 } from './dailyReportRecipients.ts';
 
 /**
@@ -50,7 +51,10 @@ export async function seedSeattleRecipients() {
  * job, neither of which should fail — or make the person submitting wait —
  * because a notification email had trouble sending.
  */
-export async function notifyDailyReportSubmission(report: PdfDayReport) {
+/** Tracked as a whole (the PDF and the list are worked out before any email is sent), so a Lambda finishes it before it freezes. */
+export const notifyDailyReportSubmission = (report: PdfDayReport): Promise<void> => track(notifyDailyReportSubmissionNow(report));
+
+async function notifyDailyReportSubmissionNow(report: PdfDayReport) {
   pushReportSubmitted(report as never); // the iOS app's push goes to the same list, independent of the email
   try {
     const to = await recipientsFor(report.location);
