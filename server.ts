@@ -224,6 +224,8 @@ import { applySecurityHeaders } from './src/utils/securityHeaders.ts';
 import { isCrossSiteWrite } from './src/utils/originGuard.ts';
 import { customerSessionProblem } from './src/utils/customerSession.ts';
 import { readSocketToken, signSocketToken } from './src/services/shortTokens.ts';
+import { PostgresRateLimitStore } from './src/services/rateLimitStore.ts';
+import { spendPasswordCheck, unknownNameAttempt } from './src/services/unknownAccountGuard.ts';
 import { findDeliveries, movePending, freightDeliveries } from './src/db/deliveries/index.ts';
 import { withDbRetry } from './src/utils/dbRetry.ts';
 import { relay } from './src/lambda/relay.ts';
@@ -1348,13 +1350,33 @@ app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-// Rate limiter for login attempts
+// Rate limiters for sign-in (2026-12-04, from the security review). Both count
+// in Postgres, so a deploy or a second instance doesn't reset them
+// (passOnStoreError: if the database blips, a sign-in still goes through).
+// loginLimiter is every sign-in, password-setup and invite request from one IP:
+// generous, because staff share an office IP. failedLoginLimiter counts only the
+// tries that failed, per IP, so one address can't spray guesses at many
+// accounts; a person who signs in right is not counted against it. The per-
+// account lock (5 wrong → 15 minutes, and the same for a name nobody has:
+// src/services/unknownAccountGuard.ts) is what protects a single account.
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // Increased limit for debugging
+  limit: 100,
   message: { error: 'Too many login attempts. Please try again after 15 minutes.' },
   standardHeaders: true,
   legacyHeaders: false,
+  store: new PostgresRateLimitStore('login-ip'),
+  passOnStoreError: true,
+});
+const failedLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  skipSuccessfulRequests: true,
+  message: { error: 'Too many failed sign-in attempts. Please try again after 15 minutes.', message: 'Too many failed sign-in attempts. Please try again after 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: new PostgresRateLimitStore('login-fail-ip'),
+  passOnStoreError: true,
 });
 
 // Only public catalog fields and the viewer's permitted selling price leave this route.
@@ -1630,7 +1652,7 @@ app.get('/api/debug/config', verifyToken, authorize('admin'), validateScalarRequ
 
 
 // Enhanced authentication endpoint with bcrypt and JWT
-app.post('/api/auth/login', loginLimiter, async (req: Request, res: Response) => {
+app.post('/api/auth/login', loginLimiter, failedLoginLimiter, async (req: Request, res: Response) => {
   try {
     const { username, password } = req.body;
 
@@ -1648,6 +1670,14 @@ app.post('/api/auth/login', loginLimiter, async (req: Request, res: Response) =>
     console.log(`⏱️ Query took ${Date.now() - startQuery}ms`);
 
     if (!user) {
+      // Same time and same lock as a real account (src/services/unknownAccountGuard.ts).
+      await spendPasswordCheck(password);
+      if (await unknownNameAttempt(String(username)) === 'locked') {
+        return res.status(423).json({
+          success: false,
+          message: 'Account locked due to too many failed attempts. Try again in 15 minutes.'
+        });
+      }
       return res.status(401).json({
         success: false,
         message: 'Invalid credentials'
@@ -2620,7 +2650,7 @@ app.post('/api/customer/register', async (req: Request, res: Response) => {
 });
 
 // Customer Login Endpoint
-app.post('/api/customer/login', loginLimiter, async (req: Request, res: Response) => {
+app.post('/api/customer/login', loginLimiter, failedLoginLimiter, async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body;
 
@@ -2670,6 +2700,11 @@ app.post('/api/customer/login', loginLimiter, async (req: Request, res: Response
       console.log(`[${new Date().toISOString()}] ⏱️ DB QUERY END: Took ${Date.now() - startQuery}ms`);
 
       if (!account) {
+        // Same time and same lock as a real account (src/services/unknownAccountGuard.ts).
+        await spendPasswordCheck(password);
+        if (await unknownNameAttempt(loginIdentifier) === 'locked') {
+          return res.status(423).json({ message: 'Account locked. Please try again later.' });
+        }
         return res.status(401).json({ message: 'Invalid email or password' });
       }
 
