@@ -388,10 +388,7 @@ export function createPermitSync({ readers: given = {}, reports = null, kingRepo
         }
         out[source] = await runSource(source, { kind, by });
       }
-      out.reports = await checkCountyReport();
-      out.kingReports = await checkKingReport();
-      out.monthToDate = await checkMonthToDate();
-      out.contractors = await refreshContractors(startedAt);
+      Object.assign(out, await runChecks(startedAt));
       return out;
     })().finally(() => { running = null; });
     return running;
@@ -399,22 +396,41 @@ export function createPermitSync({ readers: given = {}, reports = null, kingRepo
 
   const isRunning = () => Boolean(running);
 
-  /** Whether the timer should start a run now. */
-  async function isDue() {
+  /** The sources that should be pulled now (the timer's rule, per source). */
+  async function dueSources(): Promise<string[]> {
     const at = now();
+    const due: string[] = [];
     for (const source of ids) {
       if (!(await hasBackfill(source))) {
         const last = await permitsDb.syncLastRun(source);
-        if (!last || at.getTime() - new Date(last.startedAt).getTime() >= RETRY_GAP_MS) return true;
+        if (!last || at.getTime() - new Date(last.startedAt).getTime() >= RETRY_GAP_MS) due.push(source);
         continue;
       }
       const lastOk = await permitsDb.syncLastRun(source, true);
       const lastOkDay = lastOk ? pacificNow(new Date(lastOk.startedAt)).day : null;
       if (!isDailyRunDue(lastOkDay, at)) continue;
       const last = await permitsDb.syncLastRun(source);
-      if (!last || at.getTime() - new Date(last.startedAt).getTime() >= RETRY_GAP_MS) return true;
+      if (!last || at.getTime() - new Date(last.startedAt).getTime() >= RETRY_GAP_MS) due.push(source);
     }
-    return false;
+    return due;
+  }
+
+  /** Whether the timer should start a run now. */
+  async function isDue() {
+    return (await dueSources()).length > 0;
+  }
+
+  /**
+   * What follows the source pulls: the county report checks, the month so far and the contractor registry
+   * (`since` = when this morning's pulls began). On Lambda the pulls are separate invocations, so this is its own job.
+   */
+  async function runChecks(since: Date) {
+    const out: Loose = {};
+    out.reports = await checkCountyReport();
+    out.kingReports = await checkKingReport();
+    out.monthToDate = await checkMonthToDate();
+    out.contractors = await refreshContractors(since);
+    return out;
   }
 
   /**
@@ -451,5 +467,5 @@ export function createPermitSync({ readers: given = {}, reports = null, kingRepo
   /** The sources this server pulls, in list order. */
   const sourceIds = () => [...ids];
 
-  return { run, runSource, checkCountyReport, checkKingReport, checkMonthToDate, isDue, isRunning, closeInterrupted, start, sourceIds };
+  return { run, runSource, runChecks, dueSources, checkCountyReport, checkKingReport, checkMonthToDate, isDue, isRunning, closeInterrupted, start, sourceIds };
 }

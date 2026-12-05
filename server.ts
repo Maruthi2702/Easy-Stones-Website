@@ -3901,6 +3901,9 @@ const permitSync = createPermitSync({
 // /refresh answers 503 (it isn't forwarded).
 app.use('/api/permits', createPermitsRouter({ authenticate, sync: IS_LAMBDA ? permitSyncOnLambda(permitSync) : permitSync, contractors: contractorRegistry }));
 
+// What the scheduled jobs need from this file (src/jobs/registry.ts, run by src/lambda/jobs.ts on Lambda).
+export const serverJobs = { reconcileFreight, runHoldExpiry, permitSync, permitsWritesPaused };
+
 // Toggle reaction on visit
 app.post('/api/customers/:customerId/visits/:visitId/react', authenticate, requirePermission('view_customers'), validateScalarRequest, async (req: Request, res: Response) => {
   const requestParams = scalarParams(req);
