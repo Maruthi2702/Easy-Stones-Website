@@ -1,6 +1,6 @@
 import type { Loose } from '../src/types/records.ts';
 import mongoose from 'mongoose';
-import bcrypt from 'bcryptjs';
+import { hashPassword } from '../src/services/passwordHash.ts';
 import Admin from './legacyAdmin.ts';
 import dotenv from 'dotenv';
 
@@ -26,7 +26,7 @@ const resetPassword = async () => {
       process.exit(1);
     }
 
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    const hashedPassword = await hashPassword(newPassword);
 
     // Never creates an account — a typo in the username shouldn't make a new admin.
     const result = await Admin.findOneAndUpdate(

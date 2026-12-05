@@ -985,6 +985,23 @@ purpose: `/api/admin/locations` (already trimmed for non-managers; the
 check-in page needs it), `/api/user/me`, change-password, the pinned-tabs
 and route-planner-filter routers (the user's own data).
 
+## Passwords: one hasher, argon2id behind a switch (2026-12-04, on `fix/native-hasher`)
+
+Every password (staff, customers, suppliers) is hashed and checked by `src/services/passwordHash.ts`
+(tested, and cross-checked against Python's argon2-cffi both ways) — never call `bcryptjs` for one again.
+`hashPassword` / `verifyPassword` / `needsRehash` / `upgradedHash`. It uses Node's own `crypto.argon2`
+(Node 24.7+; no native package for Lambda), argon2id with OWASP's minimum settings (19 MiB, 2 passes, 1 lane),
+on a worker thread — bcryptjs held the whole server still for ~130 ms per sign-in. `verifyPassword` reads
+bcrypt **and** argon2id, so nothing stored is ever invalid. **New hashes are bcrypt until Render has
+`PASSWORD_HASH=argon2id`** — set it only after this deploy is live everywhere (an old instance can't read an
+argon2 hash, and rolling the code back past this commit would lock out anyone already upgraded). With it on, a
+correct sign-in whose stored hash is bcrypt gets a new one right after (`upgradeStoredHash` in server.ts for
+staff and customers, compare-and-set so a password changed meanwhile is kept; `checkPassword` for suppliers),
+so people migrate by signing in; the rest are hashed fresh whenever a password is set. A password over 1,024
+characters, or not text, never matches (and a missing one can't be hashed). Tests that fake `bcryptjs` must
+return hashes that start `$2b$10$`. `unknownAccountGuard.ts`'s dummy check is still bcrypt: switch it once most
+accounts are argon2.
+
 ## Staff sign-in: temporary passwords and invites (2026-10-15)
 
 Staff sign in on `/login` (the one door; `/admin/login` still works). A

@@ -20,8 +20,8 @@ vi.setConfig({ testTimeout: 90_000 });
 vi.mock('bcryptjs', () => {
   const api = {
     genSalt: async () => 'salt',
-    hash: async (pw: string) => `hashed:${pw}`,
-    compare: async (pw: string, h: string) => h === `hashed:${pw}`
+    hash: async (pw: string) => `$2b$10$hashed:${pw}`,
+    compare: async (pw: string, h: string) => h === `$2b$10$hashed:${pw}`
   };
   return { default: api, ...api };
 });
@@ -191,6 +191,23 @@ describe('sign-in counting', () => {
     expect(r.mongo).toMatchObject({ loginAttempts: 1 });
     expect(r.mongo!.lockUntil).toBeUndefined();
     expect(r.postgres).toEqual(r.mongo);
+  });
+
+  it('swaps a password hash for a stronger one only while it is still the one checked (the sign-in upgrade)', async () => {
+    const hashOf = async () => String((await staff.userDocById(id.dee) as unknown as { password: string }).password);
+    const before = await both(hashOf);
+    expect(before.postgres).toBe(before.mongo);
+    const stale = await both(() => staff.updateUser({ _id: id.dee, password: '$2b$10$not-the-stored-one' }, { $set: { password: '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$dGFn' } }));
+    expect(stale.mongo).toMatchObject({ matchedCount: 0 });
+    expect(stale.postgres).toEqual(stale.mongo);
+    expect((await both(hashOf)).mongo).toBe(before.mongo);
+    const fresh = await both(() => staff.updateUser({ _id: id.dee, password: before.mongo }, { $set: { password: '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$dGFn' } }));
+    expect(fresh.mongo).toMatchObject({ matchedCount: 1 });
+    expect(fresh.postgres).toEqual(fresh.mongo);
+    const after = await both(hashOf);
+    expect(after.mongo).toBe('$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$dGFn');
+    expect(after.postgres).toBe(after.mongo);
+    expect(await t.differences()).toEqual([]);
   });
 
   it('records the last time someone was seen', async () => {

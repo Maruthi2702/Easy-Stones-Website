@@ -9,7 +9,8 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import User from '../models/User.ts';
 import Role from '../models/Role.ts';
-import { resolveStaffToken } from './staffIdentity.ts';
+import { resolveSocketToken } from './staffIdentity.ts';
+import { signSocketToken, purposeKey } from './shortTokens.ts';
 import { registerBranchRoomJoins, type BranchSocket } from './socketAccess.ts';
 
 let mongo!: MongoMemoryServer, server!: ReturnType<typeof createServer>, io!: Server, url!: string;
@@ -30,7 +31,7 @@ beforeAll(async () => {
   mongo = await MongoMemoryServer.create();
   await mongoose.connect(mongo.getUri());
   server = createServer(); io = new Server(server);
-  io.on('connection', socket => registerBranchRoomJoins(socket, { resolveStaff: (session) => resolveStaffToken(session, secret) }));
+  io.on('connection', socket => registerBranchRoomJoins(socket, { resolveStaff: (session) => resolveSocketToken(session, secret) }));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }, 180000);
@@ -69,6 +70,17 @@ describe('branch socket authorization', () => {
     const legacy = jwt.sign({ userId: String(id), sv: 2 }, secret, { expiresIn: '1h' });
     expect(await join(socket, legacy)).toEqual({ ok: true });
     expect(rooms(socket)).toEqual(['delivery-location:*']);
+  });
+  it('the socket token the page holds joins, but is refused once the password changed or it expired', async () => {
+    await Role.updateOne({ name: 'test_staff' }, { $set: { permissions: ['view_delivery_schedule'] } });
+    const socket = await client();
+    const mine = signSocketToken({ id: String(id), type: 'internal', sv: 2 }, secret);
+    expect(await join(socket, mine)).toEqual({ ok: true });
+    expect(rooms(socket)).toEqual(['delivery-location:Seattle']);
+    expect(await join(socket, signSocketToken({ id: String(id), type: 'internal', sv: 1 }, secret))).toEqual({ ok: false });
+    const expired = jwt.sign({ id: String(id), type: 'internal', sv: 2 }, purposeKey(secret, 'socket'), { expiresIn: -1 });
+    expect(await join(socket, expired)).toEqual({ ok: false });
+    expect(await join(socket, signSocketToken({ id: String(id), type: 'customer', sv: 2 }, secret))).toEqual({ ok: false });
   });
   it('invalid, expired, customer, revoked and temporary-password tokens cannot join', async () => {
     await Role.updateOne({ name: 'test_staff' }, { $set: { permissions: ['view_delivery_schedule'] } });

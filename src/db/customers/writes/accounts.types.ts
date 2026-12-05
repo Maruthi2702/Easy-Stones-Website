@@ -33,6 +33,8 @@ export interface PasswordReset { id: string; contactName: string; email: string 
 /** The customer an email signs in as, with the lock rules the login route calls. */
 export interface CustomerSignIn {
   _id: unknown;
+  /** The stored password hash (PostgreSQL's answer; MongoDB's document carries it as `password`). */
+  passwordHash?: string | null;
   contactName: string;
   email: string;
   company?: string | null;

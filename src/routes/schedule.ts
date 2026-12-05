@@ -25,6 +25,7 @@ import * as calendarData from '../db/customers/writes/schedule.ts';
 import { calendarEntries } from '../db/customers/index.ts';
 import type { CalendarReadQuery } from '../db/customers/types.ts';
 import { newId } from '../db/ids.ts';
+import { signCalendarState, readCalendarState } from '../services/shortTokens.ts';
 
 /**
  * Tell every open planner that this user's schedule moved.
@@ -597,9 +598,12 @@ export default function createScheduleRouter({ authenticate, requirePermission, 
   router.get('/auth/google/calendar', validateScalarRequest, async (req, res) => {
   const requestQuery = scalarQuery(req);
     try {
-      const { token } = requestQuery;
+      // Who is linking: the session cookie (this is the browser going to Google
+      // and back, so it is sent), or — a link from before 2026-12-04 — a token in
+      // the address. The page no longer holds the session token to put there.
+      const token = req.cookies?.adminToken || req.cookies?.customerToken || requestQuery.token;
       if (!token) {
-        return res.status(401).send('Authentication token is required');
+        return res.status(401).send('Please sign in first, then try linking again.');
       }
 
       let decoded!: Loose;
@@ -610,7 +614,7 @@ export default function createScheduleRouter({ authenticate, requirePermission, 
       }
 
       const userId = decoded.id;
-      if (!userId) {
+      if (!userId || decoded.type === 'customer') {
         return res.status(401).send('Invalid token payload');
       }
 
@@ -623,7 +627,8 @@ export default function createScheduleRouter({ authenticate, requirePermission, 
 
       const redirect_uri = getRedirectUri(req);
       const scope = 'https://www.googleapis.com/auth/calendar';
-      const state = token;
+      // Google carries this through and back: who, for ten minutes — never the session token.
+      const state = signCalendarState(String(userId), JWT_SECRET);
 
       const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?` +
         `client_id=${encodeURIComponent(client_id)}` +
@@ -656,14 +661,17 @@ export default function createScheduleRouter({ authenticate, requirePermission, 
         return res.status(400).send('Missing authorization code or state');
       }
 
-      let decoded!: Loose;
-      try {
-        decoded = jwt.verify(state, JWT_SECRET) as Loose;
-      } catch {
-        return res.status(401).send('Invalid or expired state token');
+      // A link started a moment before 2026-12-04 still carries the session
+      // token as its state; accept that once more, then drop the fallback.
+      let userId: string | null = readCalendarState(state, JWT_SECRET);
+      if (!userId) {
+        try {
+          const legacy = jwt.verify(state, JWT_SECRET) as Loose;
+          userId = legacy.id && legacy.type !== 'customer' ? String(legacy.id) : null;
+        } catch {
+          return res.status(401).send('Invalid or expired state token');
+        }
       }
-
-      const userId = decoded.id;
       if (!userId) {
         return res.status(401).send('Invalid state payload');
       }

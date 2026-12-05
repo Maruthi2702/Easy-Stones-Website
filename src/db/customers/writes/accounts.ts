@@ -48,6 +48,10 @@ export async function customerAccount(id: string) {
   return onPostgres() ? pg.customerAccount(await appDb(), id) : mongo.customerAccount(id);
 }
 
+export async function upgradeCustomerPasswordHash(id: string, oldHash: string, newHash: string) {
+  return onPostgres() ? pg.upgradeCustomerPasswordHash(await appDb(), id, oldHash, newHash) : mongo.upgradeCustomerPasswordHash(id, oldHash, newHash);
+}
+
 export async function customerSessionState(id: string) {
   return onPostgres() ? pg.customerSessionState(await appDb(), id) : mongo.customerSessionState(id);
 }

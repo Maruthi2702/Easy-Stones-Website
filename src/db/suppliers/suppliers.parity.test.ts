@@ -23,7 +23,7 @@ vi.mock('../ids.ts', async original => {
 });
 // A password's hash differs on every run (a random salt); here it doesn't, so the two databases can be compared.
 vi.mock('bcryptjs', () => {
-  const api = { genSalt: async () => 'salt', hash: async (p: string) => `hashed:${p}`, compare: async (p: string, h: string) => h === `hashed:${p}` };
+  const api = { genSalt: async () => 'salt', hash: async (p: string) => `$2b$10$hashed:${p}`, compare: async (p: string, h: string) => h === `$2b$10$hashed:${p}` };
   return { default: api, ...api };
 });
 const mail = vi.hoisted(() => ({ sent: [] as { to: string }[] }));

@@ -16,7 +16,7 @@ import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import { createPresence, deviceFromUserAgent } from './src/services/presence.ts';
-import { resolveStaffToken } from './src/services/staffIdentity.ts';
+import { resolveSocketToken } from './src/services/staffIdentity.ts';
 import { registerBranchRoomJoins } from './src/services/socketAccess.ts';
 import createPublicProductsRouter from './src/routes/publicProducts.ts';
 import { createLambdaForward } from './src/server/lambdaForward.ts';
@@ -223,6 +223,10 @@ import { usernameProblem, isValidEmail, isValidDateInput, normalizePhone, phoneP
 import { applySecurityHeaders } from './src/utils/securityHeaders.ts';
 import { isCrossSiteWrite } from './src/utils/originGuard.ts';
 import { customerSessionProblem } from './src/utils/customerSession.ts';
+import { readSocketToken, signSocketToken } from './src/services/shortTokens.ts';
+import { PostgresRateLimitStore } from './src/services/rateLimitStore.ts';
+import { spendPasswordCheck, unknownNameAttempt } from './src/services/unknownAccountGuard.ts';
+import { upgradedHash } from './src/services/passwordHash.ts';
 import { findDeliveries, movePending, freightDeliveries } from './src/db/deliveries/index.ts';
 import { withDbRetry } from './src/utils/dbRetry.ts';
 import { relay } from './src/lambda/relay.ts';
@@ -464,7 +468,8 @@ const PRESENCE_VIEWERS_ROOM = 'presence-viewers';
 // person may see the list (Users & Roles' own permission, manage_users).
 async function resolveSocketStaff(token: string) {
   if (!token) return null;
-  const decoded = (jwt.verify(token, process.env.JWT_SECRET!) as jwt.JwtPayload);
+  // The page's socket token, or (an older tab) the session token itself.
+  const decoded = readSocketToken(token, process.env.JWT_SECRET!) || (jwt.verify(token, process.env.JWT_SECRET!) as jwt.JwtPayload);
   const userId = decoded.userId || decoded.id || decoded.sub;
   if (!userId || decoded.type === 'customer' || !mongoose.isValidObjectId(userId)) return null;
   const user = await staffData.userById(userId, { select: 'role isActive mustChangePassword sessionVersion' });
@@ -518,7 +523,7 @@ io?.on('connection', (socket) => {
   }
 
   registerBranchRoomJoins(socket, {
-    resolveStaff: (token) => resolveStaffToken(token, process.env.JWT_SECRET!)
+    resolveStaff: (token) => resolveSocketToken(token, process.env.JWT_SECRET!)
   });
 
   // Who is online (Users & Roles). A tab says who it is once per connection
@@ -1346,13 +1351,49 @@ app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-// Rate limiter for login attempts
+// After a correct password: if the stored hash is an older kind (bcrypt) and
+// argon2id is switched on (PASSWORD_HASH), swap it for a current one of the
+// same password — once, never failing the sign-in over it, and only while the
+// stored hash is still the one just checked (src/services/passwordHash.ts).
+async function upgradeStoredHash(kind: 'customer' | 'internal', account: Loose, password: string) {
+  try {
+    const stored: string | null = account.passwordHash ?? account.password ?? null;
+    const next = await upgradedHash(password, stored);
+    if (!next || !stored) return;
+    if (kind === 'customer') await customerData.upgradeCustomerPasswordHash(String(account._id), stored, next);
+    else await staffData.updateUser({ _id: String(account._id), password: stored }, { $set: { password: next } });
+  } catch (error) {
+    console.error('Password hash upgrade skipped:', error);
+  }
+}
+
+// Rate limiters for sign-in (2026-12-04, from the security review). Both count
+// in Postgres, so a deploy or a second instance doesn't reset them
+// (passOnStoreError: if the database blips, a sign-in still goes through).
+// loginLimiter is every sign-in, password-setup and invite request from one IP:
+// generous, because staff share an office IP. failedLoginLimiter counts only the
+// tries that failed, per IP, so one address can't spray guesses at many
+// accounts; a person who signs in right is not counted against it. The per-
+// account lock (5 wrong → 15 minutes, and the same for a name nobody has:
+// src/services/unknownAccountGuard.ts) is what protects a single account.
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // Increased limit for debugging
+  limit: 100,
   message: { error: 'Too many login attempts. Please try again after 15 minutes.' },
   standardHeaders: true,
   legacyHeaders: false,
+  store: new PostgresRateLimitStore('login-ip'),
+  passOnStoreError: true,
+});
+const failedLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  skipSuccessfulRequests: true,
+  message: { error: 'Too many failed sign-in attempts. Please try again after 15 minutes.', message: 'Too many failed sign-in attempts. Please try again after 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: new PostgresRateLimitStore('login-fail-ip'),
+  passOnStoreError: true,
 });
 
 // Only public catalog fields and the viewer's permitted selling price leave this route.
@@ -1628,7 +1669,7 @@ app.get('/api/debug/config', verifyToken, authorize('admin'), validateScalarRequ
 
 
 // Enhanced authentication endpoint with bcrypt and JWT
-app.post('/api/auth/login', loginLimiter, async (req: Request, res: Response) => {
+app.post('/api/auth/login', loginLimiter, failedLoginLimiter, async (req: Request, res: Response) => {
   try {
     const { username, password } = req.body;
 
@@ -1646,6 +1687,14 @@ app.post('/api/auth/login', loginLimiter, async (req: Request, res: Response) =>
     console.log(`⏱️ Query took ${Date.now() - startQuery}ms`);
 
     if (!user) {
+      // Same time and same lock as a real account (src/services/unknownAccountGuard.ts).
+      await spendPasswordCheck(password);
+      if (await unknownNameAttempt(String(username)) === 'locked') {
+        return res.status(423).json({
+          success: false,
+          message: 'Account locked due to too many failed attempts. Try again in 15 minutes.'
+        });
+      }
       return res.status(401).json({
         success: false,
         message: 'Invalid credentials'
@@ -1685,6 +1734,7 @@ app.post('/api/auth/login', loginLimiter, async (req: Request, res: Response) =>
     if ((user.loginAttempts ?? 0) > 0) {
       await user.resetLoginAttempts();
     }
+    await upgradeStoredHash('internal', user, password);
 
     // On a temporary password: a setup session only, and the app opens on
     // "Choose your password" (src/services/staffSession.ts). 200 as before,
@@ -1719,7 +1769,9 @@ app.post('/api/auth/login', loginLimiter, async (req: Request, res: Response) =>
     res.json({
       success: true,
       message: 'Login successful',
-      token,
+      // The page's in-memory copy is a socket token, never the session token
+      // that was just put in the httpOnly cookie (src/services/shortTokens.ts).
+      token: signSocketToken({ id: user._id, type: 'internal', sv: sessionVersionOf(user) }, JWT_SECRET),
       admin: {
         username: user.username,
         displayName: user.displayName || '',
@@ -1749,7 +1801,10 @@ app.get('/api/auth/token', (req: Request, res: Response) => {
   }
   try {
     const decoded = (jwt.verify(token, JWT_SECRET) as jwt.JwtPayload);
-    res.json({ token, role: decoded.role, username: decoded.username });
+    // Not the session itself: a socket token, an hour long, good for joining
+    // the sockets and nothing else (src/services/shortTokens.ts). The session
+    // stays in the httpOnly cookie where a script on the page can't read it.
+    res.json({ token: signSocketToken(decoded, JWT_SECRET), role: decoded.role, username: decoded.username });
   } catch {
     res.status(401).json({ error: 'Session expired' });
   }
@@ -2615,7 +2670,7 @@ app.post('/api/customer/register', async (req: Request, res: Response) => {
 });
 
 // Customer Login Endpoint
-app.post('/api/customer/login', loginLimiter, async (req: Request, res: Response) => {
+app.post('/api/customer/login', loginLimiter, failedLoginLimiter, async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body;
 
@@ -2665,6 +2720,11 @@ app.post('/api/customer/login', loginLimiter, async (req: Request, res: Response
       console.log(`[${new Date().toISOString()}] ⏱️ DB QUERY END: Took ${Date.now() - startQuery}ms`);
 
       if (!account) {
+        // Same time and same lock as a real account (src/services/unknownAccountGuard.ts).
+        await spendPasswordCheck(password);
+        if (await unknownNameAttempt(loginIdentifier) === 'locked') {
+          return res.status(423).json({ message: 'Account locked. Please try again later.' });
+        }
         return res.status(401).json({ message: 'Invalid email or password' });
       }
 
@@ -2725,6 +2785,7 @@ app.post('/api/customer/login', loginLimiter, async (req: Request, res: Response
         $unset: { lockUntil: 1 }
       });
     }
+    await upgradeStoredHash(accountType === 'customer' ? 'customer' : 'internal', account, password);
 
     // Generate JWT token — identity only, NO role stored in token
     // Role is always fetched live from DB by the authenticate middleware.

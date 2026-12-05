@@ -1,6 +1,5 @@
 import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
-import { getAuthToken } from '../../api/authToken';
 import type { Crumb, TeamItem } from '../../utils/teamFiles';
 
 /** What /api/team-files sends for one item: the rules' shape plus who added / changed it and where it sits. */
@@ -139,8 +138,6 @@ export async function sendFile(
         const xhr = new XMLHttpRequest();
         xhr.open(replaceId ? 'PUT' : 'POST', replaceId ? `${base}/${replaceId}` : base);
         xhr.withCredentials = true;
-        const token = getAuthToken();
-        if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
         xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
         xhr.onerror = () => reject(new TeamFilesError('Didn’t upload. Check the connection and retry.', 0));
         xhr.onabort = () => reject(new TeamFilesError('Cancelled.', 0));

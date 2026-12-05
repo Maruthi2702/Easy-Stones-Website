@@ -4,6 +4,7 @@ import type { Loose } from '../types/records.ts';
 // temporary passwords expire, and a password change ends older sessions.
 import { describe, it, expect } from 'vitest';
 import jwt from 'jsonwebtoken';
+import { readSocketToken } from './shortTokens.ts';
 import {
   sessionIsCurrent, sessionVersionOf, tempPasswordExpired, temporaryPasswordFields,
   applyOwnPassword, signSetupToken, readSetupToken, signStaffSession, setupKey,
@@ -139,8 +140,12 @@ describe('what a sign-in with the right password gets', () => {
 
   it('a full session clears a leftover legacy token and setup cookie', () => {
     const res = fakeRes();
-    const token = startStaffSession(res, user(), SECRET);
-    expect(res.set[SESSION_COOKIE].value).toBe(token);
+    const socketToken = startStaffSession(res, user(), SECRET);
+    // The page gets a socket token; the session itself is only in the cookie.
+    expect(readSocketToken(socketToken, SECRET)).toMatchObject({ type: 'internal' });
+    expect(() => jwt.verify(socketToken, SECRET)).toThrow();
+    expect(jwt.verify(res.set[SESSION_COOKIE].value, SECRET)).toMatchObject({ type: 'internal' });
+    expect(res.set[SESSION_COOKIE].value).not.toBe(socketToken);
     expect(res.set[SESSION_COOKIE].opts.httpOnly).toBe(true);
     expect(res.cleared).toHaveProperty(LEGACY_SESSION_COOKIE);
     expect(res.cleared[SETUP_COOKIE]).toMatchObject({ path: SETUP_COOKIE_PATH });

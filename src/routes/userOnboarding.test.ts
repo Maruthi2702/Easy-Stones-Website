@@ -13,6 +13,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
+import { readSocketToken } from '../services/shortTokens.ts';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 
@@ -26,6 +27,11 @@ const {
 } = await import('../services/staffSession.ts');
 
 const SECRET = 'test-secret';
+/** What the page keeps in memory: good for sockets, refused as a session. */
+const onlyForSockets = async (token: string) => {
+  expect(readSocketToken(token, SECRET)).toMatchObject({ type: 'internal' });
+  await request(app).get('/api/protected').set('Authorization', `Bearer ${token}`).expect(401);
+};
 let mongo!: MongoMemoryServer;
 let app!: import('express').Express;
 
@@ -169,8 +175,8 @@ describe('POST /api/auth/first-password — choosing their own', () => {
     // The setup cookie is cleared on the way out.
     expect(cookieFrom(res, SETUP_COOKIE)).toBe('');
     expect((await protectedWith(session).expect(200)).body.username).toBe('rita');
-    // So is the token the page keeps in memory.
-    await request(app).get('/api/protected').set('Authorization', `Bearer ${res.body.token}`).expect(200);
+    // The token the page keeps in memory is a socket token, not the session.
+    await onlyForSockets(res.body.token);
 
     const saved = await User.findOne({ username: 'rita' });
     expect((saved)!.mustChangePassword).toBe(false);
@@ -281,7 +287,7 @@ describe('an emailed invite link', () => {
     const res = await accept(token).expect(200);
     expect(res.body).toMatchObject({ success: true, username: 'rita', user: { type: 'internal' } });
     await protectedWith(cookieFrom(res, SESSION_COOKIE)).expect(200);
-    await request(app).get('/api/protected').set('Authorization', `Bearer ${res.body.token}`).expect(200);
+    await onlyForSockets(res.body.token);
     await login('rita', 'my-own-pass').expect(200);
   });
 
@@ -338,7 +344,7 @@ describe('POST /api/auth/change-password', () => {
     const elsewhere = cookieFrom(await login('rita', 'old-own-pass'), SESSION_COOKIE);
     const res = await change(here, { currentPassword: 'old-own-pass', newPassword: 'new-own-pass' }).expect(200);
     await protectedWith(cookieFrom(res, SESSION_COOKIE)).expect(200);
-    await request(app).get('/api/protected').set('Authorization', `Bearer ${res.body.token}`).expect(200);
+    await onlyForSockets(res.body.token);
     await protectedWith(elsewhere).expect(401);
     await protectedWith(here).expect(401);
     await login('rita', 'new-own-pass').expect(200);
