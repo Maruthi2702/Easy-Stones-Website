@@ -201,6 +201,27 @@ describe('Lambda handler', () => {
     expect(r.statusCode).toBe(502);
     expect(JSON.parse(r.body).error).toMatch(/too big/);
   });
+
+  it('hands an answer over 6 MB to the offload, and sends what it gives back; a small one never asks', async () => {
+    const app = express();
+    app.get('/api/test/huge', (_req, res) => { res.type('application/octet-stream').send(Buffer.alloc(5 * 1024 * 1024, 1)); });
+    app.get('/api/test/small', (_req, res) => { res.json({ ok: true }); });
+    const offload = vi.fn(async () => ({ statusCode: 303, headers: { location: 'https://b.s3.us-east-2.amazonaws.com/k', 'x-es-large-answer': '200' }, body: '', isBase64Encoded: false }));
+    const handler = createHandler({ loadSecrets: async () => {}, loadApp: async () => ({ app: app as unknown as NodeApp, ready: async () => {} }), flush: async () => {}, offload, log: quiet });
+    const big = await handler(event({ path: '/api/test/huge' }));
+    expect(big.statusCode).toBe(303);
+    expect(offload).toHaveBeenCalledOnce();
+    expect(((offload.mock.calls[0] as unknown[])[0] as { statusCode: number }).statusCode).toBe(200);
+    expect((await handler(event({ path: '/api/test/small' }))).statusCode).toBe(200);
+    expect(offload).toHaveBeenCalledOnce();
+  });
+
+  it('falls back to the "too big" answer when the offload can not store it', async () => {
+    const app = express();
+    app.get('/api/test/huge', (_req, res) => { res.type('application/octet-stream').send(Buffer.alloc(5 * 1024 * 1024, 1)); });
+    const handler = createHandler({ loadSecrets: async () => {}, loadApp: async () => ({ app: app as unknown as NodeApp, ready: async () => {} }), flush: async () => {}, offload: async () => null, log: quiet });
+    expect((await handler(event({ path: '/api/test/huge' }))).statusCode).toBe(502);
+  });
 });
 
 describe('applySecretEnv', () => {

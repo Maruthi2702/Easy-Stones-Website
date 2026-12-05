@@ -26,7 +26,7 @@ const FILES_ACCESS: Record<ModuleName, 'none' | 'read' | 'readwrite'> = {
   heavy: 'readwrite',
   public: 'readwrite',
   files: 'readwrite',
-  permits: 'none'
+  permits: 'readwrite' // a permit list's PDF can pass 6 MB: the answer is stored in the bucket (src/services/largeAnswers.ts)
 };
 
 /** Jobs run up to Lambda's 15 minutes; the realtime function answers a frame in milliseconds. */

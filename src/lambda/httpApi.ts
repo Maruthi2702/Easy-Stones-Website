@@ -207,9 +207,12 @@ export function jsonResult(statusCode: number, body: unknown): HttpApiResult {
   return { statusCode, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, body: JSON.stringify(body), isBase64Encoded: false };
 }
 
+/** What Lambda counts against its 6 MB: the body as sent (base64 included), the headers and the cookies. */
+export const answerSize = (result: HttpApiResult) => Buffer.byteLength(result.body) + JSON.stringify(result.headers).length + JSON.stringify(result.cookies || []).length;
+
 /** Lambda can't send more than 6 MB; say so instead of failing with nothing. */
 export function capAnswerSize(result: HttpApiResult, log: Pick<Console, 'error'> = console, what = ''): HttpApiResult {
-  const size = Buffer.byteLength(result.body) + JSON.stringify(result.headers).length + JSON.stringify(result.cookies || []).length;
+  const size = answerSize(result);
   if (size <= MAX_ANSWER_BYTES) return result;
   log.error(`[lambda] answer to ${what} is ${(size / 1024 / 1024).toFixed(1)} MB, over Lambda's 6 MB — sent 502 instead`);
   return jsonResult(502, { error: 'This answer is too big to send from here. Narrow it down (fewer rows or a shorter period) and try again.' });

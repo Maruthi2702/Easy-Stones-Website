@@ -164,6 +164,7 @@ flipped; Render stays in charge (`LAMBDA_ROUTES` empty = nothing forwarded).
 | Realtime on a WebSocket API | `src/realtime/*`, `src/lambda/realtime.ts`, `src/api/liveSocket.ts`; table `ws_connections` | `REALTIME_MODE`, `VITE_REALTIME_WS_URL` |
 | Work after the answer | `src/services/pendingWork.ts` (`track` / `settlePending`), `backgroundJob.ts`; SPS import in 12-minute slices | automatic |
 | Big uploads straight to S3 | `src/services/s3Presign.ts`, `stagedUploads.ts`, `routes/uploads.ts`, `src/api/stagedUpload.ts` (`stageFile`, `fileBody`, `dataUrlBody`); every file-taking route, see below | `STAGED_UPLOADS=on` |
+| Answers over 6 MB | `src/services/largeAnswers.ts` (the Lambda stores it, answers a 303), the forwarder follows it (`src/server/lambdaForward.ts`), rules in `src/utils/largeAnswerRules.ts` | `LARGE_ANSWERS=off` to disable; needs `FILES_BUCKET` |
 | Build and upload | `scripts/lambda-deploy.ts` (`--module`, `--function jobs|realtime`, `--all`, `--canary`, `--promote`, `--rollback`) | — |
 | Settings for aws-infra | `scripts/lambda-infra-config.ts` writes `config/lambda-app.yaml` there | `npm run lambda:infra-config -- --write ../aws-infra` |
 
@@ -190,5 +191,13 @@ sent twice (a preview, then the import) is staged twice. **Left on the ordinary 
 block photos and the supplier PO photos (shrunk on the phone, well under 6 MB), the delivery packing-list PDF, and the sales
 imports that send rows as JSON (the browser reads the sheet). Inventory's `uploadId` shortcut lives in one instance's
 memory, so on Lambda it usually answers 410 and the client sends the file again; that works, it just uploads twice.
-**Not built:** links for
-exports over 6 MB, start-up seeds as a migrate function, a CloudFront front door, Postgres audit of mutating routes.
+**Big answers (over 6 MB, 2026-12-05):** a PDF, CSV or JSON list too big for Lambda is stored at
+`private/exports/<random>/<file name>` (the CDN refuses `private/`; the bucket expires it after a day) and the function
+answers `303` with a five-minute S3 link and `x-es-large-answer: <real status>`. Render's forwarder fetches the link itself
+(only an https S3 address) and sends the browser the real status, headers and bytes, so no screen changes; if S3 won't give
+it, a GET is served on Render instead and anything else is a 502. Only a 2xx with a body is moved; an error is never turned
+into a download. With Render out of the path the browser follows the 303 itself — the objects carry the file's own
+Content-Type and Content-Disposition, and a script's `fetch` needs the bucket's GET CORS rule (files stack `corsAllowOrigins`,
+already there). The route has already checked who may see the answer before it made the bytes; the link is the only way in.
+The permits function now has bucket access for this. **Not built:** a streaming answer (a Lambda response is built in memory,
+150 MB at most), start-up seeds as a migrate function, a CloudFront front door, Postgres audit of mutating routes.

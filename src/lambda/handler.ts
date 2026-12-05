@@ -13,7 +13,8 @@ import { secretMatches } from '../server/socketRelay.ts';
 import { flushRelay } from './relay.ts';
 import { settlePending } from '../services/pendingWork.ts';
 import { loadAppSecret } from './secrets.ts';
-import { capAnswerSize, jsonResult, runHttpApiEvent } from './httpApi.ts';
+import { MAX_ANSWER_BYTES, answerSize, capAnswerSize, jsonResult, runHttpApiEvent } from './httpApi.ts';
+import { offloadLargeAnswer } from '../services/largeAnswers.ts';
 import type { HttpApiEvent, HttpApiResult, NodeApp } from './httpApi.ts';
 
 type LambdaContext = { callbackWaitsForEmptyEventLoop?: boolean; awsRequestId?: string };
@@ -32,10 +33,12 @@ type HandlerParts = {
   loadSecrets?: () => Promise<void>;
   loadApp?: () => Promise<{ app: NodeApp; ready: () => Promise<unknown> }>;
   flush?: () => Promise<void>;
+  /** Moves an answer over Lambda's 6 MB into S3 (src/services/largeAnswers.ts); null = couldn't. */
+  offload?: (result: HttpApiResult, log: Log) => Promise<HttpApiResult | null>;
   log?: Log;
 };
 
-export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = loadServer, flush = flushRelay, log = console }: HandlerParts = {}) {
+export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = loadServer, flush = flushRelay, offload = (result, l) => offloadLargeAnswer(result, {}, l), log = console }: HandlerParts = {}) {
   let secrets: Promise<void> | null = null;
   let server: Promise<{ app: NodeApp; ready: () => Promise<unknown> }> | null = null;
 
@@ -66,7 +69,13 @@ export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = l
     }
 
     try {
-      return capAnswerSize(await runHttpApiEvent(app, event), log, what);
+      const answer = await runHttpApiEvent(app, event);
+      // Over 6 MB: the answer goes to S3 and Render's forwarder fetches it (or a 502 when that isn't possible).
+      if (answerSize(answer) > MAX_ANSWER_BYTES) {
+        const moved = await offload(answer, log);
+        if (moved) return moved;
+      }
+      return capAnswerSize(answer, log, what);
     } catch (err) {
       log.error(`[lambda] ${what} failed:`, err);
       return jsonResult(500, { error: 'Something went wrong on the server.' });
