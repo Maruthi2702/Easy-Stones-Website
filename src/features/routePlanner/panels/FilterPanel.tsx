@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { ChevronDown, ChevronUp, Filter, X } from 'lucide-react';
 import RepFilterPicker from '../../../components/shared/form/RepFilterPicker';
 import LevelFilterPicker from './LevelFilterPicker';
+import SheetHandle from './SheetHandle';
 import { UNASSIGNED } from '../../../utils/routePlannerScope';
 import { typeColors } from '../helpers';
 import type { ColorMode, RecencyBucket, RecencyColors, RepOption, Toggles } from '../types';
@@ -90,6 +91,8 @@ export type FilterPanelProps = {
     onToggleSalesRep: (key: string) => void;
     onToggleAllSalesReps: (showAll: boolean) => void;
     scopeNote: string;
+    /** How many customers the filters leave on the map right now (the button says it). */
+    shownCount?: number;
 };
 
 const FilterPanel = ({
@@ -99,7 +102,7 @@ const FilterPanel = ({
     activeLevels, levelCounts, onToggleLevel, onToggleAllLevels,
     recencyBuckets, colors, activeBuckets, recencyCounts, onToggleBucket,
     salesRepOptions, activeSalesReps, repCounts, onToggleSalesRep, onToggleAllSalesReps,
-    scopeNote
+    scopeNote, shownCount
 }: FilterPanelProps) => {
     const [typeOpen, setTypeOpen] = useState(true);
     const [recencyOpen, setRecencyOpen] = useState(true);
@@ -122,7 +125,8 @@ const FilterPanel = ({
     const byType = colorMode === 'type';
 
     return (
-        <div className="rpv2-panel" data-dialog="filters">
+        <div className="rpv2-panel" data-dialog="filters" data-sheet>
+            <SheetHandle onClose={onClose} />
             <div className="rpv2-panel-head">
                 <div className="rpv2-panel-head-top">
                     <Filter size={16} />
@@ -223,6 +227,14 @@ const FilterPanel = ({
                     Only the checked reps’ customers are loaded on the map. A faded pin is a customer marked Not interested.
                 </p>
             </div>
+
+            {shownCount !== undefined && (
+                <div className="rpv2-panel-actions">
+                    <button type="button" className="is-primary" onClick={onClose}>
+                        Show {shownCount} customer{shownCount === 1 ? '' : 's'}
+                    </button>
+                </div>
+            )}
         </div>
     );
 };

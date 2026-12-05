@@ -1,0 +1,38 @@
+/* The handle is only for the phone's bottom sheet; wider screens keep the side column. */
+.rpv2-sheet-handle { display: none; }
+
+@media (max-width: 720px) {
+    /* A panel marked data-sheet is a draggable bottom sheet: its height is --sheet-h
+       (set by SheetHandle), the map shows above it. Without the handle's script it
+       falls back to a 55% sheet. */
+    .rpv2-panel[data-sheet] {
+        top: auto;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: 100%;
+        max-width: 100%;
+        height: var(--sheet-h, 55vh);
+        border-left: none;
+        border-radius: 18px 18px 0 0;
+        box-shadow: 0 -12px 30px rgba(0, 0, 0, 0.35);
+        transition: height 0.18s ease;
+    }
+    .rpv2-panel[data-sheet][data-dragging] { transition: none; }
+
+    .rpv2-sheet-handle {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        flex-shrink: 0;
+        height: 26px;
+        /* The finger on the grip drags the sheet, not the page behind it. */
+        touch-action: none;
+        cursor: grab;
+    }
+    .rpv2-sheet-grip { width: 38px; height: 4px; border-radius: 999px; background: var(--cd2-line, rgba(127, 127, 127, 0.5)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rpv2-panel[data-sheet] { transition: none; }
+}

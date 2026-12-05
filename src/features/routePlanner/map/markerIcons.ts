@@ -62,6 +62,23 @@ export const numberedLeadIcon = (n: number, selected: boolean): google.maps.Icon
     };
 };
 
+// A calendar entry already booked on the day being planned (Plan day → Go → show what's booked):
+// a small blue square with a clock-face dot, so it never reads as a customer pin or a lead.
+export const BOOKED_PIN_COLOR = '#2a78d6';
+export const bookedStopIcon = (): google.maps.Icon | undefined => {
+    if (!window.google) return undefined;
+    const size = 26;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24">` +
+        `<rect x="3" y="3" width="18" height="18" rx="4" fill="${BOOKED_PIN_COLOR}" stroke="#ffffff" stroke-width="2"/>` +
+        `<circle cx="12" cy="12" r="5.2" fill="none" stroke="#ffffff" stroke-width="1.6"/>` +
+        `<path d="M12 9v3.4l2.2 1.3" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+    return {
+        url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
+        scaledSize: new window.google.maps.Size(size, size),
+        anchor: new window.google.maps.Point(size / 2, size / 2)
+    };
+};
+
 // The fill and number colour a pin wears: its customer type, or how long since
 // the last visit, per the Filter's "colour pins by" switch.
 export const pinLook = (colors: RecencyColors, colorMode: ColorMode, pin: Customer): PinColors => {

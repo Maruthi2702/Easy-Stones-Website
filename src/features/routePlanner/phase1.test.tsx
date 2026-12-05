@@ -54,7 +54,7 @@ describe('Tools panel stop order buttons', () => {
         date: '2026-12-09', onDateChange() {}, startAt: '09:00', onStartAtChange() {}, stopMinutes: 45, onStopMinutesChange() {},
         day: [], summary: { stops: 0, miles: 0, drivingMinutes: 0, endsAt: null }, onScheduleDay() {},
         replaceExisting: false, onReplaceExistingChange() {}, onClearPlannedDay() {}, saved: null,
-        scheduleOpen: false, onToggleSchedule() {},
+        initialStep: 'order',
         leads: { shape: null, leads: [], search: { query: '', onQueryChange() {}, onSearch() {}, searching: false, recent: [], onRemoveRecent() {} }, onSelect() {}, onSave() {}, saving: false, canSave: false }
     });
 

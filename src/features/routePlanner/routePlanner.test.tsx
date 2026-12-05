@@ -5,7 +5,7 @@
 // loader, the map — which reports its bounds once — and markers as buttons),
 // and so is the API.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 
 const day = (offset: number) => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const pins = [
@@ -106,7 +106,7 @@ describe('Route Planner', () => {
     await open();
     expect(calls.some((u) => /\/api\/customers\/map\?reps=/.test(u))).toBe(true);
     for (const name of ['Pacific Granite', 'Stone River', 'Harbor Floors']) expect(marker(name)).toBeTruthy();
-    expect(screen.getByLabelText('Selection tools')).toBeTruthy();
+    expect(screen.getByLabelText('Plan day')).toBeTruthy();
   });
 
   it('opens the Filter with reps, types and visit ages', async () => {
@@ -128,9 +128,9 @@ describe('Route Planner', () => {
     expect(reps.textContent).toMatch(/^\d+ of \d+ reps$/);
   });
 
-  it('Tools: a radius draw selects and numbers the stops; Schedule shows the day', async () => {
+  it('Plan day: a radius draw selects and numbers the stops; Go schedules the day or opens it in Google Maps', async () => {
     await open();
-    fireEvent.click(screen.getByLabelText('Selection tools'));
+    fireEvent.click(screen.getByLabelText('Plan day'));
     expect(screen.getByText('Nothing selected yet.')).toBeTruthy();
     fireEvent.click(screen.getByText('Radius'));
     mapEvent('mousedown', at(47.61, -122.3));
@@ -139,13 +139,14 @@ describe('Route Planner', () => {
     await settle();
     expect(screen.getByText('Customers (3)')).toBeTruthy();
     expect(screen.getByText('Stop 1')).toBeTruthy();
-    fireEvent.click(screen.getByText('Schedule'));
+    fireEvent.click(screen.getByRole('tab', { name: /Go/ }));
     expect(screen.getByText(/Put 3 stops on/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Open in Google Maps/ }).getAttribute('href')).toMatch(/^https:\/\/www\.google\.com\/maps\/dir\/\?api=1/);
   });
 
   it('Tools: the Leads tab lists the found leads inside the drawn area', async () => {
     await open();
-    fireEvent.click(screen.getByLabelText('Selection tools'));
+    fireEvent.click(screen.getByLabelText('Plan day'));
     fireEvent.click(screen.getByRole('tab', { name: /Leads \(0\)/ }));
     expect(screen.getByText(/Draw a Radius or Lasso/)).toBeTruthy();
     fireEvent.click(screen.getByText('Radius'));
@@ -319,5 +320,141 @@ describe('Route Planner: Find new leads on a phone', () => {
     await settle();
     expect(screen.queryByTestId('leads-phone')).toBeNull();
     expect(marker('Near Stone')).toBeFalsy();
+  });
+});
+
+// Phase 2: one open panel, Plan day's three steps, the bar after a draw, the Filter's live count,
+// the phone sheet's handle and the booked day on the map.
+describe('Route Planner: Plan day', () => {
+  const drawAll = async () => {
+    fireEvent.click(screen.getByText('Radius'));
+    mapEvent('mousedown', at(47.61, -122.3));
+    mapEvent('mousemove', at(47.61, -122.05));
+    mapEvent('mouseup');
+    await settle();
+  };
+  // A circle around Stone River only (0.5 mile).
+  const drawStoneRiver = async () => {
+    fireEvent.click(screen.getByText('Radius'));
+    mapEvent('mousedown', at(47.6, -122.2));
+    mapEvent('mousemove', at(47.6, -122.19));
+    mapEvent('mouseup');
+    await settle();
+  };
+
+  it('keeps one panel open at a time', async () => {
+    await open();
+    fireEvent.click(screen.getByLabelText('Filter customers'));
+    expect(screen.getByText('Filter by')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Plan day'));
+    expect(screen.queryByText('Filter by')).toBeNull();
+    expect(screen.getByRole('tablist', { name: 'Plan day steps' })).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Customers'));
+    expect(screen.queryByRole('tablist', { name: 'Plan day steps' })).toBeNull();
+    expect(screen.getByPlaceholderText('Search by name, city, or sales rep')).toBeTruthy();
+  });
+
+  it('opens on Pick, and Order and Go wait for a selection', async () => {
+    await open();
+    fireEvent.click(screen.getByLabelText('Plan day'));
+    expect((screen.getByRole('tab', { name: /Order/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('tab', { name: /Go/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: /Next: order stops/ }) as HTMLButtonElement).disabled).toBe(true);
+    await drawAll();
+    expect((screen.getByRole('tab', { name: /Order/ }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /Next: order stops \(3\)/ }));
+    expect(screen.getAllByRole('button', { name: /^Move .* earlier$/ })).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: /Next: schedule or go/ }));
+    expect(screen.getByText(/Put 3 stops on/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getAllByRole('button', { name: /^Move .* earlier$/ })).toHaveLength(3);
+  });
+
+  it('Order: Re-optimize puts the stops back after one was moved by hand', async () => {
+    await open();
+    fireEvent.click(screen.getByLabelText('Plan day'));
+    await drawAll();
+    fireEvent.click(screen.getByRole('tab', { name: /Order/ }));
+    const reopt = () => screen.getByRole('button', { name: /Re-optimize/ }) as HTMLButtonElement;
+    expect(reopt().disabled).toBe(true);
+    const names = () => screen.getAllByText(/^Stop \d$/).map(n => n.closest('.rpv2-panel-list-row')!.querySelector('.rpv2-panel-list-name')!.textContent);
+    const before = names();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Move .* later$/ })[0]);
+    expect(reopt().disabled).toBe(false);
+    expect(names()).not.toEqual(before);
+    fireEvent.click(reopt());
+    expect(names()).toEqual(before);
+    expect(reopt().disabled).toBe(true);
+  });
+
+  it('after a draw with Plan day closed, a bar says how many were caught and reopens it', async () => {
+    await open();
+    fireEvent.click(screen.getByLabelText('Plan day'));
+    await drawAll();
+    expect(screen.queryByText('3 customers selected')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByText('3 customers selected')).toBeTruthy();
+    fireEvent.click(within(document.querySelector('.rpv2-selbar') as HTMLElement).getByRole('button', { name: /Plan day/ }));
+    expect(screen.getByRole('tablist', { name: 'Plan day steps' })).toBeTruthy();
+    expect(screen.queryByText('3 customers selected')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the selection' }));
+    expect(screen.queryByText('3 customers selected')).toBeNull();
+  });
+
+  it('Filter says how many customers it leaves on the map', async () => {
+    await open();
+    fireEvent.click(screen.getByLabelText('Filter customers'));
+    expect(screen.getByRole('button', { name: 'Show 3 customers' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show 3 customers' }));
+    expect(screen.queryByText('Filter by')).toBeNull();
+  });
+
+  it('the phone sheet handle steps the panel between heights with the keyboard', async () => {
+    await open();
+    fireEvent.click(screen.getByLabelText('Filter customers'));
+    const panel = document.querySelector('[data-dialog="filters"]') as HTMLElement;
+    const handle = panel.querySelector('.rpv2-sheet-handle') as HTMLElement;
+    expect(panel.dataset.snap).toBe('half');
+    fireEvent.keyDown(handle, { key: 'Enter' });
+    expect(panel.dataset.snap).toBe('full');
+    fireEvent.keyDown(handle, { key: 'Enter' });
+    expect(panel.dataset.snap).toBe('half');
+  });
+
+  it('Plan day drops to peek while a draw is armed, so the map is there to draw on', async () => {
+    await open();
+    fireEvent.click(screen.getByLabelText('Plan day'));
+    const panel = document.querySelector('[data-dialog="tools"]') as HTMLElement;
+    expect(panel.dataset.snap).toBe('half');
+    fireEvent.click(screen.getByText('Radius'));
+    expect(panel.dataset.snap).toBe('peek');
+    fireEvent.click(screen.getByText('Radius'));
+    expect(panel.dataset.snap).toBe('half');
+  });
+
+  it('Go: shows what is already booked that day on the map, not what is in the plan', async () => {
+    await open();
+    expect(document.querySelector('button.mk[title*="already booked"]')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Plan day'));
+    // The calendar has Pacific Granite at 10:00 today; the plan holds only Stone River.
+    await drawStoneRiver();
+    fireEvent.click(screen.getByRole('tab', { name: /Go/ }));
+    const toggle = screen.getByRole('button', { name: /what.s booked that day/ }) as HTMLButtonElement;
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.textContent).toContain('1');
+    fireEvent.click(toggle);
+    const booked = document.querySelector('button.mk[title*="already booked"]');
+    expect(booked?.getAttribute('title')).toBe('10:00 · Pacific Granite (already booked)');
+    fireEvent.click(screen.getByRole('button', { name: /what.s booked that day/ }));
+    expect(document.querySelector('button.mk[title*="already booked"]')).toBeNull();
+  });
+
+  it('Go: a day whose only booking is already in the plan has nothing to show', async () => {
+    await open();
+    fireEvent.click(screen.getByLabelText('Plan day'));
+    await drawAll();
+    fireEvent.click(screen.getByRole('tab', { name: /Go/ }));
+    expect((screen.getByRole('button', { name: /what.s booked that day/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

@@ -16,7 +16,7 @@ export type DayPlanDeps = {
     origin: LatLng | null;
     setOrigin: Dispatch<SetStateAction<LatLng | null>>;
     setDrawMode: Dispatch<SetStateAction<DrawMode>>;
-    setShowToolsPanel: Dispatch<SetStateAction<boolean>>;
+    setShowToolsPanel: (open: boolean) => void;
     preselect: Preselect;
 };
 
@@ -188,6 +188,9 @@ export function useDayPlan({ pins, visible, origin, setOrigin, setDrawMode, setS
 
     const clearSelection = () => { setSelectedIds(new Set()); setSelectionShape(null); };
 
+    // Puts the stops back in the best driving order after some were moved by hand.
+    const reoptimize = useCallback(() => setManualOrderIds(null), []);
+
     // "Plan route" from the customer list: those customers become the
     // selection a day is built from, and the Tools panel opens on them. Keyed
     // on the nonce so picking the same set twice still re-applies it. Ids whose
@@ -204,6 +207,7 @@ export function useDayPlan({ pins, visible, origin, setOrigin, setDrawMode, setS
     return {
         date, setDate, startAt, setStartAt, stopMinutes, setStopMinutes, replaceExisting, setReplaceExisting,
         selectionShape, selectedPins, unselectedPins, day, summary, orderById,
-        handleRadiusSelect, handleLassoSelect, removeSelectedPoint, reorderStop, clearSelection
+        handleRadiusSelect, handleLassoSelect, removeSelectedPoint, reorderStop, clearSelection,
+        reoptimize, manuallyOrdered: manualOrderIds !== null
     };
 }

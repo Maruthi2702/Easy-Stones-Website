@@ -301,6 +301,11 @@ const RoutePlannerV2 = ({ currentUser = null, theme = 'dark', onOpenCustomer = n
                 selectedPins={plan.selectedPins}
                 onRemoveSelectedPoint={plan.removeSelectedPoint}
                 onReorderStop={plan.reorderStop}
+                onClearSelection={plan.clearSelection}
+                onReoptimize={plan.reoptimize}
+                manuallyOrdered={plan.manuallyOrdered}
+                onOpenPlan={() => panels.setShowToolsPanel(true)}
+                shownCount={view.visible.length}
                 showSchedulePanel={panels.showSchedulePanel}
                 onCloseSchedulePanel={panels.toggleSchedulePanel}
                 visitsByDate={schedule.visitsByDate}

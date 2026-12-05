@@ -6,6 +6,7 @@ import ScheduleActivityForm, { type ScheduleSave } from '../../../components/sha
 import { DEFAULT_VISIT_MINUTES, minutesOf, newScheduleId, timeText, type BookedRow } from '../../../utils/visitSlots';
 import type { CustomerOption } from '../../../utils/customerOptions';
 import type { ScheduleRow, ScheduleVisitInput } from '../types';
+import SheetHandle from './SheetHandle';
 import './SchedulePanel.css';
 
 // First letter of the shared calendar's headings, so the order is WEEK_STARTS_ON's.
@@ -168,7 +169,8 @@ const SchedulePanel = ({
         })), [visitsByDate, editingVisit]);
 
     return (
-        <div className="rpv2-panel" data-dialog="schedule">
+        <div className="rpv2-panel" data-dialog="schedule" data-sheet>
+            <SheetHandle onClose={onClose} startAt="full" />
             <div className="rpv2-panel-head">
                 <div className="rpv2-panel-head-top">
                     <Calendar size={16} />

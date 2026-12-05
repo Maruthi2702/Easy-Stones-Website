@@ -10,11 +10,13 @@ import CustomersPanel from '../panels/CustomersPanel';
 import SchedulePanel from '../panels/SchedulePanel';
 import PinLayer from './PinLayer';
 import LeadPanel from './LeadPanel';
-import { leadMarkerIcon, numberedLeadIcon, usePinIcons } from './markerIcons';
+import SelectionBar from './SelectionBar';
+import { bookedStopIcon, leadMarkerIcon, numberedLeadIcon, usePinIcons } from './markerIcons';
 import { useMapView } from './useMapView';
 import { useDrawGestures } from './useDrawGestures';
 import { useDirections } from './useDirections';
 import { leadsInShape } from '../leadsInShape';
+import { bookedStopsOn } from '../bookedStops';
 import type { AreaLeadSearch } from '../panels/AreaLeads';
 import type { LeadPinsView } from '../leadsPhone/useLeadsPhone';
 import type { CustomerOption } from '../../../utils/customerOptions';
@@ -23,6 +25,7 @@ import type {
     ScheduleRow, ScheduleVisitInput, SelectionShape, Toggles
 } from '../types';
 import './MapCanvas.css';
+import './SelectionBar.css';
 
 /**
  * GoogleMap wrapper: the individually-numbered pins for the current Tools
@@ -119,6 +122,15 @@ export type MapCanvasProps = DayScheduleProps & {
     selectedPins: Customer[];
     onRemoveSelectedPoint: (pin: Customer) => void;
     onReorderStop: (draggedId: string, targetId: string) => void;
+    /** Drops the selection (the bar under a finished draw, and Plan day's Clear). */
+    onClearSelection: () => void;
+    /** Puts the stops back in the best driving order. */
+    onReoptimize: () => void;
+    manuallyOrdered: boolean;
+    /** Opens the Plan day panel (the bar under a finished draw). */
+    onOpenPlan: () => void;
+    /** How many customers the Filter leaves on the map, for its "Show N" button. */
+    shownCount: number;
     showCustomersPanel: boolean;
     onCloseCustomersPanel: () => void;
     allCustomers: Pin[];
@@ -157,16 +169,14 @@ const MapCanvas = ({
     onMapClick,
     showToolsPanel, onCloseToolsPanel, drawMode, onArmRadius, onArmLasso, onLocateMe, onRadiusSelect, onLassoSelect,
     selectionShape,
-    selectedPins, onRemoveSelectedPoint, onReorderStop,
+    selectedPins, onRemoveSelectedPoint, onReorderStop, onClearSelection, onReoptimize, manuallyOrdered, onOpenPlan, shownCount,
     showCustomersPanel, onCloseCustomersPanel, allCustomers, onSelectCustomer,
     showSchedulePanel, onCloseSchedulePanel, visitsByDate, onSelectScheduledVisit, onScheduleMonthChange, onDeleteScheduledVisit, scheduleMonthLoading,
     customerOptions, onSaveScheduledVisit, savingVisit
 }: MapCanvasProps) => {
     const { mapReady, drawBounds, initialCenter, handleLoad } = useMapView({ mapRef, origin, lastKnownPosition });
-    // Whether the Tools panel's inline scheduling section is open — lives
-    // here rather than inside ToolsPanel since MapCanvas is what actually
-    // renders the AreaScheduleSection block that toggling this shows.
-    const [scheduleOpen, setScheduleOpen] = useState(false);
+    // Plan day → Go: draw what's already on the calendar for the chosen day on the map.
+    const [showBooked, setShowBooked] = useState(false);
     // The pins' click handler, stable across renders so the memoised PinLayer
     // isn't invalidated by it.
     const onSelectPinRef = useRef(onSelectPin);
@@ -177,6 +187,14 @@ const MapCanvas = ({
     const { path: routePath, directionsRequest } = useDirections({ day, origin, mapReady });
     const markerIcon = usePinIcons(colors, colorMode);
     const leadsInArea = useMemo(() => leadsInShape(leadResults || [], selectionShape), [leadResults, selectionShape]);
+    const pinById = useMemo(() => new Map(allCustomers.map(p => [String(p._id), p])), [allCustomers]);
+    const booked = useMemo(
+        () => bookedStopsOn(date, visitsByDate, pinById, new Set(selectedPins.map(p => String(p._id)))),
+        [date, visitsByDate, pinById, selectedPins]
+    );
+    const bookedIcon = useMemo(() => (showBooked && isLoaded ? bookedStopIcon() : undefined), [showBooked, isLoaded]);
+    // Nothing else is in the column and no draw is armed: the selection has no panel, so the bar says what's picked.
+    const columnFree = !showToolsPanel && !showFilterPanel && !showCustomersPanel && !showSchedulePanel && !info && !leadInfo;
 
     return (
         <div className="rpv2-map">
@@ -290,6 +308,16 @@ const MapCanvas = ({
                         onSelect={selectPin}
                     />
 
+                    {showBooked && booked.map(stop => (
+                        <Marker
+                            key={`booked-${stop.id}`}
+                            position={stop.coordinates}
+                            icon={bookedIcon}
+                            zIndex={5}
+                            title={`${stop.time} · ${stop.name} (already booked)`}
+                        />
+                    ))}
+
                     {/* Lead-search results — a small, transient set, never
                         merged into selectedPins/unselectedPins since these
                         aren't CRM data until someone actually saves one. */}
@@ -308,6 +336,10 @@ const MapCanvas = ({
                         );
                     })}
                 </GoogleMap>
+            )}
+
+            {selectedPins.length > 0 && columnFree && !drawMode && (
+                <SelectionBar count={selectedPins.length} onPlan={onOpenPlan} onClear={onClearSelection} />
             )}
 
             {/* The open customer's panel is the Customers tab's own, drawn by
@@ -349,8 +381,12 @@ const MapCanvas = ({
                     onClearPlannedDay={onClearPlannedDay}
                     saved={saved}
                     startsFromYou={Boolean(origin)}
-                    scheduleOpen={scheduleOpen}
-                    onToggleSchedule={() => setScheduleOpen(v => !v)}
+                    onClearSelection={onClearSelection}
+                    onReoptimize={onReoptimize}
+                    manuallyOrdered={manuallyOrdered}
+                    bookedCount={booked.length}
+                    showBooked={showBooked}
+                    onToggleBooked={() => setShowBooked(v => !v)}
                     leads={{
                         shape: selectionShape,
                         leads: leadsInArea,
@@ -397,6 +433,7 @@ const MapCanvas = ({
                     colorMode={colorMode}
                     onColorModeChange={onColorModeChange}
                     scopeNote={scopeNote}
+                    shownCount={shownCount}
                 />
             )}
 

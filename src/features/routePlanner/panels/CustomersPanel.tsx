@@ -4,6 +4,7 @@ import { nameOf, real, visitRecency } from '../helpers';
 import { CUSTOMER_PAGE, SORT_LABELS, listCustomers, milesFrom, milesLabel } from '../customerList';
 import type { CustomerSort } from '../customerList';
 import type { LatLng, Pin } from '../types';
+import SheetHandle from './SheetHandle';
 import './CustomersPanel.css';
 
 /**
@@ -40,7 +41,8 @@ const CustomersPanel = ({ onClose, pins, onSelectCustomer, from = null }: Custom
     useEffect(() => { if (sort === 'nearest' && !from) setSort('name'); }, [sort, from]);
 
     return (
-        <div className="rpv2-panel" data-dialog="customers">
+        <div className="rpv2-panel" data-dialog="customers" data-sheet>
+            <SheetHandle onClose={onClose} />
             <div className="rpv2-panel-head">
                 <div className="rpv2-panel-head-top">
                     <Users size={16} />

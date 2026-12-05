@@ -217,3 +217,76 @@
     border-radius: 999px;
     padding: 0.2rem 0.55rem;
 }
+
+/* ---- Plan day: the three steps (Pick · Order · Go) ---- */
+.rpv2-plan-steps {
+    display: flex;
+    gap: 0.25rem;
+    padding-top: 0.55rem;
+}
+.rpv2-plan-steps button {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.3rem;
+    border: 1px solid var(--cd2-line);
+    border-radius: 999px;
+    background: transparent;
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--cd2-muted);
+    cursor: pointer;
+}
+.rpv2-plan-steps button.is-on { color: #1a1a19; background: linear-gradient(135deg, #d4af37, #dd6a58); border-color: transparent; }
+.rpv2-plan-steps button:disabled { opacity: 0.45; cursor: not-allowed; }
+.rpv2-plan-step-num {
+    width: 18px; height: 18px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 0.68rem; background: rgba(127, 127, 127, 0.22);
+}
+.rpv2-plan-steps button.is-on .rpv2-plan-step-num { background: rgba(26, 26, 25, 0.18); }
+
+.rpv2-plan-order-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+    padding: 0.7rem 1.1rem 0.4rem;
+    font-size: 0.78rem; color: var(--cd2-muted);
+}
+.rpv2-plan-linkbtn {
+    display: inline-flex; align-items: center; gap: 0.3rem;
+    padding: 0.3rem 0.65rem; border: 1px solid var(--cd2-line); border-radius: 999px;
+    background: transparent; color: var(--cd2-ink); font: inherit; font-size: 0.76rem; font-weight: 600; cursor: pointer;
+}
+.rpv2-plan-linkbtn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.rpv2-plan-go { flex: 1; min-height: 0; overflow-y: auto; }
+.rpv2-plan-booked {
+    display: flex; align-items: center; gap: 0.45rem;
+    width: calc(100% - 2.2rem); margin: 0 1.1rem 0.8rem; padding: 0.55rem 0.7rem;
+    border: 1px solid var(--cd2-line); border-radius: 8px; background: transparent;
+    font: inherit; font-size: 0.8rem; font-weight: 600; color: var(--cd2-ink); cursor: pointer; text-align: left;
+}
+.rpv2-plan-booked.is-on { border-color: #4a90d9; color: #4a90d9; }
+.rpv2-plan-booked:disabled { opacity: 0.5; cursor: not-allowed; }
+.rpv2-plan-booked-count { margin-left: auto; font-size: 0.72rem; padding: 0.05rem 0.45rem; border-radius: 999px; background: rgba(127, 127, 127, 0.22); }
+
+.rpv2-plan-start { padding: 0 1.1rem 1rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.rpv2-plan-start-title { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--cd2-muted); }
+.rpv2-plan-start-links { display: flex; flex-direction: column; gap: 0.4rem; }
+.rpv2-plan-start-link {
+    display: flex; align-items: center; justify-content: center; gap: 0.45rem;
+    padding: 0.65rem 0.8rem; border-radius: 8px; border: 1px solid var(--cd2-line);
+    color: var(--cd2-ink); text-decoration: none; font-size: 0.82rem; font-weight: 700;
+}
+.rpv2-plan-start-link:hover { background: var(--cd2-hover); }
+.rpv2-plan-start-note { margin: 0; font-size: 0.72rem; color: var(--cd2-muted); }
+
+.rpv2-panel-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+@media (max-width: 720px) {
+    .rpv2-plan-steps button { padding: 0.65rem 0.3rem; font-size: 0.82rem; }
+    .rpv2-plan-start-link { padding: 0.85rem 0.8rem; }
+    .rpv2-plan-linkbtn { padding: 0.5rem 0.8rem; }
+}

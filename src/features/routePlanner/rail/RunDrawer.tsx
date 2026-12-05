@@ -64,8 +64,8 @@ const RunDrawer = ({
             type="button"
             className={`rpv2-drawer-list-btn ${showToolsPanel ? 'is-on' : ''}`}
             onClick={onToggleToolsPanel}
-            title="Selection tools — draw a radius to pick multiple customers"
-            aria-label="Selection tools"
+            title="Plan day — pick customers on the map, order them, then schedule or go"
+            aria-label="Plan day"
             aria-pressed={showToolsPanel}
         >
             <Target size={16} />

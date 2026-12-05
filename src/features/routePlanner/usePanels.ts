@@ -12,6 +12,9 @@ import type { DrawMode, Lead, MapPin as Customer, Pin, ReturnPanel, ScheduleRow 
 // together if this changes.
 const PANEL_WIDTH = 460;
 
+/** The panels that share the right-hand column. */
+export type PanelKey = 'filter' | 'tools' | 'customers' | 'schedule';
+
 export type PanelsDeps = {
     mapRef: MutableRefObject<google.maps.Map | null>;
     currentUser: CurrentUser | null;
@@ -27,18 +30,22 @@ export type PanelsDeps = {
  * Opening a customer from a row brings that panel back when it closes.
  */
 export function usePanels({ mapRef, currentUser, detailsCache, pinById }: PanelsDeps) {
-    const [showFilterPanel, setShowFilterPanel] = useState(false);
+    // Which panel holds the right-hand column. One value, so two can never be open at once
+    // and a new panel never has to remember to close the others.
+    const [openPanel, setOpenPanel] = useState<PanelKey | null>(null);
+    const showFilterPanel = openPanel === 'filter';
+    const showToolsPanel = openPanel === 'tools';
+    const showCustomersPanel = openPanel === 'customers';
+    const showSchedulePanel = openPanel === 'schedule';
 
     // The Tools panel's selection — the one and only source a day gets
     // planned from (see useDayPlan). Two draw gestures feed the same
     // selectedIds: a dragged circle (Radius) or a freehand outline
     // (Lasso) — drawMode tracks which one is currently armed (null when
     // neither is).
-    const [showToolsPanel, setShowToolsPanel] = useState(false);
     // CustomersPanel — a searchable directory over the full `pins` list
     // (unfiltered by Filter/Tools), mutually exclusive with the other
     // panels below the same way they already are with each other.
-    const [showCustomersPanel, setShowCustomersPanel] = useState(false);
     const [drawMode, setDrawMode] = useState<DrawMode>(null);
 
     const [info, setInfo] = useState<Customer | null>(null);
@@ -48,7 +55,6 @@ export function usePanels({ mapRef, currentUser, detailsCache, pinById }: Panels
     // was opened by clicking a row inside it, rather than by clicking its
     // pin on the map.
     const [returnPanel, setReturnPanel] = useState<ReturnPanel>(null);
-    const [showSchedulePanel, setShowSchedulePanel] = useState(false);
     // A lead-search result opened from the map (see useLeadSearch).
     const [leadInfo, setLeadInfo] = useState<Lead | null>(null);
     // 'tools' when the lead was opened from the Tools panel's Leads list, so
@@ -84,10 +90,7 @@ export function usePanels({ mapRef, currentUser, detailsCache, pinById }: Panels
             detailsRequest.current += 1;
         }
         setLeadInfo(null);
-        setShowFilterPanel(false);
-        setShowToolsPanel(false);
-        setShowCustomersPanel(false);
-        setShowSchedulePanel(false);
+        setOpenPanel(null);
         setReturnPanel(origin);
         setInfo(cachedDetails ? { ...customer, ...cachedDetails } : customer);
         if (!mapRef.current || !customer?.coordinates) return;
@@ -114,9 +117,7 @@ export function usePanels({ mapRef, currentUser, detailsCache, pinById }: Panels
     // the calendar.
     const closeInfo = useCallback(() => {
         setInfo(null);
-        if (returnPanel === 'tools') setShowToolsPanel(true);
-        if (returnPanel === 'customers') setShowCustomersPanel(true);
-        if (returnPanel === 'schedule') setShowSchedulePanel(true);
+        if (returnPanel) setOpenPanel(returnPanel);
         setReturnPanel(null);
     }, [returnPanel]);
 
@@ -135,10 +136,7 @@ export function usePanels({ mapRef, currentUser, detailsCache, pinById }: Panels
         setLeadReturn(origin);
         setInfo(null);
         setReturnPanel(null);
-        setShowFilterPanel(false);
-        setShowToolsPanel(false);
-        setShowCustomersPanel(false);
-        setShowSchedulePanel(false);
+        setOpenPanel(null);
         setLeadInfo(place);
         if (!mapRef.current || !place?.coordinates) return;
         mapRef.current.panTo(place.coordinates);
@@ -146,52 +144,33 @@ export function usePanels({ mapRef, currentUser, detailsCache, pinById }: Panels
     }, [mapRef]);
 
     const closeLeadInfo = useCallback(() => {
-        if (leadInfo && leadReturn === 'tools') setShowToolsPanel(true);
+        if (leadInfo && leadReturn === 'tools') setOpenPanel('tools');
         setLeadInfo(null);
         setLeadReturn(null);
     }, [leadInfo, leadReturn]);
 
-    const toggleFilterPanel = () => {
-        setShowFilterPanel(prev => {
-            if (!prev) { setInfo(null); setReturnPanel(null); setLeadInfo(null); setShowToolsPanel(false); setShowCustomersPanel(false); setShowSchedulePanel(false); }
-            return !prev;
-        });
-    };
+    // Opening a panel puts away whatever else was in the column: an open customer or lead,
+    // and the other panel. Leaving Tools, or opening Schedule, also puts the draw gesture
+    // away — otherwise the map would stay armed for a drag with no panel left to disarm it from.
+    const openOnly = useCallback((key: PanelKey | null) => {
+        if (key) { setInfo(null); setReturnPanel(null); setLeadInfo(null); }
+        if ((openPanel === 'tools' && key !== 'tools') || key === 'schedule') setDrawMode(null);
+        setOpenPanel(key);
+    }, [openPanel]);
 
-    const toggleToolsPanel = () => {
-        setShowToolsPanel(prev => {
-            if (!prev) {
-                setInfo(null); setReturnPanel(null); setLeadInfo(null); setShowFilterPanel(false); setShowCustomersPanel(false); setShowSchedulePanel(false);
-            } else {
-                // Leaving the panel also leaves draw mode — otherwise the
-                // map would stay armed for a drag/freehand draw with no
-                // panel visible to disarm it from.
-                setDrawMode(null);
-            }
-            return !prev;
-        });
-    };
+    const toggle = (key: PanelKey) => openOnly(openPanel === key ? null : key);
+    const toggleFilterPanel = () => toggle('filter');
+    const toggleToolsPanel = () => toggle('tools');
+    const toggleCustomersPanel = () => toggle('customers');
+    const toggleSchedulePanel = () => toggle('schedule');
 
-    const toggleCustomersPanel = () => {
-        setShowCustomersPanel(prev => {
-            if (!prev) { setInfo(null); setReturnPanel(null); setLeadInfo(null); setShowFilterPanel(false); setShowToolsPanel(false); setShowSchedulePanel(false); }
-            return !prev;
-        });
-    };
-
-    const toggleSchedulePanel = () => {
-        setShowSchedulePanel(prev => {
-            if (!prev) {
-                setInfo(null); setReturnPanel(null); setLeadInfo(null); setShowFilterPanel(false); setShowToolsPanel(false); setShowCustomersPanel(false);
-                // Same reasoning as toggleToolsPanel's else-branch: switching
-                // to Schedule while Tools had a draw armed shouldn't leave
-                // the map stuck expecting a drag gesture with no panel left
-                // to disarm it from.
-                setDrawMode(null);
-            }
-            return !prev;
-        });
-    };
+    /** Open or close one panel by name (the day planner opens Tools; a saved day closes it). */
+    const setPanelOpen = useCallback((key: PanelKey, on: boolean) => {
+        if (on) openOnly(key);
+        else setOpenPanel(prev => (prev === key ? null : prev));
+    }, [openOnly]);
+    const setShowFilterPanel = useCallback((on: boolean) => setPanelOpen('filter', on), [setPanelOpen]);
+    const setShowToolsPanel = useCallback((on: boolean) => setPanelOpen('tools', on), [setPanelOpen]);
 
     // Opens a scheduled visit's customer from SchedulePanel's day list —
     // the schedule row only carries the populated {contactName, company}
@@ -232,7 +211,7 @@ export function usePanels({ mapRef, currentUser, detailsCache, pinById }: Panels
     };
 
     return {
-        showFilterPanel, setShowFilterPanel, showToolsPanel, setShowToolsPanel, showCustomersPanel, showSchedulePanel,
+        openPanel, showFilterPanel, setShowFilterPanel, showToolsPanel, setShowToolsPanel, showCustomersPanel, showSchedulePanel,
         drawMode, setDrawMode, info, setInfo, returnPanel, setReturnPanel, leadInfo, setLeadInfo,
         showDetails, closeInfo, showLeadDetails, closeLeadInfo, showScheduledVisit, showCustomerFromList,
         toggleFilterPanel, toggleToolsPanel, toggleCustomersPanel, toggleSchedulePanel,
