@@ -110,4 +110,9 @@ describe('suggestionLine', () => {
     it('names the fallback', () => {
         expect(suggestionLine({ ids: ['a'], overdue: 0, miles: 1, endsAt: null, basis: 'oldest', leftOut: 0 })).toContain('no visit schedule');
     });
+
+    it('says the road miles and finish when it is given them', () => {
+        const line = suggestionLine({ ids: ['a', 'b'], overdue: 1, miles: 31.4, endsAt: '2026-12-03T15:40:00.000', basis: 'schedule', leftOut: 0 }, { miles: 38.2, endsAt: '2026-12-03T16:05:00.000' });
+        expect(line).toBe('2 customers · 1 overdue · 38.2 mi by road · ends 4:05 PM');
+    });
 });

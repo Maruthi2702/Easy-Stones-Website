@@ -135,13 +135,17 @@ const centreOf = (pins: MapPin[]): LatLng => ({
     lng: pins.reduce((sum, p) => sum + p.coordinates.lng, 0) / pins.length
 });
 
-/** "6 customers · 2 overdue · about 31 mi · ends 3:40 PM" — what the rep is told the suggestion is. */
-export function suggestionLine(s: Suggestion): string {
-    const ends = s.endsAt ? new Date(s.endsAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
+/**
+ * "6 customers · 2 overdue · about 31 mi · ends 3:40 PM" — what the rep is told the suggestion is.
+ * With `road` (the road route's answer for these stops) the miles and finishing time are those, "31 mi by road".
+ */
+export function suggestionLine(s: Suggestion, road?: { miles: number; endsAt: string | null }): string {
+    const endsAt = road ? road.endsAt : s.endsAt;
+    const ends = endsAt ? new Date(endsAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
     return [
         `${s.ids.length} customer${s.ids.length === 1 ? '' : 's'}`,
         s.overdue ? `${s.overdue} overdue` : '',
-        `about ${s.miles} mi`,
+        road ? `${road.miles} mi by road` : `about ${s.miles} mi`,
         ends ? `ends ${ends}` : '',
         s.basis === 'oldest' ? 'by oldest visit (no visit schedule)' : ''
     ].filter(Boolean).join(' · ');

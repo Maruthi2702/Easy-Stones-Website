@@ -19,6 +19,7 @@ import { bookedStopIcon, leadMarkerIcon, numberedLeadIcon, usePinIcons } from '.
 import { useMapView } from './useMapView';
 import { useDrawGestures } from './useDrawGestures';
 import { useDirections } from './useDirections';
+import { roadSummary } from '../roadSummary';
 import { leadsInShape } from '../leadsInShape';
 import { bookedStopsOn } from '../bookedStops';
 import type { AreaLeadSearch } from '../panels/AreaLeads';
@@ -26,7 +27,7 @@ import type { LeadPinsView } from '../leadsPhone/useLeadsPhone';
 import type { CustomerOption } from '../../../utils/customerOptions';
 import type {
     ColorMode, DrawMode, LatLng, Lead, MapPin as Customer, Pin, RecencyBucket, RecencyColors, RepOption, ReturnPanel,
-    ScheduleRow, ScheduleVisitInput, SelectionShape, Toggles
+    DaySummary, ScheduleRow, ScheduleVisitInput, SelectionShape, Toggles
 } from '../types';
 import './MapCanvas.css';
 import './SelectionBar.css';
@@ -70,7 +71,7 @@ export type MapCanvasProps = DayScheduleProps & {
     /** What the Visit schedule says about these customers this week (the Due colours and their key); absent when it says nothing. */
     due?: FilterPanelProps['due'];
     /** The quick chips along the top of the map; absent hides them. */
-    quickChips?: Omit<QuickChipsProps, 'shifted'> | null;
+    quickChips?: (Omit<QuickChipsProps, 'shifted'> & { noteByRoad?: (summary: DaySummary) => string }) | null;
     /** "Plan my day" (the chips' button and Plan day's Pick step): suggests due customers near you. */
     onPlanMyDay?: () => void;
     /** Which step Plan day opens on; a new nonce reopens it there (Plan my day lands on Order). */
@@ -205,7 +206,9 @@ const MapCanvas = ({
     const selectPin = useCallback((pin: Customer) => onSelectPinRef.current(pin), []);
 
     const { lassoPreviewCount } = useDrawGestures({ mapRef, mapReady, drawMode, selectionShape, onRadiusSelect, onLassoSelect, selectedPins, unselectedPins });
-    const { path: routePath, directionsRequest } = useDirections({ day, origin, mapReady });
+    const { path: routePath, directionsRequest, legs: roadLegs } = useDirections({ day, origin, mapReady });
+    // The summary by road once Google has answered for these stops; straight-line figures until then (and if it never does).
+    const roadDaySummary = useMemo(() => roadSummary(summary, day, roadLegs, !!origin), [summary, day, roadLegs, origin]);
     const themeKey = theme === 'light' ? 'light' : 'dark';
     const markerIcon = usePinIcons(colors, colorMode, themeKey);
     const leadsInArea = useMemo(() => leadsInShape(leadResults || [], selectionShape), [leadResults, selectionShape]);
@@ -216,6 +219,7 @@ const MapCanvas = ({
     );
     const bookedIcon = useMemo(() => (showBooked && isLoaded ? bookedStopIcon() : undefined), [showBooked, isLoaded]);
     // Nothing else is in the column and no draw is armed: the selection has no panel, so the bar says what's picked.
+    const { noteByRoad, ...chipProps } = quickChips ?? ({} as NonNullable<typeof quickChips>);
     const columnFree = !showToolsPanel && !showFilterPanel && !showCustomersPanel && !showSchedulePanel && !showLeadsPanel && !info && !leadInfo;
 
     return (
@@ -241,7 +245,7 @@ const MapCanvas = ({
                 </div>
             )}
 
-            {quickChips && isLoaded && !loadError && <QuickChips {...quickChips} shifted={!columnFree} />}
+            {quickChips && isLoaded && !loadError && <QuickChips {...chipProps} note={chipProps.note && roadDaySummary.road && noteByRoad ? noteByRoad(roadDaySummary) : chipProps.note} shifted={!columnFree} />}
 
             {/* Mobile-only shortcuts (see .rpv2-map-fabs), floating directly
                 on the map the way a phone map app puts them, for a
@@ -402,7 +406,7 @@ const MapCanvas = ({
                     stopMinutes={stopMinutes}
                     onStopMinutesChange={onStopMinutesChange}
                     day={day}
-                    summary={summary}
+                    summary={roadDaySummary}
                     onScheduleDay={onScheduleDay}
                     replaceExisting={replaceExisting}
                     onReplaceExistingChange={onReplaceExistingChange}

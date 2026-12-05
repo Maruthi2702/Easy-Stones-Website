@@ -158,7 +158,7 @@ const ToolsPanel = ({
         {shownStep === 'order' && (
             <>
                 <div className="rpv2-plan-order-head">
-                    <span>{day.length} stop{day.length === 1 ? '' : 's'} · about {summary.miles} mi</span>
+                    <span>{day.length} stop{day.length === 1 ? '' : 's'} · {summary.road ? `${summary.miles} mi by road` : `about ${summary.miles} mi`}</span>
                     {onReoptimize && (
                         <button type="button" className="rpv2-plan-linkbtn" onClick={onReoptimize} disabled={!manuallyOrdered} title="Put the stops back in the best driving order">
                             <Wand2 size={13} /> Re-optimize

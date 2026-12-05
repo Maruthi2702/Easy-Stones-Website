@@ -7,6 +7,7 @@ import { RECENCY_COLORS } from './helpers';
 import { DUE_COLORS, hasDueData, withDue } from './dueVisits';
 import type { QuickChip } from './dueVisits';
 import { NOTHING_TO_SUGGEST, suggestDay, suggestionLine } from './planMyDay';
+import type { Suggestion } from './planMyDay';
 import { DEFAULT_DAY } from '../../utils/routePlan';
 import MapCanvas from './map/MapCanvas';
 import FilterButton from './rail/FilterButton';
@@ -128,6 +129,8 @@ const RoutePlannerV2 = ({ currentUser = null, theme = 'dark', onOpenCustomer = n
     // "Plan my day": the day's worth of due customers near you become the selection, and Plan day opens on Order.
     const [planStart, setPlanStart] = useState<{ step: PlanStep; nonce: number }>({ step: 'pick', nonce: 0 });
     const [planNote, setPlanNote] = useState('');
+    // What was suggested, so the note can swap in the road route's miles and finish time when Google answers for those stops.
+    const [planSuggestion, setPlanSuggestion] = useState<{ got: Suggestion; extra: string } | null>(null);
     useEffect(() => { if (!panels.showToolsPanel) setPlanStart(prev => (prev.step === 'pick' ? prev : { ...prev, step: 'pick' })); }, [panels.showToolsPanel]);
     useEffect(() => {
         if (!planNote) return undefined;
@@ -138,9 +141,11 @@ const RoutePlannerV2 = ({ currentUser = null, theme = 'dark', onOpenCustomer = n
         const centre = mapRef.current?.getCenter();
         const start = location.origin ?? (centre ? { lat: centre.lat(), lng: centre.lng() } : null);
         const got = suggestDay(view.visible, { origin: start, date: plan.date, startAt: plan.startAt, stopMinutes: Number(plan.stopMinutes) || DEFAULT_DAY.stopMinutes });
-        if (!got) { setPlanNote(NOTHING_TO_SUGGEST); return; }
+        if (!got) { setPlanSuggestion(null); setPlanNote(NOTHING_TO_SUGGEST); return; }
         plan.selectIds(got.ids);
-        setPlanNote(`${suggestionLine(got)}${got.leftOut ? ` · ${got.leftOut} more due, left for another day` : ''}`);
+        const extra = got.leftOut ? ` · ${got.leftOut} more due, left for another day` : '';
+        setPlanSuggestion({ got, extra });
+        setPlanNote(`${suggestionLine(got)}${extra}`);
         setPlanStart(prev => ({ step: 'order', nonce: prev.nonce + 1 }));
         panels.setShowToolsPanel(true);
     };
@@ -305,6 +310,10 @@ const RoutePlannerV2 = ({ currentUser = null, theme = 'dark', onOpenCustomer = n
                     dueAvailable,
                     onPlanMyDay: planMyDay,
                     note: planNote,
+                    // Only for the day that was suggested: edit the stops and the note's own count no longer holds, so it stays as it was.
+                    noteByRoad: (road) => (planSuggestion && road.stops === planSuggestion.got.ids.length
+                        ? `${suggestionLine(planSuggestion.got, { miles: road.miles, endsAt: road.endsAt })}${planSuggestion.extra}`
+                        : planNote),
                     onDismissNote: () => setPlanNote('')
                 }}
                 onPlanMyDay={planMyDay}

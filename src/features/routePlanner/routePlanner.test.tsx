@@ -593,6 +593,21 @@ describe('Route Planner: due visits, Plan my day and Leads', () => {
     expect(screen.getByRole('tab', { name: /Pick/ }).getAttribute('aria-selected')).toBe('true');
   });
 
+  it('the day summary and the Plan my day note switch to road miles once Google answers for the stops', async () => {
+    withWeek(weekAnswer([item('c2', 'overdue'), item('c1', 'due')]));
+    // No start point in the test, so two stops are one hop between them: 10 miles by road.
+    const body = { routes: [{ polyline: { encodedPolyline: '_p~iF~ps|U_ulLnnqC' }, legs: [{ distanceMeters: 16093.44, duration: '1500s' }] }] };
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(body)))));
+    try {
+      await open();
+      fireEvent.click(chipButton(/Plan my day/));
+      await settle();
+      expect(screen.getByText('2 stops · 10 mi by road')).toBeTruthy();
+      expect(screen.getByText(/2 customers · 1 overdue · 10 mi by road · ends /)).toBeTruthy();
+      expect(screen.queryByText(/about/)).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('Plan my day leaves out customers already planned and ones that are done', async () => {
     withWeek(weekAnswer([item('c2', 'overdue', { plannedOn: day(1) }), item('c1', 'done')]));
     await open();

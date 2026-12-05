@@ -40,6 +40,10 @@ const AreaScheduleSection = ({
     onClearPlannedDay, saved, startsFromYou = false
 }: DayScheduleProps) => {
     const hasDay = day.length > 0;
+    // The booked stop times are laid out from straight-line distances either way; only the totals above them can be by road.
+    const timesNote = summary.road
+        ? 'Miles and driving time are by road. Stop times are estimates.'
+        : 'Times are estimates from straight-line distances.';
 
     return (
         <div className="rpv2-area-schedule-section">
@@ -65,12 +69,12 @@ const AreaScheduleSection = ({
 
             {hasDay && (
                 <div className="rpv2-area-schedule-summary">
-                    <strong>{summary.stops} stops · about {summary.miles} mi</strong>
+                    <strong>{summary.stops} stops · {summary.road ? `${summary.miles} mi by road` : `about ${summary.miles} mi`}</strong>
                     <span>{Math.round(summary.drivingMinutes / 6) / 10} hrs driving · ends {summary.endsAt?.slice(11, 16)}</span>
                     <span className="rpv2-area-schedule-start">
                         {startsFromYou
-                            ? 'Starts from where you are. Times are estimates from straight-line distances.'
-                            : 'Starts at the first stop — turn on location to start from where you are. Times are estimates from straight-line distances.'}
+                            ? `Starts from where you are. ${timesNote}`
+                            : `Starts at the first stop — turn on location to start from where you are. ${timesNote}`}
                     </span>
                 </div>
             )}

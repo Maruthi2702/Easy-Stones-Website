@@ -10,6 +10,24 @@ export const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRo
 
 const waypoint = (p: LatLng) => ({ location: { latLng: { latitude: p.lat, longitude: p.lng } } });
 
+/** What the road says about one hop between two stops. */
+export type RoadLeg = { miles: number; minutes: number };
+
+const METERS_PER_MILE = 1609.344;
+
+/**
+ * The road distance and drive time of each leg of a computeRoutes answer (one route, in the order asked).
+ * The API leaves out a value that is zero, so a missing figure reads as 0; an answer with no legs is no answer.
+ */
+export function legsOfRoute(route: unknown): RoadLeg[] | null {
+    const legs = (route as { legs?: { distanceMeters?: number; duration?: string }[] } | null | undefined)?.legs;
+    if (!Array.isArray(legs) || legs.length === 0) return null;
+    return legs.map(leg => {
+        const seconds = /^(\d+(?:\.\d+)?)s$/.exec(String(leg?.duration ?? ''));
+        return { miles: Number(leg?.distanceMeters ?? 0) / METERS_PER_MILE, minutes: seconds ? Number(seconds[1]) / 60 : 0 };
+    });
+}
+
 /** Origin → stops in our order (never re-sequenced) → destination, by car. */
 export function routesRequestBody({ origin, destination, waypoints }: RouteRequest) {
     return {
