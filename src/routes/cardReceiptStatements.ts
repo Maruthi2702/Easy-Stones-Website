@@ -14,6 +14,7 @@ import { CARD_RECEIPTS, isMonth, suggestCardLabel } from '../utils/cardReceipts.
 import { missingFromFor, suggestHolder, issuerLabel, type Issuer } from '../utils/amexStatement.ts';
 import type { Loose } from '../types/records.ts';
 import { track } from '../services/pendingWork.ts';
+import { adoptStaged } from '../services/stagedUploads.ts';
 
 /**
  * Credit Card Receipts → Statements: the weekly Amex and Encore check (rules src/utils/amexStatement.ts and
@@ -143,7 +144,7 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
   });
 
   const run = (preview: boolean) => (req: Request, res: Response) => {
-    upload.single('file')(req, res, async (uploadErr) => {
+    adoptStaged('statement', upload.single('file'))(req, res, async (uploadErr) => {
       if (uploadErr) {
         const tooBig = (uploadErr as { code?: string }).code === 'LIMIT_FILE_SIZE';
         return res.status(400).json({ message: tooBig ? 'That file is over 10 MB.' : 'The file could not be read.' });

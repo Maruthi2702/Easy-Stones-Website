@@ -1,4 +1,5 @@
 import { pushReceiptSentBack, pushReceiptReopened } from '../services/pushEvents.ts';
+import { stagedDataUrl } from '../services/stagedUploads.ts';
 import { notifyAsked as defaultNotifyAsked, notifyAnswered as defaultNotifyAnswered, type AskNotifyDeps } from '../services/receiptAskNotify.ts';
 import type { Request, RequestHandler, Response, NextFunction } from 'express';
 import * as staffData from '../db/staff/index.ts';
@@ -555,7 +556,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     }
   };
 
-  router.post('/attachments', authenticate, anyOf(CARD_RECEIPTS.USE, CARD_RECEIPTS.ADD_FOR_OTHERS), uploadLimit, async (req: Request, res: Response) => {
+  router.post('/attachments', authenticate, anyOf(CARD_RECEIPTS.USE, CARD_RECEIPTS.ADD_FOR_OTHERS), uploadLimit, stagedDataUrl('receipt'), async (req: Request, res: Response) => {
     const data = req.body?.data;
     if (typeof data === 'string' && data.length > (data.startsWith('data:application/pdf') ? MAX_PDF_CHARS : MAX_PHOTO_CHARS)) return res.status(413).json({ message: 'That file is too large. Use a photo, or a PDF under 20 MB.' });
     if (typeof data !== 'string' || !/^data:(image\/|application\/pdf)/.test(data)) {

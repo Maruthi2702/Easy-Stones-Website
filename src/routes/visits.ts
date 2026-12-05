@@ -1,4 +1,5 @@
 import { validateScalarRequest, scalarParams } from '../server/scalarRequest.ts';
+import { stagedDataUrl } from '../services/stagedUploads.ts';
 import type { Loose } from '../types/records.ts';
 import type { RequestHandler, Request } from 'express';
 import express from 'express';
@@ -68,7 +69,7 @@ export default function createVisitsRouter({
     (visit && typeof visit === 'object' ? { ...visit, byVoice: (visit as { byVoice?: unknown }).byVoice === true } : visit) as T;
 
   router.post('/visit-attachments', authenticate,
-    requireAnyPermission('add_visits', ...ANY_EDIT_VISIT_PERMISSIONS), async (req, res) => {
+    requireAnyPermission('add_visits', ...ANY_EDIT_VISIT_PERMISSIONS), stagedDataUrl('attachment'), async (req, res) => {
       const data = req.body?.data;
       if (typeof data !== 'string' || !/^data:(image\/|application\/pdf)/.test(data)) {
         return res.status(400).json({ message: 'Send a photo or PDF.' });

@@ -1,4 +1,5 @@
 import { isHostedFileUrl } from '../utils/fileUrls.ts';
+import { fileBody } from '../api/stagedUpload';
 import type { Loose } from '../types/records.ts';
 import type { UserRecord, AccessAction } from '../features/users/types.ts';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -113,8 +114,8 @@ const AdminPage = () => {
     const objectUrl = URL.createObjectURL(file);
     handleChange('image', objectUrl);
 
-    const formData = new FormData();
-    formData.append('image', file);
+    // A big photo goes straight to S3 and the request names it (src/api/stagedUpload.ts).
+    const formData = await fileBody(file, 'product-image', {}, { field: 'image' });
 
     setIsUploading(true); // Start upload status
 
@@ -159,8 +160,8 @@ const AdminPage = () => {
     currentImages[index] = objectUrl;
     handleChange('installedImages', currentImages);
 
-    const formData = new FormData();
-    formData.append('image', file);
+    // A big photo goes straight to S3 and the request names it (src/api/stagedUpload.ts).
+    const formData = await fileBody(file, 'product-image', {}, { field: 'image' });
 
     setIsUploading(true);
 
@@ -258,8 +259,8 @@ const AdminPage = () => {
     if (!file) return;
 
     setIsUploading(true);
-    const formData = new FormData();
-    formData.append('image', file);
+    // A big photo goes straight to S3 and the request names it (src/api/stagedUpload.ts).
+    const formData = await fileBody(file, 'product-image', {}, { field: 'image' });
 
     try {
       const response = await authFetch(API_ENDPOINTS.UPLOAD, {

@@ -1,4 +1,5 @@
 import { authFetch } from '../../api/authFetch';
+import { fileBody } from '../../api/stagedUpload';
 import { API_URL } from '../../config/api';
 import type { ExpenseLine, FuelMetadata, LocationTotal, ReportDetail, ReportListItem } from '../../fuelman/types';
 const base = `${API_URL}/api/accounting/fuel-man`;
@@ -26,7 +27,7 @@ export const fuelApi = {
   history: (id: string, page: number, limit: number, signal?: AbortSignal) => json<Page<Audit>>(`/reports/${id}/history?page=${page}&limit=${limit}`, { signal }),
   pnl: (month: string, location: string, signal?: AbortSignal) => json<Pnl>(`/pnl?month=${month}&location=${encodeURIComponent(location)}`, { signal }),
   command: (id: string, action: string, data: unknown) => json(`/reports/${id}/${action}`, { method: 'POST', body: JSON.stringify(data) }),
-  upload: (file: File) => { const body = new FormData(); body.append('file', file); return json<{ id: string; month: string; duplicate: boolean }>('/reports', { method: 'POST', body }); },
+  upload: async (file: File) => json<{ id: string; month: string; duplicate: boolean }>('/reports', { method: 'POST', body: await fileBody(file, 'fuelman') }),
 };
 export async function downloadFuel(path: string, name: string) {
   const response = await authFetch(base + path);

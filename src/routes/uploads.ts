@@ -35,7 +35,7 @@ export default function createUploadsRouter({ authenticate, requireSalesPage, us
     if (!userId) return res.status(401).json({ message: 'Sign in again.' });
     try {
       provider ??= (await import('@aws-sdk/credential-provider-node')).defaultProvider() as () => Promise<PresignCredentials>;
-      const key = stagedKeyFor(userId, filename);
+      const key = stagedKeyFor(userId, filename, undefined, purpose);
       const post = presignS3Post({ bucket: env.FILES_BUCKET!, region: env.AWS_REGION || 'us-east-2', key, maxBytes: max, credentials: await provider(), now: now() });
       return res.json({ ...post, key, maxBytes: max });
     } catch (err) {

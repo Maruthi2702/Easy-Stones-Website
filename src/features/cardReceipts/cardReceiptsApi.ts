@@ -1,5 +1,6 @@
 import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
+import { dataUrlBody } from '../../api/stagedUpload';
 import { queryEntries, type ErrorBody, type Query } from '../../types/api';
 import type { ExpenseInput } from '../../utils/cardReceipts';
 import type { ReceiptScan } from '../../utils/receiptScan';
@@ -11,13 +12,13 @@ import type { AskTarget, Card, Category, Expense, Me, Person, RemindBody, Addabl
  * Each resolves the JSON body or throws an Error whose message can be shown
  * as is; `status`, `problems` (field → message) and `repeat` ride along on it.
  */
-async function call<T>(path: string, { method = 'GET', body, query }: { method?: string; body?: unknown; query?: Query } = {}): Promise<T> {
+async function call<T>(path: string, { method = 'GET', body, query, rawBody }: { method?: string; body?: unknown; query?: Query; rawBody?: string } = {}): Promise<T> {
   const qs = query ? `?${new URLSearchParams(queryEntries(query))}` : '';
   let res: Response;
   try {
     res = await authFetch(`${API_URL}/api/card-receipts${path}${qs}`, {
       method,
-      ...(body !== undefined && { body: JSON.stringify(body) })
+      ...(rawBody !== undefined ? { body: rawBody } : body !== undefined && { body: JSON.stringify(body) })
     });
   } catch {
     throw Object.assign(new Error('Couldn’t reach the server. Check your connection and try again.'), { status: 0 });
@@ -97,8 +98,9 @@ export const remindExpenses = (body: RemindBody) => call<RemindResult>('/expense
  */
 export type UploadOptions = { hash?: string; except?: string };
 export type UploadResult = { url: string; duplicate?: PhotoDuplicate | null };
-export const uploadReceipt = (data: string, opts: UploadOptions = {}) =>
-  call<UploadResult>('/attachments', { method: 'POST', body: { data, ...(opts.hash ? { hash: opts.hash } : {}), ...(opts.except ? { except: opts.except } : {}) } });
+export const uploadReceipt = async (data: string, opts: UploadOptions = {}) =>
+  // A big PDF goes to S3 first and the body names it (src/api/stagedUpload.ts); anything else is the data URL as before.
+  call<UploadResult>('/attachments', { method: 'POST', rawBody: await dataUrlBody(data, 'receipt', { ...(opts.hash ? { hash: opts.hash } : {}), ...(opts.except ? { except: opts.except } : {}) }) });
 /** What Claude read off an uploaded receipt (src/routes/cardReceiptScan.ts). Throws (status 503) when reading isn't set up. */
 /** One file, or several of one payment read together (the answer is for the whole payment). */
 export const scanReceipt = (url: string | readonly string[]) =>

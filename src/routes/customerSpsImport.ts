@@ -9,6 +9,7 @@ import { canAddCustomer, canDeleteCustomers, canEditCustomers, canImportCustomer
 import { checkSheet } from '../utils/spsSheet.ts';
 import { planSpsImport, blockersFor, switchesNeeded } from '../utils/spsImportPlan.ts';
 import { freezePlan, startRunWork, retryFailed, undoRun } from '../services/spsImportRunner.ts';
+import { adoptStaged } from '../services/stagedUploads.ts';
 
 /**
  * The new SPS customer import (step 5 of the "SPS Import Redesign" artifact).
@@ -105,7 +106,7 @@ export default function createCustomerSpsImportRouter({ authenticate, uploadMemo
   };
 
   // ── drafts ────────────────────────────────────────────────────────────────
-  router.post(`${BASE}`, authenticate, mayImport, uploadMemory.single('file'), async (req, res) => {
+  router.post(`${BASE}`, authenticate, mayImport, adoptStaged('customer-import', uploadMemory.single('file')), async (req, res) => {
     if (!req.file) return bad(res, 400, 'No file uploaded');
     try {
       const { headers, rows, parse } = await readSheet(req.file!.buffer);

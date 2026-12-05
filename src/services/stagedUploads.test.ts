@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
 import { createHmac } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import { isStagedKeyFor, stagedKeyFor, stagedOr, stagingEnabled } from './stagedUploads.ts';
+import { PURPOSES, adoptStaged, isStagedKeyFor, stagedDataUrl, stagedKeyFor, stagedOr, stagingEnabled } from './stagedUploads.ts';
 import { presignS3Post } from './s3Presign.ts';
 import createUploadsRouter from '../routes/uploads.ts';
 
@@ -127,5 +127,64 @@ describe('adopting a staged file', () => {
     expect((await run(store(file), { stagedKey: stagedKeyFor('u2', 'a.pdf') })).res.status).toBe(400);
     expect((await run(store(null), { stagedKey: stagedKeyFor('u1', 'a.pdf') })).res.status).toBe(400);
     expect((await run({ remove: vi.fn(async () => true), store: () => null }, { stagedKey: stagedKeyFor('u1', 'a.pdf') })).res.status).toBe(400);
+  });
+});
+
+describe('a key is good for one purpose only', () => {
+  it('sits under the purpose and refuses another purpose’s key', () => {
+    const key = stagedKeyFor('u1', 'a.xlsx', 'r', 'statement');
+    expect(key).toBe('staged/u1/statement/r-a.xlsx');
+    expect(isStagedKeyFor(key, 'u1', 'statement')).toBe(true);
+    expect(isStagedKeyFor(key, 'u1', 'customer-import')).toBe(false);
+    expect(isStagedKeyFor(key, 'u2', 'statement')).toBe(false);
+  });
+  it('names a limit for every purpose the server accepts', () => {
+    for (const p of Object.values(PURPOSES)) expect(p.maxBytes).toBeGreaterThan(0);
+    for (const name of ['team-files', 'customer-import', 'inventory-import', 'lead-import', 'statement', 'receipt', 'attachment', 'fuelman', 'product-image']) expect(PURPOSES).toHaveProperty(name);
+  });
+});
+
+describe('adoptStaged and stagedDataUrl', () => {
+  const user = (req: unknown) => (req as { userId: string }).userId;
+  const found = { body: Buffer.from('%PDF-1.4 hi'), contentType: 'application/pdf', metadata: {} };
+  const mk = (object: typeof found | null = found) => { const remove = vi.fn(async (_id?: string) => true); return { remove, store: () => ({ get: vi.fn(async () => object), remove }) }; };
+  const call = async (handlerFor: (d: ReturnType<typeof mk>) => express.RequestHandler, d: ReturnType<typeof mk>, body: unknown) => {
+    const seen: { body?: Record<string, unknown>; file?: { originalname: string; size: number } } = {};
+    const a = express(); a.use(express.json());
+    a.post('/x', asUser('u1'), handlerFor(d), (req, res) => { seen.body = req.body; seen.file = (req as unknown as { file?: typeof seen.file }).file; res.json({ ok: true }); });
+    const s = await listen(a);
+    const res = await fetch(`${s.base}/x`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    await s.close();
+    return { res, seen };
+  };
+
+  it('adoptStaged takes a key staged for its own purpose and keeps the other form fields', async () => {
+    const d = mk();
+    const { res, seen } = await call((x) => adoptStaged('statement', ((_q, _r, n) => n()) as express.RequestHandler, { store: x.store, userIdOf: user }), d, { stagedKey: stagedKeyFor('u1', 'a.xlsx', 'r', 'statement'), filename: 'a.xlsx', issuer: 'encore' });
+    expect(res.status).toBe(200);
+    expect(seen.file).toMatchObject({ originalname: 'a.xlsx', size: found.body.length });
+    expect(seen.body).toMatchObject({ issuer: 'encore' });
+    expect(d.remove).toHaveBeenCalledOnce();
+  });
+  it('adoptStaged refuses a key staged for a different purpose', async () => {
+    const d = mk();
+    const { res } = await call((x) => adoptStaged('statement', ((_q, _r, n) => n()) as express.RequestHandler, { store: x.store, userIdOf: user }), d, { stagedKey: stagedKeyFor('u1', 'a.xlsx', 'r', 'customer-import') });
+    expect(res.status).toBe(400); expect(d.remove).not.toHaveBeenCalled();
+  });
+  it('stagedDataUrl turns the staged bytes back into the data URL the route reads, and removes them', async () => {
+    const d = mk();
+    const { res, seen } = await call((x) => stagedDataUrl('receipt', { store: x.store, userIdOf: user }), d, { stagedKey: stagedKeyFor('u1', 'r.pdf', 'r', 'receipt'), filename: 'r.pdf', hash: 'abc' });
+    expect(res.status).toBe(200);
+    expect(seen.body!.data).toBe(`data:application/pdf;base64,${found.body.toString('base64')}`);
+    expect(seen.body).toMatchObject({ hash: 'abc' }); expect(seen.body).not.toHaveProperty('stagedKey');
+    expect(d.remove).toHaveBeenCalledWith('s3:staged/u1/receipt/r-r.pdf');
+  });
+  it('stagedDataUrl leaves a request that carries its own data alone, and refuses a wrong purpose or owner', async () => {
+    const d = mk();
+    const plain = await call((x) => stagedDataUrl('attachment', { store: x.store, userIdOf: user }), d, { data: 'data:image/png;base64,AAAA' });
+    expect(plain.seen.body).toEqual({ data: 'data:image/png;base64,AAAA' });
+    expect((await call((x) => stagedDataUrl('attachment', { store: x.store, userIdOf: user }), d, { stagedKey: stagedKeyFor('u1', 'a.pdf', 'r', 'receipt') })).res.status).toBe(400);
+    expect((await call((x) => stagedDataUrl('attachment', { store: x.store, userIdOf: user }), d, { stagedKey: stagedKeyFor('u2', 'a.pdf', 'r', 'attachment') })).res.status).toBe(400);
+    expect((await call((x) => stagedDataUrl('attachment', { store: x.store, userIdOf: user }), mk(null), { stagedKey: stagedKeyFor('u1', 'a.pdf', 'r', 'attachment') })).res.status).toBe(400);
   });
 });

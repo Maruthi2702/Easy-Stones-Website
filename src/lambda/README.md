@@ -163,7 +163,7 @@ flipped; Render stays in charge (`LAMBDA_ROUTES` empty = nothing forwarded).
 | Jobs on a clock | `src/jobs/registry.ts`, `runJob.ts`, `src/lambda/jobs.ts`; leases in `job_leases` | EventBridge schedules (paused in aws-infra) |
 | Realtime on a WebSocket API | `src/realtime/*`, `src/lambda/realtime.ts`, `src/api/liveSocket.ts`; table `ws_connections` | `REALTIME_MODE`, `VITE_REALTIME_WS_URL` |
 | Work after the answer | `src/services/pendingWork.ts` (`track` / `settlePending`), `backgroundJob.ts`; SPS import in 12-minute slices | automatic |
-| Big uploads straight to S3 | `src/services/s3Presign.ts`, `stagedUploads.ts`, `routes/uploads.ts`, `src/api/stagedUpload.ts` (Team Files so far) | `STAGED_UPLOADS=on` |
+| Big uploads straight to S3 | `src/services/s3Presign.ts`, `stagedUploads.ts`, `routes/uploads.ts`, `src/api/stagedUpload.ts` (`stageFile`, `fileBody`, `dataUrlBody`); every file-taking route, see below | `STAGED_UPLOADS=on` |
 | Build and upload | `scripts/lambda-deploy.ts` (`--module`, `--function jobs|realtime`, `--all`, `--canary`, `--promote`, `--rollback`) | — |
 | Settings for aws-infra | `scripts/lambda-infra-config.ts` writes `config/lambda-app.yaml` there | `npm run lambda:infra-config -- --write ../aws-infra` |
 
@@ -180,5 +180,15 @@ Order for the first real run (each step is the owner's `cdk deploy` / command; n
 **Not verified:** nothing here has run on real AWS (API Gateway, EventBridge Scheduler, WebSocket API, S3 POST, NAT);
 SigV4 signing (S3 presign, `@connections`) matches AWS's published test vectors but never talked to AWS; cold-start,
 latency and cost figures in the plan are estimates; a Lambda that sends an email waits up to ~10 s for it before answering.
-**Not built:** the other big-upload routes (resources, visit attachments, card receipts, statement sheets), links for
+**Staged uploads (over 4 MB, when `STAGED_UPLOADS=on`):** the browser posts the file to S3 and the route gets a JSON body
+naming it. Each key is the person's and one purpose's (`staged/<user>/<purpose>/…`), single-use, and the bucket expires
+`staged/` itself. Routes: Team Files; customer Excel import, Connect to SPS and SPS import (`customer-import`); inventory
+transit / stock / sales sheets (`inventory-import`); Multifamily Leads import; card statements; Fuel Man reports; product
+images (`/api/upload`) — all `adoptStaged(purpose, multer…)`, so the route can't tell the two apart — and visit attachments
+and card-receipt files (`stagedDataUrl`, which hands the route the same `body.data` data URL). A big file that has to be
+sent twice (a preview, then the import) is staged twice. **Left on the ordinary request on purpose:** supplier-portal and
+block photos and the supplier PO photos (shrunk on the phone, well under 6 MB), the delivery packing-list PDF, and the sales
+imports that send rows as JSON (the browser reads the sheet). Inventory's `uploadId` shortcut lives in one instance's
+memory, so on Lambda it usually answers 410 and the client sends the file again; that works, it just uploads twice.
+**Not built:** links for
 exports over 6 MB, start-up seeds as a migrate function, a CloudFront front door, Postgres audit of mutating routes.

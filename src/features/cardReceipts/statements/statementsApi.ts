@@ -1,4 +1,5 @@
 import { API_URL } from '../../../config/api';
+import { fileBody } from '../../../api/stagedUpload';
 import { authFetch } from '../../../api/authFetch';
 import type { ErrorBody } from '../../../types/api';
 import type { Issuer, LineKind, LineStatus } from '../../../utils/amexStatement';
@@ -52,14 +53,11 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const loadStatements = (month: string) => call<StatementsView>(`?month=${encodeURIComponent(month)}`);
 
 const form = (file: File, picks: Record<string, string>, replace: string[] = [], issuer: Issuer = 'amex') => {
-  const body = new FormData();
-  body.append('issuer', issuer);
-  body.append('file', file);
   const cards = Object.entries(picks).filter(([, userId]) => userId).map(([digits, userId]) => ({ digits, userId, replace: replace.includes(digits) }));
-  if (cards.length) body.append('cards', JSON.stringify(cards));
-  return body;
+  // A big file goes straight to S3 and the request names it (src/api/stagedUpload.ts); a small one is the form it always was.
+  return fileBody(file, 'statement', { issuer, ...(cards.length ? { cards: JSON.stringify(cards) } : {}) });
 };
-export const previewUpload = (file: File, picks: Record<string, string>, replace: string[] = [], issuer: Issuer = 'amex') => call<UploadResult>('/preview', { method: 'POST', body: form(file, picks, replace, issuer) });
-export const importUpload = (file: File, picks: Record<string, string>, replace: string[] = [], issuer: Issuer = 'amex') => call<UploadResult>('/import', { method: 'POST', body: form(file, picks, replace, issuer) });
+export const previewUpload = async (file: File, picks: Record<string, string>, replace: string[] = [], issuer: Issuer = 'amex') => call<UploadResult>('/preview', { method: 'POST', body: await form(file, picks, replace, issuer) });
+export const importUpload = async (file: File, picks: Record<string, string>, replace: string[] = [], issuer: Issuer = 'amex') => call<UploadResult>('/import', { method: 'POST', body: await form(file, picks, replace, issuer) });
 export const setUpCard = (digits: string, userId: string, replace = false, issuer: Issuer = 'amex') =>
   call<{ check: CheckResult }>('/cards', { method: 'POST', body: JSON.stringify({ digits, userId, replace, issuer }) });

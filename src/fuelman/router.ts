@@ -15,6 +15,7 @@ import { saveAssignment, saveAssignments, saveClassifications, saveDisposition }
 import { publishReport, reverseReport, closePeriod } from './publication.ts';
 import { assignmentSchema, batchAssignmentSchema, classificationSchema, dispositionSchema, publicationSchema, reverseSchema, closeSchema } from './schemas.ts';
 import { actor, handle, HttpError, idParam, parse } from './http.ts';
+import { adoptStaged } from '../services/stagedUploads.ts';
 const pageOf = (v: unknown) => Math.max(1, Math.floor(Number(v) || 1));
 const limitOf = (v: unknown) => [25, 50, 100].includes(Number(v)) ? Number(v) : 50;
 function csv(rows: unknown[][]) {
@@ -38,7 +39,7 @@ export default function createFuelManRouter({ authenticate, parsePdf = readFuelM
     listReports(await access(req.user, store.session), store, pageOf(req.query.page), limitOf(req.query.limit))))));
   router.post('/reports', requireAll(P.IMPORT), (req, res, next) => {
     // Authorization precedes parsing or buffering a company-wide source.
-    void requireGlobal(req.user).then(() => upload.single('file')(req, res, error => {
+    void requireGlobal(req.user).then(() => adoptStaged('fuelman', upload.single('file'))(req, res, error => {
       if (error) res.status(400).json({ error: error.message || 'Upload one PDF no larger than 10 MB' }); else next();
     })).catch(next);
   }, handle(async (req, res) => {

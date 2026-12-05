@@ -48,7 +48,7 @@ mongoose.set('autoIndex', false);
 
 import multer from 'multer';
 import { getFileStore } from './src/services/fileStore.ts';
-import { stagedOr } from './src/services/stagedUploads.ts';
+import { adoptStaged } from './src/services/stagedUploads.ts';
 import createUploadsRouter from './src/routes/uploads.ts';
 import { filesCdnBases, isHostedFileUrl } from './src/utils/fileUrls.ts';
 import jwt from 'jsonwebtoken';
@@ -3696,7 +3696,7 @@ const getNowLocalISO = () => {
 // before the other visit routes below, so its paths win.
 // Team Files (2026-11-28): the Sales page's shared folders, files and links, and the old Dashboard routes as aliases
 // until cached apps update (KNOWN_ISSUES.md, Cleanup due). Both read and write through src/db/teamFiles.
-const teamFilesDeps = { authenticate, upload: stagedOr(uploadResources.single('file'), { store: () => getFileStore(), userIdOf: (req) => String((req as Request & { userId?: string }).userId ?? '') }), uploadFile: (buffer: Buffer, folder: string, name: string) => uploadFile(buffer, folder, name), publicDir: path.join(__dirname, 'public'), getNowLocalISO, locationNames: () => staffData.locationNames() };
+const teamFilesDeps = { authenticate, upload: adoptStaged('team-files', uploadResources.single('file')), uploadFile: (buffer: Buffer, folder: string, name: string) => uploadFile(buffer, folder, name), publicDir: path.join(__dirname, 'public'), getNowLocalISO, locationNames: () => staffData.locationNames() };
 app.use('/api/team-files', createTeamFilesRouter(teamFilesDeps));
 app.use('/api/sales-dashboard', createLegacyTeamFilesRouter(teamFilesDeps));
 // Big files go browser → S3 → here (src/services/stagedUploads.ts); off until STAGED_UPLOADS=on.
@@ -4280,7 +4280,7 @@ app.post(['/api/customers/duplicates/undo', '/api/admin/customers/duplicates/und
 });
 
 // Preview an import: parse, match, and report what would happen. Writes nothing.
-app.post(['/api/customers/import/preview', '/api/admin/customers/import/preview'], verifyToken, requirePermission('view_customers', 'import_customers'), uploadMemory.single('file'), async (req: Request, res: Response) => {
+app.post(['/api/customers/import/preview', '/api/admin/customers/import/preview'], verifyToken, requirePermission('view_customers', 'import_customers'), adoptStaged('customer-import', uploadMemory.single('file')), async (req: Request, res: Response) => {
   try {
     if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
 
@@ -4329,7 +4329,7 @@ const IMPORT_WRITE_BATCH = 500;
  * whole point of flagging them. The Import switch covers both the new rows and
  * the updates to matched ones (owner's call, 2026-10-17); Edit isn't needed.
  */
-app.post(['/api/customers/import/apply', '/api/admin/customers/import/apply'], verifyToken, requirePermission('view_customers', 'import_customers'), uploadMemory.single('file'), async (req: Request, res: Response) => {
+app.post(['/api/customers/import/apply', '/api/admin/customers/import/apply'], verifyToken, requirePermission('view_customers', 'import_customers'), adoptStaged('customer-import', uploadMemory.single('file')), async (req: Request, res: Response) => {
   try {
     if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
 
@@ -4735,7 +4735,7 @@ const processBase64Images = async (imagesArray: unknown, folder: string): Promis
 // request never gets this far into parsing/buffering a file at all, not just
 // rejected after the work is already done. Was reachable with no auth
 // whatsoever, letting anyone push files to this app's Cloudinary account.
-app.post('/api/upload', verifyToken, requireSalesPage, upload.single('image'), async (req: Request, res: Response) => {
+app.post('/api/upload', verifyToken, requireSalesPage, adoptStaged('product-image', upload.single('image')), async (req: Request, res: Response) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'No file uploaded' });
