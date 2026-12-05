@@ -266,3 +266,13 @@ describe('the presence tick', () => {
     expect(presenceDigest([a])).not.toBe(presenceDigest([{ ...a, status: 'idle' }]));
   });
 });
+
+describe('the SigV4 signer', () => {
+  it('reproduces AWS’s published “get-vanilla” test vector', async () => {
+    const { signerFor } = await import('./apiGatewayPoster.ts');
+    const signer = signerFor('service', 'us-east-1', async () => ({ accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY' }), { applyChecksum: false });
+    const signed = await signer.sign({ method: 'GET', protocol: 'https:', hostname: 'example.amazonaws.com', path: '/', headers: { host: 'example.amazonaws.com' }, query: {} }, { signingDate: new Date('2015-08-30T12:36:00Z') });
+    const lower = Object.fromEntries(Object.entries(signed.headers).map(([k, v]) => [k.toLowerCase(), v]));
+    expect(lower.authorization).toBe('AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, SignedHeaders=host;x-amz-date, Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31');
+  });
+});

@@ -94,7 +94,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   files: {
     about: 'Team Files, receipt files and signed upload links (the bytes themselves go browser → S3)',
     memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 8,
-    prefixes: ['/api/team-files', '/api/sales-dashboard', '/api/upload', '/api/card-receipts/files']
+    prefixes: ['/api/team-files', '/api/sales-dashboard', '/api/upload', '/api/uploads', '/api/card-receipts/files']
   },
   permits: {
     about: 'Permits (reads); the daily pulls run in the jobs function',
@@ -156,7 +156,7 @@ export function isModuleName(value: unknown): value is ModuleName {
 export const WAVES: ReadonlyArray<{ wave: number; name: string; add: readonly string[] }> = [
   { wave: 1, name: 'Reads and low risk', add: [
     '/api/permits', '!/api/permits/refresh', '/api/products', '/api/easy-stones-colors', '/api/crossover-sheet',
-    '/api/contact', '/api/team-files', '/api/sales-dashboard', '/api/dashboard', '/api/geocode'
+    '/api/contact', '/api/team-files', '/api/sales-dashboard', '/api/uploads', '/api/dashboard', '/api/geocode'
   ] },
   { wave: 2, name: 'Sales', add: [
     '/api/customers', '/api/schedule', '/api/calendar', '/api/sales-goals', '/api/visit-cadence', '/api/visit-locations',

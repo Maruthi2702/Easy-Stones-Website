@@ -16,7 +16,7 @@ export type Poster = (connectionId: string, data: string) => Promise<PostResult>
 type Credentials = { accessKeyId: string; secretAccessKey: string; sessionToken?: string };
 
 /** `new Sha256(secret?)` the way the signer wants it, over node:crypto. */
-class Sha256 {
+export class Sha256 {
   private chunks: Uint8Array[] = [];
   private secret?: string | Uint8Array;
   constructor(secret?: string | Uint8Array) { this.secret = secret; }
@@ -35,6 +35,10 @@ export function regionOf(endpoint: string): string {
   return m[1];
 }
 
+/** A SigV4 signer for `service` over node:crypto (checked against AWS's published test vectors in realtime.test.ts). */
+export const signerFor = (service: string, region: string, credentials: () => Promise<Credentials>, { applyChecksum = true }: { applyChecksum?: boolean } = {}) =>
+  new SignatureV4({ service, region, sha256: Sha256 as never, credentials, applyChecksum });
+
 export function createApiGatewayPoster({
   endpoint, credentials, fetchImpl = (...a) => globalThis.fetch(...a), now = () => new Date(), timeoutMs = 4000
 }: {
@@ -48,12 +52,9 @@ export function createApiGatewayPoster({
   const region = regionOf(endpoint);
   const base = url.pathname.replace(/\/$/, '');
   let provider = credentials;
-  const signer = new SignatureV4({
-    service: 'execute-api', region, sha256: Sha256 as never,
-    credentials: async () => {
-      provider ??= (await import('@aws-sdk/credential-provider-node')).defaultProvider() as () => Promise<Credentials>;
-      return provider();
-    }
+  const signer = signerFor('execute-api', region, async () => {
+    provider ??= (await import('@aws-sdk/credential-provider-node')).defaultProvider() as () => Promise<Credentials>;
+    return provider();
   });
 
   return async (connectionId, data) => {

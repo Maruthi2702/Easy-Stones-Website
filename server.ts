@@ -48,6 +48,8 @@ mongoose.set('autoIndex', false);
 
 import multer from 'multer';
 import { getFileStore } from './src/services/fileStore.ts';
+import { stagedOr } from './src/services/stagedUploads.ts';
+import createUploadsRouter from './src/routes/uploads.ts';
 import { filesCdnBases, isHostedFileUrl } from './src/utils/fileUrls.ts';
 import jwt from 'jsonwebtoken';
 import rateLimit from 'express-rate-limit';
@@ -3694,9 +3696,11 @@ const getNowLocalISO = () => {
 // before the other visit routes below, so its paths win.
 // Team Files (2026-11-28): the Sales page's shared folders, files and links, and the old Dashboard routes as aliases
 // until cached apps update (KNOWN_ISSUES.md, Cleanup due). Both read and write through src/db/teamFiles.
-const teamFilesDeps = { authenticate, upload: uploadResources.single('file'), uploadFile: (buffer: Buffer, folder: string, name: string) => uploadFile(buffer, folder, name), publicDir: path.join(__dirname, 'public'), getNowLocalISO, locationNames: () => staffData.locationNames() };
+const teamFilesDeps = { authenticate, upload: stagedOr(uploadResources.single('file'), { store: () => getFileStore(), userIdOf: (req) => String((req as Request & { userId?: string }).userId ?? '') }), uploadFile: (buffer: Buffer, folder: string, name: string) => uploadFile(buffer, folder, name), publicDir: path.join(__dirname, 'public'), getNowLocalISO, locationNames: () => staffData.locationNames() };
 app.use('/api/team-files', createTeamFilesRouter(teamFilesDeps));
 app.use('/api/sales-dashboard', createLegacyTeamFilesRouter(teamFilesDeps));
+// Big files go browser → S3 → here (src/services/stagedUploads.ts); off until STAGED_UPLOADS=on.
+app.use('/api/uploads', createUploadsRouter({ authenticate, requireSalesPage }));
 
 app.use('/api/customers', createVisitsRouter({
   authenticate, requirePermission, requireAnyPermission,
