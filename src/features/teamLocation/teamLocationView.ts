@@ -1,4 +1,5 @@
 import { branchZone } from '../../config/branches';
+import { agoText } from '../../utils/locationTracking';
 import type { AccessEntry, SeenStatus, TeamPerson } from './types';
 
 /** "7:04 AM" on the person's branch clock. */
@@ -93,11 +94,27 @@ export const permissionLabel = (permission: string | undefined) =>
   permission === 'always' ? 'Always' : permission === 'when-in-use' ? 'While Using' : permission === 'denied' ? 'Denied' : 'Not reported';
 
 export type DeviceRow = { key: string; label: string; value: string; tone: 'ok' | 'warn' | 'plain' };
+
+/** A phone that has said nothing for this long is worth a look (it reports every few minutes while the app runs). */
+export const STALE_REPORT_MS = 24 * 60 * 60 * 1000;
+
+/** "Last reported · 5:59 PM · 12 min ago", or "Dec 1, 5:59 PM · 3 d ago" for an earlier day, on the person's branch clock. */
+function reportedRow(iso: string, branch: string, now: Date): DeviceRow {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return { key: 'reported', label: 'Last reported', value: 'Not reported', tone: 'plain' };
+  const zone = branchZone(branch);
+  const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(d);
+  const sameDay = day(at) === day(now);
+  const when = new Intl.DateTimeFormat('en-US', { timeZone: zone, ...(sameDay ? {} : { month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit' }).format(at);
+  return { key: 'reported', label: 'Last reported', value: `${when} · ${agoText(at, now)}`, tone: now.getTime() - at.getTime() > STALE_REPORT_MS ? 'warn' : 'plain' };
+}
 /** The Phone tab's rows: what the person's phone last said about itself ([] when it never has). */
-export function deviceRows(p: TeamPerson): DeviceRow[] {
+export function deviceRows(p: TeamPerson, now: Date = new Date()): DeviceRow[] {
   const d = p.device;
   if (!d) return [];
   const rows: DeviceRow[] = [];
+  // Every figure below is what the phone said when it last reported, not a live reading: say when that was.
+  if (d.reportedAt) rows.push(reportedRow(d.reportedAt, p.branch, now));
   rows.push({ key: 'battery', label: 'Battery', value: d.batteryPct === null ? 'Not reported' : `${d.batteryPct}%${d.charging ? ' (charging)' : ''}`, tone: d.batteryPct !== null && d.batteryPct <= 15 && !d.charging ? 'warn' : 'plain' });
   rows.push({ key: 'permission', label: 'Location permission', value: permissionLabel(d.permission), tone: d.permission === 'always' ? 'ok' : d.permission === 'unknown' ? 'plain' : 'warn' });
   rows.push({ key: 'lowPower', label: 'Low Power Mode', value: d.lowPower ? 'On' : 'Off', tone: d.lowPower ? 'warn' : 'plain' });
