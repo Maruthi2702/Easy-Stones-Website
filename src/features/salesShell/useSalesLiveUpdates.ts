@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { io } from 'socket.io-client';
-import { API_URL } from '../../config/api';
+import { openLiveSocket } from '../../api/liveSocket';
 import { followCheckIns } from '../../api/checkInLive';
 import { expireCacheKeys } from '../../utils/dataCache';
 import { refreshCustomers } from '../../api/customerOptions';
@@ -48,10 +47,7 @@ export function useSalesLiveUpdates(handlers: LiveUpdateHandlers) {
     useLayoutEffect(() => { latest.current = handlers; });
     useEffect(() => {
         const { refreshCheckInsRef, resyncCheckInsRef, currentUserIdRef, onResourcesChanged, onLocationsChanged, onInventoryChanged, onStart } = handlers;
-        const socket = io(API_URL || window.location.origin, {
-            transports: ['websocket', 'polling'],
-            withCredentials: true
-        });
+        const socket = openLiveSocket();
 
         // checkin_update is scoped to the viewer's own assigned location(s)
         // (mirrors join_delivery_rooms for delivery_update) rather than

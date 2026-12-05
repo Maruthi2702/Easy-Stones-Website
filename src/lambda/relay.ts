@@ -133,4 +133,8 @@ export function createRelay({
 
 /** The one relay a Lambda instance uses (server.ts and handler.ts). */
 export const relay = createRelay();
-export const flushRelay = () => relay.flush();
+
+const extraFlushers: Array<() => Promise<void>> = [];
+/** Something else to send before the function freezes (the WebSocket updates, src/realtime/realtimeIo.ts). */
+export const onRelayFlush = (flush: () => Promise<void>) => { extraFlushers.push(flush); };
+export const flushRelay = async (): Promise<void> => { await Promise.all([relay.flush(), ...extraFlushers.map((f) => f().catch((err) => console.error('[relay] a live update failed:', err)))]); };

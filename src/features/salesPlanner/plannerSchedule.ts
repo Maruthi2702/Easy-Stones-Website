@@ -1,5 +1,5 @@
 import { API_URL } from '../../config/api';
-import { io, type Socket } from 'socket.io-client';
+import { openLiveSocket, type LiveSocket } from '../../api/liveSocket';
 import { authFetch } from '../../api/authFetch';
 
 /**
@@ -45,7 +45,7 @@ const cache: {
   activeKey: string | null;
   activeRange: { start: string; end: string; viewing: string } | null;
   listeners: Set<PlannerListener>;
-  socket: Socket | null;
+  socket: LiveSocket | null;
   userId: string | null;
   lastRevalidate: number;
   revalidateTimer: ReturnType<typeof setTimeout> | null;
@@ -252,12 +252,7 @@ function stopPolling() {
 function initSocket() {
   if (cache.socket) return;
   try {
-    cache.socket = io(API_URL || window.location.origin, {
-      transports: ['websocket', 'polling'],
-      withCredentials: true,
-      reconnectionAttempts: 10,
-      reconnectionDelay: 1000
-    });
+    cache.socket = openLiveSocket({ reconnection: { attempts: 10, delay: 1000 } });
 
     // Assume disconnected until proven otherwise, so a socket that never
     // connects at all still leaves the planner updating.

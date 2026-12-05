@@ -16,6 +16,9 @@ import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import { createPresence, deviceFromUserAgent } from './src/services/presence.ts';
+import { resolveSocketStaff } from './src/realtime/socketStaff.ts';
+import { broadcasterFromEnv, createWebSocketIo, realtimeMode, sendsOverSocketIo, teeIo } from './src/realtime/realtimeIo.ts';
+import type { IoOperator } from './src/realtime/realtimeIo.ts';
 import { resolveSocketToken } from './src/services/staffIdentity.ts';
 import { registerBranchRoomJoins } from './src/services/socketAccess.ts';
 import createPublicProductsRouter from './src/routes/publicProducts.ts';
@@ -230,7 +233,7 @@ import { spendPasswordCheck, unknownNameAttempt } from './src/services/unknownAc
 import { upgradedHash } from './src/services/passwordHash.ts';
 import { findDeliveries, movePending, freightDeliveries } from './src/db/deliveries/index.ts';
 import { withDbRetry } from './src/utils/dbRetry.ts';
-import { relay } from './src/lambda/relay.ts';
+import { relay, onRelayFlush } from './src/lambda/relay.ts';
 import { permitSyncOnLambda } from './src/permits/syncOnLambda.ts';
 import path from 'path';
 import fs from 'fs';
@@ -458,30 +461,21 @@ const io = IS_LAMBDA ? null : new Server(httpServer, {
   }
 });
 // On Lambda, emits are queued and sent to Render's Socket.IO (src/lambda/relay.ts).
-app.set('io', IS_LAMBDA ? relay.io : io);
+// Live updates (src/realtime/realtimeIo.ts): REALTIME_MODE picks Socket.IO on Render (default), both, or the WebSocket API.
+const realtimeBroadcaster = realtimeMode() === 'socketio' ? null : broadcasterFromEnv();
+if (realtimeMode() !== 'socketio' && !realtimeBroadcaster) console.error('[realtime] REALTIME_MODE needs REALTIME_WS_ENDPOINT: no live update will reach WebSocket clients');
+const webSocketIo = realtimeBroadcaster ? createWebSocketIo(realtimeBroadcaster, { immediate: !IS_LAMBDA }) : null;
+const legacyIo = (IS_LAMBDA ? relay.io : io) as unknown as IoOperator;
+app.set('io', webSocketIo
+  ? (sendsOverSocketIo(realtimeMode()) ? teeIo(legacyIo, webSocketIo.io) : webSocketIo.io)
+  : legacyIo);
+if (webSocketIo && IS_LAMBDA) onRelayFlush(webSocketIo.flush);
 
 // ── Who is online ────────────────────────────────────────────────────────────
 const presence = createPresence();
 const PRESENCE_VIEWERS_ROOM = 'presence-viewers';
 
-// Like the branch socket joins: a customer token, a deactivated account,
-// a temporary password or an ended session is "nobody". Also says whether this
-// person may see the list (Users & Roles' own permission, manage_users).
-async function resolveSocketStaff(token: string) {
-  if (!token) return null;
-  // The page's socket token, or (an older tab) the session token itself.
-  const decoded = readSocketToken(token, process.env.JWT_SECRET!) || (jwt.verify(token, process.env.JWT_SECRET!) as jwt.JwtPayload);
-  const userId = decoded.userId || decoded.id || decoded.sub;
-  if (!userId || decoded.type === 'customer' || !mongoose.isValidObjectId(userId)) return null;
-  const user = await staffData.userById(userId, { select: 'role isActive mustChangePassword sessionVersion' });
-  if (!user || user.isActive === false || user.mustChangePassword || !sessionIsCurrent(decoded, user)) return null;
-  const role = await staffData.findRole({ name: String(user.role || '').trim().toLowerCase() }, { select: 'permissions' });
-  const asUser = { permissions: (role?.permissions || []) as string[] };
-  return {
-    userId: String(user._id),
-    canSeePresence: canOpenArea(asUser, 'users') || asUser.permissions.includes(TEAM_PERMISSION)
-  };
-}
+// Who a presence socket is: src/realtime/socketStaff.ts (shared with the WebSocket function).
 
 const writeLastSeen = (userId: string, at: Date) =>
   staffData.touchLastSeen(userId, at).catch(() => {});

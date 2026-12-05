@@ -17,6 +17,9 @@ import { tick as missingReceiptTick } from './missingReceiptReminders.ts';
 import { runVisitDueReminders } from './visitDueReminders.ts';
 import * as permitsDb from '../db/permits/index.ts';
 import { STALE_RUN_MS } from '../permits/staleRun.ts';
+import { leaseOf } from '../db/lambdaRuntime/index.ts';
+import { broadcasterFromEnv, realtimeMode, sendsOverWebSocket } from '../realtime/realtimeIo.ts';
+import { presenceTick } from '../realtime/presenceTick.ts';
 
 type PermitSync = ReturnType<typeof createPermitSync>;
 
@@ -92,6 +95,18 @@ export const JOB_SPECS = {
     schedule: { rate: 'rate(1 hour)' }, leaseMs: 14 * MIN,
     run: async ({ now }) => text(await runVisitDueReminders(now))
   },
+  'realtime-tick': {
+    about: 'Realtime: sweeps dead WebSocket connections and refreshes the online list when it changed by itself',
+    schedule: { rate: 'rate(1 minute)' }, leaseMs: 3 * MIN,
+    run: async ({ now }) => {
+      if (!sendsOverWebSocket(realtimeMode())) return 'off (REALTIME_MODE is socketio)';
+      const broadcaster = broadcasterFromEnv();
+      if (!broadcaster) throw new Error('REALTIME_WS_ENDPOINT is not set');
+      const previousNote = (await leaseOf('realtime-tick'))?.lastNote ?? '';
+      const r = await presenceTick({ broadcaster, previousNote, now: now.getTime() });
+      return r.note;
+    }
+  },
   'permits-tick': {
     about: 'Permits: finds the sources due for a pull and starts one invocation for each',
     schedule: { rate: 'rate(10 minutes)' }, leaseMs: 5 * MIN,
@@ -148,6 +163,6 @@ export const SERVER_TIMERS: Record<string, string> = {
   'permitSync.start': 'permits-tick',
   resumeRunningImports: '(SQS import worker — src/lambda/importWorker.ts)',
   startReferenceSync: '(not needed: Lambda has no MongoDB)',
-  announcePresence: '(realtime: WebSocket presence in Postgres)',
+  announcePresence: 'realtime-tick',
   keepAlive: '(not needed on Lambda)'
 };

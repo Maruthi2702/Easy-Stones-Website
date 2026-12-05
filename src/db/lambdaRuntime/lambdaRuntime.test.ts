@@ -5,7 +5,7 @@ import * as schema from '../schema/index.ts';
 import { migrateDb } from '../client.ts';
 import type { Db } from '../copy/plan.ts';
 import { acquireLease, finishLease, extendLease, leaseOf, allLeases } from './jobLeases.ts';
-import { addConnection, removeConnection, setUser, joinRoom, leaveRoom, touch, connectionsInRoom, allConnectionIds, signedInConnections, sweepExpired } from './wsConnections.ts';
+import { ANONYMOUS_TTL_MS, CONNECTION_TTL_MS, replaceRoomsWithPrefix, otherTabsOf, addConnection, removeConnection, setUser, joinRoom, leaveRoom, touch, connectionsInRoom, allConnectionIds, signedInConnections, sweepExpired } from './wsConnections.ts';
 import { jobLeases, wsConnections } from '../schema/lambdaRuntime.ts';
 
 describe('lambda runtime tables', () => {
@@ -79,6 +79,36 @@ describe('lambda runtime tables', () => {
       expect((await removeConnection('c1', db))?.userId).toBe('user-1');
       expect(await removeConnection('c1', db)).toBeUndefined();
       expect(await allConnectionIds(db)).toEqual(['c2']);
+    });
+    it('keeps a connection that has said nothing only briefly, then for the full time once it has', async () => {
+      await addConnection('anon', 'desktop', db);
+      const first = (await db.select().from(wsConnections)).find(r => r.connectionId === 'anon')!;
+      expect(first.expiresAt.getTime() - first.connectedAt.getTime()).toBeLessThanOrEqual(ANONYMOUS_TTL_MS + 50);
+      await joinRoom('anon', 'delivery-location:Kent', db);
+      const joined = (await db.select().from(wsConnections)).find(r => r.connectionId === 'anon')!;
+      expect(joined.expiresAt.getTime() - Date.now()).toBeGreaterThan(CONNECTION_TTL_MS - 5000);
+      await removeConnection('anon', db);
+    });
+    it('replaces the rooms of one kind and keeps the others', async () => {
+      await addConnection('r1', 'desktop', db);
+      await joinRoom('r1', 'delivery-location:Seattle', db); await joinRoom('r1', 'checkin-location:Kent', db); await joinRoom('r1', 'presence-viewers', db);
+      expect(await replaceRoomsWithPrefix('r1', 'delivery-location:', ['delivery-location:Kent', 'delivery-location:Atlanta', 'delivery-location:Kent'], db)).toBe(true);
+      const rooms = (await db.select().from(wsConnections)).find(r => r.connectionId === 'r1')!.rooms.sort();
+      expect(rooms).toEqual(['checkin-location:Kent', 'delivery-location:Atlanta', 'delivery-location:Kent', 'presence-viewers']);
+      await replaceRoomsWithPrefix('r1', 'delivery-location:', [], db);
+      expect((await db.select().from(wsConnections)).find(r => r.connectionId === 'r1')!.rooms.sort()).toEqual(['checkin-location:Kent', 'presence-viewers']);
+      expect(await replaceRoomsWithPrefix('gone', 'x:', [], db)).toBe(false);
+      await removeConnection('r1', db);
+    });
+    it('answers when a tab was last used and how many others the person has open', async () => {
+      await addConnection('t1', 'phone', db); await addConnection('t2', 'desktop', db);
+      await setUser('t1', 'person', db); await setUser('t2', 'person', db);
+      expect(await otherTabsOf('person', 't1', db)).toBe(1);
+      const before = await touch('t1', db);
+      expect(before).toBeInstanceOf(Date);
+      expect(await touch('nobody', db)).toBeNull();
+      await removeConnection('t1', db); await removeConnection('t2', db);
+      expect(await otherTabsOf('person', 't1', db)).toBe(0);
     });
     it('sweeps connections nobody closed and never broadcasts to them', async () => {
       await db.update(wsConnections).set({ expiresAt: new Date(Date.now() - 1000) });
