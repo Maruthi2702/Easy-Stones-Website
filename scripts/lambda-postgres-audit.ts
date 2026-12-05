@@ -13,6 +13,8 @@
  * router file (`router.get`). It is a sweep, not a proof: a route that needs a body, a real id or
  * data the empty database lacks may answer 4xx and hide a Mongo call behind it. Treat "clean" as
  * "no GET found with a plain Mongo call", and read the unmatched list at the end.
+ * `AUDIT_PG=1` runs it on a scratch database in the local Postgres (see lambda-postgres-audit-writes.ts): the in-memory one
+ * has a single connection, and a route that reads through a second one inside its transaction (Fuel Man's revision) stalls it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -76,6 +78,7 @@ async function main() {
 
   const app = await bootAuditServer();
 
+  let notAsked: string[] = [];
   const results: Array<{ route: string; asked: string; status: number; mongo: boolean; mongoOps: string[]; note: string; source: string }> = [];
   for (const r of unique) {
     const asked = fillParams(r.route);
@@ -83,8 +86,12 @@ async function main() {
     // A route that never ends its answer would let Node exit quietly with the sweep half done: a timer holds the loop, and 8 s is the limit.
     const a = await app.call('GET', asked);
     results.push({ route: r.route, asked, status: a.status, mongoOps: a.mongoOps, mongo: a.mongo, note: a.status >= 500 ? a.text.slice(0, 160) : '', source: r.source });
+    // A stall wedges the in-memory database for good: stop, and say what was not asked, rather than wait out every route after it.
+    if (a.status === 504) { notAsked = unique.slice(unique.indexOf(r) + 1).map((x) => x.route); break; }
   }
-  await app.close();
+  // A wedged in-memory database never closes, and awaiting it let Node exit before the report was printed: only the scratch
+  // Postgres (which has to be dropped) is closed here, and process.exit below ends the rest.
+  if (process.env.AUDIT_PG) await app.close();
 
   const needsPostgres = results.filter((r) => r.mongo);
   const otherErrors = results.filter((r) => r.status >= 500 && !r.mongo);
@@ -99,6 +106,7 @@ async function main() {
     for (const r of otherErrors.filter((x) => x.status !== 504)) console.log(`  ${r.status} ${r.route}  (${r.source})  ${r.note.replace(/\s+/g, ' ').slice(0, 110)}`);
     const by = new Map<number, number>();
     for (const r of results) by.set(r.status, (by.get(r.status) ?? 0) + 1);
+    if (notAsked.length) console.log(`\nStopped at the first stall: ${notAsked.length} routes after it were NOT asked (run with AUDIT_PG=1, a real pool, to ask them):\n${notAsked.map((x) => `    ${x}`).join('\n')}`);
     console.log(`\nAnswers: ${[...by.entries()].sort((a, b) => a[0] - b[0]).map(([s, n]) => `${s}×${n}`).join('  ')}`);
   }
   process.exit(needsPostgres.length ? 1 : 0);

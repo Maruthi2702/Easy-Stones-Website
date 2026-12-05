@@ -225,6 +225,7 @@ holding every permission the source names, `fetch` refused) and count every coll
     node scripts/lambda-postgres-audit.ts          # every GET route
     node scripts/lambda-postgres-audit-writes.ts   # every POST / PUT / PATCH / DELETE route (--json, --only /api/x)
     AUDIT_PG=1 node scripts/lambda-postgres-audit-writes.ts   # the same on a scratch database in the local Postgres (the better run)
+    AUDIT_PG=1 node scripts/lambda-postgres-audit.ts          # the GET sweep on it too: 175 routes asked, 0 reach Mongo (in memory it stops at Fuel Man's first stall, 37 routes short, and says so)
 
 Both exit 1 when a route reaches Mongo. The write audit sends each route a body built from what its own handler reads off
 `req.body` (`src/lambda/auditRoutes.ts`, tested) — or, for a route that hands `req.body` to a helper the scan can't see into, a whole

@@ -177,7 +177,8 @@ export async function bootAuditServer(): Promise<AuditServer> {
     },
     async call(method, p, body, { timeoutMs = Number(process.env.AUDIT_TIMEOUT_MS || 8000) } = {}) {
       ops = [];
-      const res = await withTimeout(send(method, p, { authorization: `Bearer ${await tokenNow()}` }, body), timeoutMs);
+      // The token is read from the database too, so it is inside the timeout: after a stall the next call must not hang with no timer.
+      const res = await withTimeout((async () => send(method, p, { authorization: `Bearer ${await tokenNow()}` }, body))(), timeoutMs);
       const text = res.isBase64Encoded ? '' : String(res.body ?? '');
       const mongoOps = [...new Set(ops)];
       return { status: res.statusCode, text, mongoOps, mongo: mongoOps.length > 0 || (res.statusCode >= 500 && MONGOISH.test(text)) };
