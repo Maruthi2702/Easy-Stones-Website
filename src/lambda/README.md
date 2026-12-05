@@ -215,3 +215,19 @@ Content-Type and Content-Disposition, and a script's `fetch` needs the bucket's 
 already there). The route has already checked who may see the answer before it made the bytes; the link is the only way in.
 The permits function now has bucket access for this. **Not built:** a streaming answer (a Lambda response is built in memory,
 150 MB at most), a CloudFront front door, Postgres audit of mutating routes.
+
+### Postgres audits: which routes still reach for MongoDB
+
+A Lambda has no MongoDB, so a route that still calls a Mongoose model fails there. Two sweeps boot the real `server.ts` the
+way a Lambda does (`scripts/lib/auditServer.ts`: `RUNTIME=lambda`, no `MONGO_URI`, every area on Postgres in PGlite, an admin
+holding every permission the source names, `fetch` refused) and count every collection call Mongoose is asked to make:
+
+    node scripts/lambda-postgres-audit.ts          # every GET route
+    node scripts/lambda-postgres-audit-writes.ts   # every POST / PUT / PATCH / DELETE route (--json, --only /api/x)
+
+Both exit 1 when a route reaches Mongo. The write audit sends each route a body built from what its own handler reads off
+`req.body` (`src/lambda/auditRoutes.ts`, tested) and never calls routes that reach outside (permit pulls, the Anthropic API,
+push, the contact email — listed in `SKIPPED`). **It is a sweep, not a proof.** First run (2026-12-05): 273 write routes
+called, **0 reach Mongo**, 4 answer 5xx for empty-database reasons, but **232 answer 4xx** (a made-up id → "not found", a
+body the validator refuses) — those were stopped at the guard, so what happens after it is not checked. Deeper coverage needs
+seeded rows and real ids. `customerSpsImport.ts` (6 writes) is not found by the scan.

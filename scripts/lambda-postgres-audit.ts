@@ -17,16 +17,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bootAuditServer, read, root } from './lib/auditServer.ts';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const asJson = args.includes('--json');
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : '';
-
-const SECRET = 'audit-forward-secret';
-const JWT = 'audit-jwt-secret';
-
-const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
 
 /** `/api/x/:id/y` with something plausible in each slot. */
 export function fillParams(route: string): string {
@@ -37,13 +32,6 @@ export function fillParams(route: string): string {
     if (/id$|^id$/i.test(name)) return 'aaaaaaaaaaaaaaaaaaaaaaaa';
     return 'x';
   });
-}
-
-/** Settles with a made-up 504 if the answer takes over `ms`; the timer also keeps the process alive meanwhile. */
-async function withTimeout<T extends { statusCode: number; body?: string; isBase64Encoded?: boolean }>(work: Promise<T>, ms: number): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<T>((resolve) => { timer = setTimeout(() => resolve({ statusCode: 504, body: `no answer within ${ms} ms`, isBase64Encoded: false } as T), ms); });
-  try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }
 }
 
 type Found = { method: 'GET'; route: string; source: string };
@@ -77,23 +65,6 @@ export function routerGets(prefix: string, file: string, text: string): Found[] 
   return [...text.matchAll(/router\.get\(\s*'(\/[^']*)'/g)].map((m) => ({ method: 'GET' as const, route: `${base}${m[1] === '/' ? '' : m[1]}`, source: file }));
 }
 
-function everyPermission(): string[] {
-  const found = new Set<string>();
-  const walk = (dir: string) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
-      const full = path.join(dir, e.name);
-      if (e.isDirectory()) walk(full);
-      else if (/\.(ts|js)$/.test(e.name) && !/\.test\./.test(e.name)) {
-        for (const m of fs.readFileSync(full, 'utf8').matchAll(/'([a-z]{2,}(?:_[a-z]{2,})+)'/g)) found.add(m[1]);
-      }
-    }
-  };
-  walk(path.join(root, 'src'));
-  for (const m of read('server.ts').matchAll(/'([a-z]{2,}(?:_[a-z]{2,})+)'/g)) found.add(m[1]);
-  return [...found];
-}
-
 async function main() {
   const server = read('server.ts');
   const routes: Found[] = inlineGets(server);
@@ -103,58 +74,17 @@ async function main() {
   }
   const unique = [...new Map(routes.map((r) => [r.route, r])).values()].filter((r) => !only || r.route.startsWith(only));
 
-  const { PGlite } = await import('@electric-sql/pglite');
-  const { drizzle } = await import('drizzle-orm/pglite');
-  const schema = await import('../src/db/schema/index.ts');
-  const { migrateDb } = await import('../src/db/client.ts');
-  const { useAppDbForTests } = await import('../src/db/appDb.ts');
-  const { ALL_AREAS } = await import('../src/lambda/boot.ts');
-  const client = new PGlite();
-  const db = drizzle(client, { schema, casing: 'snake_case' }) as never;
-  await migrateDb(db, 'pglite:memory');
-  useAppDbForTests(db);
+  const app = await bootAuditServer();
 
-  Object.assign(process.env, { RUNTIME: 'lambda', MODULE: 'sales', JWT_SECRET: JWT, FORWARD_SECRET: SECRET, DATABASE_URL: 'pglite:memory' });
-  for (const a of ALL_AREAS) process.env[`DB_${a.toUpperCase()}`] = 'postgres';
-  delete process.env.MONGO_URI; delete process.env.APP_SECRET_ARN; delete process.env.RELAY_URL;
-
-  const { handler } = await import('../src/lambda/handler.ts');
-  const staff = await import('../src/db/staff/index.ts');
-  const { signStaffSession } = await import('../src/services/staffSession.ts');
-
-  await (await staff.newRoleDoc({ name: 'admin', displayName: 'Admin', isSystem: true, permissions: everyPermission() })).save();
-  const adminDoc = await staff.newUserDoc({ username: 'audit', displayName: 'Audit Admin', email: 'audit@example.test', role: 'admin', assignedLocations: ['*'], password: 'not-used-here', sessionVersion: 0 });
-  await adminDoc.save();
-  const token = signStaffSession({ _id: String(adminDoc._id), sessionVersion: 0 }, JWT);
-
-  // Count every collection call Mongoose is asked to make (it logs the call before it buffers or sends it).
-  const warm = (p: string) => handler({ version: '2.0', rawPath: p, rawQueryString: '', isBase64Encoded: false, headers: { 'x-forward-secret': SECRET, 'x-forwarded-for': '203.0.113.5, 10.0.0.9', 'x-forwarded-host': 'audit.test', 'x-forwarded-proto': 'https' }, requestContext: { http: { method: 'GET', path: p, sourceIp: '52.1.2.3' } } });
-  await warm('/api/health');
-  const { default: mongoose } = await import('mongoose');
-  let ops: string[] = [];
-  mongoose.set('debug', (collection: string, method: string) => { ops.push(`${collection}.${method}`); });
-  const { default: Customer } = await import('../src/models/Customer.ts');
-  await Customer.findOne({}).catch(() => undefined);
-  if (!ops.length) { console.error('The Mongo-call counter did not see a test call: the audit can not classify routes. Stopping.'); process.exit(2); }
-  ops = [];
-
-  const mongoish = /bufferCommands|before initial connection|buffering timed out|MongoNotConnected|MongooseError/i;
   const results: Array<{ route: string; asked: string; status: number; mongo: boolean; mongoOps: string[]; note: string; source: string }> = [];
   for (const r of unique) {
     const asked = fillParams(r.route);
     if (process.env.AUDIT_VERBOSE) console.error(`> ${asked}`);
-    ops = [];
     // A route that never ends its answer would let Node exit quietly with the sweep half done: a timer holds the loop, and 8 s is the limit.
-    const res = await withTimeout(handler({
-      version: '2.0', rawPath: asked, rawQueryString: '', isBase64Encoded: false,
-      headers: { 'x-forward-secret': SECRET, authorization: `Bearer ${token}`, 'x-forwarded-for': '203.0.113.5, 10.0.0.9', 'x-forwarded-host': 'audit.test', 'x-forwarded-proto': 'https' },
-      requestContext: { http: { method: 'GET', path: asked, sourceIp: '52.1.2.3' } }
-    }), Number(process.env.AUDIT_TIMEOUT_MS || 8000));
-    const text = res.isBase64Encoded ? '' : String(res.body ?? '');
-    const touched = [...new Set(ops)];
-    results.push({ route: r.route, asked, status: res.statusCode, mongoOps: touched, mongo: touched.length > 0 || (res.statusCode >= 500 && mongoish.test(text)), note: res.statusCode >= 500 ? text.slice(0, 160) : '', source: r.source });
+    const a = await app.call('GET', asked);
+    results.push({ route: r.route, asked, status: a.status, mongoOps: a.mongoOps, mongo: a.mongo, note: a.status >= 500 ? a.text.slice(0, 160) : '', source: r.source });
   }
-  await client.close();
+  await app.close();
 
   const needsPostgres = results.filter((r) => r.mongo);
   const otherErrors = results.filter((r) => r.status >= 500 && !r.mongo);
