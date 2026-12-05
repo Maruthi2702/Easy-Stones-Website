@@ -116,6 +116,69 @@ export async function seedWorld(app: AuditServer): Promise<World> {
   await step('freight charge 2', 'POST', '/api/accounting/freight-charges', () => ({ location: 'Seattle', deliveryDate: DAY(-1), carrierId: need('carrier')(), amount: '250.00', description: 'Audit haul 2' }), 'charge2');
   await step('carrier invoice', 'POST', '/api/accounting/carrier-invoices', () => ({ carrierId: need('carrier')(), invoiceNumber: 'INV-AUDIT-1', invoiceDate: DAY(-1), total: '250.00', chargeIds: [need('charge2')()] }), 'invoice');
 
+  // ── stock and a hold (Holds and Purchasing read slabs; a made-up serial # answers "no such slab") ──
+  try {
+    const { importInventoryStock } = await import('../../src/db/inventory/index.ts');
+    const received = new Date(Date.now() - 20 * 86400000);
+    const slab = (n: number, over: Record<string, unknown> = {}) => ({
+      genericSku: '', subCategory: '', group: '', kind: '', bundle: 'AUD-B1', slabNumber: String(n), idFour: '', idFive: '', suppBarcodeId: '', bin: 'A1', dimensions: '120x60', notes: '', remnant: '',
+      product: 'Audit Quartz', sku: 'SKU-AUDIT-QUARTZ', type: 'SLAB', category: 'Quartz', units: 'SF', serialNumber: `AUD-S${n}`, barcodeId: `AUD-BC${n}`,
+      location: 'Seattle', slabStatus: '', instockQty: 55.1, availableSlabs: 1, availableQuantity: 55.1, assetValue: 800, unitLandedCost: 14, unitFobCost: 10, purchaseCost: 12,
+      supplier: 'Audit Supplier', block: 'AUD-BLK', receivedDate: received, importedAt: new Date(), importedByName: 'Audit', ...over
+    });
+    await importInventoryStock({ rows: [1, 2, 3, 4, 5, 6, 7].map((n) => slab(n)), sourceFilename: 'audit-stock.xlsx', importedByName: 'Audit' });
+    report.push({ step: 'stock (7 slabs)', status: 200, ok: true, note: '' });
+  } catch (err) {
+    report.push({ step: 'stock (7 slabs)', status: 0, ok: false, note: String((err as Error)?.message ?? err).slice(0, 140) });
+  }
+  await step('hold', 'POST', '/api/holds', () => ({
+    requestId: 'audit-hold-seed-01', customerId: need('customer')(), branch: 'Seattle', expiresOn: DAY(5), job: 'Audit job', notes: '',
+    lines: [{ slabKey: 'AUD-S3', price: 12.5 }, { slabKey: 'AUD-S4' }]
+  }), 'hold');
+
+  // ── purchasing: a sales report, a warehouse view built from it, and a draft order ──
+  // Needs a real connection pool: its snapshot reads hold a transaction open and read through a second connection, which the
+  // one-connection in-memory database never answers (and then answers nothing else). AUDIT_PG=1 gives it a pool.
+  if (!process.env.AUDIT_PG) {
+    report.push({ step: 'purchasing (sales report, warehouse view, shipment)', status: 0, ok: false, note: 'skipped: run with AUDIT_PG=1 (a scratch Postgres on this machine) — the in-memory database has one connection' });
+  } else {
+    try {
+      const { replaceSalesPeriod } = await import('../../src/db/inventory/index.ts');
+      if (process.env.AUDIT_VERBOSE) console.error('seed: sales report');
+      const periodStart = new Date(`${DAY(-100)}T00:00:00.000Z`);
+      const periodEnd = new Date(`${DAY(-2)}T00:00:00.000Z`);
+      await replaceSalesPeriod({
+        location: 'Seattle', periodStart, periodEnd, importedAt: new Date(), importedById: null, importedByName: 'Audit',
+        rows: [{ product: 'Audit Quartz', category: 'Quartz', uom: 'SF', slabsSold: 160, quantitySold: 9000, saleValue: 180000, cost: 114000, avgSellingPrice: 20, avgCost: 12.7, margin: 66000, marginPercent: 36, location: 'Seattle', periodStart, periodEnd, importedAt: new Date(), importedByName: 'Audit' }]
+      });
+      report.push({ step: 'sales report (Seattle)', status: 200, ok: true, note: '' });
+    } catch (err) {
+      report.push({ step: 'sales report (Seattle)', status: 0, ok: false, note: String((err as Error)?.message ?? err).slice(0, 140) });
+    }
+    try {
+      const { publishTransit, findShipmentsByPo } = await import('../../src/db/inventoryTransit/index.ts');
+      const { transitSignature } = await import('../../src/purchasing/transitSignature.ts');
+      const line = { product: 'Audit Quartz', sku: 'SKU-AUDIT-QUARTZ', poNumber: 'AUD-PO-T1', poDate: new Date(`${DAY(-30)}T07:00:00Z`), poEtaDate: null, supplierSoNumber: 'SO-AUD', siplNumber: '', slabs: 20, quantity: 1100, units: 'SF', location: 'Seattle', supplier: 'Audit Supplier', freightForwarder: 'FF', shipDate: new Date(`${DAY(-10)}T07:00:00Z`), portEtaDate: null, etaDate: new Date(`${DAY(12)}T08:00:00Z`), containerNumber: 'AUDC1', vessel: 'MSC', customerReference: '', supplierPurchaseNote: '', status: 'INTRANSIT' };
+      await publishTransit({ importId: 'audit-transit-1', importedAt: new Date(), shipments: [{ poNumber: 'AUD-PO-T1', containerNumber: 'AUDC1', location: 'Seattle', lines: [line] }] as never, coverage: ['Seattle'], complete: true, sourceFilename: 'audit-transit.xls', sourceHash: 'audit', importedByName: 'Audit' });
+      const [found] = (await findShipmentsByPo('AUD-PO-T1')) as any[];
+      ids.transit = String(found._id);
+      ids.transitSignature = String(found.sourceSignature || transitSignature(found));
+      report.push({ step: 'shipment in transit', status: 200, ok: true, note: '' });
+    } catch (err) {
+      report.push({ step: 'shipment in transit', status: 0, ok: false, note: String((err as Error)?.message ?? err).slice(0, 140) });
+    }
+    if (process.env.AUDIT_VERBOSE) console.error('seed: purchasing metadata');
+    const metaAnswer = await app.call('GET', '/api/purchasing/metadata');
+    if (process.env.AUDIT_VERBOSE) console.error(`seed: metadata ${metaAnswer.status} ${metaAnswer.text.slice(0, 200)}`);
+    const meta = j(metaAnswer.text);
+    ids.cohort = String(meta?.cohorts?.[0]?.id ?? '');
+    ids.stockSnapshot = String(meta?.stockSnapshotId ?? '');
+    if (ids.cohort) await step('purchasing scope', 'POST', '/api/purchasing/scopes', () => scopeBody(ids, 'Audit warehouse view'), 'scope');
+    else report.push({ step: 'purchasing scope', status: 0, ok: false, note: 'skipped: no sales report cohort' });
+    await step('confirmed receiving date', 'POST', () => `/api/purchasing/scopes/${need('scope')()}/incoming/${need('transit')()}/receipt`, () => ({ date: DAY(3), signature: need('transitSignature')() }));
+    await step('incoming supply', 'POST', () => `/api/purchasing/scopes/${need('scope')()}/inbound`, () => inboundBody(), 'inbound');
+  }
+
   ids.delivery = 'AUDIT-D1'; // deliveries are addressed by their ticket id, not the row's
   const values: Record<string, unknown> = {
     location: 'Seattle', branch: 'Seattle', transferDestination: 'Portland',
@@ -128,10 +191,51 @@ export async function seedWorld(app: AuditServer): Promise<World> {
   return { ids, values, report, adminId, versions: {} };
 }
 
+
+/** A warehouse view over the audit's sales report (Purchasing refuses anything its own checks can't match to stock and sales). */
+export function scopeBody(ids: Record<string, string>, name: string): Record<string, unknown> {
+  return {
+    name, branches: ['Seattle'], cohortId: ids.cohort, fullSalesCoverage: true, stockSnapshotId: ids.stockSnapshot, stockCoverageConfirmed: true,
+    freeStockValidated: true, policyConfirmed: true, reviewDays: 7, bufferDays: 14, stockMaxHours: 168, salesMaxDays: 90, aliases: [],
+    policies: [{ product: 'Audit Quartz', supplier: 'Audit Supplier', bundleSlabs: 2, minimumSlabs: 2, sfPerSlab: 55, weightKg: 900, mixGroup: '', active: true }],
+    container: { payloadKg: 2000000, tareKg: 3000, maxSlabs: 10000, layoutConfirmed: true, mixingConfirmed: true }
+  };
+}
+
+export function inboundBody(withNewOrder = false): Record<string, unknown> {
+  const row = (po: string, ordered: number) => ({ po, line: '1', product: 'Audit Quartz', branch: 'Seattle', supplier: 'Audit Supplier', ordered, received: 0, cancelled: 0, eta: DAY(20), confirmed: true, shipment: '', shipped: 0, shipmentReceived: 0, shipmentEta: '' });
+  return { complete: true, rows: withNewOrder ? [row('AUD-PO-1', 10), row('AUD-PO-2', 100000)] : [row('AUD-PO-1', 10)] };
+}
+/** A 1×1 PNG: the smallest real picture, enough for every route that reads, resizes and stores one. */
+export const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+/** The routes that take a staged file, with what to stage for each (the browser's presign → S3 → JSON call). */
+export const STAGED_ROUTES: Record<string, { purpose: string; filename: string; contentType: string; extra?: Record<string, unknown> }> = {
+  'POST /api/team-files': { purpose: 'team-files', filename: 'audit-picture.png', contentType: 'image/png', extra: { name: 'audit-picture.png' } },
+  'PUT /api/team-files/:id': { purpose: 'team-files', filename: 'audit-picture-2.png', contentType: 'image/png', extra: { name: 'audit-picture-renamed.png' } },
+  'POST /api/sales-dashboard/upload': { purpose: 'team-files', filename: 'legacy-picture.png', contentType: 'image/png', extra: { name: 'legacy-picture.png', type: 'image/png' } },
+  'PUT /api/sales-dashboard/resources/:id': { purpose: 'team-files', filename: 'legacy-picture-2.png', contentType: 'image/png', extra: { name: 'legacy-picture-renamed.png' } },
+  'POST /api/upload': { purpose: 'product-image', filename: 'audit-product.png', contentType: 'image/png' },
+  'POST /api/customers/visit-attachments': { purpose: 'attachment', filename: 'audit-visit.png', contentType: 'image/png' },
+  'POST /api/card-receipts/attachments': { purpose: 'receipt', filename: 'audit-receipt.png', contentType: 'image/png' }
+};
+
+/** Before a route that takes a file: stage one and give back the body that names it. Null for every other route. */
+export async function stagedBody(app: AuditServer, method: string, route: string): Promise<Record<string, unknown> | null> {
+  const want = STAGED_ROUTES[`${method} ${route}`];
+  if (!want) return null;
+  const stagedKey = await app.stage(want.purpose, want.filename, TINY_PNG, want.contentType);
+  return { stagedKey, filename: want.filename, ...(want.extra ?? {}) };
+}
+
 /** `:param` → the id this world holds for it, or '' (the audit then makes one up, as it always did). */
 export function idFor(world: World, route: string, param: string): string {
   const i = world.ids;
-  const named: Record<string, string> = { lid: i.login, shipmentId: i.shipment, customerId: i.customer, visitId: i.visit, resourceId: i.resource, contactId: i.contact, userId: world.adminId, location: 'Seattle', date: DAY(-1) };
+  const named: Record<string, string> = { lid: i.login, shipmentId: i.shipment, slabKey: 'AUD-S1', customerId: i.customer, visitId: i.visit, resourceId: i.resource, contactId: i.contact, userId: world.adminId, location: 'Seattle', date: DAY(-1) };
+  if (param === 'shipmentId' && route.startsWith('/api/purchasing')) return i.transit ?? '';
+  if (param === 'draftId') return i.draft ?? '';
+  if (param === 'id' && /^\/api\/sales-dashboard\/resources\/:id$/.test(route) && i.legacyFile) return i.legacyFile;
+  if (param === 'id' && route === '/api/team-files/:id' && i.teamFile) return i.teamFile; // a replacement needs a file, not a folder
   if (param === 'id' && /\/(receiving|receive)$/.test(route)) return 'AUDIT-T1';
   if (param === 'id' && /^\/api\/card-receipts\/expenses\/:id\/(approve|send-back|ask|ask\/withdraw|answer|reopen|details|use-receipt)$/.test(route)) return i.expense2 ?? '';
   if (param !== 'id' && named[param]) return named[param];
@@ -139,7 +243,7 @@ export function idFor(world: World, route: string, param: string): string {
   const byPrefix: Array<[string, string]> = [
     ['/api/customers', 'customer'], ['/api/partners', 'customer'], ['/api/admin/customers', 'customer'],
     ['/api/schedule', 'schedule'], ['/api/lost-sales', 'lostSale'], ['/api/checkin', 'checkin'],
-    ['/api/payments-received', 'payment'], ['/api/deliveries', 'delivery'],
+    ['/api/holds', 'hold'], ['/api/purchasing/scopes', 'scope'], ['/api/purchasing/drafts', 'draft'], ['/api/payments-received', 'payment'], ['/api/deliveries', 'delivery'],
     ['/api/card-receipts/categories', 'category'], ['/api/card-receipts/cards', 'card'], ['/api/card-receipts/expenses', 'expense'],
     ['/api/suppliers/suppliers', 'supplier'], ['/api/suppliers/pos', 'po'],
     ['/api/visit-types', 'visitType'], ['/api/resource-types', 'resourceType'], ['/api/resource-families', 'family'],
@@ -255,6 +359,27 @@ export function bodyOverride(world: World, method: string, route: string): Recor
     'POST /api/admin/users': { username: 'audit_third', displayName: 'Audit Third', email: 'third-user@audit.test', role: 'audit_role', assignedLocations: ['Seattle'], location: 'Seattle', temporaryPassword: 'Temp-Audit-1234!', joiningDate: DAY(0) },
     'PUT /api/admin/users/:id': { displayName: 'Audit Holder', email: 'holder@audit.test', role: 'admin', assignedLocations: ['Seattle'], location: 'Seattle' },
     'PATCH /api/admin/users/:id/active': { active: false },
+    'POST /api/holds/cart/slabs': { slabKeys: ['AUD-S1', 'AUD-S2'] },
+    'POST /api/holds/cart/scan': { code: 'AUD-BC5' },
+    'PATCH /api/holds/cart/customer': { customerId: i.customer },
+    'PATCH /api/holds/cart/slabs/:slabKey': { note: 'Audit note' },
+    'POST /api/holds/cart/slabs/remove': { slabKeys: ['AUD-S2'] },
+    'POST /api/holds/slabs/status': { slabKeys: ['AUD-S1', 'AUD-S3', 'AUD-S7'] },
+    'POST /api/holds': { requestId: 'audit-hold-seed-02', customerId: i.customer, branch: 'Seattle', expiresOn: DAY(3), lines: [{ slabKey: 'AUD-S6' }] },
+    'PATCH /api/holds/:id/details': { version: at(i.hold), job: 'Audit job, edited' },
+    'POST /api/holds/:id/slabs': { version: at(i.hold), add: [{ slabKey: 'AUD-S5' }], remove: [] },
+    'POST /api/holds/:id/swap': { version: at(i.hold), from: 'AUD-S5', to: 'AUD-S2' },
+    'PATCH /api/holds/:id/prices': { version: at(i.hold), lines: [{ slabKey: 'AUD-S3', price: 13 }] },
+    'POST /api/holds/:id/extend': { version: at(i.hold), expiresOn: DAY(6) },
+    'POST /api/holds/:id/release': { version: at(i.hold), reason: 'Audit release' },
+    'POST /api/purchasing/scopes': scopeBody(i, 'Audit warehouse view 2'),
+    'PUT /api/purchasing/scopes/:id': { ...scopeBody(i, 'Audit warehouse view, edited'), version: at(i.scope) },
+    'POST /api/purchasing/scopes/:id/inbound': inboundBody(true),
+    'POST /api/purchasing/scopes/:id/incoming/:shipmentId/receipt': { date: DAY(3), signature: i.transitSignature },
+    'POST /api/purchasing/scopes/:id/drafts': { fingerprint: i.planFingerprint, lines: [{ key: i.planKey, branch: 'Seattle', quantity: Number(i.planQty) }], note: 'Audit draft' },
+    'POST /api/purchasing/drafts/:draftId/approve': { version: at(i.draft), note: 'Audit approval' },
+    'POST /api/purchasing/drafts/:draftId/link': { version: at(i.draft), note: 'Audit link', poLines: [JSON.stringify(['AUD-PO-2', '1'])] },
+    'POST /api/purchasing/drafts/:draftId/cancel': { version: at(i.draft), note: 'Audit cancel' },
     'POST /api/resource-types': { label: 'Moda Tabletop', family: 'Display towers' }
   };
   const hit = table[`${method} ${route}`] ?? table[key];
@@ -274,5 +399,38 @@ export async function refreshVersions(app: AuditServer, world: World): Promise<v
       Object.values(v).forEach(walk);
     };
     walk(j(r.text));
+  }
+}
+
+/** A hold is changed only on the version the screen opened (`__v`): read it again before each change. */
+export async function refreshHoldVersion(app: AuditServer, world: World): Promise<void> {
+  const id = world.ids.hold;
+  if (!id) return;
+  const r = await app.call('GET', `/api/holds/${id}`);
+  const v = j(r.text)?.version;
+  if (typeof v === 'number') world.versions[id] = v;
+}
+
+/**
+ * Purchasing's plan (its fingerprint, the first row a draft may be made from) and the draft's current version, read again
+ * before each Purchasing call: a draft is made against one fingerprint and changed only on the version it is at.
+ */
+export async function refreshPurchasing(app: AuditServer, world: World): Promise<void> {
+  const ids = world.ids;
+  if (!ids.scope) return;
+  const plan = j((await app.call('GET', `/api/purchasing/scopes/${ids.scope}/plan`)).text);
+  const row = (plan?.rows ?? []).find((r: any) => !r.blockers?.length && r.protective?.proposedSlabs);
+  ids.planFingerprint = String(plan?.fingerprint ?? '');
+  ids.planKey = String(row?.key ?? '');
+  ids.planQty = String(row?.protective?.proposedSlabs ?? '');
+  ids.planNote = row ? '' : `no draftable row: ${(plan?.rows ?? []).map((r: any) => `${r.product}: ${(r.blockers ?? []).join('; ') || 'no protective quantity'}`).join(' | ').slice(0, 300) || 'no rows'}`;
+  const meta = j((await app.call('GET', '/api/purchasing/metadata')).text);
+  for (const sc of meta?.scopes ?? []) { const id = String(sc._id ?? sc.id ?? ''); const v = sc.version ?? sc.__v; if (id && typeof v === 'number') world.versions[id] = v; }
+  if (ids.draft) {
+    const drafts = j((await app.call('GET', `/api/purchasing/scopes/${ids.scope}/drafts`)).text);
+    const list = Array.isArray(drafts) ? drafts : drafts?.items ?? [];
+    const mine = list.find((d: any) => String(d._id ?? d.id) === ids.draft);
+    const v = mine?.version ?? mine?.__v;
+    if (typeof v === 'number') world.versions[ids.draft] = v;
   }
 }

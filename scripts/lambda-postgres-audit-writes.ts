@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bootAuditServer, read, root } from './lib/auditServer.ts';
 import { fillParams, mountedRouters } from './lambda-postgres-audit.ts';
-import { bodyOverride, fieldValue, idFor, refreshVersions, seedWorld } from './lib/auditWorld.ts';
+import { bodyOverride, fieldValue, idFor, refreshHoldVersion, stagedBody, refreshPurchasing, refreshVersions, seedWorld } from './lib/auditWorld.ts';
 import { declaredWrites, inlineWrites, plan, routerWrites } from '../src/lambda/auditRoutes.ts';
 import type { WriteRoute } from '../src/lambda/auditRoutes.ts';
 
@@ -29,11 +29,27 @@ const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : '';
 /**
  * Routes that read something through the app's database while their own transaction is open. A real Postgres pool (the Lambda
  * keeps 3 connections) answers both; PGlite has one connection, so the audit's database wedges for good and every later call
- * hangs. They run last, so the wedge costs nothing; anything that stalls anyway stops the run with the rest listed as not run.
+ * hangs (only with the default in-memory database; AUDIT_PG=1 uses a real pool, where they run in order). They run last, so the wedge costs nothing; anything that stalls anyway stops the run with the rest listed as not run.
  */
-const NEEDS_TWO_CONNECTIONS = new Set(['DELETE /api/customers/:customerId/visits/:visitId']);
+const NEEDS_TWO_CONNECTIONS = new Set([
+  'DELETE /api/customers/:customerId/visits/:visitId',
+  'POST /api/holds/:id/slabs', // holdableLines reads the stock on the app's connection inside the hold's transaction
+  'POST /api/holds/:id/swap'
+]);
 
 /** A route that can end the audit admin's own session or change their account goes last. */
+/**
+ * Purchasing is a story: a draft is made against the plan as it is, approved against the same plan, and only then does a new
+ * supply order arrive (changing the plan) that the draft is linked to. A warehouse view is edited last, since that moves the plan too.
+ */
+const LATE = new Map<string, number>([
+  ['POST /api/purchasing/scopes/:id/inbound', 8],
+  ['PUT /api/purchasing/scopes/:id', 8],
+  ['POST /api/purchasing/scopes/:id/incoming/:shipmentId/receipt', 8],
+  ['POST /api/purchasing/drafts/:draftId/link', 16],
+  ['POST /api/purchasing/drafts/:draftId/cancel', 18]
+]);
+
 const AFFECTS_SESSION = /^\/api\/(auth|user|admin\/users|admin\/roles)(\/|$)/;
 
 async function main() {
@@ -44,16 +60,28 @@ async function main() {
   for (const { prefix, file } of mountedRouters(server)) {
     const p = path.join(root, file);
     if (!fs.existsSync(p)) continue;
-    const text = fs.readFileSync(p, 'utf8');
+    let text = fs.readFileSync(p, 'utf8');
+    // One file holds both Team Files routers: the old /api/sales-dashboard one starts at its own function.
+    if (file.endsWith('routes/teamFiles.ts')) { const at = text.indexOf('export function createLegacyTeamFilesRouter'); text = prefix === '/api/team-files' ? text.slice(0, at) : text.slice(at); }
     const mine = routerWrites(prefix, text).map((f) => ({ ...f, source: file }));
     found.push(...mine);
     if (!seenFiles.has(file)) { seenFiles.add(file); coverage.push({ file, declared: declaredWrites(text), found: mine.length }); }
   }
+  // Registered by a helper (and one of them with a path built in a loop), which the scan of a mounted router can't see.
+  for (const [method, route] of [
+    ['POST', '/api/purchasing/scopes/:id/drafts'], ['POST', '/api/purchasing/drafts/:draftId/approve'],
+    ['POST', '/api/purchasing/drafts/:draftId/cancel'], ['POST', '/api/purchasing/drafts/:draftId/link']
+  ] as const) found.push({ method, route, source: 'src/purchasing/draftRoutes.ts', snippet: '' });
   const app = await bootAuditServer();
   const world = await seedWorld(app);
   const { routes, skipped } = plan(found.filter((f) => !only || f.route.startsWith(only)), (field) => fieldValue(world, field));
+  // Purchasing reads through a second connection inside its transactions: the in-memory database can't answer it (see auditWorld.ts).
+  if (!process.env.AUDIT_PG) {
+    for (const r of routes.filter((x) => x.route.startsWith('/api/purchasing/'))) skipped.push({ method: r.method, route: r.route, why: 'needs AUDIT_PG=1 (a real connection pool)' });
+    routes.splice(0, routes.length, ...routes.filter((x) => !x.route.startsWith('/api/purchasing/')));
+  }
   // Changes first, deletes after (so a delete can't take away what a later change needs), the audit admin's own session last.
-  const rank = (r: WriteRoute) => (NEEDS_TWO_CONNECTIONS.has(`${r.method} ${r.route}`) ? 4 : 0) + Number(AFFECTS_SESSION.test(r.route)) * 2 + Number(r.method === 'DELETE');
+  const rank = (r: WriteRoute) => (LATE.get(`${r.method} ${r.route}`) ?? 0) + (!process.env.AUDIT_PG && NEEDS_TWO_CONNECTIONS.has(`${r.method} ${r.route}`) ? 4 : 0) + Number(AFFECTS_SESSION.test(r.route)) * 2 + Number(r.method === 'DELETE');
   const depth = (r: WriteRoute) => r.route.split('/').length;
   // Among deletes the deeper ones go first (a visit before its customer); Array.sort is stable, so the rest keep the source's order.
   routes.sort((a: WriteRoute, b: WriteRoute) => rank(a) - rank(b) || (rank(a) % 2 === 1 ? depth(b) - depth(a) : 0));
@@ -63,14 +91,19 @@ async function main() {
     const asked = fillParams(r.route.replace(/:([A-Za-z]+)\??/g, (m, name: string) => idFor(world, r.route, name) || m));
     if (process.env.AUDIT_VERBOSE) console.error(`> ${r.method} ${asked}`);
     if (r.route.startsWith('/api/accounting/')) await refreshVersions(app, world);
-    const override = bodyOverride(world, r.method, r.route);
+    if (r.route.startsWith('/api/holds/:id')) await refreshHoldVersion(app, world);
+    if (r.route.startsWith('/api/purchasing/')) await refreshPurchasing(app, world);
+    const override = (await stagedBody(app, r.method, r.route)) ?? bodyOverride(world, r.method, r.route);
     const a = await app.call(r.method, asked, r.method === 'DELETE' && !override ? undefined : (override ?? r.body));
     if (process.env.AUDIT_VERBOSE) console.error(`< ${a.status}`);
+    if (r.method === 'POST' && r.route === '/api/sales-dashboard/upload' && a.status < 300) { try { const d = JSON.parse(a.text); world.ids.legacyFile = String(d._id ?? d.id ?? d.resource?._id ?? d.item?._id ?? ''); } catch { /* reported with the answer */ } }
+    if (r.method === 'POST' && r.route === '/api/team-files' && a.status < 300) { try { const d = JSON.parse(a.text); world.ids.teamFile = String(d._id ?? d.id ?? d.file?._id ?? d.item?._id ?? ''); } catch { /* the answer is in the report */ } }
+    if (r.method === 'POST' && r.route === '/api/purchasing/scopes/:id/drafts' && a.status < 300) { try { const d = JSON.parse(a.text); world.ids.draft = String(d._id ?? d.id ?? ''); } catch { /* the answer is in the report */ } }
     results.push({ method: r.method, route: r.route, asked, status: a.status, mongo: a.mongo, mongoOps: a.mongoOps, note: a.text.slice(0, 160), source: r.source });
     if (a.status === 504) { wedgedAt = routes.indexOf(r); break; }
   }
   const notRun = wedgedAt >= 0 ? routes.slice(wedgedAt + 1) : [];
-  if (wedgedAt < 0) await app.close();
+  if (wedgedAt < 0 || process.env.AUDIT_PG) await app.close();
 
   const needsPostgres = results.filter((r) => r.mongo);
   const otherErrors = results.filter((r) => r.status >= 500 && r.status !== 504 && !r.mongo);

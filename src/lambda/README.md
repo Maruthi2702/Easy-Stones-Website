@@ -224,20 +224,30 @@ holding every permission the source names, `fetch` refused) and count every coll
 
     node scripts/lambda-postgres-audit.ts          # every GET route
     node scripts/lambda-postgres-audit-writes.ts   # every POST / PUT / PATCH / DELETE route (--json, --only /api/x)
+    AUDIT_PG=1 node scripts/lambda-postgres-audit-writes.ts   # the same on a scratch database in the local Postgres (the better run)
 
 Both exit 1 when a route reaches Mongo. The write audit sends each route a body built from what its own handler reads off
 `req.body` (`src/lambda/auditRoutes.ts`, tested) — or, for a route that hands `req.body` to a helper the scan can't see into, a whole
 body from `bodyOverride` in `scripts/lib/auditWorld.ts`. It first **seeds a small world through the app's own routes** (two branches, two
 customers, a contact, visit, resource, calendar stop, lost sale, check-in, truck, payment, delivery and transfer, a receipt category, two
 cards, two receipts, a supplier with a login and a PO, a carrier with charges and an invoice, a second staff person, a role, a team
-folder), so `:id`s are real and a write gets past "not found". Routes that reach outside (permit pulls, the Anthropic API, push, the
-contact email) are never called (`SKIPPED`). Deletes run after changes, deepest first; the audit admin's own session last.
-**It is a sweep, not a proof.** Latest run (2026-12-05): 273 write routes called, **0 reach Mongo**, 135 did their work, 2 answer 5xx
-for missing outside services (push, SES). The other ~130 stop at a 4xx, and a clean report does not cover them: file uploads (no S3
-in the audit), Holds, Purchasing and Fuel Man (need inventory rows and a PDF), the supplier portal (its own sign-in), sign-in, and a
-few business-rule refusals (409). `customerSpsImport.ts` (6 writes) is not found by the scan.
+folder) **plus stock and a hold** (seven slabs put in through the stock import, so Holds finds them) and, with `AUDIT_PG=1`, **a
+Purchasing world** (a sales report, a warehouse view, a shipment in transit with a confirmed receiving date), so `:id`s are real and a
+write gets past "not found". Routes that reach outside (permit pulls, the Anthropic API, push, the contact email) are never called
+(`SKIPPED`). Deletes run after changes, deepest first; the audit admin's own session last. Purchasing's draft routes are registered by a helper
+the scan can't read, so the script lists them itself and runs them in the order a buyer would: draft, approve, new supply order, link.
+**Files:** the audit's file store is an in-memory stand-in for S3 with staged uploads on, and a route that takes a file is called the
+way the browser calls it (`stage()` asks the real `POST /api/uploads/presign` for a key, puts the bytes where the form POST would, and sends
+`{ stagedKey }`): Team Files (and its old `/api/sales-dashboard` addresses), product images, visit attachments and receipt photos.
+**It is a sweep, not a proof.** Latest run (2026-12-05, `AUDIT_PG=1`): 269 write routes called, **0 reach Mongo**, 162 did their work,
+2 answer 5xx for missing outside services (push, SES). About 100 stop at a 4xx, and a clean report does not cover them: the imports
+that need a real spreadsheet or PDF (customers, SPS, inventory, statements, leads, Fuel Man, packing lists), the supplier portal (its own
+sign-in), sign-in, and a few business-rule refusals (409). `customerSpsImport.ts` (6 writes) is not found by the scan.
 
-PGlite has **one** connection, so a route that reads through a second connection while its own transaction is open hangs there for
-good (a real pool, 3 per Lambda, answers it). `DELETE /api/customers/:customerId/visits/:visitId` does (`await team()` inside the
-transaction); the audit runs it last and stops, listing what it did not run, if anything stalls. Worth knowing for the connection
-budget in `modules.ts`: such a request holds two connections, not one.
+**Which database.** The default is PGlite, which has **one** connection, so a route that reads through a second connection while its
+own transaction is open hangs there for good (a real pool, 3 per Lambda, answers it). Purchasing's reads do (`inPurchasingSnapshot`), so
+the in-memory run skips Purchasing and says so; `POST /api/holds/:id/slabs` and `/swap` (`holdableLines` reads stock inside the hold's
+transaction) and `DELETE /api/customers/:customerId/visits/:visitId` (`await team()` inside the transaction) do too, and run last
+there. `AUDIT_PG=1` creates an empty `es_audit_*` database in the Postgres on this machine (`AUDIT_PG_URL`, localhost only, never an
+existing database), opens a pool of 3 like a Lambda's, migrates it, and drops it at the end: all of those answer, and the audit
+completes with no stall. Worth knowing for the connection budget in `modules.ts`: such a request holds two connections, not one.

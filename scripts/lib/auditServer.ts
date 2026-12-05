@@ -51,27 +51,84 @@ export type AuditServer = {
   staff: typeof import('../../src/db/staff/index.ts');
   /** The audit admin's id. */
   adminId: string;
+  /**
+   * Stage a file the way the browser does: ask the app for a key (`POST /api/uploads/presign`, the real route), then put the bytes
+   * where the browser's form POST to S3 would. Returns the key to send as `stagedKey`. A key is used once.
+   */
+  stage: (purpose: string, filename: string, bytes: Buffer, contentType: string) => Promise<string>;
   close: () => Promise<void>;
 };
+
+
+/**
+ * The database the audit writes to. Default: PGlite in memory (one connection, so a route that reads through a second
+ * connection inside its own transaction hangs it for good). `AUDIT_PG=1`: an EMPTY scratch database on the local Postgres
+ * (`AUDIT_PG_URL`, default postgres://localhost:5432/postgres, localhost only), a pool of 3 like a Lambda's, dropped at the end —
+ * those routes answer there. It never opens an existing database: the scratch name is new and the create fails if it is taken.
+ */
+async function openScratchDatabase(schema: Record<string, unknown>): Promise<{ db: never; url: string; close: () => Promise<void> }> {
+  if (!process.env.AUDIT_PG) {
+    const { PGlite } = await import('@electric-sql/pglite');
+    const { drizzle } = await import('drizzle-orm/pglite');
+    const client = new PGlite();
+    return { db: drizzle(client, { schema, casing: 'snake_case' }) as never, url: 'pglite:memory', close: () => client.close() };
+  }
+  const adminUrl = process.env.AUDIT_PG_URL || 'postgres://localhost:5432/postgres';
+  const host = new URL(adminUrl).hostname;
+  if (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(host)) throw new Error(`AUDIT_PG only uses a Postgres on this machine, not ${host}.`);
+  const { default: pg } = await import('pg');
+  const { drizzle } = await import('drizzle-orm/node-postgres');
+  const name = `es_audit_${process.pid}_${Date.now().toString(36)}`;
+  const admin = new pg.Client({ connectionString: adminUrl });
+  await admin.connect();
+  await admin.query(`CREATE DATABASE ${name}`);
+  const url = new URL(adminUrl); url.pathname = `/${name}`;
+  const pool = new pg.Pool({ connectionString: url.toString(), max: 3 });
+  return {
+    db: drizzle(pool, { schema, casing: 'snake_case' }) as never,
+    url: url.toString(),
+    close: async () => { await pool.end().catch(() => undefined); await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`).catch(() => undefined); await admin.end().catch(() => undefined); }
+  };
+}
 
 const MONGOISH = /bufferCommands|before initial connection|buffering timed out|MongoNotConnected|MongooseError/i;
 
 export async function bootAuditServer(): Promise<AuditServer> {
-  const { PGlite } = await import('@electric-sql/pglite');
-  const { drizzle } = await import('drizzle-orm/pglite');
   const schema = await import('../../src/db/schema/index.ts');
   const { migrateDb } = await import('../../src/db/client.ts');
   const { useAppDbForTests } = await import('../../src/db/appDb.ts');
   const { ALL_AREAS } = await import('../../src/lambda/boot.ts');
-  const client = new PGlite();
-  const db = drizzle(client, { schema, casing: 'snake_case' }) as never;
-  await migrateDb(db, 'pglite:memory');
-  useAppDbForTests(db);
+  const scratch = await openScratchDatabase(schema);
+  await migrateDb(scratch.db, scratch.url);
+  const client = { close: scratch.close };
+  useAppDbForTests(scratch.db);
 
-  Object.assign(process.env, { RUNTIME: 'lambda', MODULE: 'sales', JWT_SECRET: JWT, FORWARD_SECRET: SECRET, DATABASE_URL: 'pglite:memory' });
+  // The file store the Lambda has: S3 (an in-memory stand-in), with staged uploads on (the env is set below, after the secrets are cleared).
+  const files = new Map<string, { body: Buffer; contentType: string; metadata: Record<string, string> }>();
+  const { S3Client } = await import('@aws-sdk/client-s3');
+  (S3Client.prototype as { send: unknown }).send = async function send(command: { constructor: { name: string }; input: Record<string, any> }) {
+    const { Key: key, Body: body, ContentType: contentType, Metadata: metadata } = command.input;
+    switch (command.constructor.name) {
+      case 'PutObjectCommand': {
+        const bytes = Buffer.isBuffer(body) ? body : Buffer.from(body ?? '');
+        files.set(String(key), { body: bytes, contentType: contentType || 'application/octet-stream', metadata: metadata ?? {} });
+        return {};
+      }
+      case 'GetObjectCommand':
+      case 'HeadObjectCommand': {
+        const f = files.get(String(key));
+        if (!f) throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey', $metadata: { httpStatusCode: 404 } });
+        return { Body: { transformToByteArray: async () => new Uint8Array(f.body) }, ContentType: f.contentType, ContentLength: f.body.length, Metadata: f.metadata };
+      }
+      case 'DeleteObjectCommand': files.delete(String(key)); return {};
+      default: throw new Error(`the audit's S3 stand-in does not do ${command.constructor.name}`);
+    }
+  };
+  Object.assign(process.env, { RUNTIME: 'lambda', MODULE: 'sales', JWT_SECRET: JWT, FORWARD_SECRET: SECRET, DATABASE_URL: scratch.url });
   for (const a of ALL_AREAS) process.env[`DB_${a.toUpperCase()}`] = 'postgres';
   // No way out of the machine: no keys, no mail, no AWS, no fetch.
   for (const k of ['MONGO_URI', 'APP_SECRET_ARN', 'RELAY_URL', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'SMTP_USER', 'SMTP_PASS', 'SES_FROM_EMAIL', 'FILES_BUCKET', 'GOOGLE_GEOCODING_API_KEY', 'GOOGLE_TRANSLATE_API_KEY']) delete process.env[k];
+  Object.assign(process.env, { FILE_STORE: 's3', FILES_BUCKET: 'audit-files', FILES_CDN_URL: 'https://files.audit.test', STAGED_UPLOADS: 'on', AWS_REGION: 'us-east-2', AWS_ACCESS_KEY_ID: 'AKIAAUDITFAKE0000000', AWS_SECRET_ACCESS_KEY: 'audit-not-a-real-secret' }); // only to sign a presigned form offline
   const realFetch = globalThis.fetch;
   globalThis.fetch = (() => Promise.reject(new Error('network is off in the audit'))) as typeof fetch;
 
@@ -108,9 +165,16 @@ export async function bootAuditServer(): Promise<AuditServer> {
   if (!ops.length) throw new Error('The Mongo-call counter did not see a test call: the audit can not classify routes.');
   ops = [];
 
-  return {
+  const server: AuditServer = {
     staff,
     adminId,
+    async stage(purpose, filename, bytes, contentType) {
+      const r = await server.call('POST', '/api/uploads/presign', { purpose, filename, size: bytes.length });
+      const key = (() => { try { return String(JSON.parse(r.text).key ?? ''); } catch { return ''; } })();
+      if (!key) throw new Error(`could not stage ${filename}: ${r.status} ${r.text.slice(0, 120)}`);
+      files.set(key, { body: bytes, contentType, metadata: {} });
+      return key;
+    },
     async call(method, p, body, { timeoutMs = Number(process.env.AUDIT_TIMEOUT_MS || 8000) } = {}) {
       ops = [];
       const res = await withTimeout(send(method, p, { authorization: `Bearer ${await tokenNow()}` }, body), timeoutMs);
@@ -120,4 +184,5 @@ export async function bootAuditServer(): Promise<AuditServer> {
     },
     async close() { globalThis.fetch = realFetch; await client.close(); }
   };
+  return server;
 }
