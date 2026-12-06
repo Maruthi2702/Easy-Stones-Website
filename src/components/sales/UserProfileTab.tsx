@@ -196,7 +196,7 @@ const UserProfileTab = ({ sidebarToggle, theme, onClose }: { sidebarToggle?: Rea
                                         value={formData.newPassword}
                                         onChange={handleChange}
                                         required
-                                        placeholder="Minimum 6 characters"
+                                        placeholder={`Minimum ${PASSWORD_MIN} characters`}
                                         minLength={6}
                                     />
                                     <button
