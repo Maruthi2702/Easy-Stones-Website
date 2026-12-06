@@ -3980,7 +3980,10 @@ app.get('/api/admin/products/list', verifyToken, requireSalesPage, async (req: R
 app.get('/api/admin/products/:id', verifyToken, authorize('admin'), validateScalarRequest, async (req: Request, res: Response) => {
   const requestParams = scalarParams(req);
   try {
-    const product = await small.getProduct(parseInt(String(requestParams.id)));
+    // A product number is a whole number: anything else is a product that doesn't exist, not a server error.
+    const idText = String(requestParams.id).trim();
+    const number = /^\d{1,9}$/.test(idText) ? Number(idText) : NaN;
+    const product = Number.isSafeInteger(number) ? await small.getProduct(number) : null;
     if (!product) {
       return res.status(404).json({ message: 'Product not found' });
     }
