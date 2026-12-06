@@ -210,6 +210,7 @@ import {
 import { usernameProblem, isValidEmail, isValidDateInput, normalizePhone, phoneProblem, PASSWORD_MIN } from './src/utils/userForm.ts';
 import { applySecurityHeaders } from './src/utils/securityHeaders.ts';
 import { isCrossSiteWrite } from './src/utils/originGuard.ts';
+import { viaOf } from './src/server/requestVia.ts';
 import { customerSessionProblem } from './src/utils/customerSession.ts';
 import { readSocketToken, signSocketToken } from './src/services/shortTokens.ts';
 import { PostgresRateLimitStore } from './src/services/rateLimitStore.ts';
@@ -760,22 +761,23 @@ app.use(cors({
 }));
 
 // A write another website's page started (a form or a script on a site that
-// isn't ours, riding the SameSite=None session cookie) is refused. The Lambda
-// side skips it: it sits behind this server, which has already checked, and
-// sees API Gateway's host rather than ours (src/utils/originGuard.ts).
-if (!IS_LAMBDA) {
-  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
-    if (isCrossSiteWrite({
-      method: req.method,
-      origin: req.get('origin'),
-      hosts: [req.get('host'), req.get('x-forwarded-host')],
-      allowed: allowedOrigins
-    })) {
-      return res.status(403).json({ error: 'This request came from another website and was refused.' });
-    }
-    next();
-  });
-}
+// isn't ours, riding the SameSite=None session cookie) is refused. A request
+// Render forwarded to a Lambda skips it there: Render has already checked, and
+// the Lambda sees API Gateway's host rather than ours. One that came through
+// CloudFront has had no check before it, so the app runs it (the edge puts the
+// typed address in x-forwarded-host: src/lambda/httpApi.ts; src/utils/originGuard.ts).
+app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+  if (IS_LAMBDA && viaOf(req) !== 'edge') return next();
+  if (isCrossSiteWrite({
+    method: req.method,
+    origin: req.get('origin'),
+    hosts: [req.get('host'), req.get('x-forwarded-host')],
+    allowed: allowedOrigins
+  })) {
+    return res.status(403).json({ error: 'This request came from another website and was refused.' });
+  }
+  next();
+});
 
 // A backstop for the other 130+ routes, which had no rate limiting of any
 // kind before this — only /api/auth/login and /api/customer/login did.

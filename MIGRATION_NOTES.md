@@ -474,7 +474,7 @@ before moving: replay the same reads against Render and the Lambda and diff
    the same window, and each job checked safe to repeat. Start-up seeds → one migrate
    Lambda per deploy. Live updates: the relay covers them meanwhile; the WebSocket API and
    presence in a table come last.
-4. **The front door (last).** CloudFront: built site from S3 plus `/api/*` to API Gateway
+4. **The front door (last) — code written 2026-12-05, not deployed (src/lambda/README.md, "The front door").** CloudFront: built site from S3 plus `/api/*` to API Gateway
    on one domain (path-scoped cookies). Staging hostname and a full click-through, then
    switch DNS. Render kept a month; rollback is DNS back. Then retire Render and Mongo.
 

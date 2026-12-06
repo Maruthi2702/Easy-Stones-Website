@@ -1,15 +1,15 @@
 /**
  * The server on Lambda (src/lambda/README.md): the same Express app as Render,
- * behind API Gateway (HTTP API, payload 2.0), reached only through Render's
- * forwarder.
+ * behind API Gateway (HTTP API, payload 2.0), reached through Render's forwarder
+ * or, once the front door is on, CloudFront (src/lambda/caller.ts).
  *
  * Cold start: the app's settings come from Secrets Manager (`APP_SECRET_ARN`, a
  * JSON object) into process.env, RUNTIME=lambda, then server.ts is imported (it
  * connects MongoDB and starts nothing else in Lambda mode). Each request: the
- * forward secret is checked, the event runs through Express, and the socket
+ * caller's secret is checked, the event runs through Express, and the socket
  * emits / cache busts it queued are sent to Render before the answer goes back.
  */
-import { secretMatches } from '../server/socketRelay.ts';
+import { callerOf } from './caller.ts';
 import { flushRelay } from './relay.ts';
 import { settlePending } from '../services/pendingWork.ts';
 import { loadAppSecret } from './secrets.ts';
@@ -52,11 +52,9 @@ export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = l
       return jsonResult(503, { error: 'The server is starting — please try again.' });
     }
 
-    // Only Render's forwarder knows this; API Gateway's own URL answers nothing else.
-    const given = event.headers?.['x-forward-secret'];
-    if (!process.env.FORWARD_SECRET || !secretMatches(given, process.env.FORWARD_SECRET)) {
-      return jsonResult(403, { error: 'Forbidden' });
-    }
+    // Only Render's forwarder (x-forward-secret) or CloudFront (x-origin-verify) knows a secret; API Gateway's own URL answers nothing else.
+    const via = callerOf(event.headers, process.env);
+    if (!via) return jsonResult(403, { error: 'Forbidden' });
 
     let app: NodeApp;
     try {
@@ -69,7 +67,7 @@ export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = l
     }
 
     try {
-      const answer = await runHttpApiEvent(app, event);
+      const answer = await runHttpApiEvent(app, event, via);
       // Over 6 MB: the answer goes to S3 and Render's forwarder fetches it (or a 502 when that isn't possible).
       if (answerSize(answer) > MAX_ANSWER_BYTES) {
         const moved = await offload(answer, log);

@@ -150,6 +150,66 @@ on after the answer (Render owns the pull and its "running" state).
 port; a local MongoDB copy (port 27027, never the live database) behind both a local
 Render (`server.ts`, `LAMBDA_API_URL=http://localhost:<port>`) and the local Lambda.
 
+## The front door: CloudFront in front of the site and the API (2026-12-05, `feat/lambda-wave0`) — code only, nothing deployed
+
+The last step of the move (MIGRATION_NOTES.md, "The front door"). One CloudFront distribution on ONE domain, because the
+sign-in cookies are path-scoped (`/api/auth`, `/api/supplier-portal`): the built site from a private S3 bucket, and `/api/*`
+to the same API Gateway the grouped functions already sit behind. aws-infra: `lib/stacks/front-door-stack.ts`, off
+(`frontDoor.enabled: false`) until an environment turns it on.
+
+```
+browser ──► CloudFront ──┬─ /api/*  ─► API Gateway ─► the grouped functions   (adds x-origin-verify; every method; https only; never cached)
+                         └─ the rest ─► S3 site bucket                          (any path without a file name → index.html)
+```
+
+**What the app does differently behind it** (the function can tell the two doors apart — `src/lambda/caller.ts`):
+
+| | Render's forwarder | CloudFront |
+| --- | --- | --- |
+| Secret header | `x-forward-secret` = `FORWARD_SECRET` | `x-origin-verify` = `EDGE_SECRET` (CloudFront sets it; its own copy of the value is read from the app secret when the stack is **deployed**) |
+| Client address | the last `x-forwarded-for` entry is Render's own socket peer | the last entry is the viewer, put there by CloudFront (anything before it is the viewer's own and never believed); the edge is the socket peer |
+| Typed address | `x-forwarded-host` from Render | `x-forwarded-host` from a CloudFront function (the origin has to be sent API Gateway's own `Host`) |
+| Cross-site-write check (`originGuard`) | skipped on Lambda: Render ran it | **runs on Lambda**: nothing ran it before the app (`viaOf(req)`, `src/server/requestVia.ts`) |
+
+Each door has its own secret, so one that leaks opens only that door, and a browser can't pass itself off as the other
+(CloudFront overwrites `x-origin-verify`; Render's forwarder never reads it). `scripts/lambda-secrets.ts` generates `EDGE_SECRET` the
+way it does `FORWARD_SECRET` (kept from the env file, else made and shown once). **It must be stable: CloudFront read it at its
+last deploy, so a changed value needs the front-door stack deployed again, and until then `/api` answers 403.**
+
+**The site** is put in the bucket by `npm run lambda:site-deploy -- --bucket <SiteBucketName> [--prune] [--dry-run]`
+(`scripts/frontend-deploy.ts`; the rules are `src/utils/siteDeploy.ts`, tested): it refuses a build whose `index.html` names files
+that aren't there, uploads the new `assets/*` first and `index.html` last (a visitor mid-deploy gets the old site or the new
+one), sets the same cache headers the Render server does (`assets/*` a year, immutable; `index.html`, `sw.js`, `registerSW.js`
+and the manifest always checked; the rest a day) and writes Apple's `/.well-known/apple-app-site-association` from the same list
+the server uses. CloudFront rechecks the entry files within a second, so nothing is invalidated. A file with a name that isn't
+there is a **404, never `index.html`**, as on Render (a bucket policy lets the distribution list it, otherwise S3 says 403).
+
+**Order of the first run** (every step is the owner's command; nothing has been run):
+1. The API stack and the app secret exist and the functions work (steps 1–2 of the order above, waves 1–4 done, `REALTIME_MODE=websocket`).
+2. `node scripts/lambda-secrets.ts …` — puts `EDGE_SECRET` in `easy-surfaces/<env>/app`. Keep the value in the env file.
+3. aws-infra `feat/lambda-front-door`: set `frontDoor.enabled: true` (no domain yet), `make diff`, deploy `easy-surfaces-<env>-front-door`.
+   It **fails if `EDGE_SECRET` isn't in the secret yet** (CloudFormation resolves it), and the deploying person needs `kms:Decrypt` on the
+   secret's key (prod has a customer-managed key).
+4. `npm run build` with the live `VITE_*` settings (`VITE_REALTIME_WS_URL`, `VITE_FILES_CDN_URL`…), then `npm run lambda:site-deploy -- --bucket …`.
+5. Click through `https://<DistributionDomain>.cloudfront.net` as a staff login, a supplier and a website customer (sign-in, a visit with a
+   photo, a receipt, an export over 6 MB, the live updates). Same cookies, same JWT, same database as Render: **a person can use both at once.**
+6. A certificate for the real names, **requested by hand in us-east-1** (CloudFront reads no other region; the organisation's policy may
+   deny it, and then the choices are Amplify Hosting or keeping the site on Render): DNS-validate it, put its ARN in `frontDoor.certificateArn`
+   with `domainNames`, deploy again.
+7. DNS (below). Render stays up a month; **the rollback is DNS pointing back at Render.**
+
+**DNS — an open question for the owner.** easystones.com's DNS is Microsoft 365's and Route 53 isn't used (`dns.enabled: false`).
+A name at the **apex** (`easystones.com`) can't be a CNAME to CloudFront; it needs Route 53 alias records (`frontDoor.dnsRecords: true`,
+which means moving the zone's name servers to Route 53 after copying every existing record, mail included) or a registrar that offers
+ALIAS / ANAME. `www.easystones.com` can be a plain CNAME. Until that is decided only the staging address works.
+
+**Not verified:** none of this has run on AWS. Unproven guesses: that CloudFront's own deploy-time resolution of a Secrets Manager value works in an
+origin header, what `x-forwarded-for` really looks like once API Gateway has added to it (the edge's own address is dropped if it comes last), that a missing
+file answers 404, and that the entry files are rechecked within a second. Not built: the WebSocket API on the same domain (it stays on its own `wss://…execute-api…`
+address, which the site is built with), a WAF (cost; throttling is at API Gateway, rate limits are per instance and the sign-in
+ones are in Postgres), a CloudFront invalidation, a log of CloudFront requests, the legacy `public/uploads` folder (files the Render
+server saved to its own disk never reach the bucket).
+
 ## Wave 0 build (2026-12-05, branch `feat/lambda-wave0`) — code only, nothing deployed or run on AWS
 
 What the architecture in MIGRATION_NOTES.md §5 turned into. Every piece is off or paused until a switch is
