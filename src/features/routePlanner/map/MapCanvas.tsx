@@ -19,7 +19,7 @@ import { bookedStopIcon, leadMarkerIcon, numberedLeadIcon, usePinIcons } from '.
 import { useMapView } from './useMapView';
 import { useDrawGestures } from './useDrawGestures';
 import { useDirections } from './useDirections';
-import { roadSummary } from '../roadSummary';
+import { roadSummary, roadDay as retimeByRoad } from '../roadSummary';
 import { leadsInShape } from '../leadsInShape';
 import { bookedStopsOn } from '../bookedStops';
 import type { AreaLeadSearch } from '../panels/AreaLeads';
@@ -27,7 +27,7 @@ import type { LeadPinsView } from '../leadsPhone/useLeadsPhone';
 import type { CustomerOption } from '../../../utils/customerOptions';
 import type {
     ColorMode, DrawMode, LatLng, Lead, MapPin as Customer, Pin, RecencyBucket, RecencyColors, RepOption, ReturnPanel,
-    DaySummary, ScheduleRow, ScheduleVisitInput, SelectionShape, Toggles
+    DayStop, DaySummary, ScheduleRow, ScheduleVisitInput, SelectionShape, Toggles
 } from '../types';
 import './MapCanvas.css';
 import './SelectionBar.css';
@@ -62,7 +62,9 @@ const MAP_OPTIONS: google.maps.MapOptions = {
 };
 
 /** The map gets the loaded Maps API's state, everything it draws, and each panel's props. */
-export type MapCanvasProps = DayScheduleProps & {
+export type MapCanvasProps = Omit<DayScheduleProps, 'onScheduleDay'> & {
+    /** Books the day. It is given the stops as the screen shows them: timed by road once Google has answered, else by straight lines. */
+    onScheduleDay: (stops: DayStop[]) => void;
     mapRef: MutableRefObject<google.maps.Map | null>;
     theme?: string;
     colors: RecencyColors;
@@ -208,6 +210,8 @@ const MapCanvas = ({
     const { lassoPreviewCount } = useDrawGestures({ mapRef, mapReady, drawMode, selectionShape, onRadiusSelect, onLassoSelect, selectedPins, unselectedPins });
     const { path: routePath, directionsRequest, legs: roadLegs } = useDirections({ day, origin, mapReady });
     // The summary by road once Google has answered for these stops; straight-line figures until then (and if it never does).
+    // The stops themselves re-timed the same way, so the times shown and the times booked are the road's too.
+    const roadDay = useMemo(() => retimeByRoad(day, roadLegs, !!origin), [day, roadLegs, origin]);
     const roadDaySummary = useMemo(() => roadSummary(summary, day, roadLegs, !!origin), [summary, day, roadLegs, origin]);
     const themeKey = theme === 'light' ? 'light' : 'dark';
     const markerIcon = usePinIcons(colors, colorMode, themeKey);
@@ -405,9 +409,9 @@ const MapCanvas = ({
                     onStartAtChange={onStartAtChange}
                     stopMinutes={stopMinutes}
                     onStopMinutesChange={onStopMinutesChange}
-                    day={day}
+                    day={roadDay}
                     summary={roadDaySummary}
-                    onScheduleDay={onScheduleDay}
+                    onScheduleDay={() => onScheduleDay(roadDay)}
                     replaceExisting={replaceExisting}
                     onReplaceExistingChange={onReplaceExistingChange}
                     onClearPlannedDay={onClearPlannedDay}

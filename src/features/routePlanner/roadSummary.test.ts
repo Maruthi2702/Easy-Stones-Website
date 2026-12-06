@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { roadSummary } from './roadSummary';
+import { roadSummary, roadDay } from './roadSummary';
 import { legsOfRoute } from './map/routeLine';
 import type { DayStop, DaySummary } from './types';
 
@@ -60,5 +60,43 @@ describe('legsOfRoute', () => {
         expect(legsOfRoute(undefined)).toBeNull();
         expect(legsOfRoute({})).toBeNull();
         expect(legsOfRoute({ legs: [] })).toBeNull();
+    });
+});
+
+describe('roadDay', () => {
+    // Straight-line day: starts 9:00 (first drive 10 min, so the clock began 8:50), 30 minutes at each stop.
+    const timed = (i: number, start: string, end: string, drive: number): DayStop => ({ ...stop(i), startTime: start, endTime: end, driveMinutes: drive });
+    const planned = [
+        timed(1, '2026-12-07T09:00:00.000', '2026-12-07T09:30:00.000', 10),
+        timed(2, '2026-12-07T09:45:00.000', '2026-12-07T10:15:00.000', 15),
+        timed(3, '2026-12-07T10:20:00.000', '2026-12-07T10:50:00.000', 5)
+    ];
+
+    it('re-times each arrival from the road legs and keeps the minutes at each stop', () => {
+        const legs = [{ miles: 8, minutes: 20 }, { miles: 7, minutes: 25.2 }, { miles: 0, minutes: 0 }];
+        const got = roadDay(planned, legs, true);
+        expect(got.map(s => [s.startTime, s.endTime, s.driveMinutes, s.milesFromPrevious])).toEqual([
+            ['2026-12-07T09:10:00.000', '2026-12-07T09:40:00.000', 20, 8],
+            ['2026-12-07T10:06:00.000', '2026-12-07T10:36:00.000', 26, 7],
+            ['2026-12-07T10:36:00.000', '2026-12-07T11:06:00.000', 0, 0]
+        ]);
+    });
+
+    it('ends exactly when roadSummary says the day ends', () => {
+        const legs = [{ miles: 8, minutes: 20 }, { miles: 7, minutes: 25.2 }, { miles: 4, minutes: 9 }];
+        const summary: DaySummary = { stops: 3, miles: 12, drivingMinutes: 30, endsAt: planned[2].endTime };
+        expect(roadDay(planned, legs, true)[2].endTime).toBe(roadSummary(summary, planned, legs, true).endsAt);
+    });
+
+    it('with no start point the first stop has no hop and keeps its time', () => {
+        const got = roadDay(planned, [{ miles: 6, minutes: 12 }, { miles: 4, minutes: 9 }], false);
+        expect(got[0].startTime).toBe('2026-12-07T08:50:00.000');
+        expect(got[1].startTime).toBe('2026-12-07T09:32:00.000');
+    });
+
+    it('hands back the same stops with no answer, or legs that do not fit', () => {
+        expect(roadDay(planned, null, true)).toBe(planned);
+        expect(roadDay(planned, [{ miles: 1, minutes: 1 }], true)).toBe(planned);
+        expect(roadDay([], [], true)).toEqual([]);
     });
 });

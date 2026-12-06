@@ -37,7 +37,7 @@ import { useLeadSearch } from './useLeadSearch';
 import { useCustomerEdit } from './useCustomerEdit';
 import { useConfirm } from './useConfirm';
 import type { CurrentUser, Loose } from '../../types/records';
-import type { MapPin as Customer, PlannerPermissions, Preselect, RecencyBucket } from './types';
+import type { DayStop, MapPin as Customer, PlannerPermissions, Preselect, RecencyBucket } from './types';
 import type { PlanStep } from './panels/ToolsPanel';
 import './RoutePlannerV2.css';
 
@@ -175,7 +175,7 @@ const RoutePlannerV2 = ({ currentUser = null, theme = 'dark', onOpenCustomer = n
     // latter is a no-op when this was triggered from the area-list panel
     // instead (the two panels are mutually exclusive, so the Tools panel is
     // already closed in that case).
-    const scheduleDay = () => actions.scheduleStops(plan.day, () => {
+    const scheduleDay = (stops: DayStop[] = plan.day) => actions.scheduleStops(stops, () => {
         plan.clearSelection();
         panels.setShowToolsPanel(false);
     });

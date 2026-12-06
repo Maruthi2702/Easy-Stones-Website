@@ -42,7 +42,7 @@ const AreaScheduleSection = ({
     const hasDay = day.length > 0;
     // The booked stop times are laid out from straight-line distances either way; only the totals above them can be by road.
     const timesNote = summary.road
-        ? 'Miles and driving time are by road. Stop times are estimates.'
+        ? 'Miles, driving time and arrival times follow the road. Time at each stop is an estimate.'
         : 'Times are estimates from straight-line distances.';
 
     return (

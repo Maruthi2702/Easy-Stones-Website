@@ -38,7 +38,7 @@ export type Pin = Loose & {
 export type MapPin = Pin & { recency: Recency };
 
 /** One stop on the day being planned (planDay in src/utils/routePlan.ts). */
-export type DayStop = MapPin & { order: number; startTime: string; endTime: string; milesFromPrevious: number; minutesFromPrevious?: number };
+export type DayStop = MapPin & { order: number; startTime: string; endTime: string; milesFromPrevious: number; minutesFromPrevious?: number; driveMinutes?: number };
 /** The day's totals (daySummary in src/utils/routePlan.ts). */
 /** `road` is set when the miles and drive time come from the road route, not from straight lines. */
 export type DaySummary = { stops: number; miles: number; drivingMinutes: number; endsAt: string | null; road?: boolean };

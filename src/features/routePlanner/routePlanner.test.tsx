@@ -28,7 +28,11 @@ const answer = (url: string) => {
   const hit = routes.find(([re]) => re.test(url));
   return Promise.resolve(new Response(JSON.stringify(hit ? hit[1] : []), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 };
-vi.mock('../../api/authFetch', () => ({ authFetch: (u: string) => answer(u), resetSessionExpiredGuard() {} }));
+const sent: { url: string; body: string }[] = [];
+vi.mock('../../api/authFetch', () => ({
+  authFetch: (u: string, init?: { body?: string }) => { if (init?.body) sent.push({ url: u, body: init.body }); return answer(u); },
+  resetSessionExpiredGuard() {}
+}));
 
 const gm = vi.hoisted(() => ({
   isLoaded: true,
@@ -605,6 +609,28 @@ describe('Route Planner: due visits, Plan my day and Leads', () => {
       expect(screen.getByText('2 stops · 10 mi by road')).toBeTruthy();
       expect(screen.getByText(/2 customers · 1 overdue · 10 mi by road · ends /)).toBeTruthy();
       expect(screen.queryByText(/about/)).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('booking the day puts the stops on the calendar at the road\'s times and miles', async () => {
+    withWeek(weekAnswer([item('c2', 'overdue'), item('c1', 'due')]));
+    const body = { routes: [{ polyline: { encodedPolyline: '_p~iF~ps|U_ulLnnqC' }, legs: [{ distanceMeters: 16093.44, duration: '1500s' }] }] };
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(body)))));
+    sent.length = 0;
+    try {
+      await open();
+      fireEvent.click(chipButton(/Plan my day/));
+      await settle();
+      expect(screen.getByText('2 stops · 10 mi by road')).toBeTruthy();
+      fireEvent.click(screen.getByRole('tab', { name: /Go/ }));
+      fireEvent.click(screen.getByText(/^Put 2 stops on/));
+      await settle();
+      const bulk = sent.find(call => /\/api\/schedule\/bulk/.test(call.url));
+      expect(bulk).toBeTruthy();
+      const [first, second] = JSON.parse(bulk!.body).items as { startTime: string; endTime: string; notes: string }[];
+      // 25 minutes of road between the two stops (the straight-line estimate would not give 25), and the road's miles in the note.
+      expect((new Date(second.startTime).getTime() - new Date(first.endTime).getTime()) / 60000).toBe(25);
+      expect(second.notes).toBe('Stop 2 · 10 mi from previous');
     } finally { vi.unstubAllGlobals(); }
   });
 
