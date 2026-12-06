@@ -16,8 +16,8 @@ export const SKIPPED: ReadonlyArray<{ prefix: string; why: string }> = [
   { prefix: '/api/permits', why: 'a pull reads county websites' },
   { prefix: '/api/debug', why: 'debug helpers' },
   { prefix: '/api/migrate-collection', why: 'one-time Mongo migration' },
-  { prefix: '/api/assistant', why: 'calls the Anthropic API' },
-  { prefix: '/api/card-receipts/scan', why: 'calls the Anthropic API' },
+  { prefix: '/api/assistant/turn', why: 'calls the Anthropic API (the "model unreachable" story asks it, with the model switched off)' },
+  { prefix: '/api/card-receipts/scan', why: 'calls the Anthropic API (the "model unreachable" story asks it, with the model switched off)' },
   { prefix: '/api/push-send', why: 'sends phone pushes' },
   { prefix: '/api/contact', why: 'sends the contact-form email' }
 ];

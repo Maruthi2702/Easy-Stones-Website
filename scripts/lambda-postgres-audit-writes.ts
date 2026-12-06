@@ -19,12 +19,16 @@ import { fileURLToPath } from 'node:url';
 import { bootAuditServer, read, root } from './lib/auditServer.ts';
 import { fillParams, mountedRouters } from './lambda-postgres-audit.ts';
 import { bodyOverride, fieldValue, idFor, refreshHoldVersion, stagedBody, refreshPurchasing, refreshVersions, seedWorld } from './lib/auditWorld.ts';
+import { runStories } from './lib/auditStories.ts';
 import { declaredWrites, inlineWrites, plan, routerWrites } from '../src/lambda/auditRoutes.ts';
 import type { WriteRoute } from '../src/lambda/auditRoutes.ts';
 
 const args = process.argv.slice(2);
 const asJson = args.includes('--json');
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : '';
+/** `--stories-only [name]` runs just the multi-step stories (sign-in, supplier portal, imports…), all or the one named. */
+const storiesOnly = args.includes('--stories-only');
+const storyName = storiesOnly && args[args.indexOf('--stories-only') + 1] && !args[args.indexOf('--stories-only') + 1].startsWith('--') ? args[args.indexOf('--stories-only') + 1] : '';
 
 /**
  * Routes that read something through the app's database while their own transaction is open. A real Postgres pool (the Lambda
@@ -50,6 +54,9 @@ const LATE = new Map<string, number>([
   ['POST /api/purchasing/drafts/:draftId/cancel', 18]
 ]);
 
+/** Files whose write routes the single-call scan can't see (their paths are built from a template) but a story walks through. */
+const COVERED_BY_STORY: Record<string, string> = { 'src/routes/customerSpsImport.ts': 'sps import' };
+
 const AFFECTS_SESSION = /^\/api\/(auth|user|admin\/users|admin\/roles)(\/|$)/;
 
 async function main() {
@@ -74,7 +81,7 @@ async function main() {
   ] as const) found.push({ method, route, source: 'src/purchasing/draftRoutes.ts', snippet: '' });
   const app = await bootAuditServer();
   const world = await seedWorld(app);
-  const { routes, skipped } = plan(found.filter((f) => !only || f.route.startsWith(only)), (field) => fieldValue(world, field));
+  const { routes, skipped } = plan(found.filter((f) => !storiesOnly && (!only || f.route.startsWith(only))), (field) => fieldValue(world, field));
   // Purchasing reads through a second connection inside its transactions: the in-memory database can't answer it (see auditWorld.ts).
   if (!process.env.AUDIT_PG) {
     for (const r of routes.filter((x) => x.route.startsWith('/api/purchasing/'))) skipped.push({ method: r.method, route: r.route, why: 'needs AUDIT_PG=1 (a real connection pool)' });
@@ -103,16 +110,20 @@ async function main() {
     if (a.status === 504) { wedgedAt = routes.indexOf(r); break; }
   }
   const notRun = wedgedAt >= 0 ? routes.slice(wedgedAt + 1) : [];
+  // Stories need the database to answer, so they run only when the sweep did not wedge it. Mongo calls in a story count like any other.
+  const stories = wedgedAt < 0 && (!only || storiesOnly) ? await runStories(app, world, (n) => !storyName || n === storyName) : { steps: [], broken: [] };
   if (wedgedAt < 0 || process.env.AUDIT_PG) await app.close();
 
-  const needsPostgres = results.filter((r) => r.mongo);
+  const storyMongo = stories.steps.filter((x) => x.mongo);
+  const needsPostgres = [...results.filter((r) => r.mongo), ...storyMongo.map((x) => ({ method: x.method, route: x.route, source: `story: ${x.story}`, status: x.status, mongo: true, mongoOps: x.mongoOps, asked: x.route, note: x.note }))];
   const otherErrors = results.filter((r) => r.status >= 500 && r.status !== 504 && !r.mongo);
   const guarded = results.filter((r) => [400, 401, 403, 404, 405, 409, 422].includes(r.status) && !r.mongo);
   const reached = results.filter((r) => r.status < 400 && !r.mongo);
-  const gaps = coverage.filter((c) => c.declared > c.found);
+  const storyRan = (name: string) => stories.steps.some((x) => x.story === name);
+  const gaps = coverage.filter((c) => c.declared > c.found && !(COVERED_BY_STORY[c.file] && storyRan(COVERED_BY_STORY[c.file])));
 
   if (asJson) {
-    console.log(JSON.stringify({ checked: results.length, needsPostgres, otherErrors, guarded: guarded.length, skipped, gaps }, null, 2));
+    console.log(JSON.stringify({ checked: results.length, needsPostgres, otherErrors, guarded: guarded.length, skipped, gaps, stories }, null, 2));
   } else {
     const seedFailed = world.report.filter((x) => !x.ok);
     console.log(`Seeded the audit's data: ${world.report.length - seedFailed.length} of ${world.report.length} steps${seedFailed.map((x) => `\n  could not seed ${x.step}: ${x.status} ${x.note}`).join('')}`);
@@ -128,6 +139,16 @@ async function main() {
       console.log(`\nStalled (no answer in time — the audit's one-connection database, not a Lambda fault, when the route reads through a second connection inside its transaction): ${stalled.length}`);
       for (const r of stalled) console.log(`  ${r.method} ${r.route}  (${r.source})`);
       if (notRun.length) console.log(`  The database is wedged after a stall, so ${notRun.length} routes after it were NOT run:\n${notRun.map((x) => `    ${x.method} ${x.route}`).join('\n')}`);
+    }
+    if (stories.steps.length) {
+      const names = [...new Set(stories.steps.map((x) => x.story))];
+      console.log(`\nStories (steps that expect an answer, not just "not a 500"): ${stories.steps.filter((x) => x.ok).length} of ${stories.steps.length} steps as expected, ${stories.broken.length} story step(s) broken`);
+      for (const n of names) {
+        const mine = stories.steps.filter((x) => x.story === n);
+        const bad = mine.filter((x) => !x.ok);
+        console.log(`  ${bad.length ? '✗' : '✓'} ${n}: ${mine.filter((x) => x.ok).length}/${mine.length}`);
+        for (const b of bad) console.log(`      ✗ ${b.step} — ${b.method} ${b.route} answered ${b.status}, expected ${b.expected.join(' or ')}${b.mongo ? ' (reached MongoDB)' : ''}\n        ${b.note}`);
+      }
     }
     console.log(`\nNever called: ${skipped.length}`);
     for (const s of skipped) console.log(`  ${s.method} ${s.route} — ${s.why}`);

@@ -300,10 +300,29 @@ the scan can't read, so the script lists them itself and runs them in the order 
 **Files:** the audit's file store is an in-memory stand-in for S3 with staged uploads on, and a route that takes a file is called the
 way the browser calls it (`stage()` asks the real `POST /api/uploads/presign` for a key, puts the bytes where the form POST would, and sends
 `{ stagedKey }`): Team Files (and its old `/api/sales-dashboard` addresses), product images, visit attachments and receipt photos.
-**It is a sweep, not a proof.** Latest run (2026-12-05, `AUDIT_PG=1`): 269 write routes called, **0 reach Mongo**, 162 did their work,
-2 answer 5xx for missing outside services (push, SES). About 100 stop at a 4xx, and a clean report does not cover them: the imports
-that need a real spreadsheet or PDF (customers, SPS, inventory, statements, leads, Fuel Man, packing lists), the supplier portal (its own
-sign-in), sign-in, and a few business-rule refusals (409). `customerSpsImport.ts` (6 writes) is not found by the scan.
+**Imports get real files** (`scripts/lib/auditFiles.ts`; `auditFiles.test.ts` keeps each one a file the real reader accepts): a customer
+sheet, an SPS sheet, Amex and Encore exports, a ConstructConnect export, the three inventory reports, and both sales reports (sent as rows,
+as the screen does). They are staged and read by the real parser in its **worker thread**, so the preview / apply routes run their whole path.
+
+**Stories** (`scripts/lib/auditStories.ts`; `--stories-only [name]` runs just them): flows with more than one call, or someone other than the
+audit admin, each step naming the status it must answer — so a story is a check, not only "not a 500". Each story is its own person at its own
+address (the app's 500-per-5-minutes limit counts per address). They are: **sign-in** (a temporary password → setup session → first password →
+own session → change password → sign-out, and that a setup session is not an ordinary one), **website customer** (register, sign in, own record,
+not a staff session), **supplier portal** (an invite link used once, a password, then a PO's block, bundles, a photo as a data URL, send,
+delete, and that a staff token is not a supplier session and the reverse), **sps import** (file → plan → start → the run finishing **in the
+background** → report → undo), **leads** (import → listed → undo), **statements** (Amex preview and upload, Encore upload, the month's lines, a
+card set up from the upload), **packing list** (a real PDF sent as **multipart/form-data** through the Lambda event path, its text read back, and a
+renamed text file refused), **fuelman pdf** (the PDF worker starts, pdf.js loads in it and the parser refuses a PDF that is not a Fuelman
+report — a real Fuelman report can't be drawn here) and **model unreachable** (Claude is "set up" but its address is a closed local port,
+so the voice assistant answers a polite failure and counts it, and the receipt reader answers an error the form can show).
+
+**It is a sweep, not a proof.** Latest run (2026-12-05, `AUDIT_PG=1`): 272 write routes called, **0 reach Mongo**, 177 did their work,
+2 answer 5xx for missing outside services (push, SES), and **65 of 65 story steps answer as expected**. About 90 routes still stop at a 4xx
+in the sweep and a clean report does not cover them on their own: most are business-rule refusals the sweep asks for on purpose (409 "already
+approved", 400 "nothing to undo", the sign-in and portal 401s that the stories then walk properly) and the rest need a real Fuelman report.
+Never called: the contact email, push-send, the Mongo migration and the permit pull (they reach the outside world); the voice assistant's turn and the
+receipt scan are asked by the model-unreachable story instead, **never with a working model** — a real reading is still untried.
+`customerSpsImport.ts` (6 writes) is not found by the scan (its paths are templates); the sps-import story walks it.
 
 **Which database.** The default is PGlite, which has **one** connection, so a route that reads through a second connection while its
 own transaction is open hangs there for good (a real pool, 3 per Lambda, answers it). Purchasing's reads do (`inPurchasingSnapshot`), so

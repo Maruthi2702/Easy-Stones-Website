@@ -11,6 +11,7 @@
  * Every step is allowed to fail (the report says which and why): a later step that needs it is skipped and its routes fall
  * back to made-up ids, exactly as before.
  */
+import { XLSX_TYPE, amexSheet, customerSalesRows, repSalesRows, customerSheet, inventorySalesSheet, leadsSheet, spsConnectSheet, stockSheet, transitSheet } from './auditFiles.ts';
 import { locationRecordFromValues, emptyLocationValues } from '../../src/utils/locationForm.ts';
 import type { AuditServer } from './auditServer.ts';
 
@@ -209,22 +210,41 @@ export function inboundBody(withNewOrder = false): Record<string, unknown> {
 /** A 1×1 PNG: the smallest real picture, enough for every route that reads, resizes and stores one. */
 export const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
+type Staged = { purpose: string; filename: string; contentType: string; extra?: Record<string, unknown>; bytes?: () => Buffer };
+const png = (purpose: string, filename: string, extra?: Record<string, unknown>): Staged => ({ purpose, filename, contentType: 'image/png', ...(extra ? { extra } : {}) });
+const sheet = (purpose: string, filename: string, bytes: () => Buffer, extra?: Record<string, unknown>): Staged => ({ purpose, filename, contentType: XLSX_TYPE, bytes, ...(extra ? { extra } : {}) });
+
 /** The routes that take a staged file, with what to stage for each (the browser's presign → S3 → JSON call). */
-export const STAGED_ROUTES: Record<string, { purpose: string; filename: string; contentType: string; extra?: Record<string, unknown> }> = {
-  'POST /api/team-files': { purpose: 'team-files', filename: 'audit-picture.png', contentType: 'image/png', extra: { name: 'audit-picture.png' } },
-  'PUT /api/team-files/:id': { purpose: 'team-files', filename: 'audit-picture-2.png', contentType: 'image/png', extra: { name: 'audit-picture-renamed.png' } },
-  'POST /api/sales-dashboard/upload': { purpose: 'team-files', filename: 'legacy-picture.png', contentType: 'image/png', extra: { name: 'legacy-picture.png', type: 'image/png' } },
-  'PUT /api/sales-dashboard/resources/:id': { purpose: 'team-files', filename: 'legacy-picture-2.png', contentType: 'image/png', extra: { name: 'legacy-picture-renamed.png' } },
-  'POST /api/upload': { purpose: 'product-image', filename: 'audit-product.png', contentType: 'image/png' },
-  'POST /api/customers/visit-attachments': { purpose: 'attachment', filename: 'audit-visit.png', contentType: 'image/png' },
-  'POST /api/card-receipts/attachments': { purpose: 'receipt', filename: 'audit-receipt.png', contentType: 'image/png' }
+export const STAGED_ROUTES: Record<string, Staged> = {
+  'POST /api/team-files': png('team-files', 'audit-picture.png', { name: 'audit-picture.png' }),
+  'PUT /api/team-files/:id': png('team-files', 'audit-picture-2.png', { name: 'audit-picture-renamed.png' }),
+  'POST /api/sales-dashboard/upload': png('team-files', 'legacy-picture.png', { name: 'legacy-picture.png', type: 'image/png' }),
+  'PUT /api/sales-dashboard/resources/:id': png('team-files', 'legacy-picture-2.png', { name: 'legacy-picture-renamed.png' }),
+  'POST /api/upload': png('product-image', 'audit-product.png'),
+  'POST /api/customers/visit-attachments': png('attachment', 'audit-visit.png'),
+  'POST /api/card-receipts/attachments': png('receipt', 'audit-receipt.png'),
+  // Imports: a real small workbook each, read by the real parser in its worker thread.
+  'POST /api/customers/import/preview': sheet('customer-import', 'audit-customers.xlsx', customerSheet),
+  'POST /api/customers/import/apply': sheet('customer-import', 'audit-customers.xlsx', customerSheet),
+  'POST /api/customers/sps-connect/preview': sheet('customer-import', 'audit-sps.xlsx', spsConnectSheet),
+  'POST /api/customers/sps-connect/apply': sheet('customer-import', 'audit-sps.xlsx', spsConnectSheet),
+  'POST /api/card-receipts/statements/preview': sheet('statement', 'audit-amex.xlsx', amexSheet, { issuer: 'amex' }),
+  'POST /api/card-receipts/statements/import': sheet('statement', 'audit-amex.xlsx', amexSheet, { issuer: 'amex' }),
+  'POST /api/project-leads/import/preview': sheet('lead-import', 'audit-leads.xlsx', leadsSheet),
+  'POST /api/project-leads/import': sheet('lead-import', 'audit-leads.xlsx', leadsSheet),
+  'POST /api/inventory-analysis/import/stock/preview': sheet('inventory-import', 'audit-stock.xlsx', stockSheet),
+  'POST /api/inventory-analysis/import/stock/apply': sheet('inventory-import', 'audit-stock.xlsx', stockSheet),
+  'POST /api/inventory-analysis/import/sales/preview': sheet('inventory-import', 'audit-sales.xlsx', inventorySalesSheet),
+  'POST /api/inventory-analysis/import/sales/apply': sheet('inventory-import', 'audit-sales.xlsx', inventorySalesSheet, { periodStart: '2026-01-01', periodEnd: '2026-09-30', location: 'Seattle' }),
+  'POST /api/inventory-analysis/import/transit/preview': sheet('inventory-import', 'audit-transit.xlsx', transitSheet),
+  'POST /api/inventory-analysis/import/transit/apply': sheet('inventory-import', 'audit-transit.xlsx', transitSheet)
 };
 
 /** Before a route that takes a file: stage one and give back the body that names it. Null for every other route. */
 export async function stagedBody(app: AuditServer, method: string, route: string): Promise<Record<string, unknown> | null> {
-  const want = STAGED_ROUTES[`${method} ${route}`];
+  const want = STAGED_ROUTES[`${method} ${route.replace(/^\/api\/admin\/customers\//, '/api/customers/')}`];
   if (!want) return null;
-  const stagedKey = await app.stage(want.purpose, want.filename, TINY_PNG, want.contentType);
+  const stagedKey = await app.stage(want.purpose, want.filename, want.bytes ? want.bytes() : TINY_PNG, want.contentType);
   return { stagedKey, filename: want.filename, ...(want.extra ?? {}) };
 }
 
@@ -270,6 +290,10 @@ export function bodyOverride(world: World, method: string, route: string): Recor
   const acct = (id: string | undefined, extra: Record<string, unknown> = {}) => ({ version: at(id), ...extra });
   const pay = { paidOn: DAY(-1), method: 'check', reference: 'AUDIT-1' };
   const table: Record<string, Record<string, unknown>> = {
+    'POST /api/customers/sales/preview': { rows: customerSalesRows() },
+    'POST /api/customers/sales/import': { rows: customerSalesRows(), fileName: 'audit-sales.xlsx', links: {} },
+    'POST /api/sales-goals/sales/preview': { rows: repSalesRows() },
+    'POST /api/sales-goals/sales/import': { rows: repSalesRows(), fileName: 'audit-rep-sales.xlsx', links: {} },
     'POST /api/customers': { company: 'Third Audit Co', name: 'Third Audit Co', contactName: 'Pat', email: 'third@audit.test', phone: '2065550103', location: 'Seattle', type: 'Fabricator' },
     'PUT /api/customers/:id': { company: 'Audit Co', name: 'Audit Co', contactName: 'Pat Audit', email: 'auditco@audit.test', phone: '2065550100', location: 'Seattle', type: 'Fabricator', notes: 'edited by the audit' },
     'PATCH /api/customers/bulk': { ids: [i.customer2].filter(Boolean), status: 'Onboarded' },

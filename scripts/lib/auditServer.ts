@@ -42,11 +42,14 @@ export async function withTimeout<T extends { statusCode: number; body?: string;
   try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }
 }
 
-export type Answer = { status: number; text: string; mongoOps: string[]; mongo: boolean };
+export type Answer = { status: number; text: string; mongoOps: string[]; mongo: boolean; /** Set-Cookie values, as `name=value` (attributes dropped). */ cookies: string[] };
+
+/** What a call may change: its time limit, who it is (the audit admin unless `anonymous`), extra headers (a cookie), or a raw body (multipart) instead of JSON. */
+export type CallOptions = { timeoutMs?: number; anonymous?: boolean; headers?: Record<string, string>; raw?: { bytes: Buffer; contentType: string } };
 
 export type AuditServer = {
   /** One request as the signed-in admin. A body (any JSON value) is sent as JSON. */
-  call: (method: string, path: string, body?: unknown, opts?: { timeoutMs?: number }) => Promise<Answer>;
+  call: (method: string, path: string, body?: unknown, opts?: CallOptions) => Promise<Answer>;
   /** The names of the staff the audit made, so a script can add more people. */
   staff: typeof import('../../src/db/staff/index.ts');
   /** The audit admin's id. */
@@ -128,6 +131,8 @@ export async function bootAuditServer(): Promise<AuditServer> {
   for (const a of ALL_AREAS) process.env[`DB_${a.toUpperCase()}`] = 'postgres';
   // No way out of the machine: no keys, no mail, no AWS, no fetch.
   for (const k of ['MONGO_URI', 'APP_SECRET_ARN', 'RELAY_URL', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'SMTP_USER', 'SMTP_PASS', 'SES_FROM_EMAIL', 'FILES_BUCKET', 'GOOGLE_GEOCODING_API_KEY', 'GOOGLE_TRANSLATE_API_KEY']) delete process.env[k];
+  // The model is "set up" so its routes take the real path, but its address is a closed local port: nothing can reach Anthropic, and every call fails the way an outage does.
+  Object.assign(process.env, { ANTHROPIC_API_KEY: 'audit-not-a-real-key', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' });
   Object.assign(process.env, { FILE_STORE: 's3', FILES_BUCKET: 'audit-files', FILES_CDN_URL: 'https://files.audit.test', STAGED_UPLOADS: 'on', AWS_REGION: 'us-east-2', AWS_ACCESS_KEY_ID: 'AKIAAUDITFAKE0000000', AWS_SECRET_ACCESS_KEY: 'audit-not-a-real-secret' }); // only to sign a presigned form offline
   const realFetch = globalThis.fetch;
   globalThis.fetch = (() => Promise.reject(new Error('network is off in the audit'))) as typeof fetch;
@@ -144,13 +149,13 @@ export async function bootAuditServer(): Promise<AuditServer> {
   const tokenNow = async () => signStaffSession({ _id: adminId, sessionVersion: Number((await staff.userById(adminId))?.sessionVersion ?? 0) }, JWT);
 
   const headers = (extra: Record<string, string> = {}) => ({ 'x-forward-secret': SECRET, 'x-forwarded-for': '203.0.113.5, 10.0.0.9', 'x-forwarded-host': 'audit.test', 'x-forwarded-proto': 'https', ...extra });
-  const send = (method: string, p: string, h: Record<string, string>, body?: unknown) => {
+  const send = (method: string, p: string, h: Record<string, string>, body?: unknown, raw?: CallOptions['raw']) => {
     const [rawPath, query = ''] = p.split('?');
-    const json = body !== undefined;
+    const json = body !== undefined && !raw;
     return handler({
-      version: '2.0', rawPath, rawQueryString: query, isBase64Encoded: false,
-      headers: headers({ ...(json ? { 'content-type': 'application/json' } : {}), ...h }),
-      ...(json ? { body: JSON.stringify(body) } : {}),
+      version: '2.0', rawPath, rawQueryString: query, isBase64Encoded: Boolean(raw),
+      headers: headers({ ...(json ? { 'content-type': 'application/json' } : {}), ...(raw ? { 'content-type': raw.contentType } : {}), ...h }),
+      ...(json ? { body: JSON.stringify(body) } : raw ? { body: raw.bytes.toString('base64') } : {}),
       requestContext: { http: { method, path: rawPath, sourceIp: '52.1.2.3' } }
     });
   };
@@ -175,13 +180,14 @@ export async function bootAuditServer(): Promise<AuditServer> {
       files.set(key, { body: bytes, contentType, metadata: {} });
       return key;
     },
-    async call(method, p, body, { timeoutMs = Number(process.env.AUDIT_TIMEOUT_MS || 8000) } = {}) {
+    async call(method, p, body, { timeoutMs = Number(process.env.AUDIT_TIMEOUT_MS || 8000), anonymous = false, headers: extra = {}, raw } = {}) {
       ops = [];
       // The token is read from the database too, so it is inside the timeout: after a stall the next call must not hang with no timer.
-      const res = await withTimeout((async () => send(method, p, { authorization: `Bearer ${await tokenNow()}` }, body))(), timeoutMs);
+      const res = await withTimeout((async () => send(method, p, { ...(anonymous ? {} : { authorization: `Bearer ${await tokenNow()}` }), ...extra }, body, raw))(), timeoutMs);
       const text = res.isBase64Encoded ? '' : String(res.body ?? '');
       const mongoOps = [...new Set(ops)];
-      return { status: res.statusCode, text, mongoOps, mongo: mongoOps.length > 0 || (res.statusCode >= 500 && MONGOISH.test(text)) };
+      const cookies = ((res as { cookies?: string[] }).cookies ?? []).map((c) => c.split(';')[0]);
+      return { status: res.statusCode, text, mongoOps, mongo: mongoOps.length > 0 || (res.statusCode >= 500 && MONGOISH.test(text)), cookies };
     },
     async close() { globalThis.fetch = realFetch; await client.close(); }
   };
