@@ -168,6 +168,16 @@ export async function customersToGeocode(ids: string[]): Promise<GeocodeCandidat
   return rows.map(c => ({ _id: String(c._id), address: c.address, geocode: c.geocode }));
 }
 
+/** The next customers (by id, after `afterId`) still 'pending': what a bulk write left without a point (see the Postgres twin). */
+export async function pendingCustomersToGeocode(afterId: string, limit: number): Promise<GeocodeCandidate[]> {
+  // No status at all counts as waiting, exactly as customersToGeocode reads it (and as Postgres stores it).
+  const filter: Record<string, unknown> = { 'geocode.status': { $in: ['pending', null] } };
+  if (afterId && mongoose.Types.ObjectId.isValid(afterId)) filter._id = { $gt: new mongoose.Types.ObjectId(afterId) };
+  const rows = await Customer.collection.find(filter, { projection: { address: 1, geocode: 1 } })
+    .sort({ _id: 1 }).limit(Math.max(1, Math.min(500, limit))).toArray();
+  return rows.map(c => ({ _id: String(c._id), address: c.address, geocode: c.geocode }));
+}
+
 /** The geocoder's answer for one customer (no updatedAt: the job writes past Mongoose). */
 export async function saveCustomerGeocode(id: string, result: GeocodeResult): Promise<void> {
   await Customer.collection.updateOne({ _id: new mongoose.Types.ObjectId(id) }, { $set: result });

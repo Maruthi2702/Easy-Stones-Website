@@ -17,6 +17,8 @@
  * `/api/<name>` appears in the server and nobody decided where it goes.
  */
 
+import { LAMBDA_POOL } from '../db/poolSize.ts';
+
 export type ModuleName = 'auth' | 'sales' | 'ops' | 'heavy' | 'public' | 'files' | 'permits';
 
 export type ModuleSpec = {
@@ -34,21 +36,33 @@ export type ModuleSpec = {
 };
 
 /**
- * RDS `t4g.small` allows roughly 170 connections (memory / 9.5 MB, minus what RDS keeps). The API
- * functions' reserved concurrency × a typical 2 connections each, plus the jobs and workers, has to
- * fit. `modules.test.ts` holds the sum under this; raise the instance (or turn on RDS Proxy) before
- * raising a limit past it.
+ * RDS `t4g.small` allows roughly 170 connections (memory / 9.5 MB, minus what RDS keeps). EVERY Lambda
+ * function — the API modules below and the two workers (jobs, realtime) — runs the same bundle with a
+ * pool of `LAMBDA_POOL` connections (src/db/poolSize.ts: three, because a transaction that reads through
+ * the pool while it holds a connection needs more than one). So the worst case is
+ *
+ *   (sum of the API modules' reservedConcurrency + WORKER_CONCURRENCY) × LAMBDA_POOL + HEADROOM_CONNECTIONS
+ *
+ * and `modules.test.ts` holds it under this. Raise the instance (or turn on RDS Proxy) before raising a
+ * limit past it; changing LAMBDA_POOL moves the budget by itself.
  */
 export const RDS_CONNECTION_BUDGET = 170;
-/** Connections reserved for the jobs, import worker, WebSocket functions and a person's psql. */
-export const NON_API_CONNECTIONS = 25;
+/** Connections kept free for a person's psql, a migration and the console. */
+export const HEADROOM_CONNECTIONS = 10;
+
+/**
+ * Cap on concurrent runs of the two functions that are not API modules (scripts/lambda-infra-config.ts
+ * writes them into the infra config). A realtime frame takes milliseconds, so 8 at once is plenty for
+ * the ~200 tabs; the jobs function runs a few jobs at a time.
+ */
+export const WORKER_CONCURRENCY = { jobs: 4, realtime: 8 } as const;
 
 export const DEFAULT_MODULE: ModuleName = 'sales';
 
 export const MODULES: Record<ModuleName, ModuleSpec> = {
   auth: {
     about: 'Staff sign-in, first password, users, roles, locations, the signed-in person\'s own settings',
-    memoryMb: 512, timeoutSeconds: 15, provisioned: 1, reservedConcurrency: 8,
+    memoryMb: 512, timeoutSeconds: 15, provisioned: 1, reservedConcurrency: 5,
     prefixes: [
       '/api/auth', '/api/user', '/api/nav-order',
       '/api/admin/users', '/api/admin/roles', '/api/admin/locations'
@@ -56,7 +70,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   },
   sales: {
     about: 'Customers, visits, resources, calendar, dashboard, goals, visit schedule, route planner, leads, tracking, push (also where anything unlisted lands)',
-    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 24,
+    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 12,
     prefixes: [
       '/api/customers', '/api/schedule', '/api/calendar', '/api/dashboard', '/api/sales-goals',
       '/api/visit-cadence', '/api/visit-locations', '/api/visit-types', '/api/resource-types',
@@ -66,7 +80,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   },
   ops: {
     about: 'Deliveries, Daily Report, payments, lost sales, check-in, holds, inventory, purchasing, suppliers, accounting, card receipts',
-    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 16,
+    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 8,
     prefixes: [
       '/api/deliveries', '/api/delivery-columns', '/api/trucks', '/api/daily-reports',
       '/api/payments-received', '/api/lost-sales', '/api/checkin', '/api/holds', '/api/suppliers',
@@ -75,7 +89,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   },
   heavy: {
     about: 'Exports, imports, receipt reading and the voice assistant: big memory, nothing else waits behind them',
-    memoryMb: 3008, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 4,
+    memoryMb: 3008, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 3,
     prefixes: [
       '/api/card-receipts/scan', '/api/card-receipts/statements', '/api/card-receipts/expenses/export',
       '/api/inventory-analysis', '/api/assistant',
@@ -85,7 +99,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   },
   public: {
     about: 'The public website: products, colours, contact form, website-customer sign-in, the supplier portal',
-    memoryMb: 512, timeoutSeconds: 15, provisioned: 0, reservedConcurrency: 8,
+    memoryMb: 512, timeoutSeconds: 15, provisioned: 0, reservedConcurrency: 5,
     prefixes: [
       '/api/products', '/api/easy-stones-colors', '/api/crossover-sheet', '/api/contact',
       '/api/customer', '/api/supplier-portal'
@@ -93,12 +107,12 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   },
   files: {
     about: 'Team Files, receipt files and signed upload links (the bytes themselves go browser → S3)',
-    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 8,
+    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 4,
     prefixes: ['/api/team-files', '/api/sales-dashboard', '/api/upload', '/api/uploads', '/api/card-receipts/files']
   },
   permits: {
     about: 'Permits (reads); the daily pulls run in the jobs function',
-    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 4,
+    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 2,
     prefixes: ['/api/permits']
   }
 };
@@ -177,4 +191,11 @@ export const WAVES: ReadonlyArray<{ wave: number; name: string; add: readonly st
 /** `LAMBDA_ROUTES` for everything up to and including `wave` (0 = nothing). */
 export function forwardSpec(wave: number): string {
   return WAVES.filter((w) => w.wave <= wave).flatMap((w) => w.add).join(',');
+}
+
+/** Worst-case Postgres connections if every function runs at its cap with a full pool (what `modules.test.ts` checks). */
+export function connectionDemand(pool: number = LAMBDA_POOL) {
+  const api = MODULE_NAMES.reduce((sum, n) => sum + (MODULES[n].reservedConcurrency ?? 0), 0);
+  const workers = WORKER_CONCURRENCY.jobs + WORKER_CONCURRENCY.realtime;
+  return { api: api * pool, workers: workers * pool, headroom: HEADROOM_CONNECTIONS, total: (api + workers) * pool + HEADROOM_CONNECTIONS, limit: RDS_CONNECTION_BUDGET };
 }

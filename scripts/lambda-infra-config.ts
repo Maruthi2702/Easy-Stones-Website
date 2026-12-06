@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_MODULE, MODULES, MODULE_NAMES } from '../src/lambda/modules.ts';
+import { DEFAULT_MODULE, MODULES, MODULE_NAMES, WORKER_CONCURRENCY } from '../src/lambda/modules.ts';
 import type { ModuleName } from '../src/lambda/modules.ts';
 import { JOB_SPECS } from '../src/jobs/registry.ts';
 
@@ -31,8 +31,8 @@ const FILES_ACCESS: Record<ModuleName, 'none' | 'read' | 'readwrite'> = {
 
 /** Jobs run up to Lambda's 15 minutes; the realtime function answers a frame in milliseconds. */
 export const WORKERS = {
-  jobs: { memoryMb: 2048, timeoutSeconds: 900, reservedConcurrency: 6 },
-  realtime: { memoryMb: 512, timeoutSeconds: 15, reservedConcurrency: 20 }
+  jobs: { memoryMb: 2048, timeoutSeconds: 900, reservedConcurrency: WORKER_CONCURRENCY.jobs },
+  realtime: { memoryMb: 512, timeoutSeconds: 15, reservedConcurrency: WORKER_CONCURRENCY.realtime }
 } as const;
 
 const q = (v: string) => (/^[A-Za-z0-9_./-]+$/.test(v) ? v : JSON.stringify(v));

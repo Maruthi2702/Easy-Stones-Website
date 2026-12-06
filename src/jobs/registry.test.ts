@@ -43,7 +43,7 @@ describe('nothing the server starts on Render is forgotten on Lambda', () => {
   it('names a replacement for every timer in startServer', () => {
     const block = server.slice(server.indexOf('httpServer.listen(PORT'), server.indexOf('const started: Promise<unknown>'));
     const calls = new Set<string>();
-    for (const m of block.matchAll(/\b(start[A-Z]\w+|resumeRunningImports|permitSync\.start|reconcileFreight|runHoldExpiry)\(/g)) calls.add(m[1]);
+    for (const m of block.matchAll(/\b(start[A-Z]\w+|resumeRunningImports|resumePendingGeocoding|permitSync\.start|reconcileFreight|runHoldExpiry)\(/g)) calls.add(m[1]);
     expect(calls.size).toBeGreaterThan(6);
     const unknown = [...calls].filter((c) => !(c in SERVER_TIMERS));
     expect(unknown, 'add each to SERVER_TIMERS in src/jobs/registry.ts with the job that replaces it').toEqual([]);

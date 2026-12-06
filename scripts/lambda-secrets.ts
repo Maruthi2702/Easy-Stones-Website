@@ -46,6 +46,14 @@ export const SERVER_KEYS = [
   'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_TRANSLATE_API_KEY', 'GOOGLE_GEOCODING_API_KEY', 'GOOGLE_MAPS_API_KEY',
   // files (src/services/fileStore.ts)
   'FILE_STORE', 'FILES_BUCKET', 'FILES_CDN_URL', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET',
+  // big uploads go browser -> S3 -> server (src/services/stagedUploads.ts); off unless 'on'
+  'STAGED_UPLOADS', 'LARGE_ANSWERS',
+  // live updates (src/realtime/realtimeIo.ts): socketio | both | websocket, and the WebSocket API's address that needs
+  'REALTIME_MODE', 'REALTIME_WS_ENDPOINT',
+  // push: Apple (src/services/apns.ts) and Android (src/services/fcm.ts); without them a Lambda sends no notification
+  'APNS_KEY_ID', 'APNS_KEY_P8', 'APNS_TEAM_ID', 'APNS_TOPIC', 'FCM_SERVICE_ACCOUNT_JSON',
+  // Postgres connections per instance (src/db/poolSize.ts); unset = 3 on Lambda
+  'DB_POOL_MAX',
   // Claude: receipt reading and the voice assistant answer 503 without the key (a personal key also needs the workspace)
   'ANTHROPIC_API_KEY', 'ANTHROPIC_WORKSPACE_ID', 'RECEIPT_SCAN_MODEL', 'VISIT_EXTRACT_MODEL',
   // argon2id for new passwords (src/services/passwordHash.ts): without it a Lambda writes bcrypt

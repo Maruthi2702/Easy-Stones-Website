@@ -115,6 +115,8 @@ function serverEnvKeys() {
   for (const f of files) {
     const text = fs.readFileSync(f, 'utf8');
     for (const m of text.matchAll(/process\.env(?:\.([A-Z_][A-Z0-9_]*)|\[\s*['"]([A-Z_][A-Z0-9_]*)['"]\s*\])/g)) keys.add(m[1] || m[2]);
+    // Code that takes its settings as a parameter (`env: NodeJS.ProcessEnv = process.env`, then `env.REALTIME_MODE`) reads them too.
+    for (const m of text.matchAll(/(?<![.\w])env(?:\.([A-Z][A-Z0-9_]{3,})|\[\s*['"]([A-Z][A-Z0-9_]{3,})['"]\s*\])/g)) keys.add(m[1] || m[2]);
     for (const m of text.matchAll(/const\s*\{([^}]+)\}\s*=\s*process\.env/g)) {
       for (const k of m[1].split(',')) { const name = k.split(':')[0].split('=')[0].trim(); if (/^[A-Z_][A-Z0-9_]*$/.test(name)) keys.add(name); }
     }

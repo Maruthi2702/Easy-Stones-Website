@@ -2,8 +2,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_MODULE, MODULES, MODULE_NAMES, NON_API_CONNECTIONS, RDS_CONNECTION_BUDGET, UNMAPPED_OK, WAVES, forwardSpec, isListed, isModuleName, moduleFor, routesFor
+  DEFAULT_MODULE, MODULES, MODULE_NAMES, UNMAPPED_OK, WORKER_CONCURRENCY, connectionDemand, WAVES, forwardSpec, isListed, isModuleName, moduleFor, routesFor
 } from './modules.ts';
+import { LAMBDA_POOL } from '../db/poolSize.ts';
 import { parseLambdaRoutes, shouldForward } from '../server/lambdaForward.ts';
 
 const root = join(import.meta.dirname, '..', '..');
@@ -64,8 +65,13 @@ describe('the registry is consistent', () => {
   it('caps every function, and the caps fit inside what RDS allows', () => {
     const caps = MODULE_NAMES.map((n) => MODULES[n].reservedConcurrency);
     expect(caps.every((c) => typeof c === 'number' && c > 0)).toBe(true);
-    const typical = (caps as number[]).reduce((a, b) => a + b, 0) * 2; // two connections each is what a request with a transaction uses
-    expect(typical + NON_API_CONNECTIONS).toBeLessThanOrEqual(RDS_CONNECTION_BUDGET);
+    // Every function (API modules and both workers) runs with LAMBDA_POOL connections, so that is what a full burst can hold.
+    const demand = connectionDemand();
+    expect(demand.total).toBeLessThanOrEqual(demand.limit);
+    expect(demand.api + demand.workers + demand.headroom).toBe(demand.total);
+    expect(demand.workers).toBe((WORKER_CONCURRENCY.jobs + WORKER_CONCURRENCY.realtime) * LAMBDA_POOL);
+    // It follows the pool: a bigger pool breaks the budget instead of silently passing.
+    expect(connectionDemand(LAMBDA_POOL + 1).total).toBeGreaterThan(connectionDemand().total);
   });
   it('gives only sign-in a warm instance', () => {
     expect(MODULE_NAMES.filter((n) => MODULES[n].provisioned > 0)).toEqual(['auth']);

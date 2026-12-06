@@ -11,15 +11,20 @@ export type WsConnection = typeof wsConnections.$inferSelect;
 
 /** API Gateway ends a WebSocket after 2 hours; a row is kept a little longer in case a disconnect is never reported. */
 export const CONNECTION_TTL_MS = 2.5 * 60 * 60 * 1000;
-/** A connection that has not said who it is (or joined a room) is kept only this long: nothing is sent to it anyway. */
-export const ANONYMOUS_TTL_MS = 2 * 60 * 1000;
-
 const fullTtl = () => new Date(Date.now() + CONNECTION_TTL_MS);
 
+/**
+ * Every connection is registered for the full time the moment it opens. Some screens (the Sales Planner,
+ * and any other that only listens to what is sent to everyone) never say who they are and join no room,
+ * yet they are recipients of every broadcast: a short expiry for "silent" connections made them drop out
+ * of `allConnectionIds` after two minutes while the browser still looked connected (pings keep succeeding)
+ * and stopped polling. A connection that really is gone is removed by its disconnect, by API Gateway's
+ * own 2-hour limit, or by `sweepExpired`.
+ */
 export async function addConnection(connectionId: string, device = 'desktop', db?: Db): Promise<void> {
   const d = db ?? await appDb();
   const now = new Date();
-  await d.insert(wsConnections).values({ connectionId, device, connectedAt: now, lastActiveAt: now, expiresAt: new Date(now.getTime() + ANONYMOUS_TTL_MS) })
+  await d.insert(wsConnections).values({ connectionId, device, connectedAt: now, lastActiveAt: now, expiresAt: new Date(now.getTime() + CONNECTION_TTL_MS) })
     .onConflictDoNothing();
   if (Math.random() < 0.05) await sweepExpired(d).catch(() => {});
 }

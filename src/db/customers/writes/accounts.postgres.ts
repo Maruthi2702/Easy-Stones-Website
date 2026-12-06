@@ -315,6 +315,24 @@ export async function customersToGeocode(db: Db, ids: string[]): Promise<Geocode
   }));
 }
 
+/**
+ * The next customers (by id, after `afterId`) still waiting for a point: what a bulk write left 'pending' and a
+ * restart or a frozen Lambda never finished. A page at a time, so a customer that can't be answered (no address)
+ * is passed over rather than read again and again.
+ */
+export async function pendingCustomersToGeocode(db: Db, afterId: string, limit: number): Promise<GeocodeCandidate[]> {
+  const after = isId(afterId) ? afterId.toLowerCase() : '';
+  const rows = await db.select({
+    id: customers.id, street: customers.street, city: customers.city, state: customers.state, zipCode: customers.zipCode,
+    addressKey: customers.geocodeAddressKey
+  }).from(customers)
+    .where(and(eq(customers.geocodeStatus, 'pending'), after ? sql`${customers.id} > ${after}` : undefined))
+    .orderBy(customers.id).limit(Math.max(1, Math.min(500, limit)));
+  return rows.map(r => ({
+    _id: r.id, address: { street: r.street, city: r.city, state: r.state, zipCode: r.zipCode }, geocode: { addressKey: r.addressKey }
+  }));
+}
+
 /** The geocoder's answer for one customer. Like the raw MongoDB write, it leaves updatedAt alone. */
 export async function saveCustomerGeocode(db: Db, id: string, result: GeocodeResult): Promise<void> {
   const g = result.geocode;

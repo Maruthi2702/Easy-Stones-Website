@@ -60,6 +60,10 @@ export async function customersToGeocode(ids: string[]) {
   return onPostgres() ? pg.customersToGeocode(await appDb(), ids) : mongo.customersToGeocode(ids);
 }
 
+export async function pendingCustomersToGeocode(afterId: string, limit: number) {
+  return onPostgres() ? pg.pendingCustomersToGeocode(await appDb(), afterId, limit) : mongo.pendingCustomersToGeocode(afterId, limit);
+}
+
 export async function saveCustomerGeocode(id: string, result: GeocodeResult) {
   return onPostgres() ? pg.saveCustomerGeocode(await appDb(), id, result) : mongo.saveCustomerGeocode(id, result);
 }

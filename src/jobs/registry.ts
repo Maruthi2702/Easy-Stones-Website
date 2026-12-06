@@ -21,6 +21,7 @@ import { leaseOf } from '../db/lambdaRuntime/index.ts';
 import { broadcasterFromEnv, realtimeMode, sendsOverWebSocket } from '../realtime/realtimeIo.ts';
 import { presenceTick } from '../realtime/presenceTick.ts';
 import { runItems, runningRunIds } from '../services/spsImportRunner.ts';
+import { geocodePendingCustomers } from '../services/customerGeocoding.ts';
 import { runStartupJob } from '../services/startupJob.ts';
 
 type PermitSync = ReturnType<typeof createPermitSync>;
@@ -136,6 +137,11 @@ export const JOB_SPECS = {
       return started.length ? `started ${started.length}` : 'none waiting';
     }
   },
+  'customer-geocoding': {
+    about: 'Customers: map pins for the ones a bulk import left pending, a time slice at a time (the work list is the database, so a slice that runs out of time is simply carried on by the next)',
+    schedule: { rate: 'rate(2 minutes)' }, leaseMs: 90_000,
+    run: async () => (await geocodePendingCustomers()).note
+  },
   'startup-seeds': {
     about: 'Database migrations (payload migrations=apply) and the start-up seeds Render runs at every start: standard roles, new permission grants, type lists, colours',
     schedule: null, leaseMs: 15 * MIN,
@@ -196,6 +202,7 @@ export const SERVER_TIMERS: Record<string, string> = {
   startVisitDueReminders: 'visit-due-reminders',
   'permitSync.start': 'permits-tick',
   resumeRunningImports: 'sps-import-sweep',
+  resumePendingGeocoding: 'customer-geocoding',
   startReferenceSync: '(not needed: Lambda has no MongoDB)',
   announcePresence: 'realtime-tick',
   keepAlive: '(not needed on Lambda)'

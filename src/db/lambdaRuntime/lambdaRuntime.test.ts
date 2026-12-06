@@ -5,7 +5,7 @@ import * as schema from '../schema/index.ts';
 import { migrateDb } from '../client.ts';
 import type { Db } from '../copy/plan.ts';
 import { acquireLease, finishLease, extendLease, leaseOf, allLeases } from './jobLeases.ts';
-import { ANONYMOUS_TTL_MS, CONNECTION_TTL_MS, replaceRoomsWithPrefix, otherTabsOf, addConnection, removeConnection, setUser, joinRoom, leaveRoom, touch, connectionsInRoom, allConnectionIds, signedInConnections, sweepExpired } from './wsConnections.ts';
+import { CONNECTION_TTL_MS, replaceRoomsWithPrefix, otherTabsOf, addConnection, removeConnection, setUser, joinRoom, leaveRoom, touch, connectionsInRoom, allConnectionIds, signedInConnections, sweepExpired } from './wsConnections.ts';
 import { jobLeases, wsConnections } from '../schema/lambdaRuntime.ts';
 
 describe('lambda runtime tables', () => {
@@ -80,13 +80,14 @@ describe('lambda runtime tables', () => {
       expect(await removeConnection('c1', db)).toBeUndefined();
       expect(await allConnectionIds(db)).toEqual(['c2']);
     });
-    it('keeps a connection that has said nothing only briefly, then for the full time once it has', async () => {
+    it('keeps a connection that has said nothing for the full time, so a listen-only screen still gets every broadcast', async () => {
       await addConnection('anon', 'desktop', db);
       const first = (await db.select().from(wsConnections)).find(r => r.connectionId === 'anon')!;
-      expect(first.expiresAt.getTime() - first.connectedAt.getTime()).toBeLessThanOrEqual(ANONYMOUS_TTL_MS + 50);
-      await joinRoom('anon', 'delivery-location:Kent', db);
-      const joined = (await db.select().from(wsConnections)).find(r => r.connectionId === 'anon')!;
-      expect(joined.expiresAt.getTime() - Date.now()).toBeGreaterThan(CONNECTION_TTL_MS - 5000);
+      expect(first.userId).toBe('');
+      expect(first.rooms).toEqual([]);
+      expect(first.expiresAt.getTime() - Date.now()).toBeGreaterThan(CONNECTION_TTL_MS - 5000);
+      expect(await allConnectionIds(db)).toContain('anon');
+      expect(await sweepExpired(db)).toBe(0);
       await removeConnection('anon', db);
     });
     it('replaces the rooms of one kind and keeps the others', async () => {
