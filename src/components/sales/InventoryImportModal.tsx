@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { fileBody } from '../../api/stagedUpload';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import FormModal from '../shared/form/FormModal';
 import type { InventoryImportKind, InventoryImportResult, TransitLine } from '../../types/inventory';
@@ -64,8 +65,7 @@ const InventoryImportModal = ({ type, onClose, onComplete }: InventoryImportModa
     setPeriodEnd('');
     setLoading(true);
     try {
-      const body = new FormData();
-      body.append('file', selected);
+      const body = await fileBody(selected, 'inventory-import');
       const res = await authFetch(`${API_URL}/api/inventory-analysis/import/${endpoint}/preview`, { method: 'POST', body, signal: controller.signal });
       const data = await res.json();
       if (controller.signal.aborted) return;
@@ -125,20 +125,21 @@ const InventoryImportModal = ({ type, onClose, onComplete }: InventoryImportModa
       // export) a second time. If that copy has gone (it lasts 10 minutes, and
       // not past a server restart), the server answers 410 and the file is
       // sent after all.
-      const send = (withFile: boolean) => {
-        const body = new FormData();
-        if (withFile || !preview.uploadId) body.append('file', file);
-        else body.append('uploadId', preview.uploadId);
+      const send = async (withFile: boolean) => {
+        const fields: Record<string, string> = {};
+        if (!(withFile || !preview.uploadId)) fields.uploadId = preview.uploadId;
         if (isSales) {
-          body.append('location', location.trim());
-          body.append('periodStart', periodStart);
-          body.append('periodEnd', periodEnd);
+          fields.location = location.trim();
+          fields.periodStart = periodStart;
+          fields.periodEnd = periodEnd;
         }
         if (isTransit) {
-          body.append('complete', String(complete));
-          body.append('branches', JSON.stringify(preview.branches?.length ? preview.branches : emptyBranches.split(',').map(b => b.trim()).filter(Boolean)));
-          body.append('confirmEmpty', String(confirmEmpty));
+          fields.complete = String(complete);
+          fields.branches = JSON.stringify(preview.branches?.length ? preview.branches : emptyBranches.split(',').map(b => b.trim()).filter(Boolean));
+          fields.confirmEmpty = String(confirmEmpty);
         }
+        // A big file goes straight to S3 and the request names it (src/api/stagedUpload.ts); with an uploadId no file is sent.
+        const body = withFile || !preview.uploadId ? await fileBody(file, 'inventory-import', fields) : (() => { const f = new FormData(); for (const [k, v] of Object.entries(fields)) f.append(k, v); return f; })();
         return authFetch(`${API_URL}/api/inventory-analysis/import/${endpoint}/apply`, { method: 'POST', body });
       };
       let res = await send(false);

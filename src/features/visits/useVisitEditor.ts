@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { dataUrlBody } from '../../api/stagedUpload';
 import type { ChangeEvent } from 'react';
 import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
@@ -538,7 +539,7 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
             try {
                 const res = await authFetch(`${API_URL}/api/customers/visit-attachments`, {
                     method: 'POST',
-                    body: JSON.stringify({ data: dataUrl })
+                    body: await dataUrlBody(dataUrl, 'attachment')
                 });
                 if (!res.ok) return;
                 const { url } = await res.json();

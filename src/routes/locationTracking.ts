@@ -12,6 +12,7 @@ import { homeBranchOf, staffDirectory, type Directory } from '../services/locati
 import * as pointStore from '../db/locationPoints/index.ts';
 import * as liveStore from '../db/locationPoints/live.ts';
 import { dayFactsFor, dayFactsForPeople } from '../db/locationPoints/workDays.ts';
+import { track } from '../services/pendingWork.ts';
 
 /**
  * Location tracking for the iOS app (2026-11-19; rules in
@@ -145,8 +146,8 @@ export default function createLocationTrackingRouter(
       // The access log: one line per viewer and person per 12 h for the map (a trail or a Locate now is always a line).
       const viewer = await viewerOf(req, staff);
       const withPosition = out.filter(o => o.lastSeen && o.id !== viewer.id);
-      void store.logViews(withPosition.map(o => ({ viewerId: viewer.id, viewerName: viewer.name, subjectId: o.id, subjectName: o.name, kind: 'live' as const })), at, LIVE_LOG_EVERY_MS)
-        .catch(err => console.error('Location access log error:', err));
+      void track(store.logViews(withPosition.map(o => ({ viewerId: viewer.id, viewerName: viewer.name, subjectId: o.id, subjectName: o.name, kind: 'live' as const })), at, LIVE_LOG_EVERY_MS)
+        .catch(err => console.error('Location access log error:', err)));
       res.json({ people: out, windowNow: out.some(o => o.windowNow), serverTime: at });
     } catch (err) { fail(res, 'team', err); }
   });

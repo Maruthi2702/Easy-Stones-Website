@@ -8,7 +8,8 @@ import { newId } from '../db/ids.ts';
 import { canAddCustomer, canDeleteCustomers, canEditCustomers, canImportCustomers } from '../utils/customerAccess.ts';
 import { checkSheet } from '../utils/spsSheet.ts';
 import { planSpsImport, blockersFor, switchesNeeded } from '../utils/spsImportPlan.ts';
-import { freezePlan, runItems, retryFailed, undoRun } from '../services/spsImportRunner.ts';
+import { freezePlan, startRunWork, retryFailed, undoRun } from '../services/spsImportRunner.ts';
+import { adoptStaged } from '../services/stagedUploads.ts';
 
 /**
  * The new SPS customer import (step 5 of the "SPS Import Redesign" artifact).
@@ -105,7 +106,7 @@ export default function createCustomerSpsImportRouter({ authenticate, uploadMemo
   };
 
   // ── drafts ────────────────────────────────────────────────────────────────
-  router.post(`${BASE}`, authenticate, mayImport, uploadMemory.single('file'), async (req, res) => {
+  router.post(`${BASE}`, authenticate, mayImport, adoptStaged('customer-import', uploadMemory.single('file')), async (req, res) => {
     if (!req.file) return bad(res, 400, 'No file uploaded');
     try {
       const { headers, rows, parse } = await readSheet(req.file!.buffer);
@@ -205,7 +206,7 @@ export default function createCustomerSpsImportRouter({ authenticate, uploadMemo
       await freezePlan(run, out.plan, who(req));
       await rememberAliases({ repAliases: run.repAliases || {}, branchAliases: run.branchAliases || {}, repIds: new Set(out.reps.map((r) => r._id)), branches: out.branches, by: who(req) });
       req.app.get('io')?.emit('customer_update');
-      runItems(run._id).then(() => req.app.get('io')?.emit('customer_update'));
+      await startRunWork(run._id, req.app.get('io'));
       res.json({ run: summary((await data.spsGetRun(String(run._id)))!) });
     } catch (err) {
       console.error('SPS import start error:', err);

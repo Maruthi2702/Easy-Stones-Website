@@ -149,3 +149,194 @@ on after the answer (Render owns the pull and its "running" state).
 `scripts/lambda-local.ts` serves a handler as API Gateway would (payload 2.0) on a local
 port; a local MongoDB copy (port 27027, never the live database) behind both a local
 Render (`server.ts`, `LAMBDA_API_URL=http://localhost:<port>`) and the local Lambda.
+
+## The front door: CloudFront in front of the site and the API (2026-12-05, `feat/lambda-wave0`) — code only, nothing deployed
+
+The last step of the move (MIGRATION_NOTES.md, "The front door"). One CloudFront distribution on ONE domain, because the
+sign-in cookies are path-scoped (`/api/auth`, `/api/supplier-portal`): the built site from a private S3 bucket, and `/api/*`
+to the same API Gateway the grouped functions already sit behind. aws-infra: `lib/stacks/front-door-stack.ts`, off
+(`frontDoor.enabled: false`) until an environment turns it on.
+
+```
+browser ──► CloudFront ──┬─ /api/*  ─► API Gateway ─► the grouped functions   (adds x-origin-verify; every method; https only; never cached)
+                         └─ the rest ─► S3 site bucket                          (any path without a file name → index.html)
+```
+
+**What the app does differently behind it** (the function can tell the two doors apart — `src/lambda/caller.ts`):
+
+| | Render's forwarder | CloudFront |
+| --- | --- | --- |
+| Secret header | `x-forward-secret` = `FORWARD_SECRET` | `x-origin-verify` = `EDGE_SECRET` (CloudFront sets it; its own copy of the value is read from the app secret when the stack is **deployed**) |
+| Client address | the last `x-forwarded-for` entry is Render's own socket peer | the last entry is the viewer, put there by CloudFront (anything before it is the viewer's own and never believed); the edge is the socket peer |
+| Typed address | `x-forwarded-host` from Render | `x-forwarded-host` from a CloudFront function (the origin has to be sent API Gateway's own `Host`) |
+| Cross-site-write check (`originGuard`) | skipped on Lambda: Render ran it | **runs on Lambda**: nothing ran it before the app (`viaOf(req)`, `src/server/requestVia.ts`) |
+
+Each door has its own secret, so one that leaks opens only that door, and a browser can't pass itself off as the other
+(CloudFront overwrites `x-origin-verify`; Render's forwarder never reads it). `scripts/lambda-secrets.ts` generates `EDGE_SECRET` the
+way it does `FORWARD_SECRET` (kept from the env file, else made and shown once). **It must be stable: CloudFront read it at its
+last deploy, so a changed value needs the front-door stack deployed again, and until then `/api` answers 403.**
+
+**The site** is put in the bucket by `npm run lambda:site-deploy -- --bucket <SiteBucketName> [--prune] [--dry-run]`
+(`scripts/frontend-deploy.ts`; the rules are `src/utils/siteDeploy.ts`, tested): it refuses a build whose `index.html` names files
+that aren't there, uploads the new `assets/*` first and `index.html` last (a visitor mid-deploy gets the old site or the new
+one), sets the same cache headers the Render server does (`assets/*` a year, immutable; `index.html`, `sw.js`, `registerSW.js`
+and the manifest always checked; the rest a day) and writes Apple's `/.well-known/apple-app-site-association` from the same list
+the server uses. CloudFront rechecks the entry files within a second, so nothing is invalidated. A file with a name that isn't
+there is a **404, never `index.html`**, as on Render (a bucket policy lets the distribution list it, otherwise S3 says 403).
+
+**Order of the first run** (every step is the owner's command; nothing has been run):
+1. The API stack and the app secret exist and the functions work (steps 1–2 of the order above, waves 1–4 done, `REALTIME_MODE=websocket`).
+2. `node scripts/lambda-secrets.ts …` — puts `EDGE_SECRET` in `easy-surfaces/<env>/app`. Keep the value in the env file.
+3. aws-infra `feat/lambda-front-door`: set `frontDoor.enabled: true` (no domain yet), `make diff`, deploy `easy-surfaces-<env>-front-door`.
+   It **fails if `EDGE_SECRET` isn't in the secret yet** (CloudFormation resolves it), and the deploying person needs `kms:Decrypt` on the
+   secret's key (prod has a customer-managed key).
+4. `npm run build` with the live `VITE_*` settings (`VITE_REALTIME_WS_URL=/ws` — the live socket on the site's own domain, see below — `VITE_FILES_CDN_URL`…), then `npm run lambda:site-deploy -- --bucket …`.
+5. Click through `https://<DistributionDomain>.cloudfront.net` as a staff login, a supplier and a website customer (sign-in, a visit with a
+   photo, a receipt, an export over 6 MB, the live updates). Same cookies, same JWT, same database as Render: **a person can use both at once.**
+6. A certificate for the real names, **requested by hand in us-east-1** (CloudFront reads no other region; the organisation's policy may
+   deny it, and then the choices are Amplify Hosting or keeping the site on Render): DNS-validate it, put its ARN in `frontDoor.certificateArn`
+   with `domainNames`, deploy again.
+7. DNS (below). Render stays up a month; **the rollback is DNS pointing back at Render.**
+
+**DNS — an open question for the owner.** easystones.com's DNS is Microsoft 365's and Route 53 isn't used (`dns.enabled: false`).
+A name at the **apex** (`easystones.com`) can't be a CNAME to CloudFront; it needs Route 53 alias records (`frontDoor.dnsRecords: true`,
+which means moving the zone's name servers to Route 53 after copying every existing record, mail included) or a registrar that offers
+ALIAS / ANAME. `www.easystones.com` can be a plain CNAME. Until that is decided only the staging address works.
+
+**Not verified:** none of this has run on AWS. Unproven guesses: that CloudFront's own deploy-time resolution of a Secrets Manager value works in an
+origin header, what `x-forwarded-for` really looks like once API Gateway has added to it (the edge's own address is dropped if it comes last), that a missing
+file answers 404, and that the entry files are rechecked within a second. Not built: the WebSocket API on the same domain (it stays on its own `wss://…execute-api…`
+address, which the site is built with), a WAF (cost; throttling is at API Gateway, rate limits are per instance and the sign-in
+ones are in Postgres), a CloudFront invalidation, a log of CloudFront requests, the legacy `public/uploads` folder (files the Render
+server saved to its own disk never reach the bucket).
+
+## Wave 0 build (2026-12-05, branch `feat/lambda-wave0`) — code only, nothing deployed or run on AWS
+
+What the architecture in MIGRATION_NOTES.md §5 turned into. Every piece is off or paused until a switch is
+flipped; Render stays in charge (`LAMBDA_ROUTES` empty = nothing forwarded).
+
+| Piece | Where | Switch |
+| --- | --- | --- |
+| Seven grouped functions + wave plan | `src/lambda/modules.ts` (`MODULES`, `WAVES`, `forwardSpec`) | `LAMBDA_ROUTES` on Render |
+| Canary and shadow compare | `src/server/lambdaCanary.ts`, `lambdaShadow.ts` | `LAMBDA_CANARY`, `LAMBDA_SHADOW` |
+| Postgres-only boot, pool of 3, RDS budget | `src/lambda/boot.ts`, `modules.test.ts` | every area `DB_*=postgres`, no `MONGO_URI` |
+| Jobs on a clock | `src/jobs/registry.ts`, `runJob.ts`, `src/lambda/jobs.ts`; leases in `job_leases` | EventBridge schedules (paused in aws-infra) |
+| Realtime on a WebSocket API | `src/realtime/*`, `src/lambda/realtime.ts`, `src/api/liveSocket.ts`; table `ws_connections` | `REALTIME_MODE`, `VITE_REALTIME_WS_URL` |
+| Work after the answer | `src/services/pendingWork.ts` (`track` / `settlePending`), `backgroundJob.ts`; SPS import in 12-minute slices | automatic |
+| Big uploads straight to S3 | `src/services/s3Presign.ts`, `stagedUploads.ts`, `routes/uploads.ts`, `src/api/stagedUpload.ts` (`stageFile`, `fileBody`, `dataUrlBody`); every file-taking route, see below | `STAGED_UPLOADS=on` |
+| Answers over 6 MB | `src/services/largeAnswers.ts` (the Lambda stores it, answers a 303), the forwarder follows it (`src/server/lambdaForward.ts`), rules in `src/utils/largeAnswerRules.ts` | `LARGE_ANSWERS=off` to disable; needs `FILES_BUCKET` |
+| Migrations and start-up seeds | job `startup-seeds` (`src/services/startupJob.ts`, `startupSeeds.ts`, `pgMigrations.ts`), run by `node scripts/lambda-seeds.ts [--migrations apply]` | on demand, after a deploy |
+| Build and upload | `scripts/lambda-deploy.ts` (`--module`, `--function jobs|realtime`, `--all`, `--canary`, `--promote`, `--rollback`) | — |
+| Settings for aws-infra | `scripts/lambda-infra-config.ts` writes `config/lambda-app.yaml` there | `npm run lambda:infra-config -- --write ../aws-infra` |
+
+**Run `npm run pg:migrate -- --apply` on Render for `0047_lambda_runtime`** (`job_leases`, `ws_connections`) before any of it runs.
+
+Order for the first real run (each step is the owner's `cdk deploy` / command; none has been done):
+1. aws-infra `feat/lambda-wave0-infra`: `make diff ENV=prod`, read it (one NAT gateway, two subnet groups, 9 functions, a WebSocket API, paused schedules), deploy.
+2. `node scripts/lambda-secrets.ts` to fill the app secret, then `node scripts/lambda-deploy.ts --all` (`LAMBDA_ENV=prod`), then `node scripts/lambda-seeds.ts --migrations apply` (the migrations and seeds Render ran at every start; see below).
+3. Add the NAT gateway's Elastic IP to the Google geocoding key (a Lambda's address is the NAT's).
+4. Wave 1: `LAMBDA_ROUTES=<forwardSpec(1)>`, first with `LAMBDA_SHADOW`, then `LAMBDA_CANARY=10`, then all. Watch `/api/health`, the Lambda errors alarm and the log lines `[shadow]` / `[canary]`.
+5. Jobs: turn Render's timers off (`JOBS=off`), then `api.workers.schedulesEnabled: true` in aws-infra. Never both clocks.
+6. Realtime: `REALTIME_MODE=both`, build the site with `VITE_REALTIME_WS_URL`, then `websocket`.
+
+**The live socket on the same domain (2026-12-05).** With the realtime function in the stack, the front door has a third path, `/ws`, that goes
+to the WebSocket API, so the browser needs no second address. Build the site with `VITE_REALTIME_WS_URL=/ws` (a path; `wss://<this site>/ws`
+is worked out from the page's own address, `resolveWsUrl` in `src/api/liveSocket.ts`); a full `wss://…` address still works as before.
+A viewer-request function gives the request the API's stage as its path (`/prod`). CloudFront closes a WebSocket that is quiet for its origin
+timeout (60 s at most), so on the site's own domain the app pings every 30 s (`SAME_DOMAIN_PING_MS`; a direct socket pings every 4 minutes).
+`/ws` carries no edge secret (a browser can't add a header to a WebSocket); the realtime function checks the staff token in the first frame, as before.
+**Unproven until deployed:** that API Gateway accepts the handshake with the path rewritten to `/<stage>`, that the 30 s ping keeps CloudFront from
+closing the socket, and that the connection id the realtime function posts back to is the API's own (`domainName` is the origin's host, as Host is not forwarded).
+
+**Not verified:** nothing here has run on real AWS (API Gateway, EventBridge Scheduler, WebSocket API, S3 POST, NAT);
+SigV4 signing (S3 presign, `@connections`) matches AWS's published test vectors but never talked to AWS; cold-start,
+latency and cost figures in the plan are estimates; a Lambda that sends an email waits up to ~10 s for it before answering.
+**Staged uploads (over 4 MB, when `STAGED_UPLOADS=on`):** the browser posts the file to S3 and the route gets a JSON body
+naming it. Each key is the person's and one purpose's (`staged/<user>/<purpose>/…`), single-use, and the bucket expires
+`staged/` itself. Routes: Team Files; customer Excel import, Connect to SPS and SPS import (`customer-import`); inventory
+transit / stock / sales sheets (`inventory-import`); Multifamily Leads import; card statements; Fuel Man reports; product
+images (`/api/upload`) — all `adoptStaged(purpose, multer…)`, so the route can't tell the two apart — and visit attachments
+and card-receipt files (`stagedDataUrl`, which hands the route the same `body.data` data URL). A big file that has to be
+sent twice (a preview, then the import) is staged twice. **Left on the ordinary request on purpose:** supplier-portal and
+block photos and the supplier PO photos (shrunk on the phone, well under 6 MB), the delivery packing-list PDF, and the sales
+imports that send rows as JSON (the browser reads the sheet). Inventory's `uploadId` shortcut lives in one instance's
+memory, so on Lambda it usually answers 410 and the client sends the file again; that works, it just uploads twice.
+**Migrations and start-up seeds (2026-12-05):** Render ran these inside `startServer` at every boot; a Lambda never boots that way, so
+nothing would have made the standard roles, given a new feature's permissions to existing roles (`NEW_PERMISSION_GRANTS`,
+`ACTION_MIGRATIONS`), started an empty type list or colour catalog, or applied `drizzle/`. They are now `runStartupSeeds`
+(`src/services/startupSeeds.ts`, moved out of server.ts unchanged — Render's start-up calls it too) and the on-demand job `startup-seeds`
+on the jobs function. `node scripts/lambda-seeds.ts` checks migrations and **refuses to seed while any are pending**; `--migrations apply`
+runs them first (what `npm run pg:migrate -- --apply` does by hand; the jobs bundle carries the SQL and the journal, not drizzle's 18 MB
+of snapshots); `--migrations skip` seeds only. Every step is safe to repeat (a role is never overwritten, a grant reaches a role once and is
+remembered in `seededPermissions`, a list is seeded only while empty) and the job holds a lease, so two runs never overlap. A step that
+fails is logged and the run ends failed (exit code 1) after the others ran. MongoDB-only steps — index sync, default locations, the
+marketing-email copy, Seattle's report recipients — run only while MongoDB is connected (always on Render, never on a Postgres-only
+Lambda); the Postgres copy of those was made by the cutover. **Run it after every deploy that adds a migration or a permission grant.**
+**Not verified:** the database user a Lambda signs in as has never been shown to be allowed to create tables, so `--migrations apply` may be
+refused on RDS (it then says so; `npm run pg:migrate` on Render still works); the seeds ran against Postgres only in tests (PGlite).
+**Big answers (over 6 MB, 2026-12-05):** a PDF, CSV or JSON list too big for Lambda is stored at
+`private/exports/<random>/<file name>` (the CDN refuses `private/`; the bucket expires it after a day) and the function
+answers `303` with a five-minute S3 link and `x-es-large-answer: <real status>`. Render's forwarder fetches the link itself
+(only an https S3 address) and sends the browser the real status, headers and bytes, so no screen changes; if S3 won't give
+it, a GET is served on Render instead and anything else is a 502. Only a 2xx with a body is moved; an error is never turned
+into a download. With Render out of the path the browser follows the 303 itself — the objects carry the file's own
+Content-Type and Content-Disposition, and a script's `fetch` needs the bucket's GET CORS rule (files stack `corsAllowOrigins`,
+already there). The route has already checked who may see the answer before it made the bytes; the link is the only way in.
+The permits function now has bucket access for this. **Not built:** a streaming answer (a Lambda response is built in memory,
+150 MB at most), a CloudFront front door, Postgres audit of mutating routes.
+
+### Postgres audits: which routes still reach for MongoDB
+
+A Lambda has no MongoDB, so a route that still calls a Mongoose model fails there. Two sweeps boot the real `server.ts` the
+way a Lambda does (`scripts/lib/auditServer.ts`: `RUNTIME=lambda`, no `MONGO_URI`, every area on Postgres in PGlite, an admin
+holding every permission the source names, `fetch` refused) and count every collection call Mongoose is asked to make:
+
+    node scripts/lambda-postgres-audit.ts          # every GET route
+    node scripts/lambda-postgres-audit-writes.ts   # every POST / PUT / PATCH / DELETE route (--json, --only /api/x)
+    AUDIT_PG=1 node scripts/lambda-postgres-audit-writes.ts   # the same on a scratch database in the local Postgres (the better run)
+    AUDIT_PG=1 node scripts/lambda-postgres-audit.ts          # the GET sweep on it too: 175 routes asked, 0 reach Mongo (in memory it stops at Fuel Man's first stall, 37 routes short, and says so)
+
+Both exit 1 when a route reaches Mongo. The write audit sends each route a body built from what its own handler reads off
+`req.body` (`src/lambda/auditRoutes.ts`, tested) — or, for a route that hands `req.body` to a helper the scan can't see into, a whole
+body from `bodyOverride` in `scripts/lib/auditWorld.ts`. It first **seeds a small world through the app's own routes** (two branches, two
+customers, a contact, visit, resource, calendar stop, lost sale, check-in, truck, payment, delivery and transfer, a receipt category, two
+cards, two receipts, a supplier with a login and a PO, a carrier with charges and an invoice, a second staff person, a role, a team
+folder) **plus stock and a hold** (seven slabs put in through the stock import, so Holds finds them) and, with `AUDIT_PG=1`, **a
+Purchasing world** (a sales report, a warehouse view, a shipment in transit with a confirmed receiving date), so `:id`s are real and a
+write gets past "not found". Routes that reach outside (permit pulls, the Anthropic API, push, the contact email) are never called
+(`SKIPPED`). Deletes run after changes, deepest first; the audit admin's own session last. Purchasing's draft routes are registered by a helper
+the scan can't read, so the script lists them itself and runs them in the order a buyer would: draft, approve, new supply order, link.
+**Files:** the audit's file store is an in-memory stand-in for S3 with staged uploads on, and a route that takes a file is called the
+way the browser calls it (`stage()` asks the real `POST /api/uploads/presign` for a key, puts the bytes where the form POST would, and sends
+`{ stagedKey }`): Team Files (and its old `/api/sales-dashboard` addresses), product images, visit attachments and receipt photos.
+**Imports get real files** (`scripts/lib/auditFiles.ts`; `auditFiles.test.ts` keeps each one a file the real reader accepts): a customer
+sheet, an SPS sheet, Amex and Encore exports, a ConstructConnect export, the three inventory reports, and both sales reports (sent as rows,
+as the screen does). They are staged and read by the real parser in its **worker thread**, so the preview / apply routes run their whole path.
+
+**Stories** (`scripts/lib/auditStories.ts`; `--stories-only [name]` runs just them): flows with more than one call, or someone other than the
+audit admin, each step naming the status it must answer — so a story is a check, not only "not a 500". Each story is its own person at its own
+address (the app's 500-per-5-minutes limit counts per address). They are: **sign-in** (a temporary password → setup session → first password →
+own session → change password → sign-out, and that a setup session is not an ordinary one), **website customer** (register, sign in, own record,
+not a staff session), **supplier portal** (an invite link used once, a password, then a PO's block, bundles, a photo as a data URL, send,
+delete, and that a staff token is not a supplier session and the reverse), **sps import** (file → plan → start → the run finishing **in the
+background** → report → undo), **leads** (import → listed → undo), **statements** (Amex preview and upload, Encore upload, the month's lines, a
+card set up from the upload), **packing list** (a real PDF sent as **multipart/form-data** through the Lambda event path, its text read back, and a
+renamed text file refused), **fuelman pdf** (the PDF worker starts, pdf.js loads in it and the parser refuses a PDF that is not a Fuelman
+report — a real Fuelman report can't be drawn here) and **model unreachable** (Claude is "set up" but its address is a closed local port,
+so the voice assistant answers a polite failure and counts it, and the receipt reader answers an error the form can show).
+
+**It is a sweep, not a proof.** Latest run (2026-12-05, `AUDIT_PG=1`): 272 write routes called, **0 reach Mongo**, 177 did their work,
+2 answer 5xx for missing outside services (push, SES), and **65 of 65 story steps answer as expected**. About 90 routes still stop at a 4xx
+in the sweep and a clean report does not cover them on their own: most are business-rule refusals the sweep asks for on purpose (409 "already
+approved", 400 "nothing to undo", the sign-in and portal 401s that the stories then walk properly) and the rest need a real Fuelman report.
+Never called: the contact email, push-send, the Mongo migration and the permit pull (they reach the outside world); the voice assistant's turn and the
+receipt scan are asked by the model-unreachable story instead, **never with a working model** — a real reading is still untried.
+`customerSpsImport.ts` (6 writes) is not found by the scan (its paths are templates); the sps-import story walks it.
+
+**Which database.** The default is PGlite, which has **one** connection, so a route that reads through a second connection while its
+own transaction is open hangs there for good (a real pool, 3 per Lambda, answers it). Purchasing's reads do (`inPurchasingSnapshot`), so
+the in-memory run skips Purchasing and says so; `POST /api/holds/:id/slabs` and `/swap` (`holdableLines` reads stock inside the hold's
+transaction) and `DELETE /api/customers/:customerId/visits/:visitId` (`await team()` inside the transaction) do too, and run last
+there. `AUDIT_PG=1` creates an empty `es_audit_*` database in the Postgres on this machine (`AUDIT_PG_URL`, localhost only, never an
+existing database), opens a pool of 3 like a Lambda's, migrates it, and drops it at the end: all of those answer, and the audit
+completes with no stall. Worth knowing for the connection budget in `modules.ts`: such a request holds two connections, not one.

@@ -105,6 +105,18 @@ describe('SPS import writer', () => {
     expect(await keys()).toEqual(['acme stone', 'one co', 'two co']);
   });
 
+  it('pauses when its time is up, leaves the run running, and a second call finishes it (a Lambda has 15 minutes)', async () => {
+    const run = await newRun();
+    const plan = planSpsImport({ rows: [row('One Co', { Email: '1@x.com' }), row('Two Co', { Email: '2@x.com' })], mapping, branchByKey, repByKey, finalize: true, ...(await load()) });
+    await freezePlan(run, plan);
+    expect(await runItems(run._id, { stopAfterMs: 0 })).toBe(false);
+    expect((await SpsImportRun.findById(run._id).lean())!.status).toBe('running');
+    expect(await keys()).toEqual(['acme stone']);
+    expect(await runItems(run._id, { stopAfterMs: 60_000 })).toBe(true);
+    expect((await SpsImportRun.findById(run._id).lean())!.status).toBe('done');
+    expect(await keys()).toEqual(['acme stone', 'one co', 'two co']);
+  });
+
   it('names what is missing and why, and retries a failure once', async () => {
     // 'Clash' wants an email another customer holds under a different key.
     await Customer.collection.insertOne({ company: 'Other', email: 'clash@x.com' });

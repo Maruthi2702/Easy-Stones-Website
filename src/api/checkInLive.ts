@@ -1,4 +1,4 @@
-import type { Socket } from 'socket.io-client';
+import type { LiveSocket } from './liveSocket';
 import { API_URL } from '../config/api';
 import { getAuthToken, setAuthToken, onAuthTokenChange } from './authToken';
 
@@ -27,7 +27,7 @@ import { getAuthToken, setAuthToken, onAuthTokenChange } from './authToken';
  */
 export type ResyncReason = 'reconnect' | 'shown';
 
-export function followCheckIns(socket: Socket, resync: (why: ResyncReason) => void): () => void {
+export function followCheckIns(socket: LiveSocket, resync: (why: ResyncReason) => void): () => void {
   let connectedBefore = false;
   let retried = false;
 

@@ -8,7 +8,7 @@ import { isReceivingTransfer } from '../utils/transferAccess';
 // in particular, why a location-filtered view deliberately bypasses this
 // cache instead of adding a location dimension to it.
 import { API_URL } from '../config/api';
-import { io, type Socket } from 'socket.io-client';
+import { openLiveSocket, type LiveSocket } from './liveSocket';
 import { authFetch } from './authFetch';
 import { getAuthToken, setAuthToken, onAuthTokenChange } from './authToken';
 import { DAYS_IN_WEEK } from '../utils/deliveryWeek';
@@ -55,7 +55,7 @@ const scheduleCache: {
   viewerLocations: string[];
   listeners: Set<(snapshot: ScheduleSnapshot) => void>;
   changeListeners: Set<(detail: ScheduleChange) => void>;
-  socket: Socket | null;
+  socket: LiveSocket | null;
   connection: ConnectionStatus;
   connectionListeners: Set<(state: ConnectionState) => void>;
   lastSyncedAt: number | null;
@@ -320,17 +320,12 @@ function joinDeliveryRooms() {
 function initScheduleSocket() {
   if (scheduleCache.socket) return;
   try {
-    const socketUrl = API_URL || (typeof window !== 'undefined' ? window.location.origin : undefined);
-
-    scheduleCache.socket = io(socketUrl, {
-      transports: ['websocket', 'polling'],
+    scheduleCache.socket = openLiveSocket({
       // Keep trying for as long as the page is open. This used to give up
       // after 10 attempts (~40s) — shorter than a deploy restart — and the
       // board then lived on the 3-second fallback poll for the rest of the
       // day instead of getting back to real-time updates.
-      reconnectionAttempts: Infinity,
-      reconnectionDelay: 1000,
-      reconnectionDelayMax: 10000
+      reconnection: { attempts: Infinity, delay: 1000, delayMax: 10000 }
     });
 
     // Assume disconnected until the socket proves otherwise — covers both an

@@ -6,6 +6,7 @@ import { DEFAULT_LETTERHEAD } from '../utils/locationForm.ts';
 import { sheetDoc, docRowsFromSelections, sheetPriceLabel, HOLD_POLICY, SHEET_LABELS } from '../utils/selectionSheet.ts';
 import { checkInZone } from '../utils/checkInClock.ts';
 import { SENDER_NAME } from '../utils/emailSender.ts';
+import { track } from './pendingWork.ts';
 
 // The check-in emails below interpolate visitor-supplied fields (name, notes,
 // selections...) straight into HTML. The self check-in endpoint that produces
@@ -97,7 +98,10 @@ async function sendViaSmtp(options: EmailOptions): Promise<void> {
   await transport.sendMail(messageFrom(process.env.SMTP_USER!, options));
 }
 
-export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
+/** Tracked, so a Lambda finishes sending before it is frozen even when the caller does not wait (src/services/pendingWork.ts). */
+export const sendEmail = (options: EmailOptions): Promise<EmailResult> => track(sendEmailNow(options));
+
+async function sendEmailNow(options: EmailOptions): Promise<EmailResult> {
   const { to } = options;
   const errorDetails: string[] = [];
 

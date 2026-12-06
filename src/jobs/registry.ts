@@ -1,0 +1,202 @@
+/**
+ * Every scheduled job, in one place (Lambda move; src/lambda/README.md).
+ *
+ * On Render each job starts itself with a timer inside server.ts. A Lambda lives for one request, so
+ * EventBridge Scheduler calls the `jobs` function with `{ job: '<name>' }` on the schedule below and
+ * `runJob` (src/jobs/runJob.ts) takes the job's lease first (job_leases), so a slow run and the next
+ * schedule — or a retry — never do the same work twice. The infra repo reads `JOB_SPECS` to build the
+ * schedules; `registry.test.ts` fails when server.ts starts a job nobody listed here.
+ *
+ * A job returns a short line about what it did (kept in job_leases.last_note).
+ */
+import type { createPermitSync } from '../permits/sync.ts';
+import { autoSubmitDueDays } from './autoSubmitDailyReports.ts';
+import { runFollowUpPush } from './followUpPush.ts';
+import { runLocationRetention } from './locationRetention.ts';
+import { tick as missingReceiptTick } from './missingReceiptReminders.ts';
+import { runVisitDueReminders } from './visitDueReminders.ts';
+import * as permitsDb from '../db/permits/index.ts';
+import { STALE_RUN_MS } from '../permits/staleRun.ts';
+import { leaseOf } from '../db/lambdaRuntime/index.ts';
+import { broadcasterFromEnv, realtimeMode, sendsOverWebSocket } from '../realtime/realtimeIo.ts';
+import { presenceTick } from '../realtime/presenceTick.ts';
+import { runItems, runningRunIds } from '../services/spsImportRunner.ts';
+import { runStartupJob } from '../services/startupJob.ts';
+
+type PermitSync = ReturnType<typeof createPermitSync>;
+
+/** What a job gets from server.ts (`serverJobs`). */
+export type ServerJobs = {
+  reconcileFreight: () => Promise<unknown>;
+  runHoldExpiry: () => Promise<unknown>;
+  permitSync: Pick<PermitSync, 'dueSources' | 'runSource' | 'runChecks' | 'sourceIds'>;
+  permitsWritesPaused: () => boolean;
+  /** Socket emits (`customer_update` when an import ends). */
+  io: { emit: (event: string, ...args: unknown[]) => unknown };
+};
+
+export type JobContext = {
+  now: Date;
+  server: ServerJobs;
+  payload: Record<string, unknown>;
+  /** Starts another job in its own invocation (the permit pulls: one per source). Never waits for it. */
+  invoke: (job: string, payload?: Record<string, unknown>) => Promise<void>;
+};
+
+export type JobSchedule =
+  | { rate: string }                       // 'rate(10 minutes)'
+  | { cron: string; timezone: string }     // EventBridge Scheduler cron, in that timezone
+  | null;                                  // started by another job, never by the clock
+
+export type JobSpec = {
+  about: string;
+  schedule: JobSchedule;
+  /** How long a run may hold the job before another may take over (longer than the run can take). */
+  leaseMs: number;
+  run: (ctx: JobContext) => Promise<string | void>;
+};
+
+const MIN = 60_000;
+const text = (v: unknown, fallback = 'done') => (v == null ? fallback : typeof v === 'string' ? v : JSON.stringify(v)).slice(0, 400);
+
+export const JOB_SPECS = {
+  'freight-catch-up': {
+    about: 'Accounting: create and update freight charges from the Delivery Schedule',
+    schedule: { rate: 'rate(10 minutes)' }, leaseMs: 9 * MIN,
+    run: async ({ server }) => { await server.reconcileFreight(); }
+  },
+  'hold-expiry': {
+    about: 'Holds: note what expired, free slabs 7 days after expiry',
+    schedule: { rate: 'rate(5 minutes)' }, leaseMs: 4 * MIN,
+    run: async ({ server }) => { await server.runHoldExpiry(); }
+  },
+  'daily-report-auto-submit': {
+    about: 'Daily Report: sign off each branch\'s day at 11:59 PM on its own clock',
+    schedule: { rate: 'rate(1 minute)' }, leaseMs: 5 * MIN,
+    run: async ({ now }) => {
+      if (String(process.env.DAILY_REPORT_AUTO_SUBMIT).toLowerCase() === 'false') return 'off (DAILY_REPORT_AUTO_SUBMIT=false)';
+      const done = await autoSubmitDueDays(now);
+      return done.length ? done.map((d) => `${d.location}: ${d.count}`).join(', ') : 'nothing due';
+    }
+  },
+  'location-retention': {
+    about: 'Location points older than 90 days are deleted',
+    schedule: { rate: 'rate(6 hours)' }, leaseMs: 14 * MIN,
+    run: async ({ now }) => `deleted ${await runLocationRetention(now)}`
+  },
+  'follow-up-push': {
+    about: 'Phone push for follow-ups that are due',
+    schedule: { rate: 'rate(15 minutes)' }, leaseMs: 10 * MIN,
+    run: async ({ now }) => `pushed ${await runFollowUpPush(now)}`
+  },
+  'missing-receipt-reminders': {
+    about: 'Credit card receipts: the 48 h / 72 h reminders (only while the automatic-reminders switch is on)',
+    schedule: { rate: 'rate(1 hour)' }, leaseMs: 14 * MIN,
+    run: async () => text(await missingReceiptTick(), 'switch is off')
+  },
+  'visit-due-reminders': {
+    about: 'Visit schedule: each branch\'s reminders and the manager summary',
+    schedule: { rate: 'rate(1 hour)' }, leaseMs: 14 * MIN,
+    run: async ({ now }) => text(await runVisitDueReminders(now))
+  },
+  'realtime-tick': {
+    about: 'Realtime: sweeps dead WebSocket connections and refreshes the online list when it changed by itself',
+    schedule: { rate: 'rate(1 minute)' }, leaseMs: 3 * MIN,
+    run: async ({ now }) => {
+      if (!sendsOverWebSocket(realtimeMode())) return 'off (REALTIME_MODE is socketio)';
+      const broadcaster = broadcasterFromEnv();
+      if (!broadcaster) throw new Error('REALTIME_WS_ENDPOINT is not set');
+      const previousNote = (await leaseOf('realtime-tick'))?.lastNote ?? '';
+      const r = await presenceTick({ broadcaster, previousNote, now: now.getTime() });
+      return r.note;
+    }
+  },
+  'sps-import-run': {
+    about: 'Customers: works an SPS import run in time slices; the sweeper starts the next slice',
+    schedule: null, leaseMs: 15 * MIN,
+    run: async ({ server, payload }) => {
+      const runId = String(payload.runId ?? '');
+      if (!runId) throw new Error('No runId');
+      const finished = await runItems(runId, { stopAfterMs: 12 * MIN });
+      if (finished) server.io.emit('customer_update');
+      return finished ? 'finished' : 'paused — the sweeper carries on';
+    }
+  },
+  'sps-import-sweep': {
+    about: 'Customers: any SPS import still running with no worker (a lost hand-off, a slice that ended) gets one',
+    schedule: { rate: 'rate(2 minutes)' }, leaseMs: 90_000,
+    run: async ({ invoke, now }) => {
+      const started: string[] = [];
+      for (const runId of await runningRunIds()) {
+        const held = await leaseOf(`sps-import-run:${runId}`);
+        if (held && held.leasedUntil.getTime() > now.getTime()) continue;
+        await invoke('sps-import-run', { runId });
+        started.push(runId);
+      }
+      return started.length ? `started ${started.length}` : 'none waiting';
+    }
+  },
+  'startup-seeds': {
+    about: 'Database migrations (payload migrations=apply) and the start-up seeds Render runs at every start: standard roles, new permission grants, type lists, colours',
+    schedule: null, leaseMs: 15 * MIN,
+    run: async ({ payload }) => runStartupJob(payload)
+  },
+  'permits-tick': {
+    about: 'Permits: finds the sources due for a pull and starts one invocation for each',
+    schedule: { rate: 'rate(10 minutes)' }, leaseMs: 5 * MIN,
+    run: async ({ server, invoke, now }) => {
+      if (server.permitsWritesPaused()) return 'paused (PERMITS_WRITES_PAUSED)';
+      const stale = new Date(now.getTime() - STALE_RUN_MS);
+      const started: string[] = [];
+      for (const source of await server.permitSync.dueSources()) {
+        if (await permitsDb.syncOpenRunExists(stale, source)) continue;
+        await invoke('permit-source', { source });
+        started.push(source);
+      }
+      return started.length ? `started ${started.join(', ')}` : 'none due';
+    }
+  },
+  'permit-source': {
+    about: 'Permits: one source\'s pull (the lease is per source, see runJob)',
+    schedule: null, leaseMs: 15 * MIN,
+    run: async ({ server, payload, now }) => {
+      const source = String(payload.source ?? '');
+      if (!server.permitSync.sourceIds().includes(source)) throw new Error(`Unknown permit source "${source}"`);
+      if (server.permitsWritesPaused()) return 'paused';
+      if (await permitsDb.syncOpenRunExists(new Date(now.getTime() - STALE_RUN_MS), source)) return 'another run is going';
+      const out = await server.permitSync.runSource(source, { kind: 'daily', by: '' }) as { ok?: boolean; error?: string; added?: number; updated?: number } | undefined;
+      if (out && out.ok === false) throw new Error(out.error || 'the pull failed');
+      return `added ${out?.added ?? 0}, updated ${out?.updated ?? 0}`;
+    }
+  },
+  'permit-checks': {
+    about: 'Permits: the county report checks, month so far and contractor registry, after the morning pulls',
+    schedule: { cron: 'cron(0 8 * * ? *)', timezone: 'America/Los_Angeles' }, leaseMs: 15 * MIN,
+    run: async ({ server, now }) => {
+      if (server.permitsWritesPaused()) return 'paused';
+      if (await permitsDb.syncOpenRunExists(new Date(now.getTime() - STALE_RUN_MS))) return 'a pull is still going';
+      await server.permitSync.runChecks(new Date(now.getTime() - 24 * 60 * MIN));
+      return 'checked';
+    }
+  }
+} satisfies Record<string, JobSpec>;
+
+export type JobName = keyof typeof JOB_SPECS;
+export const JOB_NAMES = Object.keys(JOB_SPECS) as JobName[];
+export const isJobName = (v: unknown): v is JobName => typeof v === 'string' && Object.prototype.hasOwnProperty.call(JOB_SPECS, v);
+
+/** Timers server.ts starts on Render, and what replaces each on Lambda — `registry.test.ts` reads server.ts against this. */
+export const SERVER_TIMERS: Record<string, string> = {
+  reconcileFreight: 'freight-catch-up',
+  runHoldExpiry: 'hold-expiry',
+  startAutoSubmitDailyReports: 'daily-report-auto-submit',
+  startLocationRetention: 'location-retention',
+  startFollowUpPush: 'follow-up-push',
+  startMissingReceiptReminders: 'missing-receipt-reminders',
+  startVisitDueReminders: 'visit-due-reminders',
+  'permitSync.start': 'permits-tick',
+  resumeRunningImports: 'sps-import-sweep',
+  startReferenceSync: '(not needed: Lambda has no MongoDB)',
+  announcePresence: 'realtime-tick',
+  keepAlive: '(not needed on Lambda)'
+};

@@ -2,6 +2,7 @@ import type { Loose } from '../types/records.ts';
 import * as customerData from '../db/customers/index.ts';
 import { geocodeAddress, addressKeyOf, hasGeocodingKey } from '../utils/geocode.ts';
 import { alertGeocodeBatch } from './geocodeAlert.ts';
+import { track } from './pendingWork.ts';
 
 /**
  * Map pins for customers that a bulk write created or moved (Excel import, SPS
@@ -53,7 +54,7 @@ async function geocodeIds(ids: string[]) {
 /** Queue pins for these customers. Returns at once; errors are logged, never thrown. */
 export function geocodeCustomersInBackground(ids: string[] = []) {
   if (!ids.length) return;
-  queue = queue
+  queue = track(queue
     .then(() => geocodeIds(ids))
-    .catch((err) => console.error('Background geocoding error:', err));
+    .catch((err) => console.error('Background geocoding error:', err)));
 }

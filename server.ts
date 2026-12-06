@@ -16,10 +16,14 @@ import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import { createPresence, deviceFromUserAgent } from './src/services/presence.ts';
+import { resolveSocketStaff } from './src/realtime/socketStaff.ts';
+import { broadcasterFromEnv, createWebSocketIo, realtimeMode, sendsOverSocketIo, teeIo } from './src/realtime/realtimeIo.ts';
+import type { IoOperator } from './src/realtime/realtimeIo.ts';
 import { resolveSocketToken } from './src/services/staffIdentity.ts';
 import { registerBranchRoomJoins } from './src/services/socketAccess.ts';
 import createPublicProductsRouter from './src/routes/publicProducts.ts';
 import { createLambdaForward } from './src/server/lambdaForward.ts';
+import { createLambdaShadow } from './src/server/lambdaShadow.ts';
 import { createSocketRelayRouter } from './src/server/socketRelay.ts';
 import { createTeamAccess, requireAction, requireArea } from './src/services/teamAccess.ts';
 import { USERS, ROLES, LOCATIONS, canOpenArea, can } from './src/utils/usersAccess.ts';
@@ -44,6 +48,8 @@ mongoose.set('autoIndex', false);
 
 import multer from 'multer';
 import { getFileStore } from './src/services/fileStore.ts';
+import { adoptStaged } from './src/services/stagedUploads.ts';
+import createUploadsRouter from './src/routes/uploads.ts';
 import { filesCdnBases, isHostedFileUrl } from './src/utils/fileUrls.ts';
 import jwt from 'jsonwebtoken';
 import rateLimit from 'express-rate-limit';
@@ -58,7 +64,8 @@ import * as small from './src/db/small/index.ts';
 import Customer from './src/models/Customer.ts';
 import * as customerData from './src/db/customers/index.ts';
 const { resolveDuplicates, undoDuplicates } = customerData;
-import { areasOnPostgres } from './src/db/appDb.ts';
+import { areasOnPostgres, pingPostgres } from './src/db/appDb.ts';
+import { mongoWanted, postgresOnlyProblems } from './src/lambda/boot.ts';
 import { startReferenceSync } from './src/db/reference/referenceSync.ts';
 import { customerWritesPauseGate, customerWritesPaused } from './src/utils/customerWritesPause.ts';
 import { deliveriesWritesPauseGate, deliveriesWritesPaused } from './src/utils/deliveriesWritesPause.ts';
@@ -81,20 +88,16 @@ import ImportMemory from './src/models/ImportMemory.ts';
 import type { DuplicateAction } from './src/db/customers/writes/mergeTypes.ts';
 import CustomerMergeBackup from './src/models/CustomerMergeBackup.ts';
 import createTeamFilesRouter, { createLegacyTeamFilesRouter } from './src/routes/teamFiles.ts';
-import { TEAM_FILES_MIGRATION } from './src/utils/teamFilesAccess.ts';
 // Unified Model: Customer (now handles both Leads & Active Customers)
 import createLostSalesRouter from './src/routes/lostSales.ts';
-import { EASY_STONES_COLORS } from './src/data/easyStonesColors.ts';
 // The one list of "every model that needs its indexes created on startup" —
 // see its own comment for why this used to be two hand-maintained arrays
 // (here and in ensure-indexes.ts) that had already drifted apart.
-import { INDEXED_MODELS } from './src/config/indexedModels.ts';
 import { parseLocationBody, publicLocationFields } from './src/utils/locationForm.ts';
 import { canSeeHiddenLocations } from './src/utils/hiddenLocations.ts';
 import { prettifyUsername } from './src/utils/textUtils.ts';
 import { sendContactFormEmail } from './src/services/emailService.ts';
 import { alertGeocodeFailure } from './src/services/geocodeAlert.ts';
-import { scrapeErpCustomers, scrapeErpInventory, scrapeErpSales } from './src/services/erpImportService.ts';
 // Shared with the client so an import can only assign a customer to someone the
 // Sales Rep dropdown would also have offered.
 import { isSalesRep, displayNameOf } from './src/utils/salesReps.ts';
@@ -124,42 +127,30 @@ import {
 import { runWorkbookParse } from './src/utils/runWorkbookParse.ts';
 import createDailyReportsRouter from './src/routes/dailyReports.ts';
 import createPaymentsReceivedRouter from './src/routes/paymentsReceived.ts';
-import { PAYMENTS_MIGRATION } from './src/utils/paymentsReceived.ts';
 import createCardReceiptsRouter from './src/routes/cardReceipts.ts';
 import createCardReceiptStatementsRouter from './src/routes/cardReceiptStatements.ts';
 import createCardReceiptScanRouter from './src/routes/cardReceiptScan.ts';
 import createCardReceiptRemindersRouter from './src/routes/cardReceiptReminders.ts';
-import { RECEIPT_REMINDER_MIGRATION } from './src/utils/receiptReminders.ts';
 import { createReceiptScanner } from './src/services/receiptScan.ts';
 import createSuppliersRouter from './src/routes/suppliers.ts';
 import createProjectLeadsRouter from './src/routes/projectLeads.ts';
-import { ALL_PROJECT_LEAD_PERMISSIONS } from './src/utils/projectLeadAccess.ts';
 import createSupplierPortalRouter from './src/routes/supplierPortal.ts';
-import { ALL_SUPPLIER_PERMISSIONS, DIRECTOR_SUPPLIER_GRANTS } from './src/utils/supplierAccess.ts';
-import { cleanApproverRoles, CARD_RECEIPTS } from './src/utils/cardReceipts.ts';
-import createDeliveriesRouter, { deliveryRoomsFor, renumberAllRuns } from './src/routes/deliveries.ts';
+import { cleanApproverRoles } from './src/utils/cardReceipts.ts';
+import createDeliveriesRouter, { deliveryRoomsFor } from './src/routes/deliveries.ts';
 import createCheckInRouter from './src/routes/checkIn.ts';
 import createFuelManRouter from './src/fuelman/router.ts';
 import createAccountingRouter from './src/accounting/router.ts';
 import { createFreightSync } from './src/accounting/sync.ts';
 import { setDeliveriesChangedHandler } from './src/accounting/hooks.ts';
-import { ALL_ACCOUNTING_PERMISSIONS } from './src/accounting/permissions.ts';
 import createHoldsRouter from './src/holds/router.ts';
 import { createHoldExpiry } from './src/holds/expiry.ts';
-import { ALL_HOLD_PERMISSIONS } from './src/holds/permissions.ts';
 import createPermitsRouter from './src/permits/router.ts';
 import { createPermitSync } from './src/permits/sync.ts';
 import { createPermitReaders } from './src/permits/readers.ts';
 import { createCountyReports } from './src/permits/countyReport.ts';
 import { createKingReports } from './src/permits/kingCountyReport.ts';
 import { createContractorRegistry } from './src/permits/contractors.ts';
-import { ALL_PERMIT_PERMISSIONS } from './src/permits/permissions.ts';
-import { CHECKIN_MIGRATION } from './src/utils/checkInAccess.ts';
-import {
-  CUSTOMER_MIGRATION, CUSTOMER_ADMIN_GRANTS, canViewCustomerProfile, canExportCustomers, canDeleteCustomers,
-  basicCustomer
-} from './src/utils/customerAccess.ts';
-import { seedSeattleRecipients } from './src/utils/dailyReportSubmissionEmail.ts';
+import { canViewCustomerProfile, canExportCustomers, canDeleteCustomers, basicCustomer } from './src/utils/customerAccess.ts';
 import { hasSalesPage } from './src/utils/navPins.ts';
 import createRoutePlannerFiltersRouter from './src/routes/routePlannerFilters.ts';
 import createCustomerMapRouter from './src/routes/customerMap.ts';
@@ -169,7 +160,7 @@ import createTypeListRouter from './src/routes/typeLists.ts';
 import VisitType from './src/models/VisitType.ts';
 import ResourceType from './src/models/ResourceType.ts';
 import ResourceFamily from './src/models/ResourceFamily.ts';
-import { seedTypeLists } from './src/services/seedTypeLists.ts';
+import { runStartupSeeds } from './src/services/startupSeeds.ts';
 import { VISIT_TYPES as VISIT_TYPE_ACTIONS, RESOURCE_TYPES as RESOURCE_TYPE_ACTIONS } from './src/utils/usersAccess.ts';
 import { checkSheet, spsCoverage } from './src/utils/spsSheet.ts';
 import createCustomerSpsConnectRouter from './src/routes/customerSpsConnect.ts';
@@ -179,9 +170,6 @@ import createLocationRequestsRouter from './src/routes/locationRequests.ts';
 import createPushSendRouter from './src/routes/pushSend.ts';
 import createAssistantRouter from './src/routes/assistant.ts';
 import { createVisitExtractor } from './src/services/visitExtract.ts';
-import { seedVoiceWords } from './src/db/voiceAssistant/index.ts';
-import { STARTING_VOICE_WORDS } from './src/utils/voiceWordsSeed.ts';
-import { USE_VOICE_ASSISTANT, MANAGE_VOICE_WORDS } from './src/utils/assistantContract.ts';
 import { typeStore } from './src/db/types/index.ts';
 import type { SpokenType } from './src/utils/assistantVisit.ts';
 import createPushDevicesRouter from './src/routes/pushDevices.ts';
@@ -222,6 +210,7 @@ import {
 import { usernameProblem, isValidEmail, isValidDateInput, normalizePhone, phoneProblem, PASSWORD_MIN } from './src/utils/userForm.ts';
 import { applySecurityHeaders } from './src/utils/securityHeaders.ts';
 import { isCrossSiteWrite } from './src/utils/originGuard.ts';
+import { viaOf } from './src/server/requestVia.ts';
 import { customerSessionProblem } from './src/utils/customerSession.ts';
 import { readSocketToken, signSocketToken } from './src/services/shortTokens.ts';
 import { PostgresRateLimitStore } from './src/services/rateLimitStore.ts';
@@ -229,7 +218,7 @@ import { spendPasswordCheck, unknownNameAttempt } from './src/services/unknownAc
 import { upgradedHash } from './src/services/passwordHash.ts';
 import { findDeliveries, movePending, freightDeliveries } from './src/db/deliveries/index.ts';
 import { withDbRetry } from './src/utils/dbRetry.ts';
-import { relay } from './src/lambda/relay.ts';
+import { relay, onRelayFlush } from './src/lambda/relay.ts';
 import { permitSyncOnLambda } from './src/permits/syncOnLambda.ts';
 import path from 'path';
 import fs from 'fs';
@@ -457,30 +446,21 @@ const io = IS_LAMBDA ? null : new Server(httpServer, {
   }
 });
 // On Lambda, emits are queued and sent to Render's Socket.IO (src/lambda/relay.ts).
-app.set('io', IS_LAMBDA ? relay.io : io);
+// Live updates (src/realtime/realtimeIo.ts): REALTIME_MODE picks Socket.IO on Render (default), both, or the WebSocket API.
+const realtimeBroadcaster = realtimeMode() === 'socketio' ? null : broadcasterFromEnv();
+if (realtimeMode() !== 'socketio' && !realtimeBroadcaster) console.error('[realtime] REALTIME_MODE needs REALTIME_WS_ENDPOINT: no live update will reach WebSocket clients');
+const webSocketIo = realtimeBroadcaster ? createWebSocketIo(realtimeBroadcaster, { immediate: !IS_LAMBDA }) : null;
+const legacyIo = (IS_LAMBDA ? relay.io : io) as unknown as IoOperator;
+app.set('io', webSocketIo
+  ? (sendsOverSocketIo(realtimeMode()) ? teeIo(legacyIo, webSocketIo.io) : webSocketIo.io)
+  : legacyIo);
+if (webSocketIo && IS_LAMBDA) onRelayFlush(webSocketIo.flush);
 
 // ── Who is online ────────────────────────────────────────────────────────────
 const presence = createPresence();
 const PRESENCE_VIEWERS_ROOM = 'presence-viewers';
 
-// Like the branch socket joins: a customer token, a deactivated account,
-// a temporary password or an ended session is "nobody". Also says whether this
-// person may see the list (Users & Roles' own permission, manage_users).
-async function resolveSocketStaff(token: string) {
-  if (!token) return null;
-  // The page's socket token, or (an older tab) the session token itself.
-  const decoded = readSocketToken(token, process.env.JWT_SECRET!) || (jwt.verify(token, process.env.JWT_SECRET!) as jwt.JwtPayload);
-  const userId = decoded.userId || decoded.id || decoded.sub;
-  if (!userId || decoded.type === 'customer' || !mongoose.isValidObjectId(userId)) return null;
-  const user = await staffData.userById(userId, { select: 'role isActive mustChangePassword sessionVersion' });
-  if (!user || user.isActive === false || user.mustChangePassword || !sessionIsCurrent(decoded, user)) return null;
-  const role = await staffData.findRole({ name: String(user.role || '').trim().toLowerCase() }, { select: 'permissions' });
-  const asUser = { permissions: (role?.permissions || []) as string[] };
-  return {
-    userId: String(user._id),
-    canSeePresence: canOpenArea(asUser, 'users') || asUser.permissions.includes(TEAM_PERMISSION)
-  };
-}
+// Who a presence socket is: src/realtime/socketStaff.ts (shared with the WebSocket function).
 
 const writeLastSeen = (userId: string, at: Date) =>
   staffData.touchLastSeen(userId, at).catch(() => {});
@@ -645,463 +625,8 @@ async function startServer() {
     console.log('✅ Connected to MongoDB Atlas');
     console.log('Connection Ready State:', mongoose.connection.readyState);
 
-    // Ensure all database indexes are created/synced for performance scalability.
-    // autoIndex is disabled on the connection, so a model missing from
-    // INDEXED_MODELS silently runs with no indexes at all — see the comment on
-    // that list (src/config/indexedModels.ts) for the incident history and why
-    // it is the one place this gets maintained now, instead of here and in
-    // ensure-indexes.ts separately.
-    // Settled individually so one model's failure (e.g. a pre-existing index with
-    // conflicting options) can't mask or abort the rest.
-    console.log('🔨 Syncing database indexes for scalability...');
-    const indexResults = await Promise.allSettled(
-      INDEXED_MODELS.map(([, model]) => model.createIndexes())
-    );
-    indexResults.forEach((result, i) => {
-      if (result.status === 'rejected') {
-        console.error(`⚠️ Index sync failed for ${INDEXED_MODELS[i][0]}: ${result.reason?.message || result.reason}`);
-      }
-    });
-    if (indexResults.every(r => r.status === 'fulfilled')) {
-      console.log('✅ Database indexes synchronized successfully');
-    } else {
-      console.log(`✅ Index sync complete (${indexResults.filter(r => r.status === 'fulfilled').length}/${INDEXED_MODELS.length} models OK)`);
-    }
-
-    // Database migration: Initialize assignedLocations for existing users & upgrade admins to global
-    try {
-      // (A person is found, then updated one at a time: the same on MongoDB and Postgres.)
-      const noLocations = await staffData.findUsers({ assignedLocations: { $exists: false } }, { select: '_id' });
-      for (const u of noLocations) await staffData.updateUserById(u._id, { $set: { assignedLocations: ['Seattle'] } });
-      if (noLocations.length > 0) {
-        console.log(`🔄 Initialized assignedLocations for ${noLocations.length} users`);
-      }
-      const admins = await staffData.findUsers({ role: 'admin', assignedLocations: { $ne: '*' } }, { select: '_id' });
-      for (const u of admins) await staffData.updateUserById(u._id, { $set: { assignedLocations: ['*'] } });
-      if (admins.length > 0) {
-        console.log(`🔄 Upgraded ${admins.length} administrators to global location access`);
-      }
-    } catch (migError) {
-      console.error('Error running user locations migration:', migError);
-    }
-
-    // Fill the visit / resource type lists on their first start (they live in the
-    // database from then on; src/services/seedTypeLists.ts).
-    try {
-      await seedTypeLists();
-    } catch (seedError) {
-      console.error('Error seeding the visit / resource type lists:', seedError);
-    }
-
-    // The voice assistant's word list starts with what the app already knows (src/utils/voiceWordsSeed.ts); an empty list
-    // only, once — after that the admins' list is the only source. Postgres only, so not without a database.
-    if (process.env.DATABASE_URL) {
-      try {
-        const added = await seedVoiceWords(STARTING_VOICE_WORDS);
-        if (added) console.log(`🎙️ Voice words: started the list with ${added} words`);
-      } catch (seedError) {
-        console.error('Error seeding the voice words:', seedError);
-      }
-    }
-
-    // Database migration (once): Seattle's Daily Report email list was typed
-    // into the code until 2026-10-15; copy it onto Seattle's location.
-    try {
-      const seeded = await seedSeattleRecipients();
-      if (seeded) {
-        console.log(`🔄 Seattle daily report list: ${seeded.userIds.length} users, ${seeded.extraEmails.length} typed addresses`);
-      }
-    } catch (migError) {
-      console.error('Error copying Seattle\'s daily report list:', migError);
-    }
-
-    // Close up stop numbers saved with gaps (1, 3) before every write started
-    // doing it — see renumberRuns in src/routes/deliveries.ts. Finds nothing
-    // once they're closed.
-    try {
-      const renumbered = await renumberAllRuns();
-      if (renumbered > 0) console.log(`🔄 Closed up stop numbers on ${renumbered} deliveries`);
-    } catch (migError) {
-      console.error('Error closing up delivery stop numbers:', migError);
-    }
-
-    // Database seeding: Default Locations
-    try {
-      const locationCount = await Location.countDocuments();
-      if (locationCount === 0) {
-        const defaultLocs = [
-          { name: 'Seattle' },
-          { name: 'Spokane' },
-          { name: 'Salt Lake City' }
-        ];
-        await Location.insertMany(defaultLocs);
-        console.log('✅ Default locations seeded successfully');
-      }
-    } catch (locError) {
-      console.error('Error seeding default locations:', locError);
-    }
-
-    // Database seeding: Easy Stones color catalog (one-time migration off the
-    // hardcoded EASY_STONES_COLORS array — see src/data/easyStonesColors.ts).
-    // Only runs while the collection is empty, so it can't clobber colors an
-    // admin has since added, renamed, or removed via the Crossover Sheet's
-    // manage-colors UI.
-    try {
-      if (await small.seedColorsIfEmpty([...EASY_STONES_COLORS])) {
-        console.log('✅ Easy Stones color catalog seeded successfully');
-      }
-    } catch (colorError) {
-      console.error('Error seeding Easy Stones color catalog:', colorError);
-    }
-    // Kiosk users are managed dynamically by the administrator via the dashboard, no auto-seeding required.
-    // Seed standard Roles & Permissions
-    try {
-      const defaultRoles = [
-        {
-          name: 'admin',
-          displayName: 'Administrator',
-          permissions: [
-            'view_dashboard', 'view_customers', 'manage_customers', 'delete_customers',
-            'manage_customer_accounts',
-            'create_checkins', 'view_checkins', 'manage_checkins', 'edit_selection_sheets', 'delete_checkins', 'send_checkin_email', 'view_checkin_qr',
-            'view_pricelist', 'manage_pricelist', 'manage_users', 'view_product_prices',
-            'view_lost_sales', 'edit_lost_sales', 'delete_lost_sales',
-            'view_daily_report', 'edit_daily_report', 'submit_daily_report', 'reopen_daily_report',
-            'view_crossover_sheet', 'add_crossover_sheet', 'edit_crossover_sheet', 'delete_crossover_sheet',
-            'manage_easy_stones_colors',
-            'view_inventory_analysis', 'import_inventory_analysis', 'view_inventory_prices',
-            'view_delivery_schedule', 'edit_delivery_schedule', 'delete_delivery_schedule', 'clear_pod_signatures',
-            'arrange_delivery_columns',
-            'add_visits', 'edit_own_visits', 'delete_own_visits',
-            'view_all_visits', 'edit_all_visits', 'delete_all_visits',
-            ...ALL_ACCOUNTING_PERMISSIONS,
-            ...ALL_HOLD_PERMISSIONS,
-            ...ALL_PERMIT_PERMISSIONS,
-            ...ALL_SUPPLIER_PERMISSIONS,
-            ...ALL_PROJECT_LEAD_PERMISSIONS
-          ],
-          isSystem: true
-        },
-        {
-          name: 'director',
-          displayName: 'Director',
-          permissions: [
-            'view_dashboard', 'view_customers', 'manage_customers', 'delete_customers',
-            'manage_customer_accounts',
-            'create_checkins', 'view_checkins', 'manage_checkins', 'edit_selection_sheets', 'delete_checkins', 'send_checkin_email', 'view_checkin_qr',
-            'view_pricelist', 'manage_pricelist', 'manage_users', 'view_product_prices',
-            'view_lost_sales', 'edit_lost_sales', 'delete_lost_sales',
-            'view_daily_report', 'edit_daily_report', 'submit_daily_report', 'reopen_daily_report',
-            'view_crossover_sheet', 'add_crossover_sheet', 'edit_crossover_sheet', 'delete_crossover_sheet',
-            'manage_easy_stones_colors',
-            'view_inventory_analysis', 'import_inventory_analysis', 'view_inventory_prices',
-            'view_delivery_schedule', 'edit_delivery_schedule', 'delete_delivery_schedule', 'clear_pod_signatures',
-            'add_visits', 'edit_own_visits', 'delete_own_visits',
-            'view_all_visits', 'edit_all_visits', 'delete_all_visits'
-          ],
-          isSystem: true
-        },
-        {
-          name: 'manager',
-          displayName: 'Manager',
-          permissions: [
-            'view_dashboard', 'view_customers', 'manage_customers',
-            'create_checkins', 'view_checkins', 'manage_checkins', 'edit_selection_sheets', 'send_checkin_email', 'delete_checkins',
-            'view_pricelist', 'manage_users', 'view_product_prices',
-            'view_lost_sales', 'edit_lost_sales', 'delete_lost_sales',
-            'view_daily_report', 'edit_daily_report', 'submit_daily_report',
-            'view_crossover_sheet', 'add_crossover_sheet', 'edit_crossover_sheet', 'delete_crossover_sheet',
-            'view_inventory_analysis', 'import_inventory_analysis',
-            'view_delivery_schedule', 'edit_delivery_schedule', 'delete_delivery_schedule', 'clear_pod_signatures',
-            'add_visits', 'edit_own_visits', 'delete_own_visits',
-            'view_branch_visits', 'edit_branch_visits', 'delete_branch_visits', 'view_team_calendar', 'see_visit_locations'
-          ],
-          isSystem: true
-        },
-        {
-          name: 'sales_rep',
-          displayName: 'Sales Representative',
-          permissions: [
-            'view_dashboard', 'view_customers', 'manage_customers',
-            'create_checkins', 'view_checkins', 'manage_checkins', 'edit_selection_sheets', 'send_checkin_email',
-            'view_pricelist', 'manage_users', 'view_product_prices',
-            'view_lost_sales', 'edit_lost_sales',
-            'view_crossover_sheet', 'add_crossover_sheet', 'edit_crossover_sheet',
-            'view_inventory_analysis',
-            'view_delivery_schedule', 'edit_delivery_schedule',
-            'add_visits', 'edit_own_visits', 'delete_own_visits'
-          ],
-          isSystem: true
-        },
-        {
-          name: 'csr',
-          displayName: 'CSR',
-          permissions: [
-            'create_checkins', 'view_checkins', 'manage_checkins', 'edit_selection_sheets', 'send_checkin_email', 'view_pricelist',
-            'view_lost_sales', 'view_crossover_sheet', 'view_inventory_analysis',
-            'view_delivery_schedule', 'edit_delivery_schedule'
-          ],
-          isSystem: true
-        },
-        {
-          name: 'driver',
-          displayName: 'Driver / Logistics',
-          permissions: [
-            'view_delivery_schedule', 'delivery_driver_view'
-          ],
-          isSystem: true
-        },
-        {
-          // A front-desk tablet's login (2026-10-14): checks visitors in and
-          // nothing else. With no Sales page, /sales sends it straight to
-          // /checkin (navPins.js isCheckInOnly). Not a system role, so it can
-          // be edited or deleted under Users & Roles like any custom one.
-          name: 'kiosk',
-          displayName: 'Kiosk',
-          permissions: ['create_checkins'],
-          isSystem: false
-        }
-      ];
-
-      for (const roleDef of defaultRoles) {
-        // Only seed/create the role if it doesn't already exist.
-        const existing = await staffData.roleExists({ name: roleDef.name });
-        if (!existing) {
-          const created = await staffData.newRoleDoc(roleDef);
-          await created.save();
-          console.log(`🌱 Seeded standard role: ${created.name} → [${created.permissions.join(', ')}]`);
-        } else {
-          console.log(`ℹ️ System role '${roleDef.name}' already exists, skipping seed override to preserve custom permissions`);
-        }
-      }
-
-      // New feature permissions reach existing installations here. The seed above
-      // deliberately never overwrites a role, so a permission added after a role
-      // was created would otherwise exist for nobody — including administrators,
-      // who hold every other permission by definition. Only admin and director
-      // are topped up; the rest are for you to assign under Users & Roles.
-      const NEW_PERMISSION_GRANTS = [
-        { roles: ['admin', 'director'], permissions: ['view_daily_report', 'edit_daily_report', 'submit_daily_report', 'reopen_daily_report'] },
-        // Route planner: administrators only, deliberately. It reads every
-        // account's location and writes days into a calendar, so who gets it is
-        // a decision to make deliberately under Users & Roles rather than one
-        // that arrives switched on for a whole role.
-        { roles: ['admin'], permissions: ['view_route_planner', 'create_route_plan', 'edit_route_plan', 'delete_route_plan'] },
-        { roles: ['admin', 'director', 'manager'], permissions: ['view_crossover_sheet', 'add_crossover_sheet', 'edit_crossover_sheet', 'delete_crossover_sheet'] },
-        { roles: ['sales_rep'], permissions: ['view_crossover_sheet', 'add_crossover_sheet', 'edit_crossover_sheet'] },
-        { roles: ['csr'], permissions: ['view_crossover_sheet'] },
-        // Was hardcoded to role === 'admin' || 'director' in the route
-        // handlers; moved to a real permission so it can be granted to
-        // other roles (e.g. manager) under Users & Roles without making
-        // them a full admin/director. Defaults preserve today's behavior.
-        { roles: ['admin', 'director'], permissions: ['manage_easy_stones_colors'] },
-        { roles: ['admin', 'director', 'manager'], permissions: ['view_inventory_analysis', 'import_inventory_analysis'] },
-        { roles: ['admin', 'director'], permissions: ['view_purchasing', 'manage_purchasing', 'approve_purchasing'] },
-        { roles: ['sales_rep', 'csr'], permissions: ['view_inventory_analysis'] },
-        // Slab/lot cost and asset-value figures are a separate, narrower grant
-        // from seeing the Inventory Analysis page itself — default to admin
-        // and director only; assign it to other roles under Users & Roles.
-        { roles: ['admin', 'director'], permissions: ['view_inventory_prices'] },
-        // Delivery Schedule permissions were seeded backwards on existing
-        // installs — admin/director/manager/sales_rep/csr had none of them
-        // while driver held them — see src/features/delivery/README.md's
-        // "Permission model" section for the intended split this corrects.
-        { roles: ['admin', 'director', 'manager', 'sales_rep', 'csr'], permissions: ['view_delivery_schedule', 'edit_delivery_schedule'] },
-        { roles: ['admin', 'director', 'manager'], permissions: ['delete_delivery_schedule', 'clear_pod_signatures'] },
-        // Arrange columns (the board's driver order per branch, 2026-10-15):
-        // admin only to start; an admin gives it to directors / managers.
-        { roles: ['admin'], permissions: ['arrange_delivery_columns'] },
-        // PUT /api/checkin/:id used to accept view_checkins OR manage_checkins,
-        // so "View" silently granted edit too. Now that it requires
-        // manage_checkins outright, csr (which only had view_checkins) needs
-        // it granted explicitly to keep editing selection sheets as before.
-        { roles: ['csr'], permissions: ['manage_checkins'] },
-        // Account & Security actions (password reset, activate/deactivate)
-        // moved from the Admin panel's Customers tab into the Sales CRM's
-        // customer info panel. Narrower than manage_customers on purpose —
-        // every sales rep can already edit CRM fields, but only admin/director
-        // get to touch login/lockout state or force a password reset.
-        { roles: ['admin', 'director'], permissions: ['manage_customer_accounts'] },
-        // Who sees and changes other people's visits was hardcoded by role name
-        // (admin/director: all, manager: their branches). Now it's four Users &
-        // Roles toggles — see src/utils/visitAccess.ts. Defaults preserve that.
-        { roles: ['admin', 'director'], permissions: ['view_all_visits', 'edit_all_visits'] },
-        { roles: ['manager'], permissions: ['view_branch_visits', 'edit_branch_visits'] },
-        // Delete split out from edit, so a role can correct visits without
-        // being able to remove them. Defaults match what edit allowed before.
-        { roles: ['admin', 'director'], permissions: ['delete_all_visits'] },
-        { roles: ['manager'], permissions: ['delete_branch_visits'] },
-        // Which Delivery Schedule screen someone gets was decided by role name
-        // (driver/logistics → driver screen, admin/manager → office board).
-        // It's now permissions only (src/utils/deliveryAccess.ts), with Driver
-        // view as its own switch; this keeps today's drivers on their screen.
-        { roles: ['driver', 'logistics'], permissions: ['delivery_driver_view'] },
-        // The Check-In Log's QR / NFC self check-in codes were a button anyone
-        // with the log could see; now they're in its More menu behind their own
-        // permission (2026-10-08), given to admin and director to start with.
-        // Who else sees them is decided under Users & Roles.
-        { roles: ['admin', 'director'], permissions: ['view_checkin_qr'] },
-        // Accounting (src/accounting/permissions.ts): admin only to start with.
-        // Every action is its own switch; an admin hands each one to the roles
-        // that need it under Users & Roles.
-        { roles: ['admin'], permissions: [...ALL_ACCOUNTING_PERMISSIONS] },
-        // Cart & Holds (src/holds/permissions.ts, 2026-10-10): admin only to
-        // start with; other roles get each switch under Users & Roles.
-        { roles: ['admin'], permissions: [...ALL_HOLD_PERMISSIONS] },
-        // Permits (src/permits/permissions.ts, 2026-10-11): admin only to start
-        // with; an admin decides under Users & Roles who else sees them.
-        { roles: ['admin'], permissions: [...ALL_PERMIT_PERMISSIONS] },
-        // Customers (src/utils/customerAccess.ts, 2026-10-17): the full profile
-        // and Export start with Admin alone (owner's call) while the profile is
-        // finished; every other role gets them under Users & Roles later.
-        { roles: ['admin'], permissions: [...CUSTOMER_ADMIN_GRANTS] },
-        // Supplier POs (src/utils/supplierAccess.ts, 2026-11-07): admin holds
-        // every switch; directors start with both approval steps (the owner
-        // named them for both). Managers and the purchasing team are ticked
-        // by an admin under Users & Roles.
-        { roles: ['admin'], permissions: [...ALL_SUPPLIER_PERMISSIONS] },
-        // Multifamily Leads (src/utils/projectLeadAccess.ts, 2026-11-20): admin only to start;
-        // an admin ticks the rest under Users & Roles.
-        { roles: ['admin'], permissions: [...ALL_PROJECT_LEAD_PERMISSIONS] },
-        // Sales goals (2026-11-25, src/utils/salesGoals.ts): admin and director see their team's goals and set them
-        // (the owner asked for directors). View goals (a person's own only) goes to the roles that saw their own before
-        // the switch existed — managers and sales reps too — so nobody loses it; any other role is ticked by an admin.
-        { roles: ['admin', 'director'], permissions: ['view_team_goals', 'set_sales_goals'] },
-        { roles: ['admin', 'director', 'manager', 'sales_rep'], permissions: ['view_goals'] },
-        // Card receipt approvals (2026-11-23, src/utils/receiptApproval.ts): Accounting approves every receipt and a
-        // branch manager / director gives the second approval at $150+, so all three need Approve (the reminders switch
-        // follows from it, in ACTION_MIGRATIONS). Given once; an admin can switch it off under Users & Roles.
-        { roles: ['accounting', 'manager', 'director'], permissions: [CARD_RECEIPTS.APPROVE] },
-        // Directors see every cardholder's receipts (owner, 2026-11-25): View branch only showed people at the director's
-        // own assigned branches, so branch managers elsewhere were hidden. Given once; an admin can switch it off under
-        // Users & Roles. Ship only with the rule that keeps an Admin's own receipts from directors (mayViewHolderReceipts).
-        { roles: ['director'], permissions: [CARD_RECEIPTS.VIEW_ALL] },
-        { roles: ['director'], permissions: [...DIRECTOR_SUPPLIER_GRANTS] },
-        // Voice assistant (2026-11-28, src/utils/assistantContract.ts): admin holds both switches; directors and managers are
-        // given the assistant itself once. An admin ticks it for anyone else under Users & Roles → Voice assistant.
-        { roles: ['admin'], permissions: [USE_VOICE_ASSISTANT, MANAGE_VOICE_WORDS] },
-        { roles: ['director', 'manager'], permissions: [USE_VOICE_ASSISTANT] }
-      ];
-
-      // Each grant reaches a role once. Its permissions are recorded in
-      // role.seededPermissions, and a permission already recorded there is never
-      // granted again — so one switched off under Users & Roles stays off.
-      // (This used to re-grant anything missing on every boot, silently undoing
-      // those changes at the next restart.) On the first boot with this, every
-      // grant is checked once more, exactly as before, and recorded.
-      const grantsByRole = new Map<string, string[]>();
-      for (const grant of NEW_PERMISSION_GRANTS) {
-        for (const roleName of grant.roles) {
-          grantsByRole.set(roleName, [...(grantsByRole.get(roleName) || []), ...grant.permissions]);
-        }
-      }
-      for (const [roleName, granted] of grantsByRole) {
-        const role = await staffData.roleDocFor({ name: roleName });
-        if (!role) continue;
-        const seeded = new Set(role.seededPermissions || []);
-        const pending = [...new Set(granted)].filter(p => !seeded.has(p));
-        if (pending.length === 0) continue;
-        const missing = pending.filter(p => !role.permissions.includes(p));
-        role.permissions.push(...missing);
-        role.seededPermissions = [...seeded, ...pending];
-        await role.save();
-        if (missing.length) console.log(`🔑 Granted ${roleName}: ${missing.join(', ')}`);
-      }
-
-      // Adding, editing and deleting your own visits moved from Customers
-      // (manage_customers / delete_customers) to their own Visits permissions.
-      // Every role — custom ones too — gets whatever its Customers permissions
-      // already allowed, once (recorded in seededPermissions like the grants
-      // above), so nobody loses access on the day it ships and switching one off
-      // afterwards sticks.
-      // Check In (2026-10-14) split the same way: saving a check-in and editing
-      // a Selection Sheet both rode on manage_checkins, so every role holding
-      // it gets "Check in" and "Edit sheets" once (CHECKIN_MIGRATION) — kiosk
-      // accounts' custom roles included.
-      const ACTION_MIGRATIONS = [
-        { from: 'manage_customers', grant: ['add_visits', 'edit_own_visits', 'delete_own_visits'] },
-        { from: 'delete_customers', grant: ['delete_own_visits'] },
-        // Team calendar (2026-10-31, src/utils/teamScope.ts): every role that
-        // sees others' visits gets to see their calendars too, once.
-        { from: 'view_branch_visits', grant: ['view_team_calendar'] },
-        { from: 'view_all_visits', grant: ['view_team_calendar'] },
-        // Where visits were logged (2026-11-19, src/utils/visitLocation.ts): given once to every
-        // role that sees others' visits; the team rule still limits whose.
-        { from: 'view_branch_visits', grant: ['see_visit_locations'] },
-        { from: 'view_all_visits', grant: ['see_visit_locations'] },
-        ...CHECKIN_MIGRATION,
-        // Customers (2026-10-17): add and import split from manage_customers.
-        ...CUSTOMER_MIGRATION,
-        // Payments (2026-11-02, src/utils/paymentsReceived.ts): whoever could
-        // edit the Daily Report's payments can add / edit / void them on the
-        // new page; whoever could view the report can view it.
-        ...PAYMENTS_MIGRATION,
-        // Team Files (2026-11-28, src/utils/teamFilesAccess.ts): its own page with View and Manage. Every role that
-        // held the Dashboard (where anyone could upload and delete) gets both, once.
-        ...TEAM_FILES_MIGRATION,
-        // Card receipt reminders (2026-11-23, src/utils/receiptReminders.ts):
-        // every role that approves receipts can send reminders, once.
-        ...RECEIPT_REMINDER_MIGRATION
-      ];
-      const migratedPerms = [...new Set(ACTION_MIGRATIONS.flatMap(m => m.grant))];
-      for (const role of await staffData.roleDocsFor({})) {
-        const seeded = new Set(role.seededPermissions || []);
-        const pending = migratedPerms.filter(p => !seeded.has(p));
-        if (pending.length === 0) continue;
-        const sources = ACTION_MIGRATIONS.filter(m => role.permissions.includes(m.from));
-        const earned = new Set(sources.flatMap(m => m.grant));
-        const missing = pending.filter(p => earned.has(p) && !role.permissions.includes(p));
-        role.permissions.push(...missing);
-        role.seededPermissions = [...seeded, ...pending];
-        await role.save();
-        if (missing.length) {
-          const from = [...new Set(sources.filter(m => m.grant.some(p => missing.includes(p))).map(m => m.from))];
-          console.log(`🔑 Granted ${role.name}: ${missing.join(', ')} (from ${from.join(', ')})`);
-        }
-      }
-
-      // manage_delivery_schedule was an orphaned permission: seeded onto the
-      // driver role, checked by two frontend files, but never exposed as a
-      // toggle in Users & Roles and never checked by any backend route.
-      // Superseded entirely by view_delivery_schedule/edit_delivery_schedule —
-      // strip it from any role (existing installs) that still has it.
-      const rolesWithStalePerm = await staffData.roleDocsFor({ permissions: 'manage_delivery_schedule' });
-      for (const role of rolesWithStalePerm) {
-        role.permissions = role.permissions.filter((p: string) => p !== 'manage_delivery_schedule');
-        await role.save();
-        console.log(`🧹 Removed orphaned permission 'manage_delivery_schedule' from role '${role.name}'`);
-      }
-
-      // Driver accounts used to be re-created here on every start-up when
-      // missing — username "driver" and "sergio" with passwords written in this
-      // file. Anyone who read the source could sign in as them, and deleting
-      // either account brought it straight back. Staff accounts are created in
-      // Users & Roles, with their own passwords, like every other user.
-    } catch (seedRoleErr) {
-      console.error('Error seeding roles:', seedRoleErr);
-    }
-
-    // Database migration: Copy legacy email to marketingEmail if not exists, and set receiveMarketing default to true
-    try {
-      const unmigrated = await Customer.find({ marketingEmail: { $exists: false } });
-      if (unmigrated.length > 0) {
-        console.log(`🔄 Migrating ${unmigrated.length} customers to initialize marketingEmail and receiveMarketing...`);
-        let count = 0;
-        for (const doc of unmigrated) {
-          doc.marketingEmail = doc.email;
-          doc.receiveMarketing = true;
-          // Use save() bypass validation for fast execution since they are existing records
-          await Customer.updateOne(
-            { _id: doc._id },
-            { $set: { marketingEmail: doc.email, receiveMarketing: true } }
-          );
-          count++;
-        }
-        console.log(`✅ Successfully initialized marketing fields for ${count} customers.`);
-      }
-    } catch (migError) {
-      console.error('Error running marketing email migration:', migError);
-    }
+    // The data seeds and migrations (src/services/startupSeeds.ts) — the same code the Lambda `startup-seeds` job runs.
+    await runStartupSeeds();
 
     httpServer.listen(PORT, () => {
       console.log(`🚀 Backend server running on port ${PORT}`);
@@ -1171,8 +696,18 @@ const started: Promise<unknown> = IS_LAMBDA ? Promise.resolve() : startServer();
 let lambdaConnection: Promise<unknown> | null = null;
 export function databaseReady(): Promise<unknown> {
   if (!IS_LAMBDA) return started;
-  lambdaConnection ??= mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/easy-stones', mongoOptions)
-    .catch((err) => { lambdaConnection = null; throw err; });
+  // A Lambda is Postgres-only unless MONGO_URI is set (src/lambda/boot.ts): it has no route to Atlas,
+  // so a model call that still reaches for Mongo must fail at once, not wait ten seconds.
+  lambdaConnection ??= (async () => {
+    if (!mongoWanted()) {
+      mongoose.set('bufferCommands', false);
+      const problems = postgresOnlyProblems();
+      if (problems.length) throw new Error(`Postgres-only start refused: ${problems.join('; ')}`);
+      await pingPostgres();
+      return;
+    }
+    await mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/easy-stones', mongoOptions);
+  })().catch((err) => { lambdaConnection = null; throw err; });
   return lambdaConnection;
 }
 
@@ -1226,22 +761,23 @@ app.use(cors({
 }));
 
 // A write another website's page started (a form or a script on a site that
-// isn't ours, riding the SameSite=None session cookie) is refused. The Lambda
-// side skips it: it sits behind this server, which has already checked, and
-// sees API Gateway's host rather than ours (src/utils/originGuard.ts).
-if (!IS_LAMBDA) {
-  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
-    if (isCrossSiteWrite({
-      method: req.method,
-      origin: req.get('origin'),
-      hosts: [req.get('host'), req.get('x-forwarded-host')],
-      allowed: allowedOrigins
-    })) {
-      return res.status(403).json({ error: 'This request came from another website and was refused.' });
-    }
-    next();
-  });
-}
+// isn't ours, riding the SameSite=None session cookie) is refused. A request
+// Render forwarded to a Lambda skips it there: Render has already checked, and
+// the Lambda sees API Gateway's host rather than ours. One that came through
+// CloudFront has had no check before it, so the app runs it (the edge puts the
+// typed address in x-forwarded-host: src/lambda/httpApi.ts; src/utils/originGuard.ts).
+app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+  if (IS_LAMBDA && viaOf(req) !== 'edge') return next();
+  if (isCrossSiteWrite({
+    method: req.method,
+    origin: req.get('origin'),
+    hosts: [req.get('host'), req.get('x-forwarded-host')],
+    allowed: allowedOrigins
+  })) {
+    return res.status(403).json({ error: 'This request came from another website and was refused.' });
+  }
+  next();
+});
 
 // A backstop for the other 130+ routes, which had no rate limiting of any
 // kind before this — only /api/auth/login and /api/customer/login did.
@@ -1273,11 +809,24 @@ if (!IS_LAMBDA) {
     routes: process.env.LAMBDA_ROUTES,
     secret: process.env.FORWARD_SECRET,
     before: [apiLimiter],
+    canary: process.env.LAMBDA_CANARY, // for whom those routes go to Lambda (src/server/lambdaCanary.ts)
   }));
 }
 
 // Compression middleware - reduces response sizes by 70-90%
 app.use(compression());
+
+// Before a module moves: a share of its reads is mirrored to the Lambda and the two answers
+// compared in the log (LAMBDA_SHADOW, LAMBDA_SHADOW_SAMPLE; src/server/lambdaShadow.ts). After
+// compression so Render's body is the plain one; reads Render still answers only.
+if (!IS_LAMBDA) {
+  app.use('/api', createLambdaShadow({
+    apiUrl: process.env.LAMBDA_API_URL,
+    secret: process.env.FORWARD_SECRET,
+    prefixes: process.env.LAMBDA_SHADOW,
+    sample: process.env.LAMBDA_SHADOW_SAMPLE === undefined ? 0.1 : Number(process.env.LAMBDA_SHADOW_SAMPLE),
+  }));
+}
 
 // Card receipts' JSON is a receipt at most: a PDF up to 20 MB as base64 (about 27 MB); parse no more than that for them (review S7, 2026-11-24).
 app.use('/api/card-receipts', express.json({ limit: '30mb' }));
@@ -3676,9 +3225,11 @@ const getNowLocalISO = () => {
 // before the other visit routes below, so its paths win.
 // Team Files (2026-11-28): the Sales page's shared folders, files and links, and the old Dashboard routes as aliases
 // until cached apps update (KNOWN_ISSUES.md, Cleanup due). Both read and write through src/db/teamFiles.
-const teamFilesDeps = { authenticate, upload: uploadResources.single('file'), uploadFile: (buffer: Buffer, folder: string, name: string) => uploadFile(buffer, folder, name), publicDir: path.join(__dirname, 'public'), getNowLocalISO, locationNames: () => staffData.locationNames() };
+const teamFilesDeps = { authenticate, upload: adoptStaged('team-files', uploadResources.single('file')), uploadFile: (buffer: Buffer, folder: string, name: string) => uploadFile(buffer, folder, name), publicDir: path.join(__dirname, 'public'), getNowLocalISO, locationNames: () => staffData.locationNames() };
 app.use('/api/team-files', createTeamFilesRouter(teamFilesDeps));
 app.use('/api/sales-dashboard', createLegacyTeamFilesRouter(teamFilesDeps));
+// Big files go browser → S3 → here (src/services/stagedUploads.ts); off until STAGED_UPLOADS=on.
+app.use('/api/uploads', createUploadsRouter({ authenticate, requireSalesPage }));
 
 app.use('/api/customers', createVisitsRouter({
   authenticate, requirePermission, requireAnyPermission,
@@ -3876,6 +3427,9 @@ const permitSync = createPermitSync({
 // On Lambda the pull is Render's: "running" is read from the database, and
 // /refresh answers 503 (it isn't forwarded).
 app.use('/api/permits', createPermitsRouter({ authenticate, sync: IS_LAMBDA ? permitSyncOnLambda(permitSync) : permitSync, contractors: contractorRegistry }));
+
+// What the scheduled jobs need from this file (src/jobs/registry.ts, run by src/lambda/jobs.ts on Lambda).
+export const serverJobs = { reconcileFreight, runHoldExpiry, permitSync, permitsWritesPaused, get io() { return app.get('io'); } };
 
 // Toggle reaction on visit
 app.post('/api/customers/:customerId/visits/:visitId/react', authenticate, requirePermission('view_customers'), validateScalarRequest, async (req: Request, res: Response) => {
@@ -4255,7 +3809,7 @@ app.post(['/api/customers/duplicates/undo', '/api/admin/customers/duplicates/und
 });
 
 // Preview an import: parse, match, and report what would happen. Writes nothing.
-app.post(['/api/customers/import/preview', '/api/admin/customers/import/preview'], verifyToken, requirePermission('view_customers', 'import_customers'), uploadMemory.single('file'), async (req: Request, res: Response) => {
+app.post(['/api/customers/import/preview', '/api/admin/customers/import/preview'], verifyToken, requirePermission('view_customers', 'import_customers'), adoptStaged('customer-import', uploadMemory.single('file')), async (req: Request, res: Response) => {
   try {
     if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
 
@@ -4304,7 +3858,7 @@ const IMPORT_WRITE_BATCH = 500;
  * whole point of flagging them. The Import switch covers both the new rows and
  * the updates to matched ones (owner's call, 2026-10-17); Edit isn't needed.
  */
-app.post(['/api/customers/import/apply', '/api/admin/customers/import/apply'], verifyToken, requirePermission('view_customers', 'import_customers'), uploadMemory.single('file'), async (req: Request, res: Response) => {
+app.post(['/api/customers/import/apply', '/api/admin/customers/import/apply'], verifyToken, requirePermission('view_customers', 'import_customers'), adoptStaged('customer-import', uploadMemory.single('file')), async (req: Request, res: Response) => {
   try {
     if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
 
@@ -4396,31 +3950,6 @@ app.post(['/api/customers/import/apply', '/api/admin/customers/import/apply'], v
   }
 });
 
-// ERP import — scrapes the ERP's web UI directly via Playwright (no API
-// available). Returns rows for review only; nothing here writes to Mongo,
-// since erpImportService.js's selectors are still placeholders pending the
-// real ERP's markup. Wiring the reviewed rows into Customer/Product/sales
-// writes is follow-up work, same shape as /api/admin/customers/import/apply
-// above.
-app.post('/api/admin/erp-import/:type', authenticate, requirePermission('manage_customers'), validateScalarRequest, async (req: Request, res: Response) => {
-  const requestParams = scalarParams(req);
-  const scrapers: Record<string, () => Promise<unknown[]>> = {
-    customers: scrapeErpCustomers,
-    inventory: scrapeErpInventory,
-    sales: scrapeErpSales
-  };
-  const scrape = scrapers[requestParams.type];
-  if (!scrape) return res.status(400).json({ message: `Unknown import type: ${requestParams.type}` });
-
-  try {
-    const rows = await scrape();
-    res.json({ success: true, count: rows.length, rows });
-  } catch (error) {
-    console.error('ERP import error:', error);
-    res.status(500).json({ message: `ERP import failed: ${(error as Error).message}` });
-  }
-});
-
 // ── INVENTORY ANALYSIS ──
 // Lives in src/routes/inventoryAnalysis.ts: the summary, stock list, reorder
 // and velocity reads, and the SPS stock/sales imports. Mounted here, where the
@@ -4451,7 +3980,10 @@ app.get('/api/admin/products/list', verifyToken, requireSalesPage, async (req: R
 app.get('/api/admin/products/:id', verifyToken, authorize('admin'), validateScalarRequest, async (req: Request, res: Response) => {
   const requestParams = scalarParams(req);
   try {
-    const product = await small.getProduct(parseInt(String(requestParams.id)));
+    // A product number is a whole number: anything else is a product that doesn't exist, not a server error.
+    const idText = String(requestParams.id).trim();
+    const number = /^\d{1,9}$/.test(idText) ? Number(idText) : NaN;
+    const product = Number.isSafeInteger(number) ? await small.getProduct(number) : null;
     if (!product) {
       return res.status(404).json({ message: 'Product not found' });
     }
@@ -4735,7 +4267,7 @@ const processBase64Images = async (imagesArray: unknown, folder: string): Promis
 // request never gets this far into parsing/buffering a file at all, not just
 // rejected after the work is already done. Was reachable with no auth
 // whatsoever, letting anyone push files to this app's Cloudinary account.
-app.post('/api/upload', verifyToken, requireSalesPage, upload.single('image'), async (req: Request, res: Response) => {
+app.post('/api/upload', verifyToken, requireSalesPage, adoptStaged('product-image', upload.single('image')), async (req: Request, res: Response) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'No file uploaded' });
@@ -4929,13 +4461,21 @@ app.get('/api/health', async (req: Request, res: Response) => {
   } catch (err) {
     dbPing = `error: ${(err as Error).message}`;
   }
+  // Postgres is the database now; a Lambda with no Mongo says so instead of "disconnected".
+  const mongoUsed = !IS_LAMBDA || mongoWanted();
+  let postgresPing = 'not used';
+  if (process.env.DATABASE_URL) {
+    try { await pingPostgres(); postgresPing = 'success'; } catch (err) { postgresPing = `error: ${(err as Error).message}`; }
+  }
 
   res.json({
     status: 'ok',
     timestamp: new Date().toISOString(),
-    dbStatus: dbStatusMap[mongoose.connection.readyState] || 'unknown',
-    dbPing: dbPing,
+    dbStatus: mongoUsed ? (dbStatusMap[mongoose.connection.readyState] || 'unknown') : 'not used',
+    dbPing: mongoUsed ? dbPing : 'not used',
     dbHost: mongoose.connection.host,
+    postgresPing,
+    runtime: IS_LAMBDA ? `lambda:${process.env.MODULE || 'api'}` : 'render',
     // Which commit is running (Render sets RENDER_GIT_COMMIT): a failed deploy
     // leaves the old build serving, so this is how a push is seen to be live.
     commit: process.env.RENDER_GIT_COMMIT ? process.env.RENDER_GIT_COMMIT.slice(0, 7) : null,

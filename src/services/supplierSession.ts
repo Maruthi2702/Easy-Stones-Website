@@ -20,6 +20,7 @@ import { verifyPassword, needsRehash } from './passwordHash.ts';
 import type { CookieOptions, NextFunction, Request, Response } from 'express';
 import { suppliersStore } from '../db/suppliers/index.ts';
 import { suppliersWritesPaused } from '../utils/suppliersWritesPause.ts';
+import { track } from './pendingWork.ts';
 
 export const SUPPLIER_COOKIE = 'supplierToken';
 export const SUPPLIER_COOKIE_PATH = '/api/supplier-portal';
@@ -99,7 +100,7 @@ export const authenticateSupplier = (secret: string) => async (req: Request, res
     // "Last seen" on the Suppliers tab, written at most every 5 minutes.
     // (Not while the cutover pause is on: a write now would spoil the copy's check.)
     if ((!login.lastSeenAt || Date.now() - new Date(login.lastSeenAt).getTime() > SEEN_EVERY_MS) && !suppliersWritesPaused()) {
-      store.updateLogin(String(login._id), { lastSeenAt: new Date() }).catch(() => undefined);
+      track(store.updateLogin(String(login._id), { lastSeenAt: new Date() }).catch(() => undefined));
     }
     next();
   } catch (error) {

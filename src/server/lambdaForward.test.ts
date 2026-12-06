@@ -394,3 +394,98 @@ describe('createLambdaForward', () => {
     await closed; // the upstream saw its request go away well before the 30 s timeout
   });
 });
+
+describe('the canary', () => {
+  const token = (id: string) => `h.${Buffer.from(JSON.stringify({ id })).toString('base64url')}.s`;
+  const ME = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+  const THEM = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+
+  it('sends only the listed people to Lambda; everyone else is served on Render', async () => {
+    const base = await render({ canary: `users:${ME}` });
+    const mine = await fetch(`${base}/api/permits/list`, { headers: { authorization: `Bearer ${token(ME)}` } });
+    expect(await mine.text()).toBe('ok'); // the upstream's answer
+    const theirs = await fetch(`${base}/api/permits/list`, { headers: { authorization: `Bearer ${token(THEM)}` } });
+    expect(await theirs.json()).toMatchObject({ local: true });
+    const nobody = await fetch(`${base}/api/permits/list`);
+    expect(await nobody.json()).toMatchObject({ local: true });
+    expect(seen).toHaveLength(1);
+  });
+
+  it('"none" pauses the move without touching LAMBDA_ROUTES; "all" and no setting move everyone', async () => {
+    let base = await render({ canary: 'none' });
+    expect(await (await fetch(`${base}/api/permits/list`)).json()).toMatchObject({ local: true });
+    expect(seen).toHaveLength(0);
+    for (const canary of ['all', undefined]) {
+      base = await render({ canary });
+      expect(await (await fetch(`${base}/api/permits/list`)).text()).toBe('ok');
+    }
+    expect(seen).toHaveLength(2);
+  });
+
+  it('lets a curl test opt in with the header', async () => {
+    const base = await render({ canary: 'header' });
+    expect(await (await fetch(`${base}/api/permits/list`)).json()).toMatchObject({ local: true });
+    expect(await (await fetch(`${base}/api/permits/list`, { headers: { 'x-use-lambda': '1' } })).text()).toBe('ok');
+  });
+});
+
+describe('a big answer the Lambda put in S3', () => {
+  let s3: http.Server;
+  let s3Url = '';
+  let s3Answer: (req: http.IncomingMessage, res: http.ServerResponse) => void = (_req, res) => { res.end('x'); };
+  beforeAll(async () => {
+    s3 = http.createServer((req, res) => s3Answer(req, res));
+    s3Url = `http://127.0.0.1:${await listen(s3)}`;
+  });
+  afterAll(async () => { s3.closeAllConnections(); await new Promise<void>((r) => s3.close(() => r())); });
+
+  const pointAtS3 = (status = '200', extra: http.OutgoingHttpHeaders = {}) => {
+    upstreamHandler = (_req, res) => {
+      res.writeHead(303, { location: `${s3Url}/private/exports/r/report.csv?sig=1`, 'x-es-large-answer': status, 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="report.csv"', 'set-cookie': ['a=1', 'b=2'], ...extra });
+      res.end();
+    };
+  };
+
+  it('fetches it and answers with the real status, headers and bytes, never showing the browser the 303', async () => {
+    const bytes = randomBytes(300_000);
+    pointAtS3();
+    s3Answer = (_req, res) => { res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': bytes.length }); res.end(bytes); };
+    const base = await render({ allowLargeAnswerLink: () => true });
+    const res = await raw(base, { path: '/api/permits/export' });
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('text/csv');
+    expect(res.headers['content-disposition']).toBe('attachment; filename="report.csv"');
+    expect(res.headers.location).toBeUndefined();
+    expect(res.headers['x-es-large-answer']).toBeUndefined();
+    expect(res.rawHeaders.filter((h, i) => i % 2 === 0 && h.toLowerCase() === 'set-cookie')).toHaveLength(2);
+    expect(res.body.equals(bytes)).toBe(true);
+  });
+
+  it('refuses to follow a link that is not S3 (a GET is then served on Render)', async () => {
+    pointAtS3();
+    let fetched = false;
+    s3Answer = (_req, res) => { fetched = true; res.end('x'); };
+    const log = quietLog();
+    const base = await render({ log }); // the default rule: only https S3 addresses
+    const res = await fetch(`${base}/api/permits/export`);
+    expect(await res.json()).toMatchObject({ local: true });
+    expect(fetched).toBe(false);
+  });
+
+  it('serves a GET on Render when S3 does not give the file, and fails a POST with a 502', async () => {
+    pointAtS3();
+    s3Answer = (_req, res) => { res.writeHead(403).end(); };
+    const base = await render({ allowLargeAnswerLink: () => true });
+    expect(await (await fetch(`${base}/api/permits/export`)).json()).toMatchObject({ local: true });
+    const post = await fetch(`${base}/api/permits/export`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(post.status).toBe(502);
+  });
+
+  it('treats an ordinary 303 (no marker) as any other answer', async () => {
+    upstreamHandler = (_req, res) => { res.writeHead(303, { location: '/somewhere' }); res.end(); };
+    const base = await render({ allowLargeAnswerLink: () => true });
+    const res = await raw(base, { path: '/api/permits/x' });
+    expect(res.status).toBe(303);
+    expect(res.headers.location).toBe('/somewhere');
+  });
+});

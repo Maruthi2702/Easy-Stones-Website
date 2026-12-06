@@ -279,3 +279,4 @@ brackets; Mongo's 2-week read-only soak for one module overlaps the build of the
 - [ ] Server Render → Lambda: revised plan in MIGRATION_NOTES.md §5 (2026-11-21); waiting on the NAT gateway answer and DNS access to easystones.com
 - [ ] Email on SES (parked until easystones.com DNS access)
 - [ ] Live socket updates from Lambda modules (the relay) — test with a module that sends them
+- [x] Lambda wave 0 **code** (2026-12-05, `feat/lambda-wave0` here + `feat/lambda-wave0-infra` in aws-infra, not merged, nothing deployed): grouped functions, jobs + leases, WebSocket realtime, staged uploads, deploy script, infra config. Steps to run it: `src/lambda/README.md`, "Wave 0 build". Needs `pg:migrate` for `0047`.

@@ -8,6 +8,7 @@
  * re-plans against the database each time (src/routes/customerSpsConnect.ts).
  */
 import { useRef, useState } from 'react';
+import { fileBody } from '../../../api/stagedUpload';
 import { Upload, Check } from 'lucide-react';
 import FormModal from '../../../components/shared/form/FormModal';
 import SpsSide from './SpsSide';
@@ -45,9 +46,7 @@ export default function SpsConnectModal({ onClose, onChanged }: SpsConnectModalP
     const [notice, setNotice] = useState('');
 
     const post = async (path: string, fields: Record<string, unknown> = {}) => {
-        const body = new FormData();
-        body.append('file', file as File);
-        for (const [k, v] of Object.entries(fields)) body.append(k, typeof v === 'string' ? v : JSON.stringify(v));
+        const body = await fileBody(file as File, 'customer-import', Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)])));
         const res = await authFetch(`${API_URL}/api/customers/sps-connect/${path}`, { method: 'POST', body });
         if (!res.ok) throw new Error(await fail(res));
         return res.json();

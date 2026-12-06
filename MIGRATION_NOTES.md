@@ -474,7 +474,7 @@ before moving: replay the same reads against Render and the Lambda and diff
    the same window, and each job checked safe to repeat. Start-up seeds → one migrate
    Lambda per deploy. Live updates: the relay covers them meanwhile; the WebSocket API and
    presence in a table come last.
-4. **The front door (last).** CloudFront: built site from S3 plus `/api/*` to API Gateway
+4. **The front door (last) — code written 2026-12-05, not deployed (src/lambda/README.md, "The front door").** CloudFront: built site from S3 plus `/api/*` to API Gateway
    on one domain (path-scoped cookies). Staging hostname and a full click-through, then
    switch DNS. Render kept a month; rollback is DNS back. Then retire Render and Mongo.
 
@@ -482,6 +482,50 @@ before moving: replay the same reads against Render and the Lambda and diff
 to easystones.com** (also what parks SES) — step 4 can't happen without it. A way to send
 only a test user to a Lambda first (a small change to `lambdaForward.ts`) is proposed,
 not built. Estimate: ~4–6 weeks part-time (a guess, not measured).
+
+### Architecture confirmed 2026-12-05 (owner approved items 1, 2, 4, 5, 7; 3 and 6 explained, see below)
+
+**State checked 2026-12-05 (not from notes):** Render live on 6c2424e, every area on Postgres, but the server still
+connects to MongoDB at boot. AWS (us-east-2) has no API Lambda and no `easy-surfaces/<env>/app` secret; dev has
+`api-files`, `api-items`, `api-health` only; prod has db-copy / db-init. prod.yaml: `api.enabled: false`, no NAT, no DNS,
+RDS `t4g.small` Multi-AZ public to Render's two ranges only. Nothing of the server has run on Lambda since Permits on dev (2026-11-09).
+
+**Shape.** A module stays the unit you **move and roll back** (a path prefix in `LAMBDA_ROUTES`); deployment is **about 7
+grouped API functions from the one bundle**, because ~200 users can't keep 15 warm pools warm (cold starts are the real cost,
+the zip is shared): `auth` (sign-in, onboarding, users / roles / locations; one provisioned instance; moves last), `sales`
+(customers, visits, resources, schedule, dashboard, goals, cadence, route planner, check-in, leads, location tracking, voice,
+push), `ops` (deliveries, Daily Report, payments, lost sales, holds, inventory, purchasing, suppliers, accounting, fuel man,
+card receipts), `heavy` (3 GB: PDF / Excel exports, imports, receipt scan, images), `public` (products, customer-website
+login, supplier portal), `files` (Team Files, receipt files, presigned uploads), `permits`. Workers: `jobs` (one function, one
+EventBridge schedule per job, a `{job}` payload), an SQS import worker (replaces the SPS runner that runs on after its
+answer), `migrate` (once per deploy). Realtime: API Gateway WebSocket + a Postgres table (connections, rooms, presence; owner's pick over DynamoDB). Split a
+group further only when a metric says so (a config change).
+
+**Decisions:** NAT gateway in prod (recommendation: one NAT, relax the schema's "never a single NAT in production" rule; its
+Elastic IP is the new fixed outbound address, so **add it to the IP-restricted Google geocoding key** or customers lose pins).
+Direct-to-S3 uploads for Team Files, resource / visit photos, receipts and imports; exports over 6 MB return an S3 link;
+until each is done the forwarder keeps >5 MB requests on Render. Owner gives DNS access for easystones.com.
+
+**Wave 0 (no user impact):** Postgres-only Lambda boot (no `MONGO_URI`); VPC + NAT and the prod API stack; Lambda aliases
+with canary deploys; canary routing (test users / a share first) in `lambdaForward.ts`; shadow-compare (mirror GETs to the
+Lambda, diff the answers); alarms, capped concurrency; a throwaway ACM request in us-east-1 (the org SCP denies that region and
+CloudFront certificates must live there; fallback Amplify Hosting or keep the static site on Render).
+**Waves:** 1 reads (Permits, public, Team Files, Dashboard reads, Customers reads; first live test of the relay) → 2 sales
+writes → 3 ops → 4 Daily Report, then sign-in / users. Parallel: timers → EventBridge one at a time, WebSocket + presence,
+uploads, CloudFront front door (Render kept a month). Estimate 6–8 weeks part-time (a guess).
+
+**Mongo audit (2026-12-05, static):** of ~36 non-test source files outside `src/models` / `src/db` that import mongoose, most
+only call `isValidObjectId` / `Types.ObjectId` (id shape). The real Mongo users are the models of permits, holds,
+accounting, fuel man and purchasing (their own `models.ts`), `mongoose.startSession` (`src/server/http.ts`,
+`inventoryTransaction.ts`), `customerMerge.ts` and `cloudinaryToS3.ts` (raw collections), the boot connect and `/api/health`'s
+ping in `server.ts`. Next: run the handler with `MONGO_URI` unreachable and every area on Postgres, and fix what fails.
+**Also:** the ERP scraper (`/api/admin/erp-import/:type`, Playwright, placeholder selectors, never returned real data) was
+**retired 2026-12-05** at the owner's word; no Chrome Lambda needed. The `playwright` package stays (the e2e tests use it).
+
+**Owner's answers 2026-12-05:** live updates and presence in a **Postgres table** (not DynamoDB; the WebSocket connect /
+disconnect functions run in the VPC and reach RDS, and they need the NAT or an `execute-api` endpoint to push to
+connections); **DNS: the whole of easystones.com** (the owner gives access; existing Microsoft 365 records are never
+changed, only added to).
 
 ## Open items for next week (2026-11-08)
 

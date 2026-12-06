@@ -15,8 +15,11 @@
 import http from 'node:http';
 import https from 'node:https';
 import { randomUUID } from 'node:crypto';
-import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders } from 'node:http';
+import type { ClientRequest, IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders } from 'node:http';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import { inCanary, parseCanary } from './lambdaCanary.ts';
+import type { CanaryRule } from './lambdaCanary.ts';
+import { LARGE_ANSWER_HEADER, isS3Link, largeAnswerStatus } from '../utils/largeAnswerRules.ts';
 
 export type LambdaRoutes = {
   /** Prefixes that go to Lambda. */
@@ -166,9 +169,13 @@ export type LambdaForwardOptions = {
   secret: string | null | undefined;
   /** Run first, only for requests that are forwarded (the /api rate limiter). */
   before?: RequestHandler[];
+  /** LAMBDA_CANARY (src/server/lambdaCanary.ts): for whom the routes above go to Lambda. Unset = everyone. */
+  canary?: CanaryRule | string | null;
   timeoutMs?: number;
   maxBodyBytes?: number;
   log?: LambdaForwardLog;
+  /** Which links a big answer's 303 may point to (src/utils/largeAnswerRules.ts); the default is our S3 addresses. For tests. */
+  allowLargeAnswerLink?: (location: string) => boolean;
 };
 
 const FALLBACK_WARN_EVERY_MS = 60_000;
@@ -192,11 +199,12 @@ function runBefore(chain: RequestHandler[], req: Request, res: Response, next: N
 
 export function createLambdaForward(options: LambdaForwardOptions): RequestHandler {
   const {
-    apiUrl, secret, before = [], timeoutMs = FORWARD_TIMEOUT_MS, maxBodyBytes = MAX_FORWARD_BODY_BYTES, log = console
+    apiUrl, secret, before = [], timeoutMs = FORWARD_TIMEOUT_MS, maxBodyBytes = MAX_FORWARD_BODY_BYTES, log = console, allowLargeAnswerLink = isS3Link
   } = options;
   const routes = typeof options.routes === 'object' && options.routes !== null
     ? options.routes : parseLambdaRoutes(options.routes);
   const base = String(apiUrl ?? '').trim().replace(/\/+$/, '');
+  const canary = typeof options.canary === 'object' && options.canary !== null ? options.canary : parseCanary(options.canary);
 
   if (!base || routes.include.length === 0) return (_req, _res, next) => next();
 
@@ -224,6 +232,7 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
     let answered = false; // upstream's status line arrived
     let settled = false;  // we've given up on, or finished with, the upstream
     let upstreamRes: IncomingMessage | null = null;
+    let linkReq: ClientRequest | null = null; // the fetch of a big answer from S3, once the Lambda has pointed us at it
 
     const upReq = client.request({
       protocol: target.protocol,
@@ -257,6 +266,7 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
         res.destroy(err);
         return;
       }
+      linkReq?.destroy();
       req.unpipe(upReq);
       if (readOnly && !hasBody && !res.headersSent) {
         const now = Date.now();
@@ -279,6 +289,7 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
       settled = true;
       cleanup();
       upReq.destroy();
+      linkReq?.destroy();
       upstreamRes?.destroy();
     }
     res.on('close', onClientClose);
@@ -313,6 +324,29 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
         });
         return;
       }
+      // A big answer the Lambda put in S3: fetch it here and send it on as the answer it stands in for.
+      const bigStatus = largeAnswerStatus(status, upRes.headers);
+      if (bigStatus !== null) {
+        const location = String(upRes.headers.location);
+        upRes.resume();
+        if (!allowLargeAnswerLink(location)) return fail(new Error('a big answer pointed somewhere other than S3'));
+        const headers = answerHeaders(upRes);
+        for (const name of Object.keys(headers)) if (['location', LARGE_ANSWER_HEADER, 'content-length'].includes(name.toLowerCase())) delete headers[name];
+        const link = new URL(location);
+        linkReq = (link.protocol === 'https:' ? https : http).get(link, (s3Res) => {
+          if (settled) { s3Res.destroy(); return; }
+          if (s3Res.statusCode !== 200) { s3Res.resume(); return fail(new Error(`S3 answered ${s3Res.statusCode} for a big answer`)); }
+          answered = true;
+          upstreamRes = s3Res;
+          res.writeHead(bigStatus, headers);
+          s3Res.on('error', (err) => fail(err));
+          s3Res.on('close', () => { if (!s3Res.complete) fail(new Error('big answer cut off')); });
+          s3Res.on('end', () => { if (settled) return; settled = true; cleanup(); });
+          s3Res.pipe(res);
+        });
+        linkReq.on('error', (err) => fail(err));
+        return;
+      }
       answered = true;
       upstreamRes = upRes;
       if (upRes.statusMessage) res.writeHead(status, upRes.statusMessage, answerHeaders(upRes));
@@ -336,6 +370,7 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
     const path = req.originalUrl;
     if (!shouldForward(path, routes)) return next();
     if (!forwardableBody(req.headers, maxBodyBytes)) return next(); // too big for Lambda: Render serves it
+    if (!inCanary(canary, req.headers, req.socket.remoteAddress)) return next(); // not in the canary: Render serves it
     runBefore(before, req, res, next, () => forward(req, res, next));
   };
 }

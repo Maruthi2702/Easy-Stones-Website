@@ -10,8 +10,10 @@
  * last copy put there (scripts/pg-copy.ts). So an area is switched on the live server
  * only at its cutover; before that, only on a test copy (src/db/README.md).
  */
+import { sql } from 'drizzle-orm';
 import { openDb, type OpenDb } from './client.ts';
 import type { Db } from './copy/plan.ts';
+import { connectionsPerInstance } from './poolSize.ts';
 
 export type DbArea = 'customers' | 'deliveries' | 'payments' | 'checkin' | 'daily_reports' | 'card_receipts' | 'lost_sales' | 'inventory_transit' | 'purchasing' | 'inventory' | 'holds' | 'fuelman' | 'accounting' | 'suppliers' | 'settings' | 'staff' | 'types' | 'small' | 'permits';
 export type AreaDatabase = 'mongo' | 'postgres';
@@ -41,8 +43,9 @@ export async function appDb(): Promise<Db> {
   if (!opened) {
     const url = process.env.DATABASE_URL;
     if (!url) throw new Error('An area is switched to Postgres (DB_<AREA>=postgres) but DATABASE_URL is not set.');
-    // Several requests at once; RDS t4g.micro allows ~80 connections.
-    opened = openDb(url, { max: 10 });
+    // Render: several requests at once (RDS t4g.micro allows ~80 connections). A Lambda instance
+    // takes one request at a time, so it holds one (poolSize.ts).
+    opened = openDb(url, { max: connectionsPerInstance() });
     opened.catch(() => { opened = null; });
   }
   return (await opened).db;
@@ -51,4 +54,10 @@ export async function appDb(): Promise<Db> {
 /** Tests hand in their own database (PGlite) instead of DATABASE_URL. */
 export function useAppDbForTests(db: Db | null): void {
   opened = db ? Promise.resolve({ db, close: async () => {} }) : null;
+}
+
+/** One `select 1`: the health check's and a Lambda's start-up proof that Postgres answers. */
+export async function pingPostgres(): Promise<void> {
+  const db = await appDb();
+  await db.execute(sql`select 1`);
 }

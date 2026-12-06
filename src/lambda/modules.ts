@@ -1,0 +1,180 @@
+/**
+ * Which Lambda function serves which part of the API — the one place that says so.
+ *
+ * Design (MIGRATION_NOTES.md §5, "Architecture confirmed 2026-12-05"): every function is the
+ * same bundle (the whole Express app); what differs is the settings and the routes API
+ * Gateway sends it. So a path in the wrong function still answers correctly; the grouping
+ * is about isolation (a burst of receipt scans can't starve Delivery), cold starts (traffic
+ * is small, so few warm pools beats many cold ones) and per-function limits.
+ *
+ *   moduleFor('/api/deliveries/3')   → 'ops'
+ *   routesFor('files')               → ['/api/team-files', …]   (API Gateway routes, infra reads this)
+ *   forwardSpec(waveRoutes)          → '/api/permits,/api/products,…' (Render's LAMBDA_ROUTES)
+ *
+ * A path matches by prefix on a `/` boundary ('/api/customer' never matches '/api/customers');
+ * the longest prefix wins, so '/api/card-receipts/scan' (heavy) beats '/api/card-receipts' (ops).
+ * Anything not listed goes to DEFAULT_MODULE. `modules.test.ts` fails when a new top-level
+ * `/api/<name>` appears in the server and nobody decided where it goes.
+ */
+
+export type ModuleName = 'auth' | 'sales' | 'ops' | 'heavy' | 'public' | 'files' | 'permits';
+
+export type ModuleSpec = {
+  /** What the function is for, in a line (shown in the infra config and alarms). */
+  about: string;
+  memoryMb: number;
+  /** API Gateway's own limit is 30 s; a function the API calls is kept under it. */
+  timeoutSeconds: number;
+  /** Instances kept warm (provisioned concurrency); 0 = none. Sign-in is the only one that earns it. */
+  provisioned: number;
+  /** Cap on concurrent runs, so a burst can't use every RDS connection (null = share the account's pool). */
+  reservedConcurrency: number | null;
+  /** Path prefixes (always start with /api). */
+  prefixes: readonly string[];
+};
+
+/**
+ * RDS `t4g.small` allows roughly 170 connections (memory / 9.5 MB, minus what RDS keeps). The API
+ * functions' reserved concurrency × a typical 2 connections each, plus the jobs and workers, has to
+ * fit. `modules.test.ts` holds the sum under this; raise the instance (or turn on RDS Proxy) before
+ * raising a limit past it.
+ */
+export const RDS_CONNECTION_BUDGET = 170;
+/** Connections reserved for the jobs, import worker, WebSocket functions and a person's psql. */
+export const NON_API_CONNECTIONS = 25;
+
+export const DEFAULT_MODULE: ModuleName = 'sales';
+
+export const MODULES: Record<ModuleName, ModuleSpec> = {
+  auth: {
+    about: 'Staff sign-in, first password, users, roles, locations, the signed-in person\'s own settings',
+    memoryMb: 512, timeoutSeconds: 15, provisioned: 1, reservedConcurrency: 8,
+    prefixes: [
+      '/api/auth', '/api/user', '/api/nav-order',
+      '/api/admin/users', '/api/admin/roles', '/api/admin/locations'
+    ]
+  },
+  sales: {
+    about: 'Customers, visits, resources, calendar, dashboard, goals, visit schedule, route planner, leads, tracking, push (also where anything unlisted lands)',
+    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 24,
+    prefixes: [
+      '/api/customers', '/api/schedule', '/api/calendar', '/api/dashboard', '/api/sales-goals',
+      '/api/visit-cadence', '/api/visit-locations', '/api/visit-types', '/api/resource-types',
+      '/api/resource-families', '/api/sales-resources', '/api/salesreps', '/api/geocode',
+      '/api/location-tracking', '/api/push-devices', '/api/push-send', '/api/project-leads'
+    ]
+  },
+  ops: {
+    about: 'Deliveries, Daily Report, payments, lost sales, check-in, holds, inventory, purchasing, suppliers, accounting, card receipts',
+    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 16,
+    prefixes: [
+      '/api/deliveries', '/api/delivery-columns', '/api/trucks', '/api/daily-reports',
+      '/api/payments-received', '/api/lost-sales', '/api/checkin', '/api/holds', '/api/suppliers',
+      '/api/purchasing', '/api/accounting', '/api/card-receipts', '/api/admin/products'
+    ]
+  },
+  heavy: {
+    about: 'Exports, imports, receipt reading and the voice assistant: big memory, nothing else waits behind them',
+    memoryMb: 3008, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 4,
+    prefixes: [
+      '/api/card-receipts/scan', '/api/card-receipts/statements', '/api/card-receipts/expenses/export',
+      '/api/inventory-analysis', '/api/assistant',
+      '/api/admin/customers/import', '/api/customers/import', '/api/customers/sales/import', '/api/customers/sales/preview',
+      '/api/project-leads/import', '/api/sales-goals/sales'
+    ]
+  },
+  public: {
+    about: 'The public website: products, colours, contact form, website-customer sign-in, the supplier portal',
+    memoryMb: 512, timeoutSeconds: 15, provisioned: 0, reservedConcurrency: 8,
+    prefixes: [
+      '/api/products', '/api/easy-stones-colors', '/api/crossover-sheet', '/api/contact',
+      '/api/customer', '/api/supplier-portal'
+    ]
+  },
+  files: {
+    about: 'Team Files, receipt files and signed upload links (the bytes themselves go browser → S3)',
+    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 8,
+    prefixes: ['/api/team-files', '/api/sales-dashboard', '/api/upload', '/api/uploads', '/api/card-receipts/files']
+  },
+  permits: {
+    about: 'Permits (reads); the daily pulls run in the jobs function',
+    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 4,
+    prefixes: ['/api/permits']
+  }
+};
+
+/**
+ * Top-level `/api/<name>` the server answers that deliberately fall to DEFAULT_MODULE, or that
+ * belong to no function (`modules.test.ts` reads this): health is on every function, the relay is
+ * Render-only, and the two old admin leftovers are listed so nobody mistakes them for forgotten routes.
+ */
+export const UNMAPPED_OK: readonly string[] = [
+  'health', 'internal', 'admin', 'debug', 'migrate-collection'
+];
+
+const ALL_PREFIXES: ReadonlyArray<{ prefix: string; module: ModuleName }> = (Object.entries(MODULES) as Array<[ModuleName, ModuleSpec]>)
+  .flatMap(([module, spec]) => spec.prefixes.map((prefix) => ({ prefix, module })))
+  .sort((a, b) => b.prefix.length - a.prefix.length);
+
+const bare = (path: string) => {
+  const at = path.search(/[?#]/);
+  return at === -1 ? path : path.slice(0, at);
+};
+
+const under = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
+
+/** The function that serves this path (query string ignored); DEFAULT_MODULE when nothing matches. */
+export function moduleFor(path: string): ModuleName {
+  const p = bare(path);
+  return ALL_PREFIXES.find((e) => under(p, e.prefix))?.module ?? DEFAULT_MODULE;
+}
+
+/** True when a prefix names this module explicitly (not just by default). */
+export function isListed(path: string): boolean {
+  const p = bare(path);
+  return ALL_PREFIXES.some((e) => under(p, e.prefix));
+}
+
+/** The prefixes API Gateway sends to this function. The default module also takes the catch-all (see `catchAllModule`). */
+export const routesFor = (module: ModuleName): readonly string[] => MODULES[module].prefixes;
+
+/** The function behind API Gateway's `ANY /api/{proxy+}`, so a route nobody listed still answers. */
+export const catchAllModule = (): ModuleName => DEFAULT_MODULE;
+
+export const MODULE_NAMES = Object.keys(MODULES) as ModuleName[];
+
+export function isModuleName(value: unknown): value is ModuleName {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(MODULES, value);
+}
+
+/**
+ * Rollout waves: what `LAMBDA_ROUTES` on Render holds at each stage (cumulative). A wave
+ * only ever adds prefixes, so moving back is removing them. `!` entries stay on Render
+ * inside a prefix (Permits' refresh runs a pull, which the jobs function owns).
+ * Wave 4 holds sign-in last: the one place a mistake locks everybody out.
+ */
+export const WAVES: ReadonlyArray<{ wave: number; name: string; add: readonly string[] }> = [
+  { wave: 1, name: 'Reads and low risk', add: [
+    '/api/permits', '!/api/permits/refresh', '/api/products', '/api/easy-stones-colors', '/api/crossover-sheet',
+    '/api/contact', '/api/team-files', '/api/sales-dashboard', '/api/uploads', '/api/dashboard', '/api/geocode'
+  ] },
+  { wave: 2, name: 'Sales', add: [
+    '/api/customers', '/api/schedule', '/api/calendar', '/api/sales-goals', '/api/visit-cadence', '/api/visit-locations',
+    '/api/visit-types', '/api/resource-types', '/api/resource-families', '/api/sales-resources', '/api/salesreps',
+    '/api/location-tracking', '/api/push-devices', '/api/push-send', '/api/project-leads', '/api/assistant'
+  ] },
+  { wave: 3, name: 'Operations', add: [
+    '/api/deliveries', '/api/delivery-columns', '/api/trucks', '/api/payments-received', '/api/lost-sales', '/api/checkin',
+    '/api/holds', '/api/suppliers', '/api/supplier-portal', '/api/purchasing', '/api/inventory-analysis', '/api/accounting',
+    '/api/card-receipts', '/api/admin/products'
+  ] },
+  { wave: 4, name: 'Daily Report, then sign-in and users', add: [
+    '/api/daily-reports', '/api/customer', '/api/auth', '/api/user', '/api/nav-order',
+    '/api/admin/users', '/api/admin/roles', '/api/admin/locations'
+  ] }
+];
+
+/** `LAMBDA_ROUTES` for everything up to and including `wave` (0 = nothing). */
+export function forwardSpec(wave: number): string {
+  return WAVES.filter((w) => w.wave <= wave).flatMap((w) => w.add).join(',');
+}

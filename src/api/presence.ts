@@ -1,4 +1,4 @@
-import { io, type Socket } from 'socket.io-client';
+import { openLiveSocket, type LiveSocket } from './liveSocket';
 import { API_URL } from '../config/api';
 import { getAuthToken, setAuthToken, onAuthTokenChange } from './authToken';
 
@@ -19,7 +19,7 @@ import { getAuthToken, setAuthToken, onAuthTokenChange } from './authToken';
 export const ACTIVE_REPORT_EVERY_MS = 60 * 1000;
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'mousemove'];
 
-let socket: Socket | null = null;
+let socket: LiveSocket | null = null;
 let stopAuthListener: (() => void) | null = null;
 let lastReportedAt = 0;
 // The newest list pushed by the server, or null. Its rows are
@@ -62,10 +62,7 @@ const reportActive = () => {
 
 export function startPresence(): void {
   if (socket) return;
-  socket = io(API_URL || window.location.origin, {
-    transports: ['websocket', 'polling'],
-    withCredentials: true
-  });
+  socket = openLiveSocket();
   socket.on('connect', hello);
   socket.on('presence_update', (list: PresenceList) => {
     latest = list;

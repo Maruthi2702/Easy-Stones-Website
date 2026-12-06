@@ -84,10 +84,12 @@ export async function runMissingReceiptReminders(now: Date = new Date(), deps: R
 export const AUTO_REMINDERS_KEY = 'cardReceiptAutoReminders';
 export const automaticRemindersOn = async () => (await readSetting(AUTO_REMINDERS_KEY)) === true;
 
-async function tick() {
+/** One hourly check: runs the reminders only while the owner's automatic-reminders switch is on. The Lambda job calls this too. */
+export async function tick(): Promise<ReminderRun | null> {
   try {
-    if (await automaticRemindersOn()) await runMissingReceiptReminders();
+    if (await automaticRemindersOn()) return await runMissingReceiptReminders();
   } catch (err) { console.error('Missing-receipt reminders check failed:', (err as Error)?.message || err); }
+  return null;
 }
 
 export function startMissingReceiptReminders() {

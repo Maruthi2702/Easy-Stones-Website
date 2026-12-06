@@ -8,6 +8,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import type { HttpApiEvent } from './httpApi.ts';
 
 const SECRET = 'smoke-forward-secret';
+const EDGE = 'smoke-edge-secret';
 let mongo: MongoMemoryServer;
 let handler: (event: HttpApiEvent) => Promise<{ statusCode: number; body: string; headers: Record<string, string> }>;
 
@@ -19,7 +20,7 @@ const event = (path: string, headers: Record<string, string> = {}): HttpApiEvent
 
 beforeAll(async () => {
   mongo = await MongoMemoryServer.create();
-  Object.assign(process.env, { RUNTIME: 'lambda', MODULE: 'permits', MONGO_URI: mongo.getUri(), JWT_SECRET: 'smoke-jwt-secret', FORWARD_SECRET: SECRET });
+  Object.assign(process.env, { RUNTIME: 'lambda', MODULE: 'permits', MONGO_URI: mongo.getUri(), JWT_SECRET: 'smoke-jwt-secret', FORWARD_SECRET: SECRET, EDGE_SECRET: EDGE });
   delete process.env.APP_SECRET_ARN;
   delete process.env.RELAY_URL;
   ({ handler } = await import('./handler.ts'));
@@ -28,7 +29,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await mongoose.disconnect();
   await mongo?.stop();
-  for (const k of ['RUNTIME', 'MODULE', 'MONGO_URI', 'JWT_SECRET', 'FORWARD_SECRET']) delete process.env[k];
+  for (const k of ['RUNTIME', 'MODULE', 'MONGO_URI', 'JWT_SECRET', 'FORWARD_SECRET', 'EDGE_SECRET']) delete process.env[k];
 });
 
 describe('server.ts on Lambda', () => {
@@ -51,3 +52,30 @@ describe('server.ts on Lambda', () => {
     expect((await handler(event('/api/health', { 'x-forward-secret': 'guess' }))).statusCode).toBe(403);
   });
 });
+
+/** A write with a browser's Origin, as CloudFront delivers it (no secret from Render, the edge's own instead). */
+const write = (via: 'edge' | 'render', origin: string): HttpApiEvent => ({
+  version: '2.0', rawPath: '/api/health', rawQueryString: '', isBase64Encoded: false,
+  headers: {
+    ...(via === 'edge' ? { 'x-origin-verify': EDGE } : { 'x-forward-secret': SECRET }),
+    origin, 'x-forwarded-host': 'easystones.com', 'x-forwarded-proto': 'https', 'x-forwarded-for': '203.0.113.5'
+  },
+  requestContext: { http: { method: 'POST', path: '/api/health', sourceIp: '130.176.1.1' } }
+});
+
+describe('the cross-site write check on Lambda', () => {
+  const refused = (r: { statusCode: number; body: string }) => r.statusCode === 403 && /another website/.test(r.body);
+
+  it('runs for a request through CloudFront, which nothing checked before it', async () => {
+    expect(refused(await handler(write('edge', 'https://evil.example')))).toBe(true);
+  }, 60000);
+
+  it('lets a page on the same site through (its Origin is the address the person typed)', async () => {
+    expect(refused(await handler(write('edge', 'https://easystones.com')))).toBe(false);
+  }, 60000);
+
+  it('is still left to Render when Render forwarded the request (it already ran it)', async () => {
+    expect(refused(await handler(write('render', 'https://evil.example')))).toBe(false);
+  }, 60000);
+});
+

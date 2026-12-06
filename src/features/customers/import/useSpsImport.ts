@@ -5,6 +5,7 @@
  * The server keeps every answer in the draft run, so closing loses nothing.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fileBody } from '../../../api/stagedUpload';
 import { usePagination } from '../../../components/shared/paginationConfig';
 import type { RepOption } from '../../../components/shared/form/RepPicker';
 import type { Loose } from '../../../types/records';
@@ -103,8 +104,7 @@ export function useSpsImport({ onChanged, salesReps, locations, canEdit, canAdd 
         if (!file) return;
         setBusy(true); setError(''); setFileCheck(null); setData(null);
         try {
-            const body = new FormData();
-            body.append('file', file);
+            const body = await fileBody(file, 'customer-import');
             const out = await (await call(API, { method: 'POST', body })).json();
             setRun(out.run); setFileCheck(out.fileCheck);
             setDraft({ mapping: {}, repAliases: {}, branchAliases: {}, answers: {} });

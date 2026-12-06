@@ -4,6 +4,7 @@ import * as data from '../db/customers/index.ts';
 import { newId } from '../db/ids.ts';
 import { ANSWER } from '../utils/spsImportPlan.ts';
 import { geocodeCustomersInBackground } from './customerGeocoding.ts';
+import { startBackground } from './backgroundJob.ts';
 
 /**
  * Carries out a frozen SPS import plan (step 5 of the "SPS Import Redesign"
@@ -52,11 +53,17 @@ export async function freezePlan(run: Loose, plan: Loose, startedBy = '') {
   return items.length;
 }
 
-/** Work the run's pending items in batches, then check it. One worker per run. */
-export async function runItems(rawRunId: unknown) {
+/**
+ * Work the run's pending items in batches, then check it. One worker per run.
+ * `stopAfterMs` (a Lambda has 15 minutes): stop between batches once that long has passed; the run stays
+ * `running` and the next call carries on. Answers true when the run is over (checked, or failed), false when
+ * it paused or another worker in this process already has it.
+ */
+export async function runItems(rawRunId: unknown, { stopAfterMs }: { stopAfterMs?: number } = {}): Promise<boolean> {
   const runId = String(rawRunId);
-  if (active.has(runId)) return;
+  if (active.has(runId)) return false;
   active.add(runId);
+  const deadline = stopAfterMs === undefined ? Infinity : Date.now() + stopAfterMs;
   try {
     // Who started the run is who created the customers it adds (blank on runs saved before 2026-11-08).
     const starter = await data.spsStarterOf(runId);
@@ -65,6 +72,7 @@ export async function runItems(rawRunId: unknown) {
     // connection, usually) gets one more try before the run says what's missing.
     for (let round = 0; round < 2; round++) {
       for (;;) {
+        if (Date.now() >= deadline) return false;
         const batch = await data.spsPendingBatch(runId, BATCH);
         if (!batch.length) break;
         for (const item of batch) {
@@ -83,6 +91,16 @@ export async function runItems(rawRunId: unknown) {
   } finally {
     active.delete(runId);
   }
+  return true;
+}
+
+/**
+ * Starts a run's work without waiting for it: in this process on Render, in the jobs function on Lambda
+ * (src/services/backgroundJob.ts). `io` hears `customer_update` when the work ends.
+ */
+export function startRunWork(rawRunId: unknown, io?: { emit: (event: string) => unknown } | null) {
+  const runId = String(rawRunId);
+  return startBackground('sps-import-run', { runId }, () => runItems(runId).then(() => io?.emit('customer_update')));
 }
 
 const finishRun = async (runId: string, verify: Awaited<ReturnType<typeof checkRun>>) => {
@@ -108,16 +126,19 @@ export async function retryFailed(rawRunId: unknown) {
   const failed = await data.spsFailedCount(runId);
   if (!failed) return 0;
   await data.spsRequeueFailed(runId, failed, { running: true });
-  runItems(runId);
+  await startRunWork(runId);
   return failed;
 }
 
 /** On server start: pick up any run that was working when the server stopped. */
 export async function resumeRunningImports() {
   const running = await data.spsRunningRunIds();
-  for (const r of running) runItems(r);
+  for (const r of running) void runItems(r);
   return running.length;
 }
+
+/** The runs still marked running (the sweeper job hands each to the jobs function). */
+export const runningRunIds = async (): Promise<string[]> => (await data.spsRunningRunIds()).map(String);
 
 /**
  * Undo a finished import: what it added is removed (saved whole first, marked
