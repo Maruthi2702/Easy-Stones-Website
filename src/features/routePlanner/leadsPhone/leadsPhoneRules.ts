@@ -54,9 +54,9 @@ export const typeText = (lead: Lead): string => {
     return type ? cap(type.replace(/_/g, ' ')) : '';
 };
 
-/** Under a lead's name: "Kitchen remodeler · Seattle · 0.4 mi". */
+/** Under a lead's name, the distance first so a long type or city can never push it off the row: "0.4 mi · Kitchen remodeler · Seattle". */
 export const leadLine = (row: NumberedLead): string =>
-    [typeText(row.lead), row.lead.addressParts?.city, milesText(row.miles)].filter(Boolean).join(' · ');
+    [milesText(row.miles), typeText(row.lead), row.lead.addressParts?.city].filter(Boolean).join(' · ');
 
 export const leadsHeading = (count: number): string => (count === 1 ? '1 lead' : `${count} leads`);
 

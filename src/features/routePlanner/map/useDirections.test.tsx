@@ -35,6 +35,23 @@ describe('useDirections', () => {
         await waitFor(() => expect(calls).toHaveBeenCalledTimes(2));
     });
 
+    it('hands back the road legs of the answer, only for the stops they answer', async () => {
+        const body = { routes: [{ polyline: { encodedPolyline: '_p~iF~ps|U_ulLnnqC' }, legs: [{ distanceMeters: 1609.344, duration: '120s' }, { distanceMeters: 3218.688, duration: '300s' }] }] };
+        vi.stubEnv('VITE_GOOGLE_MAPS_API_KEY', 'k');
+        const calls = vi.fn(() => Promise.resolve(new Response(JSON.stringify(body))));
+        vi.stubGlobal('fetch', calls);
+        const { result, rerender } = renderHook((props: { day: DayStop[] }) => useDirections({ ...props, origin, mapReady: true }), { initialProps: { day: A } });
+        expect(result.current.legs).toBeNull();
+        await waitFor(() => expect(result.current.legs).toEqual([{ miles: 1, minutes: 2 }, { miles: 2, minutes: 5 }]));
+        // it asks Google for the legs' figures as well as the line
+        const sent = (calls.mock.calls[0] as unknown as [string, { headers: Record<string, string> }])[1].headers['X-Goog-FieldMask'];
+        expect(sent).toContain('routes.legs.distanceMeters');
+        expect(sent).toContain('routes.legs.duration');
+        // other stops: the old legs are never shown against them
+        rerender({ day: [A[1]] });
+        expect(result.current.legs).toBeNull();
+    });
+
     it('asks for nothing with no stops, or one stop and no start', async () => {
         const none = run({ day: [], origin });
         await new Promise(r => setTimeout(r, 30));

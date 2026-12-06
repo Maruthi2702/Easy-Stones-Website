@@ -13,7 +13,7 @@ import type { DrawMode, Lead, MapPin as Customer, Pin, ReturnPanel, ScheduleRow 
 const PANEL_WIDTH = 460;
 
 /** The panels that share the right-hand column. */
-export type PanelKey = 'filter' | 'tools' | 'customers' | 'schedule';
+export type PanelKey = 'filter' | 'tools' | 'customers' | 'schedule' | 'leads';
 
 export type PanelsDeps = {
     mapRef: MutableRefObject<google.maps.Map | null>;
@@ -37,6 +37,7 @@ export function usePanels({ mapRef, currentUser, detailsCache, pinById }: Panels
     const showToolsPanel = openPanel === 'tools';
     const showCustomersPanel = openPanel === 'customers';
     const showSchedulePanel = openPanel === 'schedule';
+    const showLeadsPanel = openPanel === 'leads';
 
     // The Tools panel's selection — the one and only source a day gets
     // planned from (see useDayPlan). Two draw gestures feed the same
@@ -57,9 +58,9 @@ export function usePanels({ mapRef, currentUser, detailsCache, pinById }: Panels
     const [returnPanel, setReturnPanel] = useState<ReturnPanel>(null);
     // A lead-search result opened from the map (see useLeadSearch).
     const [leadInfo, setLeadInfo] = useState<Lead | null>(null);
-    // 'tools' when the lead was opened from the Tools panel's Leads list, so
-    // closing it brings that list back (as closeInfo does for a customer).
-    const [leadReturn, setLeadReturn] = useState<'tools' | null>(null);
+    // 'tools' / 'leads' when the lead was opened from the Tools panel's Leads list or the Leads
+    // panel, so closing it brings that list back (as closeInfo does for a customer).
+    const [leadReturn, setLeadReturn] = useState<'tools' | 'leads' | null>(null);
 
     // Kept stable (useCallback) so MapCanvas's pin layer — which takes this
     // as onSelectPin — doesn't redraw every marker whenever the page
@@ -132,7 +133,7 @@ export function usePanels({ mapRef, currentUser, detailsCache, pinById }: Panels
     // Same fixed-column treatment as showDetails, for a lead-search result
     // instead of a Customer — the two panels are mutually exclusive (opening
     // one closes the other) since both occupy the same right-hand column.
-    const showLeadDetails = useCallback((place: Lead, origin: 'tools' | null = null) => {
+    const showLeadDetails = useCallback((place: Lead, origin: 'tools' | 'leads' | null = null) => {
         setLeadReturn(origin);
         setInfo(null);
         setReturnPanel(null);
@@ -144,7 +145,7 @@ export function usePanels({ mapRef, currentUser, detailsCache, pinById }: Panels
     }, [mapRef]);
 
     const closeLeadInfo = useCallback(() => {
-        if (leadInfo && leadReturn === 'tools') setOpenPanel('tools');
+        if (leadInfo && leadReturn) setOpenPanel(leadReturn);
         setLeadInfo(null);
         setLeadReturn(null);
     }, [leadInfo, leadReturn]);
@@ -163,6 +164,7 @@ export function usePanels({ mapRef, currentUser, detailsCache, pinById }: Panels
     const toggleToolsPanel = () => toggle('tools');
     const toggleCustomersPanel = () => toggle('customers');
     const toggleSchedulePanel = () => toggle('schedule');
+    const toggleLeadsPanel = () => toggle('leads');
 
     /** Open or close one panel by name (the day planner opens Tools; a saved day closes it). */
     const setPanelOpen = useCallback((key: PanelKey, on: boolean) => {
@@ -196,6 +198,11 @@ export function usePanels({ mapRef, currentUser, detailsCache, pinById }: Panels
         (pin: Pin) => showDetails({ ...pin, recency: visitRecency(pin.lastVisitAt) }, 'customers'),
         [showDetails]
     );
+    // The same, from the Leads panel's Saved tab: closing the customer brings the Leads panel back.
+    const showSavedLead = useCallback(
+        (pin: Pin) => showDetails({ ...pin, recency: visitRecency(pin.lastVisitAt) }, 'leads'),
+        [showDetails]
+    );
 
     const armRadiusTool = () => setDrawMode(m => (m === 'radius' ? null : 'radius'));
     const armLassoTool = () => setDrawMode(m => (m === 'lasso' ? null : 'lasso'));
@@ -211,10 +218,10 @@ export function usePanels({ mapRef, currentUser, detailsCache, pinById }: Panels
     };
 
     return {
-        openPanel, showFilterPanel, setShowFilterPanel, showToolsPanel, setShowToolsPanel, showCustomersPanel, showSchedulePanel,
+        openPanel, showFilterPanel, setShowFilterPanel, showToolsPanel, setShowToolsPanel, showCustomersPanel, showSchedulePanel, showLeadsPanel,
         drawMode, setDrawMode, info, setInfo, returnPanel, setReturnPanel, leadInfo, setLeadInfo,
-        showDetails, closeInfo, showLeadDetails, closeLeadInfo, showScheduledVisit, showCustomerFromList,
-        toggleFilterPanel, toggleToolsPanel, toggleCustomersPanel, toggleSchedulePanel,
+        showDetails, closeInfo, showLeadDetails, closeLeadInfo, showScheduledVisit, showCustomerFromList, showSavedLead,
+        toggleFilterPanel, toggleToolsPanel, toggleCustomersPanel, toggleSchedulePanel, toggleLeadsPanel,
         armRadiusTool, armLassoTool, handleMapClick
     };
 }

@@ -6,6 +6,8 @@ import LevelFilterPicker from './LevelFilterPicker';
 import SheetHandle from './SheetHandle';
 import { UNASSIGNED } from '../../../utils/routePlannerScope';
 import { typeColors } from '../helpers';
+import { DUE_KEYS, DUE_LABELS } from '../dueVisits';
+import type { DueColors, DueState } from '../dueVisits';
 import type { ColorMode, RecencyBucket, RecencyColors, RepOption, Toggles } from '../types';
 import './FilterPanel.css';
 
@@ -91,6 +93,8 @@ export type FilterPanelProps = {
     onToggleSalesRep: (key: string) => void;
     onToggleAllSalesReps: (showAll: boolean) => void;
     scopeNote: string;
+    /** The Visit schedule's say on these customers this week; absent when it has none (no access, or nothing tracked). */
+    due?: { colors: DueColors; counts: Record<DueState | 'none', number> };
     /** How many customers the filters leave on the map right now (the button says it). */
     shownCount?: number;
 };
@@ -102,7 +106,7 @@ const FilterPanel = ({
     activeLevels, levelCounts, onToggleLevel, onToggleAllLevels,
     recencyBuckets, colors, activeBuckets, recencyCounts, onToggleBucket,
     salesRepOptions, activeSalesReps, repCounts, onToggleSalesRep, onToggleAllSalesReps,
-    scopeNote, shownCount
+    scopeNote, shownCount, due
 }: FilterPanelProps) => {
     const [typeOpen, setTypeOpen] = useState(true);
     const [recencyOpen, setRecencyOpen] = useState(true);
@@ -123,6 +127,8 @@ const FilterPanel = ({
                 : `${repsOn} of ${salesRepOptions.length} reps`;
 
     const byType = colorMode === 'type';
+    const byVisit = colorMode === 'visit';
+    const byDue = colorMode === 'due';
 
     return (
         <div className="rpv2-panel" data-dialog="filters" data-sheet>
@@ -132,8 +138,9 @@ const FilterPanel = ({
                     <Filter size={16} />
                     <span className="rpv2-panel-head-title">Filter by</span>
                     <div className="rpv2-colour-switch" role="group" aria-label="Colour pins by">
-                        <button type="button" aria-pressed={byType} className={byType ? 'is-on' : ''} onClick={() => onColorModeChange('type')}>Type colours</button>
-                        <button type="button" aria-pressed={!byType} className={!byType ? 'is-on' : ''} onClick={() => onColorModeChange('visit')}>Visit colours</button>
+                        <button type="button" aria-pressed={byType} className={byType ? 'is-on' : ''} onClick={() => onColorModeChange('type')}>Type</button>
+                        <button type="button" aria-pressed={byVisit} className={byVisit ? 'is-on' : ''} onClick={() => onColorModeChange('visit')}>Last visit</button>
+                        {due && <button type="button" aria-pressed={byDue} className={byDue ? 'is-on' : ''} onClick={() => onColorModeChange('due')}>Due</button>}
                     </div>
                     <button type="button" className="rpv2-panel-close" onClick={onClose} aria-label="Close">
                         <X size={18} />
@@ -217,11 +224,26 @@ const FilterPanel = ({
                             label={bucket.label}
                             count={recencyCounts[bucket.key] ?? 0}
                             on={activeBuckets[bucket.key]}
-                            color={!byType ? colors[bucket.key] : undefined}
+                            color={byVisit ? colors[bucket.key] : undefined}
                             onClick={() => onToggleBucket(bucket.key)}
                         />
                     ))}
                 </Section>
+
+                {due && (
+                    <div className="rpv2-filter-section">
+                        <div className="rpv2-filter-reps-head">Visit schedule · this week</div>
+                        <ul className="rpv2-filter-key" aria-label="Due this week">
+                            {DUE_KEYS.map(key => (
+                                <li key={key}>
+                                    {byDue ? <PinSwatch color={due.colors[key]} dim={false} /> : <span className="rpv2-filter-key-gap" aria-hidden="true" />}
+                                    <span className="rpv2-filter-row-label">{DUE_LABELS[key]}</span>
+                                    <span className="rpv2-filter-row-count">{due.counts[key]}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
 
                 <p className="rpv2-filter-hint">
                     Only the checked reps’ customers are loaded on the map. A faded pin is a customer marked Not interested.

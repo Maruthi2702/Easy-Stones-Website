@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Target, Circle, Lasso, X, Navigation, Wand2, Eye, EyeOff } from 'lucide-react';
+import { Target, Circle, Lasso, X, Navigation, Wand2, Eye, EyeOff, Sparkles } from 'lucide-react';
 import AreaScheduleSection from './AreaScheduleSection';
 import AreaLeads from './AreaLeads';
 import StopRows from './StopRows';
 import SheetHandle from './SheetHandle';
+import type { SheetSnap } from '../sheetSnap';
 import { startRouteLegs } from '../startRoute';
 import type { AreaLeadsProps } from './AreaLeads';
 import type { DayScheduleProps } from './AreaScheduleSection';
@@ -53,8 +54,12 @@ export type ToolsPanelProps = DayScheduleProps & {
     bookedCount?: number;
     showBooked?: boolean;
     onToggleBooked?: () => void;
-    /** Opens on this step (tests; the panel remembers its own step while open). */
+    /** Opens on this step (Plan my day lands on Order; the panel remembers its own step while open). */
     initialStep?: PlanStep;
+    /** Where the phone sheet rests when it opens: Plan my day opens it low so the route it drew is the thing you see. */
+    sheetStart?: SheetSnap;
+    /** "Plan my day": picks a day's worth of due customers near you and puts them here. */
+    onPlanMyDay?: () => void;
 };
 
 const STEPS: { key: PlanStep; label: string }[] = [
@@ -71,7 +76,7 @@ const ToolsPanel = ({
     date, onDateChange, startAt, onStartAtChange, stopMinutes, onStopMinutesChange,
     day, summary, onScheduleDay, replaceExisting, onReplaceExistingChange, onClearPlannedDay, saved,
     leads, startsFromYou = false,
-    bookedCount = 0, showBooked = false, onToggleBooked, initialStep = 'pick'
+    bookedCount = 0, showBooked = false, onToggleBooked, initialStep = 'pick', sheetStart, onPlanMyDay
 }: ToolsPanelProps) => {
     const [step, setStep] = useState<PlanStep>(initialStep);
     const [view, setView] = useState<'customers' | 'leads'>('customers');
@@ -82,7 +87,7 @@ const ToolsPanel = ({
 
     return (
     <div className="rpv2-panel" data-dialog="tools" data-sheet>
-        <SheetHandle onClose={onClose} collapse={mode !== null} />
+        <SheetHandle onClose={onClose} collapse={mode !== null} startAt={sheetStart} />
         <div className="rpv2-panel-head">
             <div className="rpv2-panel-head-top">
                 <Target size={16} />
@@ -127,6 +132,13 @@ const ToolsPanel = ({
                         {!mode && 'Choose Radius or Lasso, then draw on the map to select customers and list the leads inside.'}
                     </p>
 
+                    {onPlanMyDay && !hasStops && (
+                        <button type="button" className="rpv2-plan-suggest" onClick={onPlanMyDay}>
+                            <Sparkles size={14} aria-hidden="true" /> Plan my day for me
+                            <span>due customers near you, in driving order</span>
+                        </button>
+                    )}
+
                     <div className="rpv2-tools-tabs" role="tablist">
                         <button type="button" role="tab" aria-selected={view === 'customers'} className={view === 'customers' ? 'is-on' : ''} onClick={() => setView('customers')}>
                             Customers ({selectedPins.length})
@@ -146,7 +158,7 @@ const ToolsPanel = ({
         {shownStep === 'order' && (
             <>
                 <div className="rpv2-plan-order-head">
-                    <span>{day.length} stop{day.length === 1 ? '' : 's'} · about {summary.miles} mi</span>
+                    <span>{day.length} stop{day.length === 1 ? '' : 's'} · {summary.road ? `${summary.miles} mi by road` : `about ${summary.miles} mi`}</span>
                     {onReoptimize && (
                         <button type="button" className="rpv2-plan-linkbtn" onClick={onReoptimize} disabled={!manuallyOrdered} title="Put the stops back in the best driving order">
                             <Wand2 size={13} /> Re-optimize

@@ -1,13 +1,20 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { useJsApiLoader } from '@react-google-maps/api';
-import { LocateFixed, Gauge } from 'lucide-react';
+import { LocateFixed, Gauge, Search } from 'lucide-react';
 import { RECENCY_BUCKETS } from '../../utils/routePlan';
 import { RECENCY_COLORS } from './helpers';
+import { DUE_COLORS, hasDueData, withDue } from './dueVisits';
+import type { QuickChip } from './dueVisits';
+import { NOTHING_TO_SUGGEST, fitByRoad, suggestDay, suggestionLine } from './planMyDay';
+import { fetchRoadLegs } from './map/roadLegs';
+import type { Suggestion } from './planMyDay';
+import { DEFAULT_DAY } from '../../utils/routePlan';
 import MapCanvas from './map/MapCanvas';
 import FilterButton from './rail/FilterButton';
-import LeadSearchControl from './rail/LeadSearchControl';
 import RunDrawer from './rail/RunDrawer';
+// The lead rows' look (.rpv2-lead-*) is shared by the rail's Leads button, the Leads panel and the Tools panel's Leads list.
+import './rail/LeadSearchControl.css';
 import MoreMenu from './rail/MoreMenu';
 import LeadsPhone from './leadsPhone/LeadsPhone';
 import { useLeadsPhone } from './leadsPhone/useLeadsPhone';
@@ -20,6 +27,7 @@ import MissingKeyNotice from './map/MissingKeyNotice';
 import { useRoster } from './useRoster';
 import { useSavedFilters } from './useSavedFilters';
 import { useMapPins } from './useMapPins';
+import { useDueVisits } from './useDueVisits';
 import { useFilterView } from './useFilterView';
 import { useMyLocation } from './useMyLocation';
 import { usePanels } from './usePanels';
@@ -30,7 +38,8 @@ import { useLeadSearch } from './useLeadSearch';
 import { useCustomerEdit } from './useCustomerEdit';
 import { useConfirm } from './useConfirm';
 import type { CurrentUser, Loose } from '../../types/records';
-import type { MapPin as Customer, PlannerPermissions, Preselect, RecencyBucket } from './types';
+import type { DayStop, MapPin as Customer, PlannerPermissions, Preselect, RecencyBucket } from './types';
+import type { PlanStep } from './panels/ToolsPanel';
 import './RoutePlannerV2.css';
 
 // Still JavaScript; taken as taking any props until it's typed.
@@ -93,12 +102,18 @@ const RoutePlannerV2 = ({ currentUser = null, theme = 'dark', onOpenCustomer = n
     const roster = useRoster(currentUser);
     const filters = useSavedFilters({ currentUser, myId, salesReps: roster.salesReps, scopedReps: roster.scopedReps });
     const pinsData = useMapPins({ isActive, activeSalesReps: filters.activeSalesReps, repsReady: filters.repsReady, setError });
-    const { pins } = pinsData;
+    // Who is due a visit this week (the Visit schedule), laid onto the pins so every list and pin reads it.
+    const dueData = useDueVisits({ isActive, activeSalesReps: filters.activeSalesReps, repsReady: filters.repsReady });
+    const pins = useMemo(() => withDue(pinsData.pins, dueData.due), [pinsData.pins, dueData.due]);
+    const dueAvailable = useMemo(() => hasDueData(dueData.due, pins), [dueData.due, pins]);
+    // The chip along the top of the map, if one is on. The due chips go away with the schedule's answer.
+    const [chip, setChip] = useState<QuickChip | null>(null);
+    const activeChip = chip && (dueAvailable || chip === 'never') ? chip : null;
     const view = useFilterView({
         currentUser, myId, pins, repCounts: pinsData.repCounts, scopedReps: roster.scopedReps,
         activeSalesReps: filters.activeSalesReps, setActiveSalesReps: filters.setActiveSalesReps,
         activeTypes: filters.activeTypes, setActiveTypes: filters.setActiveTypes,
-        activeLevels: filters.activeLevels, setActiveLevels: filters.setActiveLevels, activeBuckets: filters.activeBuckets
+        activeLevels: filters.activeLevels, setActiveLevels: filters.setActiveLevels, activeBuckets: filters.activeBuckets, chip: activeChip
     });
     const location = useMyLocation({ mapRef, isActive, setError });
     const panels = usePanels({ mapRef, currentUser, detailsCache: pinsData.detailsCache, pinById: pinsData.pinById });
@@ -111,6 +126,41 @@ const RoutePlannerV2 = ({ currentUser = null, theme = 'dark', onOpenCustomer = n
     const actions = useScheduleActions({ schedule, date: plan.date, replaceExisting: plan.replaceExisting, canReplace: can.replace, setError, confirm });
     const leads = useLeadSearch({ mapRef, currentUser, setLeadInfo: panels.setLeadInfo, closeLeadInfo: panels.closeLeadInfo, reload: pinsData.load, pins });
     const leadsPhone = useLeadsPhone({ mapRef, leads });
+
+    // "Plan my day": the day's worth of due customers near you become the selection, and Plan day opens on Order.
+    const [planStart, setPlanStart] = useState<{ step: PlanStep; nonce: number }>({ step: 'pick', nonce: 0 });
+    const [planNote, setPlanNote] = useState('');
+    // What was suggested, so the note can swap in the road route's miles and finish time when Google answers for those stops.
+    const [planSuggestion, setPlanSuggestion] = useState<{ got: Suggestion; extra: string } | null>(null);
+    useEffect(() => { if (!panels.showToolsPanel) setPlanStart(prev => (prev.step === 'pick' ? prev : { ...prev, step: 'pick' })); }, [panels.showToolsPanel]);
+    useEffect(() => {
+        if (!planNote) return undefined;
+        const timer = window.setTimeout(() => setPlanNote(''), 14000);
+        return () => window.clearTimeout(timer);
+    }, [planNote]);
+    // A second press while the road check is out would plan the day twice.
+    const planning = useRef(false);
+    const planMyDay = async () => {
+        if (planning.current) return;
+        planning.current = true;
+        try {
+            const centre = mapRef.current?.getCenter();
+            const start = location.origin ?? (centre ? { lat: centre.lat(), lng: centre.lng() } : null);
+            const stopMinutes = Number(plan.stopMinutes) || DEFAULT_DAY.stopMinutes;
+            const straight = suggestDay(view.visible, { origin: start, date: plan.date, startAt: plan.startAt, stopMinutes });
+            if (!straight) { setPlanSuggestion(null); setPlanNote(NOTHING_TO_SUGGEST); return; }
+            // The straight-line day is checked against the road once; stops that don't fit by road come off the end.
+            const got = await fitByRoad(straight, view.visible, { origin: location.origin ?? null, date: plan.date, startAt: plan.startAt, stopMinutes }, fetchRoadLegs);
+            plan.selectIds(got.ids);
+            const extra = got.leftOut ? ` · ${got.leftOut} more due, left for another day` : '';
+            setPlanSuggestion({ got, extra });
+            setPlanNote(`${suggestionLine(got)}${extra}`);
+            setPlanStart(prev => ({ step: 'order', nonce: prev.nonce + 1 }));
+            panels.setShowToolsPanel(true);
+        } finally {
+            planning.current = false;
+        }
+    };
     const edit = useCustomerEdit({ setPins: pinsData.setPins, setInfo: panels.setInfo, setReturnPanel: panels.setReturnPanel, reload: pinsData.load, setError, confirm });
 
     // This component stays mounted behind display:none when you navigate
@@ -137,7 +187,7 @@ const RoutePlannerV2 = ({ currentUser = null, theme = 'dark', onOpenCustomer = n
     // latter is a no-op when this was triggered from the area-list panel
     // instead (the two panels are mutually exclusive, so the Tools panel is
     // already closed in that case).
-    const scheduleDay = () => actions.scheduleStops(plan.day, () => {
+    const scheduleDay = (stops: DayStop[] = plan.day) => actions.scheduleStops(stops, () => {
         plan.clearSelection();
         panels.setShowToolsPanel(false);
     });
@@ -173,14 +223,18 @@ const RoutePlannerV2 = ({ currentUser = null, theme = 'dark', onOpenCustomer = n
     const areaControls = (
         <>
             {isLoaded && !loadError && (
-                <LeadSearchControl
-                    query={leads.leadQuery}
-                    onQueryChange={leads.setLeadQuery}
-                    onSearch={leads.searchLeads}
-                    searching={leads.leadSearching}
-                    recent={leads.recentLeadSearches}
-                    onRemoveRecent={leads.removeRecent}
-                />
+                <div className="rpv2-lead-pill">
+                    <button
+                        type="button"
+                        className={`rpv2-lead-trigger ${panels.showLeadsPanel ? 'is-on' : ''}`}
+                        onClick={panels.toggleLeadsPanel}
+                        title="Find leads"
+                        aria-label="Find leads"
+                        aria-pressed={panels.showLeadsPanel}
+                    >
+                        <Search size={16} />
+                    </button>
+                </div>
             )}
             {isLoaded && !loadError && (
                 <button
@@ -258,8 +312,24 @@ const RoutePlannerV2 = ({ currentUser = null, theme = 'dark', onOpenCustomer = n
                 repCounts={pinsData.repCounts}
                 onToggleSalesRep={filters.toggleSalesRep}
                 onToggleAllSalesReps={view.toggleAllSalesReps}
-                colorMode={filters.colorMode}
+                colorMode={filters.colorMode === 'due' && !dueAvailable ? 'type' : filters.colorMode}
                 onColorModeChange={filters.setColorMode}
+                due={dueAvailable ? { colors: DUE_COLORS[theme === 'light' ? 'light' : 'dark'], counts: view.dueCounts } : undefined}
+                quickChips={leadsPhone.open ? null : {
+                    chip: activeChip,
+                    onChip: (next) => { setChip(next); setPlanNote(''); },
+                    counts: view.chipCounts,
+                    dueAvailable,
+                    onPlanMyDay: planMyDay,
+                    note: planNote,
+                    // Only for the day that was suggested: edit the stops and the note's own count no longer holds, so it stays as it was.
+                    noteByRoad: (road) => (planSuggestion && road.stops === planSuggestion.got.ids.length
+                        ? `${suggestionLine(planSuggestion.got, { miles: road.miles, endsAt: road.endsAt })}${planSuggestion.extra}`
+                        : planNote),
+                    onDismissNote: () => setPlanNote('')
+                }}
+                onPlanMyDay={planMyDay}
+                planStart={planStart}
                 lastKnownPosition={location.lastKnownPosition}
                 scopeNote={view.scopeLocations ? `Your locations: ${view.scopeLocations.join(', ') || 'none'}` : ''}
                 replaceExisting={plan.replaceExisting}
@@ -306,6 +376,11 @@ const RoutePlannerV2 = ({ currentUser = null, theme = 'dark', onOpenCustomer = n
                 manuallyOrdered={plan.manuallyOrdered}
                 onOpenPlan={() => panels.setShowToolsPanel(true)}
                 shownCount={view.visible.length}
+                showLeadsPanel={panels.showLeadsPanel}
+                onCloseLeadsPanel={panels.toggleLeadsPanel}
+                onSelectLeadFromPanel={(lead) => panels.showLeadDetails(lead, 'leads')}
+                onSelectSavedLead={panels.showSavedLead}
+                leadsFrom={location.myPosition ?? location.origin ?? location.lastKnownPosition ?? null}
                 showSchedulePanel={panels.showSchedulePanel}
                 onCloseSchedulePanel={panels.toggleSchedulePanel}
                 visitsByDate={schedule.visitsByDate}

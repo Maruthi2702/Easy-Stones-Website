@@ -35,7 +35,7 @@ describe('words', () => {
     });
     it('puts type, city and distance under a name, leaving out what is missing', () => {
         const [row] = orderByDistance([lead('Rainier', 47.602, -122.3, ['countertop_store'], 'Tukwila')], centre);
-        expect(leadLine(row)).toBe('Countertop store · Tukwila · 0.1 mi');
+        expect(leadLine(row)).toBe('0.1 mi · Countertop store · Tukwila');
         const [bare] = orderByDistance([lead('Rainier', 47.602, -122.3)], centre);
         expect(leadLine(bare)).toBe('0.1 mi');
     });

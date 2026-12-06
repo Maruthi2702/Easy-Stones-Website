@@ -8,13 +8,18 @@ import ToolsPanel from '../panels/ToolsPanel';
 import type { DayScheduleProps } from '../panels/AreaScheduleSection';
 import CustomersPanel from '../panels/CustomersPanel';
 import SchedulePanel from '../panels/SchedulePanel';
+import LeadsPanel from '../panels/LeadsPanel';
+import type { PlanStep } from '../panels/ToolsPanel';
 import PinLayer from './PinLayer';
 import LeadPanel from './LeadPanel';
 import SelectionBar from './SelectionBar';
+import QuickChips from './QuickChips';
+import type { QuickChipsProps } from './QuickChips';
 import { bookedStopIcon, leadMarkerIcon, numberedLeadIcon, usePinIcons } from './markerIcons';
 import { useMapView } from './useMapView';
 import { useDrawGestures } from './useDrawGestures';
 import { useDirections } from './useDirections';
+import { roadSummary, roadDay as retimeByRoad } from '../roadSummary';
 import { leadsInShape } from '../leadsInShape';
 import { bookedStopsOn } from '../bookedStops';
 import type { AreaLeadSearch } from '../panels/AreaLeads';
@@ -22,7 +27,7 @@ import type { LeadPinsView } from '../leadsPhone/useLeadsPhone';
 import type { CustomerOption } from '../../../utils/customerOptions';
 import type {
     ColorMode, DrawMode, LatLng, Lead, MapPin as Customer, Pin, RecencyBucket, RecencyColors, RepOption, ReturnPanel,
-    ScheduleRow, ScheduleVisitInput, SelectionShape, Toggles
+    DayStop, DaySummary, ScheduleRow, ScheduleVisitInput, SelectionShape, Toggles
 } from '../types';
 import './MapCanvas.css';
 import './SelectionBar.css';
@@ -57,12 +62,22 @@ const MAP_OPTIONS: google.maps.MapOptions = {
 };
 
 /** The map gets the loaded Maps API's state, everything it draws, and each panel's props. */
-export type MapCanvasProps = DayScheduleProps & {
+export type MapCanvasProps = Omit<DayScheduleProps, 'onScheduleDay'> & {
+    /** Books the day. It is given the stops as the screen shows them: timed by road once Google has answered, else by straight lines. */
+    onScheduleDay: (stops: DayStop[]) => void;
     mapRef: MutableRefObject<google.maps.Map | null>;
     theme?: string;
     colors: RecencyColors;
     colorMode?: ColorMode;
     onColorModeChange: (mode: ColorMode) => void;
+    /** What the Visit schedule says about these customers this week (the Due colours and their key); absent when it says nothing. */
+    due?: FilterPanelProps['due'];
+    /** The quick chips along the top of the map; absent hides them. */
+    quickChips?: (Omit<QuickChipsProps, 'shifted'> & { noteByRoad?: (summary: DaySummary) => string }) | null;
+    /** "Plan my day" (the chips' button and Plan day's Pick step): suggests due customers near you. */
+    onPlanMyDay?: () => void;
+    /** Which step Plan day opens on; a new nonce reopens it there (Plan my day lands on Order). */
+    planStart?: { step: PlanStep; nonce: number };
     scopeNote: string;
     lastKnownPosition?: LatLng | null;
     isLoaded: boolean;
@@ -137,6 +152,14 @@ export type MapCanvasProps = DayScheduleProps & {
     onSelectCustomer: (pin: Pin) => void;
     showSchedulePanel: boolean;
     onCloseSchedulePanel: () => void;
+    showLeadsPanel: boolean;
+    onCloseLeadsPanel: () => void;
+    /** A lead opened from the Leads panel, so closing it brings the panel back. */
+    onSelectLeadFromPanel: (lead: Lead) => void;
+    /** A saved lead (a New Lead customer) opened from the Leads panel's Saved tab. */
+    onSelectSavedLead: (pin: Pin) => void;
+    /** Where the Leads panel measures distance from. */
+    leadsFrom: LatLng | null;
     visitsByDate: Map<string, ScheduleRow[]>;
     onSelectScheduledVisit: (visit: ScheduleRow) => void;
     onScheduleMonthChange: (month: Date) => void;
@@ -148,7 +171,7 @@ export type MapCanvasProps = DayScheduleProps & {
 };
 
 const MapCanvas = ({
-    mapRef, colors, colorMode = 'type', onColorModeChange, scopeNote, lastKnownPosition = null,
+    mapRef, theme, colors, colorMode = 'type', onColorModeChange, due, quickChips = null, onPlanMyDay, planStart, scopeNote, lastKnownPosition = null,
     isLoaded, loadError,
     showTraffic,
     origin,
@@ -171,6 +194,7 @@ const MapCanvas = ({
     selectionShape,
     selectedPins, onRemoveSelectedPoint, onReorderStop, onClearSelection, onReoptimize, manuallyOrdered, onOpenPlan, shownCount,
     showCustomersPanel, onCloseCustomersPanel, allCustomers, onSelectCustomer,
+    showLeadsPanel, onCloseLeadsPanel, onSelectLeadFromPanel, onSelectSavedLead, leadsFrom,
     showSchedulePanel, onCloseSchedulePanel, visitsByDate, onSelectScheduledVisit, onScheduleMonthChange, onDeleteScheduledVisit, scheduleMonthLoading,
     customerOptions, onSaveScheduledVisit, savingVisit
 }: MapCanvasProps) => {
@@ -184,8 +208,13 @@ const MapCanvas = ({
     const selectPin = useCallback((pin: Customer) => onSelectPinRef.current(pin), []);
 
     const { lassoPreviewCount } = useDrawGestures({ mapRef, mapReady, drawMode, selectionShape, onRadiusSelect, onLassoSelect, selectedPins, unselectedPins });
-    const { path: routePath, directionsRequest } = useDirections({ day, origin, mapReady });
-    const markerIcon = usePinIcons(colors, colorMode);
+    const { path: routePath, directionsRequest, legs: roadLegs } = useDirections({ day, origin, mapReady });
+    // The summary by road once Google has answered for these stops; straight-line figures until then (and if it never does).
+    // The stops themselves re-timed the same way, so the times shown and the times booked are the road's too.
+    const roadDay = useMemo(() => retimeByRoad(day, roadLegs, !!origin), [day, roadLegs, origin]);
+    const roadDaySummary = useMemo(() => roadSummary(summary, day, roadLegs, !!origin), [summary, day, roadLegs, origin]);
+    const themeKey = theme === 'light' ? 'light' : 'dark';
+    const markerIcon = usePinIcons(colors, colorMode, themeKey);
     const leadsInArea = useMemo(() => leadsInShape(leadResults || [], selectionShape), [leadResults, selectionShape]);
     const pinById = useMemo(() => new Map(allCustomers.map(p => [String(p._id), p])), [allCustomers]);
     const booked = useMemo(
@@ -194,7 +223,8 @@ const MapCanvas = ({
     );
     const bookedIcon = useMemo(() => (showBooked && isLoaded ? bookedStopIcon() : undefined), [showBooked, isLoaded]);
     // Nothing else is in the column and no draw is armed: the selection has no panel, so the bar says what's picked.
-    const columnFree = !showToolsPanel && !showFilterPanel && !showCustomersPanel && !showSchedulePanel && !info && !leadInfo;
+    const { noteByRoad, ...chipProps } = quickChips ?? ({} as NonNullable<typeof quickChips>);
+    const columnFree = !showToolsPanel && !showFilterPanel && !showCustomersPanel && !showSchedulePanel && !showLeadsPanel && !info && !leadInfo;
 
     return (
         <div className="rpv2-map">
@@ -218,6 +248,8 @@ const MapCanvas = ({
                     {lassoPreviewCount} customer{lassoPreviewCount === 1 ? '' : 's'} inside
                 </div>
             )}
+
+            {quickChips && isLoaded && !loadError && <QuickChips {...chipProps} note={chipProps.note && roadDaySummary.road && noteByRoad ? noteByRoad(roadDaySummary) : chipProps.note} shifted={!columnFree} />}
 
             {/* Mobile-only shortcuts (see .rpv2-map-fabs), floating directly
                 on the map the way a phone map app puts them, for a
@@ -355,6 +387,10 @@ const MapCanvas = ({
 
             {showToolsPanel && (
                 <ToolsPanel
+                    key={planStart?.nonce ?? 0}
+                    initialStep={planStart?.step}
+                    sheetStart={planStart?.nonce && planStart.step === 'order' ? 'peek' : undefined}
+                    onPlanMyDay={onPlanMyDay}
                     onClose={onCloseToolsPanel}
                     mode={drawMode}
                     onArmRadius={onArmRadius}
@@ -373,9 +409,9 @@ const MapCanvas = ({
                     onStartAtChange={onStartAtChange}
                     stopMinutes={stopMinutes}
                     onStopMinutesChange={onStopMinutesChange}
-                    day={day}
-                    summary={summary}
-                    onScheduleDay={onScheduleDay}
+                    day={roadDay}
+                    summary={roadDaySummary}
+                    onScheduleDay={() => onScheduleDay(roadDay)}
                     replaceExisting={replaceExisting}
                     onReplaceExistingChange={onReplaceExistingChange}
                     onClearPlannedDay={onClearPlannedDay}
@@ -434,6 +470,28 @@ const MapCanvas = ({
                     onColorModeChange={onColorModeChange}
                     scopeNote={scopeNote}
                     shownCount={shownCount}
+                    due={due ? { colors: due.colors, counts: due.counts } : undefined}
+                />
+            )}
+
+            {showLeadsPanel && (
+                <LeadsPanel
+                    onClose={onCloseLeadsPanel}
+                    query={leadSearch.query}
+                    onQueryChange={leadSearch.onQueryChange}
+                    onSearch={(q) => leadSearch.onSearch(q)}
+                    searching={leadSearch.searching}
+                    results={leadResults}
+                    from={leadsFrom}
+                    onSelectLead={onSelectLeadFromPanel}
+                    onSaveLead={onSaveLead}
+                    saving={savingLead}
+                    canSave={canSaveLead}
+                    error={leadError}
+                    customers={allCustomers}
+                    onSelectCustomer={onSelectSavedLead}
+                    recent={leadSearch.recent}
+                    onRemoveRecent={leadSearch.onRemoveRecent}
                 />
             )}
 

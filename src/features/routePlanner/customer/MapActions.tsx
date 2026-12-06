@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { CalendarPlus, CalendarX, CalendarClock, FolderPlus } from 'lucide-react';
 import { whenLabel } from '../helpers';
+import { DUE_COLORS, dueLabel } from '../dueVisits';
 import type { Booking, DayStop, MapPin, RecencyColors } from '../types';
 import './MapActions.css';
 
@@ -37,6 +38,12 @@ const MapActions = ({
                     <span className="rpv2-mapsec-chip" style={{ '--chip': colors[recency.key] } as CSSProperties}>
                         <span className="rpv2-mapsec-dot" aria-hidden="true" />
                         {never ? 'Never visited' : `Last visit ${recency.label}`}
+                    </span>
+                )}
+                {pin?.due && (
+                    <span className="rpv2-mapsec-chip" style={{ '--chip': DUE_COLORS.dark[pin.due.status] } as CSSProperties}>
+                        <span className="rpv2-mapsec-dot" aria-hidden="true" />
+                        {dueLabel(pin.due)}{pin.due.status !== 'done' && pin.due.plannedOn ? ' · visit planned' : ''}
                     </span>
                 )}
                 {booking ? (

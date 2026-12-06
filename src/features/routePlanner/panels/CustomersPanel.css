@@ -102,6 +102,15 @@
 .rpv2-customers-more:hover { background: var(--cd2-hover); color: var(--cd2-ink); }
 
 @media (max-width: 720px) {
+    /* One line that scrolls sideways, so Due first never drops alone onto a second row. */
+    .rpv2-customers-sort { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .rpv2-customers-sort::-webkit-scrollbar { display: none; }
+    .rpv2-customers-sort button, .rpv2-customers-count { flex: none; white-space: nowrap; }
     .rpv2-customers-sort button { padding: 0.5rem 0.8rem; font-size: 0.82rem; }
     .rpv2-customers-more { padding: 0.8rem; font-size: 0.88rem; }
 }
+
+/* What the Visit schedule says, on the row: red when overdue, gold when due this week. */
+.rpv2-customers-due { flex: none; font-size: 0.7rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.rpv2-customers-due.is-overdue { background: rgba(198, 40, 40, 0.16); color: #e05a52; }
+.rpv2-customers-due.is-due { background: rgba(212, 175, 55, 0.18); color: #c99a14; }

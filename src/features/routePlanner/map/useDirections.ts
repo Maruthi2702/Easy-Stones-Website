@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ROUTES_URL, decodePolyline, joinPaths, routesRequestBody, splitRoute } from './routeLine';
-import type { RouteRequest } from './routeLine';
+import { ROUTES_URL, decodePolyline, joinPaths, legsOfRoute, routesRequestBody, splitRoute } from './routeLine';
+import type { RoadLeg, RouteRequest } from './routeLine';
 import type { DayStop, LatLng } from '../types';
 
 /**
@@ -9,11 +9,16 @@ import type { DayStop, LatLng } from '../types';
  * MapCanvas. The Directions API this used to call can't be enabled on new
  * Google Cloud projects. The browser key (VITE_GOOGLE_MAPS_API_KEY) needs
  * "Routes API" enabled and in its API restriction list.
+ *
+ * The same answer carries each leg's road distance and drive time (`legs`, one per hop in
+ * the order asked), which is what the day summary reads — no second request.
  */
 export function useDirections({ day, origin, mapReady }: { day: DayStop[]; origin: LatLng | null; mapReady: boolean }) {
     // Distinct from the numbered pins, which only mark each stop's location;
     // this is the actual driving path between them.
     const [path, setPath] = useState<LatLng[] | null>(null);
+    // The road figures, kept with the request they answer so a stale answer for other stops is never shown.
+    const [road, setRoad] = useState<{ request: RouteRequest[]; legs: RoadLeg[] } | null>(null);
 
     // What a request for `day`'s stops would look like, derived from props
     // alone and kept apart from the effect that sends it, so the effect never
@@ -41,30 +46,36 @@ export function useDirections({ day, origin, mapReady }: { day: DayStop[]; origi
         let cancelled = false;
         (async () => {
             try {
-                const paths = await Promise.all(directionsRequest.map(async request => {
+                const answers = await Promise.all(directionsRequest.map(async request => {
                     const res = await fetch(ROUTES_URL, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
                             'X-Goog-Api-Key': key,
-                            'X-Goog-FieldMask': 'routes.polyline.encodedPolyline'
+                            'X-Goog-FieldMask': 'routes.polyline.encodedPolyline,routes.legs.distanceMeters,routes.legs.duration'
                         },
                         body: JSON.stringify(routesRequestBody(request))
                     });
                     const data = res.ok ? await res.json() : null;
                     const encoded: string | undefined = data?.routes?.[0]?.polyline?.encodedPolyline;
-                    return encoded ? decodePolyline(encoded) : null;
+                    return { path: encoded ? decodePolyline(encoded) : null, legs: legsOfRoute(data?.routes?.[0]) };
                 }));
-                // All or nothing: a line with a gap would look like a real route.
+                // All or nothing: a line with a gap would look like a real route, and a miss in the miles a wrong total.
+                const paths = answers.map(a => a.path);
                 const whole = paths.every((p): p is LatLng[] => p !== null);
-                if (!cancelled) setPath(whole ? joinPaths(paths as LatLng[][]) : null);
+                const wholeLegs = answers.every(a => a.legs !== null);
+                if (cancelled) return;
+                setPath(whole ? joinPaths(paths as LatLng[][]) : null);
+                setRoad(wholeLegs ? { request: directionsRequest, legs: answers.flatMap(a => a.legs as RoadLeg[]) } : null);
             } catch {
-                if (!cancelled) setPath(null);
+                if (cancelled) return;
+                setPath(null);
+                setRoad(null);
             }
         })();
 
         return () => { cancelled = true; };
     }, [mapReady, directionsRequest]);
 
-    return { path, directionsRequest };
+    return { path, directionsRequest, legs: road && road.request === directionsRequest ? road.legs : null };
 }
