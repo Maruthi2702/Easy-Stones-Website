@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WebSocketLive } from './liveSocket.ts';
+import { resolveWsUrl, SAME_DOMAIN_PING_MS, WebSocketLive } from './liveSocket.ts';
 
 class FakeWebSocket {
   static all: FakeWebSocket[] = [];
@@ -98,5 +98,19 @@ describe('the WebSocket live socket', () => {
     last().onmessage?.({ data: 'not json' }); last().onmessage?.({ data: 5 }); last().say({ nothing: true });
     last().say({ event: 'e', args: [] });
     expect(a).not.toHaveBeenCalled(); expect(b).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the socket address', () => {
+  it('uses a full wss address as it is', () => {
+    expect(resolveWsUrl('wss://abc.execute-api.us-east-2.amazonaws.com/prod', { protocol: 'https:', host: 'easystones.com' }))
+      .toEqual({ url: 'wss://abc.execute-api.us-east-2.amazonaws.com/prod', sameDomain: false });
+  });
+  it('turns a path into the site\'s own domain, wss on https and ws on http', () => {
+    expect(resolveWsUrl('/ws', { protocol: 'https:', host: 'easystones.com' })).toEqual({ url: 'wss://easystones.com/ws', sameDomain: true });
+    expect(resolveWsUrl('/ws', { protocol: 'http:', host: 'localhost:5173' })).toEqual({ url: 'ws://localhost:5173/ws', sameDomain: true });
+  });
+  it('pings the same-domain socket well inside CloudFront\'s 60 second idle limit', () => {
+    expect(SAME_DOMAIN_PING_MS).toBeLessThan(60_000);
   });
 });

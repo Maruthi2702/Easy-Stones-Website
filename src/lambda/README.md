@@ -190,7 +190,7 @@ there is a **404, never `index.html`**, as on Render (a bucket policy lets the d
 3. aws-infra `feat/lambda-front-door`: set `frontDoor.enabled: true` (no domain yet), `make diff`, deploy `easy-surfaces-<env>-front-door`.
    It **fails if `EDGE_SECRET` isn't in the secret yet** (CloudFormation resolves it), and the deploying person needs `kms:Decrypt` on the
    secret's key (prod has a customer-managed key).
-4. `npm run build` with the live `VITE_*` settings (`VITE_REALTIME_WS_URL`, `VITE_FILES_CDN_URL`…), then `npm run lambda:site-deploy -- --bucket …`.
+4. `npm run build` with the live `VITE_*` settings (`VITE_REALTIME_WS_URL=/ws` — the live socket on the site's own domain, see below — `VITE_FILES_CDN_URL`…), then `npm run lambda:site-deploy -- --bucket …`.
 5. Click through `https://<DistributionDomain>.cloudfront.net` as a staff login, a supplier and a website customer (sign-in, a visit with a
    photo, a receipt, an export over 6 MB, the live updates). Same cookies, same JWT, same database as Render: **a person can use both at once.**
 6. A certificate for the real names, **requested by hand in us-east-1** (CloudFront reads no other region; the organisation's policy may
@@ -238,6 +238,15 @@ Order for the first real run (each step is the owner's `cdk deploy` / command; n
 4. Wave 1: `LAMBDA_ROUTES=<forwardSpec(1)>`, first with `LAMBDA_SHADOW`, then `LAMBDA_CANARY=10`, then all. Watch `/api/health`, the Lambda errors alarm and the log lines `[shadow]` / `[canary]`.
 5. Jobs: turn Render's timers off (`JOBS=off`), then `api.workers.schedulesEnabled: true` in aws-infra. Never both clocks.
 6. Realtime: `REALTIME_MODE=both`, build the site with `VITE_REALTIME_WS_URL`, then `websocket`.
+
+**The live socket on the same domain (2026-12-05).** With the realtime function in the stack, the front door has a third path, `/ws`, that goes
+to the WebSocket API, so the browser needs no second address. Build the site with `VITE_REALTIME_WS_URL=/ws` (a path; `wss://<this site>/ws`
+is worked out from the page's own address, `resolveWsUrl` in `src/api/liveSocket.ts`); a full `wss://…` address still works as before.
+A viewer-request function gives the request the API's stage as its path (`/prod`). CloudFront closes a WebSocket that is quiet for its origin
+timeout (60 s at most), so on the site's own domain the app pings every 30 s (`SAME_DOMAIN_PING_MS`; a direct socket pings every 4 minutes).
+`/ws` carries no edge secret (a browser can't add a header to a WebSocket); the realtime function checks the staff token in the first frame, as before.
+**Unproven until deployed:** that API Gateway accepts the handshake with the path rewritten to `/<stage>`, that the 30 s ping keeps CloudFront from
+closing the socket, and that the connection id the realtime function posts back to is the API's own (`domainName` is the origin's host, as Host is not forwarded).
 
 **Not verified:** nothing here has run on real AWS (API Gateway, EventBridge Scheduler, WebSocket API, S3 POST, NAT);
 SigV4 signing (S3 presign, `@connections`) matches AWS's published test vectors but never talked to AWS; cold-start,

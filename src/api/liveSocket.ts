@@ -2,7 +2,7 @@
  * The one way the app opens its live-update socket.
  *
  * Today that is Socket.IO to the server (unchanged). When the site is built with
- * `VITE_REALTIME_WS_URL` (the WebSocket API's address, `wss://…/prod`) it is a plain WebSocket speaking
+ * `VITE_REALTIME_WS_URL` (the WebSocket API's address, `wss://…/prod`, or `/ws` for the site's own domain behind CloudFront) it is a plain WebSocket speaking
  * src/realtime/protocol.ts instead — the same few calls the app already used (`on`, `off`, `emit` with an
  * acknowledgement, `connect`, `disconnect`, `connected`), the same `connect` / `disconnect` / `connect_error`
  * events, a `connect` on every reconnect so each screen rejoins its rooms. Nothing else in the app knows which.
@@ -180,10 +180,26 @@ export class WebSocketLive implements LiveSocket {
 /** The WebSocket API's address, when this build was made for it. */
 export const realtimeWsUrl = (): string => String(import.meta.env.VITE_REALTIME_WS_URL ?? '').trim();
 
+/** CloudFront closes a WebSocket that is quiet for its origin timeout (60 s at most), so on the site's own domain the socket says so more often. */
+export const SAME_DOMAIN_PING_MS = 30_000;
+
+/**
+ * The address to open. A full `wss://…` address is used as it is (the WebSocket API's own). A path like `/ws`
+ * is the site's own domain (CloudFront sends it to the WebSocket API), so it follows the page's own host and
+ * https/http: `https://easystones.com` → `wss://easystones.com/ws`.
+ */
+export function resolveWsUrl(url: string, here: { protocol: string; host: string }): { url: string; sameDomain: boolean } {
+  if (!url.startsWith('/')) return { url, sameDomain: false };
+  return { url: `${here.protocol === 'https:' ? 'wss' : 'ws'}://${here.host}${url}`, sameDomain: true };
+}
+
 /** Opens the app's live socket (see the file's note). `reconnection` mirrors Socket.IO's options. */
 export function openLiveSocket({ reconnection = {} }: { reconnection?: Reconnection } = {}): LiveSocket {
-  const wsUrl = realtimeWsUrl();
-  if (wsUrl) return new WebSocketLive({ url: wsUrl, ...reconnection });
+  const configured = realtimeWsUrl();
+  if (configured) {
+    const { url, sameDomain } = resolveWsUrl(configured, window.location);
+    return new WebSocketLive({ url, ...(sameDomain ? { pingEveryMs: SAME_DOMAIN_PING_MS } : {}), ...reconnection });
+  }
   return io(API_URL || window.location.origin, {
     transports: ['websocket', 'polling'],
     withCredentials: true,
