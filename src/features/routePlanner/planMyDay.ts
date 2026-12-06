@@ -1,6 +1,8 @@
 import { daySummary, hasPoint, milesBetween, orderStops, planDay, DEFAULT_DAY } from '../../utils/routePlan';
 import { isNotInterested } from './helpers';
-import type { LatLng, MapPin } from './types';
+import { roadDay } from './roadSummary';
+import type { RoadLeg } from './map/routeLine';
+import type { DayStop, LatLng, MapPin } from './types';
 
 /**
  * "Plan my day": suggests who to see — customers the Visit schedule says are due
@@ -42,6 +44,8 @@ export type Suggestion = {
     basis: 'schedule' | 'oldest';
     /** Due customers left out because the day was full or they were too far out of the way. */
     leftOut: number;
+    /** True when `miles` and `endsAt` are the road's (fitByRoad has checked the day), not a straight-line estimate. */
+    road?: boolean;
 };
 
 const minutesOf = (hhmm: string): number => {
@@ -130,6 +134,61 @@ export function suggestDay(pins: MapPin[], options: SuggestOptions): Suggestion 
     };
 }
 
+export type FitByRoadOptions = {
+    /** Where the rep is, when location is on — the Order step starts there too. With none, the day starts at its first stop. */
+    origin: LatLng | null;
+    date: string;
+    startAt: string;
+    stopMinutes: number;
+    endAt?: string;
+};
+
+/**
+ * Checks a suggested day against the road, once. `suggestDay` picks and fits stops with straight-line estimates;
+ * this asks for the road legs of the whole day in one request (`legsFor`, fetchRoadLegs), lays the day out again
+ * with them (the same times Order shows and the calendar gets, `roadDay`) and, if it ends after `endAt`, drops
+ * stops from the end until it doesn't. The legs of the first k stops are the first k legs, so no second request
+ * is needed. It never goes below one stop. With no road answer the suggestion is returned as it was.
+ */
+export async function fitByRoad(
+    got: Suggestion,
+    pins: MapPin[],
+    options: FitByRoadOptions,
+    legsFor: (points: LatLng[]) => Promise<RoadLeg[] | null>
+): Promise<Suggestion> {
+    const byId = new Map(pins.map(p => [p._id, p]));
+    const stops = got.ids.map(id => byId.get(id)).filter((p): p is MapPin => Boolean(p));
+    if (stops.length !== got.ids.length || stops.length === 0) return got;
+    if (!options.origin && stops.length < 2) return got;
+
+    const legs = await legsFor(options.origin ? [options.origin, ...stops.map(p => p.coordinates)] : stops.map(p => p.coordinates));
+    if (!legs) return got;
+
+    const [h, m] = options.startAt.split(':').map(Number);
+    const planned = planDay(stops, {
+        date: new Date(`${options.date}T00:00:00`), startHour: h || 9, startMinute: m || 0, stopMinutes: options.stopMinutes, origin: options.origin ?? stops[0].coordinates
+    }) as DayStop[];
+    const byRoad = roadDay(planned, legs, Boolean(options.origin));
+    if (byRoad === planned) return got; // the legs didn't line up with the stops
+
+    // Whole timestamps, not the clock time: a road day that runs past midnight must not read as an early finish.
+    const closing = new Date(`${options.date}T${options.endAt ?? DAY_ENDS_AT}:00`).getTime();
+    let keep = byRoad.length;
+    while (keep > 1 && new Date(byRoad[keep - 1].endTime).getTime() > closing) keep -= 1;
+
+    const kept = byRoad.slice(0, keep);
+    const summary = daySummary(kept);
+    return {
+        ...got,
+        ids: got.ids.slice(0, keep),
+        overdue: stops.slice(0, keep).filter(p => p.due?.status === 'overdue').length,
+        miles: summary.miles,
+        endsAt: summary.endsAt,
+        leftOut: got.leftOut + (stops.length - keep),
+        road: true
+    };
+}
+
 const centreOf = (pins: MapPin[]): LatLng => ({
     lat: pins.reduce((sum, p) => sum + p.coordinates.lat, 0) / pins.length,
     lng: pins.reduce((sum, p) => sum + p.coordinates.lng, 0) / pins.length
@@ -139,7 +198,8 @@ const centreOf = (pins: MapPin[]): LatLng => ({
  * "6 customers · 2 overdue · about 31 mi · ends 3:40 PM" — what the rep is told the suggestion is.
  * With `road` (the road route's answer for these stops) the miles and finishing time are those, "31 mi by road".
  */
-export function suggestionLine(s: Suggestion, road?: { miles: number; endsAt: string | null }): string {
+export function suggestionLine(s: Suggestion, roadFigures?: { miles: number; endsAt: string | null }): string {
+    const road = roadFigures ?? (s.road ? { miles: s.miles, endsAt: s.endsAt } : undefined);
     const endsAt = road ? road.endsAt : s.endsAt;
     const ends = endsAt ? new Date(endsAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
     return [

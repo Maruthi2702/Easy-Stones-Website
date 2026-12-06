@@ -6,7 +6,8 @@ import { RECENCY_BUCKETS } from '../../utils/routePlan';
 import { RECENCY_COLORS } from './helpers';
 import { DUE_COLORS, hasDueData, withDue } from './dueVisits';
 import type { QuickChip } from './dueVisits';
-import { NOTHING_TO_SUGGEST, suggestDay, suggestionLine } from './planMyDay';
+import { NOTHING_TO_SUGGEST, fitByRoad, suggestDay, suggestionLine } from './planMyDay';
+import { fetchRoadLegs } from './map/roadLegs';
 import type { Suggestion } from './planMyDay';
 import { DEFAULT_DAY } from '../../utils/routePlan';
 import MapCanvas from './map/MapCanvas';
@@ -137,17 +138,28 @@ const RoutePlannerV2 = ({ currentUser = null, theme = 'dark', onOpenCustomer = n
         const timer = window.setTimeout(() => setPlanNote(''), 14000);
         return () => window.clearTimeout(timer);
     }, [planNote]);
-    const planMyDay = () => {
-        const centre = mapRef.current?.getCenter();
-        const start = location.origin ?? (centre ? { lat: centre.lat(), lng: centre.lng() } : null);
-        const got = suggestDay(view.visible, { origin: start, date: plan.date, startAt: plan.startAt, stopMinutes: Number(plan.stopMinutes) || DEFAULT_DAY.stopMinutes });
-        if (!got) { setPlanSuggestion(null); setPlanNote(NOTHING_TO_SUGGEST); return; }
-        plan.selectIds(got.ids);
-        const extra = got.leftOut ? ` · ${got.leftOut} more due, left for another day` : '';
-        setPlanSuggestion({ got, extra });
-        setPlanNote(`${suggestionLine(got)}${extra}`);
-        setPlanStart(prev => ({ step: 'order', nonce: prev.nonce + 1 }));
-        panels.setShowToolsPanel(true);
+    // A second press while the road check is out would plan the day twice.
+    const planning = useRef(false);
+    const planMyDay = async () => {
+        if (planning.current) return;
+        planning.current = true;
+        try {
+            const centre = mapRef.current?.getCenter();
+            const start = location.origin ?? (centre ? { lat: centre.lat(), lng: centre.lng() } : null);
+            const stopMinutes = Number(plan.stopMinutes) || DEFAULT_DAY.stopMinutes;
+            const straight = suggestDay(view.visible, { origin: start, date: plan.date, startAt: plan.startAt, stopMinutes });
+            if (!straight) { setPlanSuggestion(null); setPlanNote(NOTHING_TO_SUGGEST); return; }
+            // The straight-line day is checked against the road once; stops that don't fit by road come off the end.
+            const got = await fitByRoad(straight, view.visible, { origin: location.origin ?? null, date: plan.date, startAt: plan.startAt, stopMinutes }, fetchRoadLegs);
+            plan.selectIds(got.ids);
+            const extra = got.leftOut ? ` · ${got.leftOut} more due, left for another day` : '';
+            setPlanSuggestion({ got, extra });
+            setPlanNote(`${suggestionLine(got)}${extra}`);
+            setPlanStart(prev => ({ step: 'order', nonce: prev.nonce + 1 }));
+            panels.setShowToolsPanel(true);
+        } finally {
+            planning.current = false;
+        }
     };
     const edit = useCustomerEdit({ setPins: pinsData.setPins, setInfo: panels.setInfo, setReturnPanel: panels.setReturnPanel, reload: pinsData.load, setError, confirm });
 

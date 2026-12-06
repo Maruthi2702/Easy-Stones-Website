@@ -612,6 +612,20 @@ describe('Route Planner: due visits, Plan my day and Leads', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it('Plan my day drops the stop that does not fit by road before 5 PM and says so', async () => {
+    withWeek(weekAnswer([item('c2', 'overdue'), item('c1', 'due')]));
+    // The two stops are close by line, but the road between them takes ten hours.
+    const body = { routes: [{ polyline: { encodedPolyline: '_p~iF~ps|U_ulLnnqC' }, legs: [{ distanceMeters: 160934.4, duration: '36000s' }] }] };
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(body)))));
+    try {
+      await open();
+      fireEvent.click(chipButton(/Plan my day/));
+      await settle();
+      expect(screen.getByText(/^1 customer · .*by road · ends .* · 1 more due, left for another day/)).toBeTruthy();
+      expect(screen.getByText('1 stop · about 0 mi')).toBeTruthy();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('booking the day puts the stops on the calendar at the road\'s times and miles', async () => {
     withWeek(weekAnswer([item('c2', 'overdue'), item('c1', 'due')]));
     const body = { routes: [{ polyline: { encodedPolyline: '_p~iF~ps|U_ulLnnqC' }, legs: [{ distanceMeters: 16093.44, duration: '1500s' }] }] };
