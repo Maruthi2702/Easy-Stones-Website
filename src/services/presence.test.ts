@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createPresence, deviceFromUserAgent, IDLE_AFTER_MS, SAVE_EVERY_MS } from './presence.ts';
+import { createPresence, deviceFromUserAgent, mergePresence, presenceSnapshot, IDLE_AFTER_MS, SAVE_EVERY_MS } from './presence.ts';
 
 const MIN = 60 * 1000;
 
@@ -69,5 +69,23 @@ describe('createPresence', () => {
     p.disconnect('a');
     p.connect('b', 'u1', 'desktop', SAVE_EVERY_MS + 1);
     expect(p.dueToSave('u1', SAVE_EVERY_MS + 1)).toBe(true);
+  });
+});
+
+describe('mergePresence', () => {
+  it('makes one row for a person on both kinds of socket: tabs added, newest device, status from the newest use', () => {
+    const old = createPresence();
+    old.connect('a', 'u1', 'desktop', 0);
+    const web = presenceSnapshot([{ userId: 'u1', device: 'phone', lastActiveAt: 5 * MIN }, { userId: 'u2', device: 'desktop', lastActiveAt: 1 }], 5 * MIN);
+    const merged = mergePresence([old.snapshot(0), web], 5 * MIN);
+    expect(merged.map((r) => r.userId)).toEqual(['u1', 'u2']);
+    expect(merged[0]).toMatchObject({ userId: 'u1', tabs: 2, device: 'phone', status: 'active' });
+    expect(merged[1].status).toBe('active');
+  });
+
+  it('calls someone idle once their newest use is old, and an empty input is an empty list', () => {
+    const web = presenceSnapshot([{ userId: 'u1', device: 'desktop', lastActiveAt: 0 }], 0);
+    expect(mergePresence([web], IDLE_AFTER_MS + 1)[0].status).toBe('idle');
+    expect(mergePresence([[], []])).toEqual([]);
   });
 });
