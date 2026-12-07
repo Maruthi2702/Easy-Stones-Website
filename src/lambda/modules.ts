@@ -52,10 +52,15 @@ export const HEADROOM_CONNECTIONS = 10;
 
 /**
  * Cap on concurrent runs of the two functions that are not API modules (scripts/lambda-infra-config.ts
- * writes them into the infra config). A realtime frame takes milliseconds, so 8 at once is plenty for
- * the ~200 tabs; the jobs function runs a few jobs at a time.
+ * writes them into the infra config). A realtime frame takes milliseconds, so 4 at once is plenty for
+ * the ~200 tabs (each sends one "active" frame a minute); the jobs function runs a few jobs at a time.
+ *
+ * 2026-12-07: realtime 8 → 4 and public / files one lower each (their 72-hour peaks were 3 of 5 and
+ * 2 of 4) moved sales from 12 to 18 runs. The total is 163 of 170 connections, as before. At 12, a Dashboard opening (a dozen calls at once,
+ * most of them cold starts) was throttled: 4 refused in one minute at 9:45 AM Pacific on 2026-12-07.
+ * More than this needs a bigger RDS instance or RDS Proxy, not another trade.
  */
-export const WORKER_CONCURRENCY = { jobs: 4, realtime: 8 } as const;
+export const WORKER_CONCURRENCY = { jobs: 4, realtime: 4 } as const;
 
 export const DEFAULT_MODULE: ModuleName = 'sales';
 
@@ -70,7 +75,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   },
   sales: {
     about: 'Customers, visits, resources, calendar, dashboard, goals, visit schedule, route planner, leads, tracking, push (also where anything unlisted lands)',
-    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 12,
+    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 18,
     prefixes: [
       '/api/customers', '/api/schedule', '/api/calendar', '/api/dashboard', '/api/sales-goals',
       '/api/visit-cadence', '/api/visit-locations', '/api/visit-types', '/api/resource-types',
@@ -99,7 +104,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   },
   public: {
     about: 'The public website: products, colours, contact form, website-customer sign-in, the supplier portal',
-    memoryMb: 512, timeoutSeconds: 15, provisioned: 0, reservedConcurrency: 5,
+    memoryMb: 512, timeoutSeconds: 15, provisioned: 0, reservedConcurrency: 4,
     prefixes: [
       '/api/products', '/api/easy-stones-colors', '/api/crossover-sheet', '/api/contact',
       '/api/customer', '/api/supplier-portal'
@@ -107,7 +112,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   },
   files: {
     about: 'Team Files, receipt files and signed upload links (the bytes themselves go browser → S3)',
-    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 4,
+    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 3,
     prefixes: ['/api/team-files', '/api/sales-dashboard', '/api/upload', '/api/uploads', '/api/card-receipts/files']
   },
   permits: {
