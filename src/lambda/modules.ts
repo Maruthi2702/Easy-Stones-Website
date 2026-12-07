@@ -184,7 +184,8 @@ export const WAVES: ReadonlyArray<{ wave: number; name: string; add: readonly st
   ] },
   { wave: 4, name: 'Daily Report, then sign-in and users', add: [
     '/api/daily-reports', '/api/customer', '/api/auth', '/api/user', '/api/nav-order',
-    '/api/admin/users', '/api/admin/roles', '/api/admin/locations'
+    // Who is online lives in Render's memory (its Socket.IO tabs); on Lambda it would always answer an empty list.
+    '/api/admin/users', '!/api/admin/users/presence', '/api/admin/roles', '/api/admin/locations'
   ] }
 ];
 
