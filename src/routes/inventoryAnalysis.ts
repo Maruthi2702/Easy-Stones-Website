@@ -32,6 +32,7 @@ import { SLAB_STATUS_BUCKET } from '../utils/inventoryStatus.ts';
 // file needs that isolation.
 import { runWorkbookParse } from '../utils/runWorkbookParse.ts';
 import type { WorkbookParseResults } from '../utils/runWorkbookParse.ts';
+import { adoptStaged } from '../services/stagedUploads.ts';
 // Big writes go in batches that survive a dropped database connection.
 
 /**
@@ -251,7 +252,7 @@ export default function createInventoryAnalysisRouter({ authenticate, requirePer
     }
   });
 
-  router.post('/import/transit/preview', authenticate, requirePermission('import_inventory_analysis'), uploadMemory.single('file'), async (req, res) => {
+  router.post('/import/transit/preview', authenticate, requirePermission('import_inventory_analysis'), adoptStaged('inventory-import', uploadMemory.single('file')), async (req, res) => {
     try {
       if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
       const parsed = { ...await runWorkbookParse('inventory-transit', req.file.buffer), sourceFilename: req.file.originalname, sourceHash: createHash('sha256').update(req.file.buffer).digest('hex') };
@@ -265,7 +266,7 @@ export default function createInventoryAnalysisRouter({ authenticate, requirePer
     }
   });
 
-  router.post('/import/transit/apply', authenticate, requirePermission('import_inventory_analysis'), uploadMemory.single('file'), async (req, res) => {
+  router.post('/import/transit/apply', authenticate, requirePermission('import_inventory_analysis'), adoptStaged('inventory-import', uploadMemory.single('file')), async (req, res) => {
     try {
       const parsed = await parsedImportFor(req, 'inventory-transit');
       if (!parsed) return res.status(req.body?.uploadId ? 410 : 400).json({ message: 'Select the in-transit file again' });
@@ -288,7 +289,7 @@ export default function createInventoryAnalysisRouter({ authenticate, requirePer
     }
   });
 
-  router.post('/import/stock/preview', authenticate, requirePermission('import_inventory_analysis'), uploadMemory.single('file'), async (req, res) => {
+  router.post('/import/stock/preview', authenticate, requirePermission('import_inventory_analysis'), adoptStaged('inventory-import', uploadMemory.single('file')), async (req, res) => {
     try {
       if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
       // Parsed in a worker thread, not on this request's own thread — see
@@ -304,7 +305,7 @@ export default function createInventoryAnalysisRouter({ authenticate, requirePer
     }
   });
 
-  router.post('/import/stock/apply', authenticate, requirePermission('import_inventory_analysis'), uploadMemory.single('file'), async (req, res) => {
+  router.post('/import/stock/apply', authenticate, requirePermission('import_inventory_analysis'), adoptStaged('inventory-import', uploadMemory.single('file')), async (req, res) => {
     try {
       const parsed = await parsedImportFor(req, 'inventory-stock');
       if (!parsed) {
@@ -334,7 +335,7 @@ export default function createInventoryAnalysisRouter({ authenticate, requirePer
     }
   });
 
-  router.post('/import/sales/preview', authenticate, requirePermission('import_inventory_analysis'), uploadMemory.single('file'), async (req, res) => {
+  router.post('/import/sales/preview', authenticate, requirePermission('import_inventory_analysis'), adoptStaged('inventory-import', uploadMemory.single('file')), async (req, res) => {
     try {
       if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
       const parsed = await runWorkbookParse('inventory-sales', req.file.buffer);
@@ -347,7 +348,7 @@ export default function createInventoryAnalysisRouter({ authenticate, requirePer
     }
   });
 
-  router.post('/import/sales/apply', authenticate, requirePermission('import_inventory_analysis'), uploadMemory.single('file'), async (req, res) => {
+  router.post('/import/sales/apply', authenticate, requirePermission('import_inventory_analysis'), adoptStaged('inventory-import', uploadMemory.single('file')), async (req, res) => {
     try {
       const parsed = await parsedImportFor(req, 'inventory-sales');
       if (!parsed) {

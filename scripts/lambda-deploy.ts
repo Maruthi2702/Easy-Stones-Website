@@ -2,6 +2,12 @@
  * Build the server's Lambda code and upload it (src/lambda/README.md).
  *
  *   node scripts/lambda-deploy.ts --module permits             build, zip, upload to easy-surfaces-<env>-api-permits
+ *   node scripts/lambda-deploy.ts --function jobs              the scheduled jobs function (easy-surfaces-<env>-jobs)
+ *   node scripts/lambda-deploy.ts --function realtime          the WebSocket function (easy-surfaces-<env>-realtime)
+ *   --canary 10   (API modules) keep `live` on the old version and send 10% of requests to the new one
+ *   --promote     (API modules) no build: send everything to the version a canary is testing
+ *   --rollback    (API modules) no build: point `live` back at the version it ran before the last deploy
+ *   node scripts/lambda-deploy.ts --all                        every function, in the order that is safe (realtime, jobs, then each module)
  *   node scripts/lambda-deploy.ts --module permits --zip-only  build and zip; print where and how big; upload nothing
  *   --out <dir>   build there (kept) instead of a temporary folder
  *
@@ -12,6 +18,7 @@
  *   index.mjs                 src/lambda/handler.ts and server.ts, bundled (esbuild, ESM, node24)
  *   src/…/<worker>.mjs        each worker thread a file starts with new URL('./x.ts', import.meta.url)
  *   public/…                  the files the server reads from disk (PDF logos, mockup templates)
+ *   drizzle/*.sql, _journal    (jobs only) the migrations `startup-seeds` can apply
  *   node_modules/sharp        native, for linux-arm64 (Lambda's arm64, glibc)
  *   node_modules/pdfjs-dist   pdf.js reads its own worker file next to it, so it isn't bundled
  * Playwright (the ERP scraper) is replaced by a stub that says it runs on Render only.
@@ -47,6 +54,37 @@ export const EXTERNAL = [
   'pg-native', 'kerberos', '@mongodb-js/zstd', 'snappy', 'socks', 'aws4', 'mongodb-client-encryption', 'gcp-metadata',
   '@aws-sdk/credential-providers', 'fsevents', 'bufferutil', 'utf-8-validate', 'supports-color'
 ];
+
+export type Target = { kind: 'api' | 'jobs' | 'realtime'; module?: string; functionName: string; entry: string };
+
+/**
+ * The three kinds of function and what each is built from. All answer to `index.handler`.
+ * Realtime never loads server.ts, so it carries no native packages and no PDF assets.
+ */
+export function targetFor(kind: Target['kind'], module: string | undefined, env: string): Target {
+  const base = `easy-surfaces-${env}`;
+  if (kind === 'jobs') return { kind, functionName: `${base}-jobs`, entry: 'src/lambda/jobs.ts' };
+  if (kind === 'realtime') return { kind, functionName: `${base}-realtime`, entry: 'src/lambda/realtime.ts' };
+  if (!module || !/^[a-z][a-z0-9-]*$/.test(module)) throw new Error('--module <name> is needed (lowercase, e.g. permits)');
+  return { kind, module, functionName: `${base}-api-${module}`, entry: 'src/lambda/handler.ts' };
+}
+
+/**
+ * What `live` should hold after a deploy. `current` is what the alias holds now; `fresh` the version
+ * just published. A canary leaves the alias on `current` and weights `fresh`; without one `fresh` takes all.
+ */
+export function aliasPlan(current: { version: string; extra?: Record<string, number> }, fresh: string, canaryPercent?: number): { version: string; extra: Record<string, number> } {
+  if (canaryPercent === undefined) return { version: fresh, extra: {} };
+  if (!Number.isFinite(canaryPercent) || canaryPercent < 1 || canaryPercent > 99) throw new Error('--canary is a percent from 1 to 99');
+  return { version: current.version, extra: { [fresh]: canaryPercent / 100 } };
+}
+
+/** `--promote`: the version a canary is testing takes everything. */
+export function promotePlan(current: { version: string; extra?: Record<string, number> }): { version: string; extra: Record<string, number> } {
+  const [next] = Object.keys(current.extra ?? {});
+  if (!next) throw new Error('No canary is running on this alias.');
+  return { version: next, extra: {} };
+}
 
 const PDFJS_FILES = ['package.json', 'LICENSE', 'legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs'];
 
@@ -95,7 +133,7 @@ const playwrightStub: Plugin = {
   }
 };
 
-async function bundle(outDir: string): Promise<string[]> {
+async function bundle(outDir: string, entry: string): Promise<string[]> {
   const { build } = await import('esbuild');
   const workers = new Set<string>();
   const built = new Set<string>();
@@ -116,7 +154,7 @@ async function bundle(outDir: string): Promise<string[]> {
     // works here and fails on Lambda.
     if (fs.readFileSync(outfile, 'utf8').includes(ROOT)) throw new Error(`${path.relative(outDir, outfile)} names a path in ${ROOT}`);
   };
-  await one(path.join(ROOT, 'src/lambda/handler.ts'), path.join(outDir, 'index.mjs'));
+  await one(path.join(ROOT, entry), path.join(outDir, 'index.mjs'));
   // Workers a worker starts, too.
   for (let todo = [...workers]; todo.length; todo = [...workers].filter((w) => !built.has(w))) {
     for (const w of todo) {
@@ -127,13 +165,29 @@ async function bundle(outDir: string): Promise<string[]> {
   return [...workers].map((w) => path.relative(ROOT, w));
 }
 
-function copyRuntimeFiles(outDir: string) {
-  for (const rel of RUNTIME_FILES) {
+/**
+ * What the jobs function needs to run `startup-seeds` with migrations=apply: each migration's SQL and the journal that
+ * orders them (drizzle's migrator reads nothing else) — not drizzle/meta's 18 MB of snapshots.
+ */
+export function migrationFiles(root = ROOT): string[] {
+  const dir = path.join(root, 'drizzle');
+  return [...fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort().map((f) => `drizzle/${f}`), 'drizzle/meta/_journal.json'];
+}
+
+function copyRuntimeFiles(outDir: string, kind: Target['kind']) {
+  if (kind === 'jobs') {
+    for (const rel of migrationFiles()) {
+      fs.mkdirSync(path.dirname(path.join(outDir, rel)), { recursive: true });
+      fs.copyFileSync(path.join(ROOT, rel), path.join(outDir, rel));
+    }
+  }
+  for (const rel of kind === 'realtime' ? RUNTIME_FILES.slice(0, 1) : RUNTIME_FILES) {
     const from = path.join(ROOT, rel);
     if (!fs.existsSync(from)) throw new Error(`The server reads ${rel}, which isn't there`);
     fs.mkdirSync(path.dirname(path.join(outDir, rel)), { recursive: true });
     fs.copyFileSync(from, path.join(outDir, rel));
   }
+  if (kind === 'realtime') return;
   const pdfjs = path.join(ROOT, 'node_modules/pdfjs-dist');
   for (const rel of PDFJS_FILES) {
     const to = path.join(outDir, 'node_modules/pdfjs-dist', rel);
@@ -238,12 +292,13 @@ const sizeOf = (dir: string): number => fs.readdirSync(dir, { withFileTypes: tru
   .reduce((n, e) => n + (e.isDirectory() ? sizeOf(path.join(dir, e.name)) : fs.lstatSync(path.join(dir, e.name)).size), 0);
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
-export async function buildZip(outDir: string): Promise<{ zip: string; zipped: number; unzipped: number; workers: string[]; sharp: string }> {
+export async function buildZip(outDir: string, target: Pick<Target, 'kind' | 'entry'> = { kind: 'api', entry: 'src/lambda/handler.ts' }): Promise<{ zip: string; zipped: number; unzipped: number; workers: string[]; sharp: string }> {
   fs.mkdirSync(outDir, { recursive: true });
   for (const e of fs.readdirSync(outDir)) fs.rmSync(path.join(outDir, e), { recursive: true, force: true });
-  const sharp = await installNative(outDir);
-  const workers = await bundle(outDir);
-  copyRuntimeFiles(outDir);
+  const sharp = target.kind === 'realtime' ? 'not needed' : await installNative(outDir);
+  if (target.kind === 'realtime') fs.writeFileSync(path.join(outDir, 'package.json'), JSON.stringify({ name: 'easy-surfaces-realtime', private: true, type: 'module' }, null, 2));
+  const workers = await bundle(outDir, target.entry);
+  copyRuntimeFiles(outDir, target.kind);
   const unzipped = sizeOf(outDir);
   const zip = path.join(path.dirname(outDir), `${path.basename(outDir)}.zip`);
   fs.rmSync(zip, { force: true });
@@ -251,24 +306,68 @@ export async function buildZip(outDir: string): Promise<{ zip: string; zipped: n
   return { zip, zipped: fs.statSync(zip).size, unzipped, workers, sharp };
 }
 
-async function main() {
-  const moduleName = valueOf('--module');
-  if (!moduleName || !/^[a-z][a-z0-9-]*$/.test(moduleName)) throw new Error('--module <name> is needed (lowercase, e.g. permits)');
-  const functionName = `easy-surfaces-${process.env.LAMBDA_ENV || 'dev'}-api-${moduleName}`;
+async function deployOne(t: Target) {
   const given = valueOf('--out');
-  const outDir = given ? path.resolve(given) : fs.mkdtempSync(path.join(os.tmpdir(), `lambda-${moduleName}-`));
-  const { zip, zipped, unzipped, workers, sharp } = await buildZip(outDir);
+  const outDir = given ? path.resolve(given, t.functionName) : fs.mkdtempSync(path.join(os.tmpdir(), `lambda-${t.kind}-`));
+  const { zip, zipped, unzipped, workers, sharp } = await buildZip(outDir, t);
   console.log(`Built ${zip}: ${mb(zipped)} zipped, ${mb(unzipped)} unzipped (Lambda allows 50 MB / 250 MB).`);
-  console.log(`  sharp ${sharp} linux-arm64; workers: ${workers.join(', ') || 'none'}`);
+  console.log(`  ${t.functionName}: sharp ${sharp}; workers: ${workers.join(', ') || 'none'}`);
   if (zipped > 50 * 1024 * 1024 || unzipped > 250 * 1024 * 1024) throw new Error('Too big for Lambda.');
   if (flag('--zip-only')) { console.log(`--zip-only: nothing uploaded. The folder is ${outDir}`); return; }
 
-  const { LambdaClient, UpdateFunctionCodeCommand, waitUntilFunctionUpdatedV2 } = await import('@aws-sdk/client-lambda');
+  const { LambdaClient, UpdateFunctionCodeCommand, PublishVersionCommand, GetAliasCommand, UpdateAliasCommand, waitUntilFunctionUpdatedV2 } = await import('@aws-sdk/client-lambda');
   const lambda = new LambdaClient({ region: process.env.AWS_REGION || 'us-east-2' });
-  await lambda.send(new UpdateFunctionCodeCommand({ FunctionName: functionName, ZipFile: fs.readFileSync(zip) }));
-  await waitUntilFunctionUpdatedV2({ client: lambda, maxWaitTime: 300 }, { FunctionName: functionName });
-  console.log(`Deployed ${functionName}.`);
+  await lambda.send(new UpdateFunctionCodeCommand({ FunctionName: t.functionName, ZipFile: fs.readFileSync(zip) }));
+  await waitUntilFunctionUpdatedV2({ client: lambda, maxWaitTime: 300 }, { FunctionName: t.functionName });
+  console.log(`Uploaded the code to ${t.functionName}.`);
+  if (t.kind === 'api') {
+    // API Gateway calls the `live` alias: publish what was just uploaded and move the alias to it.
+    const { Version } = await lambda.send(new PublishVersionCommand({ FunctionName: t.functionName, Description: `deployed ${new Date().toISOString()}` }));
+    const alias = await lambda.send(new GetAliasCommand({ FunctionName: t.functionName, Name: 'live' }));
+    const canary = valueOf('--canary');
+    const plan = aliasPlan({ version: alias.FunctionVersion!, extra: alias.RoutingConfig?.AdditionalVersionWeights }, Version!, canary === undefined ? undefined : Number(canary));
+    await lambda.send(new UpdateAliasCommand({ FunctionName: t.functionName, Name: 'live', FunctionVersion: plan.version, RoutingConfig: { AdditionalVersionWeights: plan.extra }, Description: `before: ${alias.FunctionVersion}` }));
+    console.log(canary === undefined ? `live -> version ${Version} (was ${alias.FunctionVersion}).` : `live stays on ${plan.version}; ${canary}% go to version ${Version}. Finish with --promote, undo with --rollback.`);
+  }
+  console.log(`Deployed ${t.functionName}.`);
   if (!given) fs.rmSync(outDir, { recursive: true, force: true });
+}
+
+/** `--promote` / `--rollback`: move the alias, no build. */
+async function moveAlias(t: Target, how: 'promote' | 'rollback') {
+  const { LambdaClient, GetAliasCommand, UpdateAliasCommand } = await import('@aws-sdk/client-lambda');
+  const lambda = new LambdaClient({ region: process.env.AWS_REGION || 'us-east-2' });
+  const alias = await lambda.send(new GetAliasCommand({ FunctionName: t.functionName, Name: 'live' }));
+  const current = { version: alias.FunctionVersion!, extra: alias.RoutingConfig?.AdditionalVersionWeights };
+  let plan: { version: string; extra: Record<string, number> };
+  if (how === 'promote') plan = promotePlan(current);
+  else {
+    // The alias's description says which version it held before the last deploy (set above); a canary's own weights just go.
+    const before = /^before: (\d+)$/.exec(alias.Description ?? '')?.[1];
+    if (Object.keys(current.extra ?? {}).length) plan = { version: current.version, extra: {} };
+    else if (before) plan = { version: before, extra: {} };
+    else throw new Error('Nothing to go back to: this alias has no "before" note. Give the version by hand in the console.');
+  }
+  await lambda.send(new UpdateAliasCommand({ FunctionName: t.functionName, Name: 'live', FunctionVersion: plan.version, RoutingConfig: { AdditionalVersionWeights: plan.extra }, Description: `before: ${current.version}` }));
+  console.log(`${t.functionName}: live -> version ${plan.version}${how === 'rollback' && Object.keys(current.extra ?? {}).length ? ' (canary stopped)' : ''}.`);
+}
+
+async function main() {
+  const env = process.env.LAMBDA_ENV || 'dev';
+  const fn = valueOf('--function');
+  if (flag('--promote') || flag('--rollback')) {
+    await moveAlias(targetFor('api', valueOf('--module'), env), flag('--promote') ? 'promote' : 'rollback');
+    return;
+  }
+  if (flag('--all')) {
+    const { MODULE_NAMES } = await import('../src/lambda/modules.ts');
+    // The WebSocket function first (nothing calls it until the browser is switched), the jobs function next, then the APIs.
+    const targets = [targetFor('realtime', undefined, env), targetFor('jobs', undefined, env), ...MODULE_NAMES.map((m) => targetFor('api', m, env))];
+    for (const t of targets) await deployOne(t);
+    return;
+  }
+  if (fn && fn !== 'jobs' && fn !== 'realtime') throw new Error('--function is jobs or realtime (for an API function use --module <name>)');
+  await deployOne(targetFor(fn === 'jobs' || fn === 'realtime' ? fn : 'api', valueOf('--module'), env));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

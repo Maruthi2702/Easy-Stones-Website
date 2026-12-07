@@ -78,3 +78,43 @@ export const createPresence = ({ idleAfterMs = IDLE_AFTER_MS, saveEveryMs = SAVE
 
   return { connect, activity, disconnect, dueToSave, snapshot };
 };
+
+/**
+ * The same list `createPresence().snapshot()` makes, from rows kept in Postgres (one per open tab,
+ * src/db/lambdaRuntime/wsConnections.ts): one row per person, most recently active first.
+ */
+export function presenceSnapshot(
+  tabs: ReadonlyArray<{ userId: string; device: string; lastActiveAt: Date | number }>,
+  now = Date.now(), idleAfterMs = IDLE_AFTER_MS
+) {
+  const byUser = new Map<string, { userId: string; tabs: number; device: string; lastActiveAt: number }>();
+  for (const tab of tabs) {
+    const at = typeof tab.lastActiveAt === 'number' ? tab.lastActiveAt : tab.lastActiveAt.getTime();
+    const row = byUser.get(tab.userId) || { userId: tab.userId, tabs: 0, lastActiveAt: 0, device: tab.device };
+    row.tabs += 1;
+    if (at >= row.lastActiveAt) { row.lastActiveAt = at; row.device = tab.device; }
+    byUser.set(tab.userId, row);
+  }
+  return [...byUser.values()]
+    .map((row) => ({ ...row, status: now - row.lastActiveAt < idleAfterMs ? 'active' : 'idle' }))
+    .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+}
+
+type PresenceRow = ReturnType<typeof presenceSnapshot>[number];
+
+/**
+ * One list from several (Render's Socket.IO tabs and the WebSocket API's tabs while browsers are on
+ * either): a person on both is one row, their tabs added, the device they used most recently.
+ */
+export function mergePresence(lists: ReadonlyArray<ReadonlyArray<PresenceRow>>, now = Date.now(), idleAfterMs = IDLE_AFTER_MS): PresenceRow[] {
+  const byUser = new Map<string, PresenceRow>();
+  for (const row of lists.flat()) {
+    const have = byUser.get(row.userId);
+    if (!have) { byUser.set(row.userId, { ...row }); continue; }
+    have.tabs += row.tabs;
+    if (row.lastActiveAt >= have.lastActiveAt) { have.lastActiveAt = row.lastActiveAt; have.device = row.device; }
+  }
+  return [...byUser.values()]
+    .map((row) => ({ ...row, status: now - row.lastActiveAt < idleAfterMs ? 'active' : 'idle' }))
+    .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+}

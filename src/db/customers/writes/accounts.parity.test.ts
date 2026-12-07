@@ -348,6 +348,27 @@ describe('geocoding job', () => {
     const nobody = newId();
     await same(() => data.saveCustomerGeocode(nobody, geo('pending')));
   });
+
+  it('the sweep pages through every pending customer by id, a page at a time, the same on both databases', async () => {
+    const walk = async (limit: number) => {
+      const seen: string[] = [];
+      let after = '';
+      for (let guard = 0; guard < 500; guard++) {
+        const page = await data.pendingCustomersToGeocode(after, limit);
+        if (!page.length) break;
+        seen.push(...page.map(r => String(r._id)));
+        after = String(page[page.length - 1]._id);
+      }
+      return seen;
+    };
+    const one = await same(() => walk(1));
+    expect(one).toContain(c);                    // saved 'pending' above
+    expect(one).not.toContain(a);                // placed
+    expect(one).not.toContain(b);                // failed
+    expect(one).not.toContain(d);                // ok
+    expect([...one].sort()).toEqual(one);        // in id order
+    expect(await same(() => walk(500))).toEqual(one); // the page size changes nothing
+  });
 });
 
 describe('customer session state', () => {

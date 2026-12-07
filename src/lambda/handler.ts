@@ -1,55 +1,29 @@
 /**
  * The server on Lambda (src/lambda/README.md): the same Express app as Render,
- * behind API Gateway (HTTP API, payload 2.0), reached only through Render's
- * forwarder.
+ * behind API Gateway (HTTP API, payload 2.0), reached through Render's forwarder
+ * or, once the front door is on, CloudFront (src/lambda/caller.ts).
  *
  * Cold start: the app's settings come from Secrets Manager (`APP_SECRET_ARN`, a
  * JSON object) into process.env, RUNTIME=lambda, then server.ts is imported (it
- * starts nothing else in Lambda mode) and the Postgres pool makes its first
- * connection. All of that is started when this file loads, in Lambda's init phase
- * (the bottom of this file), so a provisioned instance is already warm when a
- * request arrives and an on-demand one does it with the init phase's extra CPU.
- * Each request: the forward secret is checked, the event runs through Express, and
- * the socket emits / cache busts it queued are sent to Render before the answer
- * goes back.
+ * starts nothing else in Lambda mode) and Postgres is pinged. All of that is
+ * started when this file loads, in Lambda's init phase (the bottom of this file),
+ * so a provisioned instance is already warm when a request arrives and an
+ * on-demand one does it with the init phase's extra CPU. Each request: the
+ * caller's secret is checked, the event runs through Express, and the socket
+ * emits / cache busts it queued are sent to Render before the answer goes back.
  */
-import { secretMatches } from '../server/socketRelay.ts';
+import { callerOf } from './caller.ts';
 import { flushRelay } from './relay.ts';
-import { capAnswerSize, jsonResult, runHttpApiEvent } from './httpApi.ts';
+import { settlePending } from '../services/pendingWork.ts';
+import { loadAppSecret } from './secrets.ts';
+import { MAX_ANSWER_BYTES, answerSize, capAnswerSize, jsonResult, runHttpApiEvent } from './httpApi.ts';
+import { offloadLargeAnswer } from '../services/largeAnswers.ts';
 import type { HttpApiEvent, HttpApiResult, NodeApp } from './httpApi.ts';
 
 type LambdaContext = { callbackWaitsForEmptyEventLoop?: boolean; awsRequestId?: string };
 type Log = Pick<Console, 'log' | 'warn' | 'error'>;
 
-// Lambda sets these (or the function's configuration does): a secret never replaces them.
-const KEPT = new Set(['RUNTIME', 'MODULE', 'APP_SECRET_ARN', 'PATH', 'TZ', 'LANG', 'LD_LIBRARY_PATH', 'NODE_PATH', 'NODE_OPTIONS', 'LAMBDA_TASK_ROOT', 'LAMBDA_RUNTIME_DIR']);
-export const isKeptEnv = (name: string) => KEPT.has(name) || name.startsWith('AWS_') || name.startsWith('_');
-
-/** Merge the secret's JSON into process.env (strings and numbers only); returns the names set. */
-export function applySecretEnv(secretString: string, env: NodeJS.ProcessEnv = process.env, log: Log = console): string[] {
-  const parsed: unknown = JSON.parse(secretString);
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('The app secret is not a JSON object');
-  const set: string[] = [];
-  for (const [name, value] of Object.entries(parsed as Record<string, unknown>)) {
-    if (isKeptEnv(name)) { log.warn(`[lambda] the app secret's ${name} is ignored (Lambda's own)`); continue; }
-    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') continue;
-    env[name] = String(value);
-    set.push(name);
-  }
-  return set;
-}
-
-/** APP_SECRET_ARN → process.env. Without it (a local run), the environment is used as it is. */
-export async function loadAppSecret(log: Log = console): Promise<void> {
-  const arn = process.env.APP_SECRET_ARN;
-  if (!arn) { log.warn('[lambda] APP_SECRET_ARN not set: using the environment as it is'); return; }
-  const { SecretsManagerClient, GetSecretValueCommand } = await import('@aws-sdk/client-secrets-manager');
-  const client = new SecretsManagerClient({});
-  const out = await client.send(new GetSecretValueCommand({ SecretId: arn }));
-  if (!out.SecretString) throw new Error(`Secret ${arn} has no value — run scripts/lambda-secrets.ts`);
-  const names = applySecretEnv(out.SecretString, process.env, log);
-  log.log(`[lambda] ${names.length} settings loaded from the app secret`);
-}
+export { isKeptEnv, applySecretEnv, loadAppSecret } from './secrets.ts';
 
 /** server.ts in Lambda mode: the app, and a promise that it's connected to MongoDB. */
 export async function loadServer(): Promise<{ app: NodeApp; ready: () => Promise<unknown> }> {
@@ -58,44 +32,30 @@ export async function loadServer(): Promise<{ app: NodeApp; ready: () => Promise
   return { app: server.app as unknown as NodeApp, ready: server.databaseReady };
 }
 
-/**
- * Make the Postgres pool's first connection now (DATABASE_URL, with an IAM token on RDS), so the
- * first request doesn't pay for the TLS handshake and the token. Never throws: a failure is logged
- * and the first query connects as it always did.
- */
-export async function warmPostgres(log: Log = console): Promise<void> {
-  if (!process.env.DATABASE_URL) return;
-  try {
-    const [{ appDb }, { sql }] = await Promise.all([import('../db/appDb.ts'), import('drizzle-orm')]);
-    await (await appDb()).execute(sql`select 1`);
-  } catch (err) {
-    log.warn('[lambda] could not warm the Postgres connection:', err instanceof Error ? err.message : err);
-  }
-}
-
 type HandlerParts = {
   loadSecrets?: () => Promise<void>;
   loadApp?: () => Promise<{ app: NodeApp; ready: () => Promise<unknown> }>;
-  warmDb?: () => Promise<void>;
   flush?: () => Promise<void>;
+  /** Moves an answer over Lambda's 6 MB into S3 (src/services/largeAnswers.ts); null = couldn't. */
+  offload?: (result: HttpApiResult, log: Log) => Promise<HttpApiResult | null>;
   log?: Log;
 };
 
-export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = loadServer, warmDb = () => warmPostgres(), flush = flushRelay, log = console }: HandlerParts = {}) {
+export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = loadServer, flush = flushRelay, offload = (result, l) => offloadLargeAnswer(result, {}, l), log = console }: HandlerParts = {}) {
   let secrets: Promise<void> | null = null;
   let server: Promise<{ app: NodeApp; ready: () => Promise<unknown> }> | null = null;
 
   /**
-   * Everything the first request needs, started ahead of it: the secret, then the app (and its
-   * background database connect) together with the Postgres connection. Each part is the same
-   * promise the request would wait for, so doing it early costs nothing and a request that arrives
-   * meanwhile shares the work. Never rejects: a failed part is tried again by the request itself.
+   * Everything the first request needs, started ahead of it: the secret, then the app and its
+   * database check. Each part is the same promise the request would wait for, so doing it early
+   * costs nothing and a request that arrives meanwhile shares the work. Never rejects: a failed
+   * part is tried again by the request itself.
    */
   async function warm(): Promise<void> {
     try {
       await (secrets ??= loadSecrets().catch((err) => { secrets = null; throw err; }));
       const loaded = await (server ??= loadApp());
-      await Promise.all([loaded.ready(), warmDb()]);
+      await loaded.ready();
     } catch (err) {
       log.error('[lambda] warm-up failed (the first request will try again):', err);
     }
@@ -111,11 +71,9 @@ export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = l
       return jsonResult(503, { error: 'The server is starting — please try again.' });
     }
 
-    // Only Render's forwarder knows this; API Gateway's own URL answers nothing else.
-    const given = event.headers?.['x-forward-secret'];
-    if (!process.env.FORWARD_SECRET || !secretMatches(given, process.env.FORWARD_SECRET)) {
-      return jsonResult(403, { error: 'Forbidden' });
-    }
+    // Only Render's forwarder (x-forward-secret) or CloudFront (x-origin-verify) knows a secret; API Gateway's own URL answers nothing else.
+    const via = callerOf(event.headers, process.env);
+    if (!via) return jsonResult(403, { error: 'Forbidden' });
 
     let app: NodeApp;
     try {
@@ -128,12 +86,19 @@ export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = l
     }
 
     try {
-      return capAnswerSize(await runHttpApiEvent(app, event), log, what);
+      const answer = await runHttpApiEvent(app, event, via);
+      // Over 6 MB: the answer goes to S3 and Render's forwarder fetches it (or a 502 when that isn't possible).
+      if (answerSize(answer) > MAX_ANSWER_BYTES) {
+        const moved = await offload(answer, log);
+        if (moved) return moved;
+      }
+      return capAnswerSize(answer, log, what);
     } catch (err) {
       log.error(`[lambda] ${what} failed:`, err);
       return jsonResult(500, { error: 'Something went wrong on the server.' });
     } finally {
-      // A frozen Lambda would drop them: Render gets the live updates first.
+      // A frozen Lambda would stop emails, pushes and the like half-done: let them finish, then send the live updates they made.
+      await settlePending(10_000, log as Pick<Console, 'warn'>);
       await flush();
     }
   };

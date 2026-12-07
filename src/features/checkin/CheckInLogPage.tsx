@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, useLayoutEffect } from 'react';
-import { io } from 'socket.io-client';
+import { openLiveSocket } from '../../api/liveSocket';
 import { getCachedData, setCachedData, isCacheValid, expireCacheKeys } from '../../utils/dataCache';
 import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
@@ -92,10 +92,7 @@ const CheckInLogPage = () => {
 
 
   useEffect(() => {
-    const socket = io(API_URL || window.location.origin, {
-      transports: ['websocket', 'polling'],
-      withCredentials: true
-    });
+    const socket = openLiveSocket();
 
     // checkin_update is now scoped to the viewer's own assigned location(s)
     // (mirrors how join_delivery_rooms works for delivery_update) rather

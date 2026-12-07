@@ -5,6 +5,7 @@ import * as customerData from '../db/customers/index.ts';
 import { canEditCustomers, canImportCustomers } from '../utils/customerAccess.ts';
 import { checkSheet } from '../utils/spsSheet.ts';
 import { planConnect, resolveAnswers, spsRowsOf } from '../utils/spsConnect.ts';
+import { adoptStaged } from '../services/stagedUploads.ts';
 
 /**
  * Connect existing customers to SPS (step 3 of the SPS import redesign).
@@ -44,7 +45,7 @@ export default function createCustomerSpsConnectRouter({ authenticate, uploadMem
   };
   const stopped = (res: Response, fileCheck: Loose) => res.status(422).json({ message: fileCheck.blocking.map((b: Loose) => b.message).join(' '), fileCheck });
 
-  router.post('/sps-connect/preview', authenticate, mayConnect, uploadMemory.single('file'), async (req, res) => {
+  router.post('/sps-connect/preview', authenticate, mayConnect, adoptStaged('customer-import', uploadMemory.single('file')), async (req, res) => {
     if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
     try {
       const { fileCheck, plan } = await load(req);
@@ -66,7 +67,7 @@ export default function createCustomerSpsConnectRouter({ authenticate, uploadMem
     }
   });
 
-  router.post('/sps-connect/apply', authenticate, mayConnect, uploadMemory.single('file'), async (req, res) => {
+  router.post('/sps-connect/apply', authenticate, mayConnect, adoptStaged('customer-import', uploadMemory.single('file')), async (req, res) => {
     if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
     try {
       const { fileCheck, plan, spsByKey } = await load(req);

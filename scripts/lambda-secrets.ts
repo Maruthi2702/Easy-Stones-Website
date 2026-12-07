@@ -9,7 +9,8 @@
  * own, and a static key merged over them would be paired with the role's session token
  * and break every AWS call). Adds FORWARD_SECRET / RELAY_SECRET — taken from the file
  * when it has them, else generated and printed ONCE so the same values can be put on
- * Render — and RELAY_URL. Then PutSecretValue with the whole JSON object: a new
+ * Render — EDGE_SECRET (the key CloudFront sends as x-origin-verify; aws-infra's front-door stack reads it
+ * when it is deployed, so a NEW value needs that stack deployed again) and RELAY_URL. Then PutSecretValue with the whole JSON object: a new
  * AWSCURRENT version that replaces everything before it (CDK creates the secret as
  * {"placeholder":"<random>"}; nothing of that is kept).
  *
@@ -45,6 +46,18 @@ export const SERVER_KEYS = [
   'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_TRANSLATE_API_KEY', 'GOOGLE_GEOCODING_API_KEY', 'GOOGLE_MAPS_API_KEY',
   // files (src/services/fileStore.ts)
   'FILE_STORE', 'FILES_BUCKET', 'FILES_CDN_URL', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET',
+  // big uploads go browser -> S3 -> server (src/services/stagedUploads.ts); off unless 'on'
+  'STAGED_UPLOADS', 'LARGE_ANSWERS',
+  // live updates (src/realtime/realtimeIo.ts): socketio | both | websocket, and the WebSocket API's address that needs
+  'REALTIME_MODE', 'REALTIME_WS_ENDPOINT',
+  // push: Apple (src/services/apns.ts) and Android (src/services/fcm.ts); without them a Lambda sends no notification
+  'APNS_KEY_ID', 'APNS_KEY_P8', 'APNS_TEAM_ID', 'APNS_TOPIC', 'FCM_SERVICE_ACCOUNT_JSON',
+  // Postgres connections per instance (src/db/poolSize.ts); unset = 3 on Lambda
+  'DB_POOL_MAX',
+  // Claude: receipt reading and the voice assistant answer 503 without the key (a personal key also needs the workspace)
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_WORKSPACE_ID', 'RECEIPT_SCAN_MODEL', 'VISIT_EXTRACT_MODEL',
+  // argon2id for new passwords (src/services/passwordHash.ts): without it a Lambda writes bcrypt
+  'PASSWORD_HASH',
   // StoneProfits ERP import, freight start date
   'ERP_URL', 'ERP_USERNAME', 'ERP_PASSWORD', 'FREIGHT_CHARGES_FROM'
 ] as const;
@@ -58,6 +71,10 @@ export const DROPPED_ON_PURPOSE: Record<string, string> = {
   DAILY_REPORT_AUTO_SUBMIT: 'job only (Render)',
   LAMBDA_API_URL: 'Render\'s forwarder',
   LAMBDA_ROUTES: 'Render\'s forwarder',
+  LAMBDA_CANARY: 'Render\'s forwarder',
+  LAMBDA_SHADOW: 'Render\'s forwarder',
+  LAMBDA_SHADOW_SAMPLE: 'Render\'s forwarder',
+  BACKGROUND_JOBS_FUNCTION: 'set on the function itself',
   LAMBDA_TASK_ROOT: 'set by Lambda',
   RUNTIME: 'set on the function itself',
   MODULE: 'set on the function itself',
@@ -75,7 +92,7 @@ export const DROPPED_ON_PURPOSE: Record<string, string> = {
 /** Prefixes dropped whatever follows. */
 export const DROPPED_PREFIXES = ['RENDER_', 'VITE_', 'AWS_LAMBDA_', 'npm_'];
 
-export const ADDED_KEYS = ['FORWARD_SECRET', 'RELAY_SECRET', 'RELAY_URL'] as const;
+export const ADDED_KEYS = ['FORWARD_SECRET', 'RELAY_SECRET', 'EDGE_SECRET', 'RELAY_URL'] as const;
 
 /** A dotenv-style file → { KEY: value }. Comments, blank lines, `export `, quotes, \n in "…". */
 export function parseEnvFile(text: string): Record<string, string> {
@@ -129,7 +146,7 @@ export function planSecret(env: Record<string, string>, { relayUrl, keep = [], r
     if (allowed.has(key) && value !== '') { secret[key] = value; kept.push(key); } else dropped.push(key);
   }
   const generated: string[] = [];
-  for (const key of ['FORWARD_SECRET', 'RELAY_SECRET']) {
+  for (const key of ['FORWARD_SECRET', 'RELAY_SECRET', 'EDGE_SECRET']) {
     if (env[key]) secret[key] = env[key];
     else { secret[key] = random(); generated.push(key); }
   }
@@ -207,6 +224,10 @@ export async function main(argv = process.argv.slice(2)) {
     console.log('\nNew values — put EXACTLY these on Render (Environment) too, then redeploy Render. They are shown once:');
     for (const k of plan.generated) console.log(`  ${k}=${plan.secret[k]}`);
     console.log('Render needs FORWARD_SECRET (its forwarder sends it) and RELAY_SECRET (its relay checks it). Next time pass a file that already has them, or they change.');
+    if (plan.generated.includes('EDGE_SECRET')) {
+      console.log('EDGE_SECRET is for CloudFront, not Render: keep it in the env file so the next run keeps it. aws-infra\'s front-door stack reads it when it is DEPLOYED,');
+      console.log('so deploy that stack after the first run, and again if this value ever changes — until then CloudFront sends the old one and /api answers 403.');
+    }
   }
   console.log('A running Lambda reads the secret at cold start: publish a new version or update its configuration to pick this up.');
   return plan;

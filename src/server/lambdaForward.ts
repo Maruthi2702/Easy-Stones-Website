@@ -15,8 +15,11 @@
 import http from 'node:http';
 import https from 'node:https';
 import { randomUUID } from 'node:crypto';
-import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders } from 'node:http';
+import type { ClientRequest, IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders } from 'node:http';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import { inCanary, parseCanary } from './lambdaCanary.ts';
+import type { CanaryRule } from './lambdaCanary.ts';
+import { LARGE_ANSWER_HEADER, isS3Link, largeAnswerStatus } from '../utils/largeAnswerRules.ts';
 
 export type LambdaRoutes = {
   /** Prefixes that go to Lambda. */
@@ -37,6 +40,22 @@ export const FORWARD_TIMEOUT_MS = 30_000;
 /** Lambda's request limit is 6 MB (base64 and the event wrapper take the rest). */
 export const MAX_FORWARD_BODY_BYTES = 5 * 1024 * 1024;
 export const BUSY_MESSAGE = 'The server is busy — please try again.';
+
+/**
+ * A function at its reserved concurrency (a Dashboard opening fires a dozen calls at once, many of
+ * them cold starts) is refused by API Gateway at once, with one of its own plain answers. A read that
+ * gets one is tried again after these waits, then served on Render, instead of showing the person an
+ * error that goes away on the next tap. Only API Gateway's own words count (`apigw-requestid` and the
+ * exact body): the app's own 5xx answers are passed through as they are.
+ */
+export const BUSY_RETRY_DELAYS_MS = [250, 700];
+/** An answer that took longer than this was not a refusal (a crash or a timeout): no second try. */
+export const BUSY_RETRY_WITHIN_MS = 3_000;
+const GATEWAY_BUSY_STATUSES = new Set([429, 500, 502, 503]);
+const GATEWAY_BUSY_BODIES = new Set([
+  '{"message":"Internal Server Error"}', '{"message":"Too Many Requests"}',
+  '{"message":"Service Unavailable"}', '{"message":"Bad Gateway"}'
+]);
 
 /** `connection`, `keep-alive`, … : about one hop, never passed on (RFC 9110 §7.6.1). */
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'te', 'trailer', 'trailers']);
@@ -166,9 +185,15 @@ export type LambdaForwardOptions = {
   secret: string | null | undefined;
   /** Run first, only for requests that are forwarded (the /api rate limiter). */
   before?: RequestHandler[];
+  /** LAMBDA_CANARY (src/server/lambdaCanary.ts): for whom the routes above go to Lambda. Unset = everyone. */
+  canary?: CanaryRule | string | null;
   timeoutMs?: number;
   maxBodyBytes?: number;
+  /** Waits before each new try of a read that API Gateway refused as busy. [] = no retry. For tests. */
+  busyRetryDelaysMs?: readonly number[];
   log?: LambdaForwardLog;
+  /** Which links a big answer's 303 may point to (src/utils/largeAnswerRules.ts); the default is our S3 addresses. For tests. */
+  allowLargeAnswerLink?: (location: string) => boolean;
 };
 
 const FALLBACK_WARN_EVERY_MS = 60_000;
@@ -192,11 +217,13 @@ function runBefore(chain: RequestHandler[], req: Request, res: Response, next: N
 
 export function createLambdaForward(options: LambdaForwardOptions): RequestHandler {
   const {
-    apiUrl, secret, before = [], timeoutMs = FORWARD_TIMEOUT_MS, maxBodyBytes = MAX_FORWARD_BODY_BYTES, log = console
+    apiUrl, secret, before = [], timeoutMs = FORWARD_TIMEOUT_MS, maxBodyBytes = MAX_FORWARD_BODY_BYTES, log = console, allowLargeAnswerLink = isS3Link,
+    busyRetryDelaysMs = BUSY_RETRY_DELAYS_MS
   } = options;
   const routes = typeof options.routes === 'object' && options.routes !== null
     ? options.routes : parseLambdaRoutes(options.routes);
   const base = String(apiUrl ?? '').trim().replace(/\/+$/, '');
+  const canary = typeof options.canary === 'object' && options.canary !== null ? options.canary : parseCanary(options.canary);
 
   if (!base || routes.include.length === 0) return (_req, _res, next) => next();
 
@@ -224,8 +251,11 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
     let answered = false; // upstream's status line arrived
     let settled = false;  // we've given up on, or finished with, the upstream
     let upstreamRes: IncomingMessage | null = null;
+    let linkReq: ClientRequest | null = null; // the fetch of a big answer from S3, once the Lambda has pointed us at it
+    const startedAt = Date.now();
+    let busyTries = 0; // times API Gateway refused this read as busy and we tried again
 
-    const upReq = client.request({
+    const makeRequest = () => client.request({
       protocol: target.protocol,
       hostname: target.hostname,
       port: target.port || undefined,
@@ -234,6 +264,7 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
       headers,
       agent
     });
+    let upReq = makeRequest();
 
     const timer = setTimeout(() => {
       fail(new Error(`no answer from Lambda within ${timeoutMs} ms`));
@@ -257,6 +288,7 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
         res.destroy(err);
         return;
       }
+      linkReq?.destroy();
       req.unpipe(upReq);
       if (readOnly && !hasBody && !res.headersSent) {
         const now = Date.now();
@@ -279,18 +311,37 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
       settled = true;
       cleanup();
       upReq.destroy();
+      linkReq?.destroy();
       upstreamRes?.destroy();
     }
     res.on('close', onClientClose);
 
-    upReq.on('error', (err) => fail(err));
+    // API Gateway refused a read as busy: wait a moment and ask again; out of tries, Render answers it.
+    function tryAgainOrServeHere(status: number) {
+      if (busyTries < busyRetryDelaysMs.length && Date.now() - startedAt < BUSY_RETRY_WITHIN_MS) {
+        const wait = busyRetryDelaysMs[busyTries++];
+        const timerId = setTimeout(() => {
+          if (settled) return;
+          upReq = makeRequest();
+          watch(upReq);
+          upReq.end();
+        }, wait);
+        timerId.unref?.();
+        return;
+      }
+      settled = true;
+      cleanup();
+      log.warn(`[lambda-forward] Lambda answered ${status} (busy) ${busyTries + 1} times for ${req.originalUrl}; serving it on Render.`);
+      next();
+    }
 
-    upReq.on('response', (upRes) => {
+    const onResponse = (upRes: IncomingMessage) => {
       if (settled) { upRes.destroy(); return; }
       const status = upRes.statusCode ?? 502;
-      // API Gateway's own "no route" answer ({"message":"Not Found"}) means the
-      // module isn't deployed there: a read is served on Render instead.
-      if (status === 404 && readOnly && !hasBody && upRes.headers['apigw-requestid'] !== undefined) {
+      // API Gateway's own plain answers on a read: "no route" ({"message":"Not Found"}) means the
+      // module isn't deployed there, so Render serves it; a busy refusal is tried again, then Render
+      // serves it. Anything else (the app's own 404 or 5xx) goes on to the person as it is.
+      if ((status === 404 || GATEWAY_BUSY_STATUSES.has(status)) && readOnly && !hasBody && upRes.headers['apigw-requestid'] !== undefined) {
         const chunks: Buffer[] = [];
         upRes.on('data', (c: Buffer) => { if (chunks.length < 8) chunks.push(c); });
         upRes.on('error', (err) => fail(err));
@@ -298,11 +349,15 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
           if (settled) return;
           const body = Buffer.concat(chunks);
           const text = upRes.headers['content-encoding'] ? '' : body.toString('utf8');
-          if (text === '{"message":"Not Found"}') {
+          if (status === 404 && text === '{"message":"Not Found"}') {
             settled = true;
             cleanup();
             log.warn(`[lambda-forward] API Gateway has no route for ${req.originalUrl}; serving it on Render.`);
             next();
+            return;
+          }
+          if (status !== 404 && GATEWAY_BUSY_BODIES.has(text)) {
+            tryAgainOrServeHere(status);
             return;
           }
           answered = true;
@@ -311,6 +366,29 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
           res.writeHead(status, answerHeaders(upRes));
           res.end(body);
         });
+        return;
+      }
+      // A big answer the Lambda put in S3: fetch it here and send it on as the answer it stands in for.
+      const bigStatus = largeAnswerStatus(status, upRes.headers);
+      if (bigStatus !== null) {
+        const location = String(upRes.headers.location);
+        upRes.resume();
+        if (!allowLargeAnswerLink(location)) return fail(new Error('a big answer pointed somewhere other than S3'));
+        const headers = answerHeaders(upRes);
+        for (const name of Object.keys(headers)) if (['location', LARGE_ANSWER_HEADER, 'content-length'].includes(name.toLowerCase())) delete headers[name];
+        const link = new URL(location);
+        linkReq = (link.protocol === 'https:' ? https : http).get(link, (s3Res) => {
+          if (settled) { s3Res.destroy(); return; }
+          if (s3Res.statusCode !== 200) { s3Res.resume(); return fail(new Error(`S3 answered ${s3Res.statusCode} for a big answer`)); }
+          answered = true;
+          upstreamRes = s3Res;
+          res.writeHead(bigStatus, headers);
+          s3Res.on('error', (err) => fail(err));
+          s3Res.on('close', () => { if (!s3Res.complete) fail(new Error('big answer cut off')); });
+          s3Res.on('end', () => { if (settled) return; settled = true; cleanup(); });
+          s3Res.pipe(res);
+        });
+        linkReq.on('error', (err) => fail(err));
         return;
       }
       answered = true;
@@ -326,7 +404,13 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
         cleanup();
       });
       upRes.pipe(res);
-    });
+    };
+
+    function watch(r: ClientRequest) {
+      r.on('error', (err) => fail(err));
+      r.on('response', onResponse);
+    }
+    watch(upReq);
 
     if (hasBody) req.pipe(upReq);
     else upReq.end();
@@ -336,6 +420,7 @@ export function createLambdaForward(options: LambdaForwardOptions): RequestHandl
     const path = req.originalUrl;
     if (!shouldForward(path, routes)) return next();
     if (!forwardableBody(req.headers, maxBodyBytes)) return next(); // too big for Lambda: Render serves it
+    if (!inCanary(canary, req.headers, req.socket.remoteAddress)) return next(); // not in the canary: Render serves it
     runBefore(before, req, res, next, () => forward(req, res, next));
   };
 }

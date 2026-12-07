@@ -10,6 +10,7 @@ import { runWorkbookParse } from '../utils/runWorkbookParse.ts';
 import { isLeadStatus, type LeadStatus, type ReadLeads } from '../utils/projectLeads.ts';
 import { canViewProjectLeads, canEditProjectLeads, canImportProjectLeads, canExportProjectLeads, canTakeLead, canReleaseLead } from '../utils/projectLeadAccess.ts';
 import { teamOfRequest } from '../services/teamDirectory.ts';
+import { adoptStaged } from '../services/stagedUploads.ts';
 
 /**
  * Multifamily leads (2026-11-20, src/utils/projectLeads.ts) — mounted at /api/project-leads.
@@ -150,7 +151,7 @@ export default function createProjectLeadsRouter({ authenticate }: { authenticat
 
   /** Reads the uploaded workbook: answers the projects, or has already replied with the reason. */
   const readUpload = (req: express.Request, res: express.Response, then: (read: ReadLeads, fileName: string) => void) => {
-    upload.single('file')(req, res, async (uploadErr) => {
+    adoptStaged('lead-import', upload.single('file'))(req, res, async (uploadErr) => {
       if (uploadErr) {
         const tooBig = (uploadErr as { code?: string }).code === 'LIMIT_FILE_SIZE';
         return res.status(400).json({ message: tooBig ? 'That file is over 25 MB.' : 'The file could not be read.' });

@@ -14,6 +14,7 @@ import { makeNote } from '../services/translate.ts';
 import { sendBlockOffered } from '../services/supplierEmails.ts';
 import { staffBlockView, blockLike } from '../services/supplierViews.ts';
 import type { Loose } from '../types/records.ts';
+import { track } from '../services/pendingWork.ts';
 
 /**
  * Purchasing enters a block for its supplier (2026-11-07, owner's ask): when
@@ -161,7 +162,7 @@ export default function createBlockEntryRoutes({ authenticate, processBase64Imag
         history: [{ at, by: who.name, side: 'staff', action: 'entered for the supplier', changes: `${sent.length} bundle${sent.length === 1 ? '' : 's'}, ${slabs} slabs` }]
       });
       res.status(201).json({ block: await view(doc, who.id) });
-      tellBuyer(req, po, doc, sent.length, slabs, false).catch(() => undefined);
+      track(tellBuyer(req, po, doc, sent.length, slabs, false).catch(() => undefined));
     } catch (error) {
       if ((error as { code?: number }).code === 11000) {
         const dup = await (await suppliersStore()).blockById(blockId);
@@ -209,7 +210,7 @@ export default function createBlockEntryRoutes({ authenticate, processBase64Imag
       }]);
       if (!saved) return res.status(409).json({ message: 'This block changed since you opened it. Close it and open it again.', code: 'stale' });
       res.json({ block: await view(saved, who.id) });
-      tellBuyer(req, po, saved, goes.length, slabs, true).catch(() => undefined);
+      track(tellBuyer(req, po, saved, goes.length, slabs, true).catch(() => undefined));
     } catch (error) {
       fail(res, 'enter changes', error, 'Could not save the block.');
     }

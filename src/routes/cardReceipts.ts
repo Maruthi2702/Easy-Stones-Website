@@ -1,4 +1,5 @@
 import { pushReceiptSentBack, pushReceiptReopened } from '../services/pushEvents.ts';
+import { stagedDataUrl } from '../services/stagedUploads.ts';
 import { notifyAsked as defaultNotifyAsked, notifyAnswered as defaultNotifyAnswered, type AskNotifyDeps } from '../services/receiptAskNotify.ts';
 import type { Request, RequestHandler, Response, NextFunction } from 'express';
 import * as staffData from '../db/staff/index.ts';
@@ -33,6 +34,7 @@ import {
   mergeableRepeat, mergeIntoSaved, repeatInfoOf, chooseCard, isMonth, rangeProblem, monthOf, BANK_FILTERS, onBank, matchedChangeProblem, isReceiptFolderUrl, isPrivateReceiptName, privateReceiptNameOf, privateReceiptUrlOfKey, PRIVATE_RECEIPT_ROUTE, PRIVATE_RECEIPT_KEY_PREFIX, storedReceiptFiles, type CleanExpense, type StoredReceiptFile
 } from '../utils/cardReceipts.ts';
 import type { Loose } from '../types/records.ts';
+import { track } from '../services/pendingWork.ts';
 
 /**
  * Credit Card Receipts (Accounting). Rules: src/utils/cardReceipts.ts.
@@ -554,7 +556,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     }
   };
 
-  router.post('/attachments', authenticate, anyOf(CARD_RECEIPTS.USE, CARD_RECEIPTS.ADD_FOR_OTHERS), uploadLimit, async (req: Request, res: Response) => {
+  router.post('/attachments', authenticate, anyOf(CARD_RECEIPTS.USE, CARD_RECEIPTS.ADD_FOR_OTHERS), uploadLimit, stagedDataUrl('receipt'), async (req: Request, res: Response) => {
     const data = req.body?.data;
     if (typeof data === 'string' && data.length > (data.startsWith('data:application/pdf') ? MAX_PDF_CHARS : MAX_PHOTO_CHARS)) return res.status(413).json({ message: 'That file is too large. Use a photo, or a PDF under 20 MB.' });
     if (typeof data !== 'string' || !/^data:(image\/|application\/pdf)/.test(data)) {
@@ -953,7 +955,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     return res.status(403).json({ message: otherwise });
   };
   const fire = (label: string, job: () => unknown) => {
-    void Promise.resolve().then(job).catch((e) => console.error(`[card-receipts] ${label} notice failed:`, (e as Error)?.message || e));
+    void track(Promise.resolve().then(job).catch((e) => console.error(`[card-receipts] ${label} notice failed:`, (e as Error)?.message || e)));
   };
   const personViewer = (p: Loose): ApprovalViewer => ({ id: String(p._id), role: String(p.role || ''), location: p.location || '', assignedLocations: p.assignedLocations || [] });
   // Who can be asked: someone who can approve (an answer approves), so their role must hold the Approve switch.

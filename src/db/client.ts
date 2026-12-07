@@ -12,7 +12,7 @@ import * as schema from './schema/index.ts';
 import type { Db } from './copy/plan.ts';
 import { iamPoolConfig, iamTargetFrom } from './rdsConnection.ts';
 
-const MIGRATIONS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'drizzle');
+export const MIGRATIONS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'drizzle');
 
 export interface OpenDb {
   db: Db;

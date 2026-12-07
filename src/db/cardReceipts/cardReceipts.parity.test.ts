@@ -210,16 +210,24 @@ describe('saving a receipt', () => {
     expect(r.body.expense).toMatchObject({ cents: 2100, cardLabel: 'MARU55555', location: 'Seattle', status: 'waiting', mine: true });
   });
 
-  it('keeps an unfinished one as a draft, and finishing it sends it for approval', async () => {
+  it('refuses an unfinished one (no drafts), and the finished one goes for approval', async () => {
     const body = receipt({ category: 'customer_lunch', merchant: 'Kashish Cuisine of India', total: '57.29', date: '2026-10-09' });
-    const draft = await same(REP, a => a.post('/expenses', body));
-    expect(draft.body.expense.status).toBe('draft');
-    const done = await same(REP, a => a.put(`/expenses/${body.id}`, { ...body, customerId: acme, customerName: 'Acme Stone', attendees: ['Maruthi Ponugupati', 'J. Alvarez'] }));
+    // Owner, 2026-11-26: nothing incomplete is saved. The answer says what is missing and nothing is stored.
+    const refused = await same(REP, a => a.post('/expenses', body));
+    expect(refused.status).toBe(400);
+    expect(refused.body.incomplete).toBe(true);
+    expect(Object.keys(refused.body.problems ?? {}).length).toBeGreaterThan(0);
+    expect((await same(REP, a => a.put(`/expenses/${body.id}`, body))).status).toBe(404);
+    const full = { ...body, customerId: acme, customerName: 'Acme Stone', attendees: ['Maruthi Ponugupati', 'J. Alvarez'] };
+    const done = await same(REP, a => a.post('/expenses', full));
+    expect(done.status).toBe(201);
     expect(done.body.expense.status).toBe('waiting');
-    expect(done.body.expense.history.at(-1).changes).toMatch(/customer, who attended · sent for approval/);
-    const unchanged = await same(REP, a => a.put(`/expenses/${body.id}`, { ...body, customerId: acme, customerName: 'Acme Stone', attendees: ['Maruthi Ponugupati', 'J. Alvarez'] }));
+    const unchanged = await same(REP, a => a.put(`/expenses/${body.id}`, full));
     expect(unchanged.body.unchanged).toBe(true);
-    await same(REP, a => a.put(`/expenses/${body.id}`, { ...body, customerId: acme, customerName: 'Acme Stone', attendees: ['Maruthi Ponugupati'], total: '60.00', tip: '5.00', note: 'with tip', recurring: true, date: '2026-11-02' }));
+    // Still the holder's to change, since nobody has approved it; an edit that empties a required field is refused, not saved as a draft.
+    const emptied = await same(REP, a => a.put(`/expenses/${body.id}`, { ...full, customerId: '', customerName: '' }));
+    expect(emptied.status).toBe(400);
+    await same(REP, a => a.put(`/expenses/${body.id}`, { ...full, attendees: ['Maruthi Ponugupati'], total: '60.00', tip: '5.00', note: 'with tip', recurring: true, date: '2026-11-02' }));
   });
 
   it('answers a repeated save with the one it has', async () => {
@@ -333,14 +341,17 @@ describe('approval', () => {
     expect(answered.body.expense).toMatchObject({ status: 'waiting', secondApproval: { by: director, as: 'manager' } });
     const done = await same(ACCOUNTING, a => a.post(`/expenses/${body.id}/approve`));
     expect(done.body.expense.status).toBe('approved');
-    // Another: an Admin's second approval, a question withdrawn, the holder's edit clearing it.
+    // Another: a question asked and withdrawn, then the holder's edit (nobody has approved yet, so it is still theirs to change).
     const two = receipt({ date: '2026-10-19', total: '300.00', merchant: 'Chevron' });
     await same(REP, a => a.post('/expenses', two));
-    await same(ADMIN, a => a.post(`/expenses/${two.id}/approve`));
     await same(ACCOUNTING, a => a.post(`/expenses/${two.id}/ask`, { to: admin, question: 'Which truck?' }));
     await same(ACCOUNTING, a => a.post(`/expenses/${two.id}/ask/withdraw`));
     const edited = await same(REP, a => a.put(`/expenses/${two.id}`, { ...two, note: 'Kent run' }));
     expect(edited.body.expense).toMatchObject({ secondApproval: null, ask: null });
+    // Owner, 2026-11-26: once anyone has approved it the holder can't edit it any more; it takes a send back.
+    await same(ADMIN, a => a.post(`/expenses/${two.id}/approve`));
+    const late = await same(REP, a => a.put(`/expenses/${two.id}`, { ...two, note: 'Kent run, again' }));
+    expect(late.status).toBeGreaterThanOrEqual(400);
   });
 
   it('needs the approver’s comment for a lost receipt', async () => {
@@ -411,7 +422,7 @@ describe('sub-categories', () => {
     expect(saved.status).toBe(201);
     expect(saved.body.expense).toMatchObject({ category: 'gas', subcategory: 'car', status: 'waiting' });
     expect((await same(REP, a => a.post('/expenses', receipt({ category: 'gas', subcategory: 'boat', total: '52.00', date: '2026-10-21' })))).status).toBe(400);
-    const changed = await same(REP, a => a.put(`/expenses/${saved.body.expense.id}`, receipt({ id: saved.body.expense.id, category: 'gas', subcategory: 'truck', total: '51.00', date: '2026-10-20' })));
+    const changed = await same(REP, a => a.put(`/expenses/${saved.body.expense.id}`, receipt({ id: saved.body.expense.id, category: 'gas', subcategory: 'truck', total: '51.00', date: '2026-10-20', customerId: acme, customerName: 'Acme Stone' })));
     expect(changed.body.expense.subcategory).toBe('truck');
     // A category deleted by moving its expenses clears their type.
     const parking = (await same(ACCOUNTING, a => a.get('/categories'))).body.categories.find((c: Loose) => c.name !== 'gas' && c.active);

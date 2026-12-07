@@ -4,6 +4,7 @@
  * review list's CSV. The plan itself is the server's (src/utils/customerImport.ts).
  */
 import type { Loose } from '../../../types/records';
+import { fileBody } from '../../../api/stagedUpload';
 import { csvCell } from './importFields';
 
 export const ACTION_LABELS: Record<string, string> = {
@@ -35,6 +36,10 @@ export const importForm = (file: File, answers: Record<string, Record<string, un
     }
     return body;
 };
+
+/** `importForm`, but a big file goes straight to S3 and the request names it (src/api/stagedUpload.ts). */
+export const importBody = (file: File, answers: Record<string, Record<string, unknown>>) =>
+    fileBody(file, 'customer-import', Object.fromEntries(Object.entries(answers).filter(([, v]) => Object.keys(v).length).map(([k, v]) => [k, JSON.stringify(v)])));
 
 /**
  * Whatever the server said went wrong, in words.

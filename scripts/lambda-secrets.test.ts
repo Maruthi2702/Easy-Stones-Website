@@ -34,17 +34,24 @@ describe('planSecret', () => {
     }, { relayUrl, random: () => 'R' });
     expect(plan.kept).toEqual(['FRONTEND_URL', 'JWT_SECRET', 'MONGO_URI', 'SMTP_PASS', 'SMTP_USER']);
     expect(plan.dropped).toEqual(['AWS_ACCESS_KEY_ID', 'AWS_REGION', 'GOOGLE_CLIENT_ID', 'NODE_ENV', 'PORT', 'RENDER_EXTERNAL_URL', 'SOMETHING_ELSE', 'TARGET_MONGO_USER', 'VITE_GOOGLE_MAP_ID']);
-    expect(plan.secret).toEqual({ ...base, FORWARD_SECRET: 'R', RELAY_SECRET: 'R', RELAY_URL: relayUrl });
-    expect(plan.generated).toEqual(['FORWARD_SECRET', 'RELAY_SECRET']);
+    expect(plan.secret).toEqual({ ...base, FORWARD_SECRET: 'R', RELAY_SECRET: 'R', EDGE_SECRET: 'R', RELAY_URL: relayUrl });
+    expect(plan.generated).toEqual(['FORWARD_SECRET', 'RELAY_SECRET', 'EDGE_SECRET']);
     expect(plan.warnings).toEqual([]);
     expect(dropReason('RENDER_GIT_COMMIT')).toMatch(/RENDER_/);
     expect(dropReason('SOMETHING_ELSE')).toMatch(/--keep/);
   });
 
-  it('keeps FORWARD_SECRET / RELAY_SECRET from the file, ignores a RELAY_URL there', () => {
-    const plan = planSecret({ ...base, FORWARD_SECRET: 'f', RELAY_SECRET: 'r', RELAY_URL: 'http://old' }, { relayUrl, random: () => 'NEW' });
+  it('keeps FORWARD_SECRET / RELAY_SECRET / EDGE_SECRET from the file, ignores a RELAY_URL there', () => {
+    const plan = planSecret({ ...base, FORWARD_SECRET: 'f', RELAY_SECRET: 'r', EDGE_SECRET: 'e', RELAY_URL: 'http://old' }, { relayUrl, random: () => 'NEW' });
     expect(plan.generated).toEqual([]);
-    expect(plan.secret).toMatchObject({ FORWARD_SECRET: 'f', RELAY_SECRET: 'r', RELAY_URL: relayUrl });
+    expect(plan.secret).toMatchObject({ FORWARD_SECRET: 'f', RELAY_SECRET: 'r', EDGE_SECRET: 'e', RELAY_URL: relayUrl });
+  });
+
+  it('keeps the edge secret as it was, so CloudFront (which read it at its last deploy) never goes stale by accident', () => {
+    const first = planSecret({ ...base }, { relayUrl, random: () => 'ONE' });
+    const again = planSecret({ ...base, ...Object.fromEntries(Object.entries(first.secret).filter(([k]) => k.endsWith('_SECRET') && k !== 'JWT_SECRET')) }, { relayUrl, random: () => 'TWO' });
+    expect(again.secret.EDGE_SECRET).toBe('ONE');
+    expect(again.generated).toEqual([]);
   });
 
   it('--keep sends an extra key', () => {
@@ -108,6 +115,8 @@ function serverEnvKeys() {
   for (const f of files) {
     const text = fs.readFileSync(f, 'utf8');
     for (const m of text.matchAll(/process\.env(?:\.([A-Z_][A-Z0-9_]*)|\[\s*['"]([A-Z_][A-Z0-9_]*)['"]\s*\])/g)) keys.add(m[1] || m[2]);
+    // Code that takes its settings as a parameter (`env: NodeJS.ProcessEnv = process.env`, then `env.REALTIME_MODE`) reads them too.
+    for (const m of text.matchAll(/(?<![.\w])env(?:\.([A-Z][A-Z0-9_]{3,})|\[\s*['"]([A-Z][A-Z0-9_]{3,})['"]\s*\])/g)) keys.add(m[1] || m[2]);
     for (const m of text.matchAll(/const\s*\{([^}]+)\}\s*=\s*process\.env/g)) {
       for (const k of m[1].split(',')) { const name = k.split(':')[0].split('=')[0].trim(); if (/^[A-Z_][A-Z0-9_]*$/.test(name)) keys.add(name); }
     }

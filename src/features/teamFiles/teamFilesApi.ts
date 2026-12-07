@@ -1,5 +1,6 @@
 import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
+import { stageFile } from '../../api/stagedUpload';
 import type { Crumb, TeamItem } from '../../utils/teamFiles';
 
 /** What /api/team-files sends for one item: the rules' shape plus who added / changed it and where it sits. */
@@ -127,11 +128,14 @@ export async function sendFile(
     onProgress: (fraction: number) => void,
     signal?: AbortSignal
 ): Promise<TeamEntry> {
+    const thumbnail = await thumbnailOf(file);
+    // A big file goes straight to S3 and only its key reaches the server (a Lambda takes 6 MB a request); anything the
+    // browser or the bucket won't do falls back to the ordinary upload below.
+    const staged = await stageFile(file, 'team-files', onProgress, signal);
     const form = new FormData();
     form.append('name', name);
     if (parentId && !replaceId) form.append('parentId', parentId);
-    form.append('file', file);
-    const thumbnail = await thumbnailOf(file);
+    if (!staged) form.append('file', file);
     if (thumbnail) form.append('thumbnail', thumbnail);
 
     return new Promise<TeamEntry>((resolve, reject) => {
@@ -148,7 +152,10 @@ export async function sendFile(
             else reject(new TeamFilesError(xhr.status === 401 ? 'You were signed out. Sign in again, then retry.' : body.message || 'Didn’t upload. Try again.', xhr.status));
         };
         signal?.addEventListener('abort', () => xhr.abort());
-        xhr.send(form);
+        if (staged) {
+            xhr.setRequestHeader('Content-Type', 'application/json');
+            xhr.send(JSON.stringify({ name, ...(parentId && !replaceId ? { parentId } : {}), ...(thumbnail ? { thumbnail } : {}), stagedKey: staged.stagedKey, filename: file.name, contentType: file.type }));
+        } else xhr.send(form);
     });
 }
 

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import UserProfileTab from './UserProfileTab';
+import { PASSWORD_MIN } from '../../utils/userForm';
 
 const request = vi.hoisted(() => vi.fn<typeof fetch>());
 const token = vi.hoisted(() => vi.fn());
@@ -22,7 +23,7 @@ describe('User profile', () => {
     expect(screen.getByText('Alex Stone')).toBeTruthy();
     expect(screen.getByText('All Locations')).toBeTruthy();
   });
-  it.each([['', '', '', 'All password fields are required.'], ['old', 'new-password', 'different', 'New passwords do not match.'], ['old', 'short', 'short', 'New password must be at least 6 characters long.']])('validates password changes before calling the API', (current, password, confirm, error) => {
+  it.each([['', '', '', 'All password fields are required.'], ['old', 'new-password', 'different', 'New passwords do not match.'], ['old', 'short', 'short', `New password must be at least ${PASSWORD_MIN} characters long.`]])('validates password changes before calling the API', (current, password, confirm, error) => {
     render(<UserProfileTab />); submit(current, password, confirm);
     expect(screen.getByText(error)).toBeTruthy();
     expect(request).not.toHaveBeenCalled();

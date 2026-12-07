@@ -1,4 +1,5 @@
 import { API_URL } from '../config/api';
+import { fileBody } from './stagedUpload';
 import { authFetch } from './authFetch';
 import { queryEntries, type ErrorBody, type Query } from '../types/api';
 import type { LeadCompany, LeadStatus, LeadProject } from '../utils/projectLeads';
@@ -64,16 +65,8 @@ export const listLeads = (query: Query) => call<LeadsPage>('', { query });
 export const exportLeads = (query: Query) => call<LeadsPage>('/export', { query });
 export const updateLead = (id: string, change: { status?: LeadStatus; note?: string; assignedTo?: string }) =>
   call<Lead>(`/${encodeURIComponent(id)}`, { method: 'PATCH', json: change });
-export const importLeadsFile = (file: File) => {
-  const form = new FormData();
-  form.append('file', file);
-  return call<ImportResult>('/import', { method: 'POST', body: form });
-};
-export const previewLeadsFile = (file: File) => {
-  const form = new FormData();
-  form.append('file', file);
-  return call<ImportPreview>('/import/preview', { method: 'POST', body: form });
-};
+export const importLeadsFile = async (file: File) => call<ImportResult>('/import', { method: 'POST', body: await fileBody(file, 'lead-import') });
+export const previewLeadsFile = async (file: File) => call<ImportPreview>('/import/preview', { method: 'POST', body: await fileBody(file, 'lead-import') });
 export const undoLeadsImport = (importId: string) => call<UndoResult>(`/import/${encodeURIComponent(importId)}/undo`, { method: 'POST' });
 
 /** The Companies view: one row per company across its projects (src/utils/projectLeadCompanies.ts). */

@@ -38,6 +38,7 @@ import { cleanColumnOrder } from '../utils/deliveryColumns.ts';
 // Accounting hears which deliveries changed, so a completed 3rd-party delivery
 // gets its freight charge. Fire-and-forget: never slows or fails a save here.
 import { deliveriesChanged } from '../accounting/hooks.ts';
+import { track } from '../services/pendingWork.ts';
 
 /**
  * Delivery Schedule + Truck API.
@@ -1125,8 +1126,8 @@ export default function createDeliveriesRouter({
 
       const reportsChanged = await addTransferToSubmittedReports(updated, at, byName)
         .catch((err) => { console.error('[server] arrival: adding to submitted reports failed:', err); return []; });
-      void driverNameFor(payload.truckId)
-        .then((driverName) => notifyArrivalLogged(updated, { byName, driverName, reportsChanged }));
+      void track(driverNameFor(payload.truckId)
+        .then((driverName) => notifyArrivalLogged(updated, { byName, driverName, reportsChanged })));
 
       try {
         await logDeliveryActivity({

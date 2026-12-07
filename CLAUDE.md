@@ -1475,6 +1475,29 @@ test (`*.test.tsx`, React Testing Library). `server.ts` is being split the same
 way into `src/routes/<area>.js` routers, checked against a route-table
 snapshot so no path, middleware or order changes.
 
+## Deploying server code: Render AND the Lambdas (2026-12-06)
+
+Since 2026-12-06 every API module is served from prod Lambda: Render forwards the prefixes in its `LAMBDA_ROUTES`
+(everything except `/api/permits/refresh` and routes not on the list; `forwardSpec(4)` in `src/lambda/modules.ts`)
+to API Gateway `https://qqfepwjewe.execute-api.us-east-2.amazonaws.com`. Render keeps the site, Socket.IO, presence
+and the timers. **A push to `main` only deploys Render. The Lambdas keep running the code last uploaded**, so after any
+change to server code (`server.ts`, `src/routes`, `src/services`, `src/db`, `src/utils` the server reads, `src/jobs`,
+`src/lambda`) deploy both, or the two run different versions of the same API:
+
+1. Push to `main`; wait for Render to say **Live** (`/api/health` `commit` = the pushed sha).
+2. `LAMBDA_ENV=prod node scripts/lambda-deploy.ts --all` (or `--module <name>` / `--function jobs|realtime` when only
+   one is touched; `--canary 10` first for a risky change, `--rollback` to undo). It needs AWS credentials and
+   `node_modules`; the order it uses is safe (realtime, jobs, then each module).
+3. Check the AWS side: CloudWatch `AWS/Lambda` errors / throttles per `easy-surfaces-prod-api-<module>` and API
+   Gateway 5xx (ApiId `qqfepwjewe`), as after any cutover.
+
+Frontend-only changes (`src/features/**` screens, CSS) don't need step 2. A change to `config/lambda-app.yaml`'s source
+(`src/lambda/modules.ts`, `src/jobs/registry.ts`) also needs `node scripts/lambda-infra-config.ts --write <aws-infra>`
+and a CDK deploy in aws-infra (`npx cdk deploy easy-surfaces-prod-api -c env=prod`; us-east-1 stacks are blocked by the
+organisation's policy). Job schedules stay paused (`api.workers.schedulesEnabled`) while Render's timers run the jobs.
+The secret `easy-surfaces/prod/app` is rewritten whole by `scripts/lambda-secrets.ts` (export Render's env first; it
+reuses FORWARD_SECRET / RELAY_SECRET from the file), and a Lambda reads it only at a cold start.
+
 ## TypeScript and Node 24 (2026-10-23, on `feat/typescript`)
 
 The plan is `MIGRATION_NOTES.md` §1. Render runs `node server.ts` on **Node

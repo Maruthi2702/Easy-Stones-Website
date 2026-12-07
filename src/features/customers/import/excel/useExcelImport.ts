@@ -10,7 +10,7 @@ import { useRef, useState } from 'react';
 import { API_URL } from '../../../../config/api';
 import { authFetch } from '../../../../api/authFetch';
 import type { Loose } from '../../../../types/records';
-import { plural, withEntry, importForm, describeFailure, reviewCsvText } from '../excelImport';
+import { plural, withEntry, importBody, describeFailure, reviewCsvText } from '../excelImport';
 import { useDbDuplicates } from './useDbDuplicates';
 
 type Answers = Record<string, string>;
@@ -52,7 +52,7 @@ export function useExcelImport({ onClose, onImported }: { onClose: () => void; o
         setError('');
         try {
             const nextMapping = overrides.mapping ?? mapping;
-            const body = importForm(theFile, {
+            const body = await importBody(theFile, {
                 mapping: nextMapping,
                 repAliases: overrides.repAliases ?? repAliases,
                 branchAliases: overrides.branchAliases ?? branchAliases,
@@ -167,7 +167,7 @@ export function useExcelImport({ onClose, onImported }: { onClose: () => void; o
         setBusy('apply');
         setError('');
         try {
-            const body = importForm(file!, { mapping, repAliases, branchAliases, decisions });
+            const body = await importBody(file!, { mapping, repAliases, branchAliases, decisions });
 
             const res = await authFetch(`${API_URL}/api/customers/import/apply`, {
                 method: 'POST', body
