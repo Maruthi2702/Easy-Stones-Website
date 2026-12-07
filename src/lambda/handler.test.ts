@@ -212,3 +212,62 @@ describe('applySecretEnv', () => {
     expect(() => applySecretEnv('[]', {}, quiet)).toThrow(/JSON object/);
   });
 });
+
+describe('warm-up before the first request', () => {
+  it('loads the secret, then the app, then connects the database — once, in that order', async () => {
+    const steps: string[] = [];
+    const handler = createHandler({
+      loadSecrets: async () => { steps.push('secret'); },
+      loadApp: async () => { steps.push('app'); return { app: testApp(), ready: async () => { steps.push('ready'); } }; },
+      warmDb: async () => { steps.push('postgres'); },
+      flush: () => relay.flush(), log: quiet
+    });
+    await handler.warm();
+    expect(steps.slice(0, 2)).toEqual(['secret', 'app']);
+    expect(steps.slice(2).sort()).toEqual(['postgres', 'ready']);
+    // The first request finds everything done and does none of it again.
+    expect((await handler(event())).statusCode).toBe(200);
+    expect(steps.filter((s) => s === 'secret' || s === 'app')).toEqual(['secret', 'app']);
+  });
+
+  it('a request that arrives mid warm-up shares the work instead of repeating it', async () => {
+    let secretLoads = 0, appLoads = 0;
+    const handler = createHandler({
+      loadSecrets: async () => { secretLoads++; await new Promise((r) => setTimeout(r, 30)); },
+      loadApp: async () => { appLoads++; return { app: testApp(), ready: async () => {} }; },
+      warmDb: async () => {}, flush: () => relay.flush(), log: quiet
+    });
+    const warming = handler.warm();
+    const r = await handler(event());
+    await warming;
+    expect(r.statusCode).toBe(200);
+    expect([secretLoads, appLoads]).toEqual([1, 1]);
+  });
+
+  it('never rejects, and a failed secret is tried again by the request', async () => {
+    let tries = 0;
+    const handler = createHandler({
+      loadSecrets: async () => { if (++tries === 1) throw new Error('secrets manager is down'); },
+      loadApp: async () => ({ app: testApp(), ready: async () => {} }),
+      warmDb: async () => {}, flush: () => relay.flush(), log: quiet
+    });
+    await expect(handler.warm()).resolves.toBeUndefined();
+    expect((await handler(event())).statusCode).toBe(200);
+    expect(tries).toBe(2);
+  });
+
+  it('a Postgres connection that fails to warm does not stop the request', async () => {
+    const warnings: unknown[][] = [];
+    const log = { ...quiet, warn: (...a: unknown[]) => { warnings.push(a); } };
+    const { warmPostgres } = await import('./handler.ts');
+    process.env.DATABASE_URL = 'postgres://nobody:x@127.0.0.1:1/none';
+    try { await expect(warmPostgres(log)).resolves.toBeUndefined(); } finally { delete process.env.DATABASE_URL; }
+    expect(warnings[0]?.[0]).toMatch(/could not warm the Postgres/);
+  }, 20000);
+
+  it('does nothing for Postgres when there is no DATABASE_URL', async () => {
+    const { warmPostgres } = await import('./handler.ts');
+    delete process.env.DATABASE_URL;
+    await expect(warmPostgres(quiet)).resolves.toBeUndefined();
+  });
+});

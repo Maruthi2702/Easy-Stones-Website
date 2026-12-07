@@ -39,10 +39,12 @@ describe('server.ts on Lambda', () => {
   }, 120000);
 
   it('is connected to the database and nothing else started', async () => {
+    // The handler doesn't wait for MongoDB: the connection starts in the background.
+    const server = await import('../../server.ts');
+    await server.lambdaMongoConnection();
     const r = await handler(event('/api/health'));
     expect(r.statusCode).toBe(200);
     expect(JSON.parse(r.body)).toMatchObject({ status: 'ok', dbStatus: 'connected', dbPing: 'success' });
-    const server = await import('../../server.ts');
     expect(server.app.get('io')).not.toHaveProperty('sockets'); // the relay, not Socket.IO
     expect(mongoose.connection.readyState).toBe(1);
   });

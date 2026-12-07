@@ -41,6 +41,9 @@ if (!IS_LAMBDA) dns.setServers(['8.8.8.8', '1.1.1.1']);
 mongoose.set('debug', process.env.NODE_ENV === 'development'); // Only log queries in development
 mongoose.set('autoIndex', false);
 // Removed bufferCommands: false to allow resilient reconnects
+// ... except on Lambda with MONGO_ENABLED=false: there is no connection to wait for.
+const MONGO_OFF_ON_LAMBDA = IS_LAMBDA && /^(0|false|off|no)$/i.test(String(process.env.MONGO_ENABLED ?? '').trim());
+if (MONGO_OFF_ON_LAMBDA) mongoose.set('bufferCommands', false);
 
 import multer from 'multer';
 import { getFileStore } from './src/services/fileStore.ts';
@@ -1165,16 +1168,23 @@ async function startServer() {
 }
 
 // Render: connect, index, seed, migrate, listen and start the jobs. Lambda:
-// connect only, when the handler asks (databaseReady; a failed connect is
-// tried again on the next request).
+// every area is on Postgres, so a request never waits for MongoDB (Atlas is in
+// Mumbai, the Lambdas in Ohio: waiting cost seconds on each cold start).
+// databaseReady() starts the connection in the background and answers at once;
+// the few paths that still read a Mongoose model wait for it as mongoose does,
+// and a failed connect is tried again on the next request. MONGO_ENABLED=false
+// (the app secret) skips it, and a stray Mongo call fails at once, not after 10 s.
 const started: Promise<unknown> = IS_LAMBDA ? Promise.resolve() : startServer();
 let lambdaConnection: Promise<unknown> | null = null;
 export function databaseReady(): Promise<unknown> {
   if (!IS_LAMBDA) return started;
+  if (MONGO_OFF_ON_LAMBDA) return Promise.resolve();
   lambdaConnection ??= mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/easy-stones', mongoOptions)
-    .catch((err) => { lambdaConnection = null; throw err; });
-  return lambdaConnection;
+    .catch((err) => { lambdaConnection = null; console.error('❌ MongoDB connect failed (Lambda, tried again on the next request):', err.message); });
+  return Promise.resolve();
 }
+/** Test hook: the background connection, to wait for it. */
+export const lambdaMongoConnection = () => lambdaConnection;
 
 const memoryStorage = multer.memoryStorage();
 const uploadMemory = multer({

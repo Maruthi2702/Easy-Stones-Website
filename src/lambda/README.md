@@ -79,6 +79,20 @@ start before the app is imported.
   migrations, no keep-alive. `app.get('io')` is the relay (`emit`, `to(room|rooms)`,
   `in`, chained `to().to()`), which queues messages; the handler **awaits the flush
   before returning** (a frozen Lambda would drop them).
+- **MongoDB is not waited for** (2026-12-07; Atlas is in Mumbai, the Lambdas in Ohio, so the connect
+  cost seconds on every cold start). `databaseReady()` starts the connection in the background and
+  answers at once; the few paths that still read a Mongoose model wait for it as mongoose does.
+  `MONGO_ENABLED=false` in the app secret skips it entirely and turns `bufferCommands` off, so a
+  stray Mongo call fails at once with a clear error instead of hanging 10 s. Render is unchanged.
+  Tests: `handler.server.test.ts` (background connect), `handler.nomongo.test.ts` (flag off).
+- **Warmed in the init phase** (2026-12-07). `handler.ts` starts the whole cold start when the file loads
+  (`handler.warm()`: secret → `server.ts` → the background Mongo connect and `warmPostgres()`, a `select 1`
+  that makes the pool's first TLS + IAM-token connection), with a top-level `await` so the init phase stays
+  open until it is done — that is what lets provisioned concurrency hold a warm instance (before, all of it
+  ran inside the first request, so a provisioned instance was still cold). Only when `RUNTIME=lambda`.
+  The wait is capped at `INIT_BUDGET_MS` (8 s; Lambda throws an init over 10 s away and repeats it in the
+  request); it never rejects, a failed part is retried by the request, and a request arriving mid warm-up
+  shares the same promises. Tests: the last block of `handler.test.ts`.
 - The in-memory caches (`memoryCache`: customer dropdown / map, sales reps, products)
   are not used on Lambda (always read fresh); a bust on Lambda is relayed to Render.
 - A request without the right `x-forward-secret` answers 403 (so API Gateway's own

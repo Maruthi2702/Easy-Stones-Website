@@ -5,9 +5,13 @@
  *
  * Cold start: the app's settings come from Secrets Manager (`APP_SECRET_ARN`, a
  * JSON object) into process.env, RUNTIME=lambda, then server.ts is imported (it
- * connects MongoDB and starts nothing else in Lambda mode). Each request: the
- * forward secret is checked, the event runs through Express, and the socket
- * emits / cache busts it queued are sent to Render before the answer goes back.
+ * starts nothing else in Lambda mode) and the Postgres pool makes its first
+ * connection. All of that is started when this file loads, in Lambda's init phase
+ * (the bottom of this file), so a provisioned instance is already warm when a
+ * request arrives and an on-demand one does it with the init phase's extra CPU.
+ * Each request: the forward secret is checked, the event runs through Express, and
+ * the socket emits / cache busts it queued are sent to Render before the answer
+ * goes back.
  */
 import { secretMatches } from '../server/socketRelay.ts';
 import { flushRelay } from './relay.ts';
@@ -54,18 +58,50 @@ export async function loadServer(): Promise<{ app: NodeApp; ready: () => Promise
   return { app: server.app as unknown as NodeApp, ready: server.databaseReady };
 }
 
+/**
+ * Make the Postgres pool's first connection now (DATABASE_URL, with an IAM token on RDS), so the
+ * first request doesn't pay for the TLS handshake and the token. Never throws: a failure is logged
+ * and the first query connects as it always did.
+ */
+export async function warmPostgres(log: Log = console): Promise<void> {
+  if (!process.env.DATABASE_URL) return;
+  try {
+    const [{ appDb }, { sql }] = await Promise.all([import('../db/appDb.ts'), import('drizzle-orm')]);
+    await (await appDb()).execute(sql`select 1`);
+  } catch (err) {
+    log.warn('[lambda] could not warm the Postgres connection:', err instanceof Error ? err.message : err);
+  }
+}
+
 type HandlerParts = {
   loadSecrets?: () => Promise<void>;
   loadApp?: () => Promise<{ app: NodeApp; ready: () => Promise<unknown> }>;
+  warmDb?: () => Promise<void>;
   flush?: () => Promise<void>;
   log?: Log;
 };
 
-export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = loadServer, flush = flushRelay, log = console }: HandlerParts = {}) {
+export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = loadServer, warmDb = () => warmPostgres(), flush = flushRelay, log = console }: HandlerParts = {}) {
   let secrets: Promise<void> | null = null;
   let server: Promise<{ app: NodeApp; ready: () => Promise<unknown> }> | null = null;
 
-  return async function handler(event: HttpApiEvent, context: LambdaContext = {}): Promise<HttpApiResult> {
+  /**
+   * Everything the first request needs, started ahead of it: the secret, then the app (and its
+   * background database connect) together with the Postgres connection. Each part is the same
+   * promise the request would wait for, so doing it early costs nothing and a request that arrives
+   * meanwhile shares the work. Never rejects: a failed part is tried again by the request itself.
+   */
+  async function warm(): Promise<void> {
+    try {
+      await (secrets ??= loadSecrets().catch((err) => { secrets = null; throw err; }));
+      const loaded = await (server ??= loadApp());
+      await Promise.all([loaded.ready(), warmDb()]);
+    } catch (err) {
+      log.error('[lambda] warm-up failed (the first request will try again):', err);
+    }
+  }
+
+  const handler = async function handler(event: HttpApiEvent, context: LambdaContext = {}): Promise<HttpApiResult> {
     context.callbackWaitsForEmptyEventLoop = false;
     const what = `${event.requestContext?.http?.method} ${event.rawPath}`;
     try {
@@ -101,6 +137,22 @@ export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = l
       await flush();
     }
   };
+  return Object.assign(handler, { warm });
 }
 
 export const handler = createHandler();
+
+/**
+ * Lambda's init phase has 10 s; past that it is thrown away and started again inside the first
+ * request. So the warm-up gets 8 s here, and whatever is still running carries on into the request.
+ */
+export const INIT_BUDGET_MS = 8000;
+
+// Warm up while the function initialises (top-level await keeps the init phase open, which is what
+// makes provisioned concurrency worth having). Only in a real Lambda: RUNTIME is the function's
+// own setting, so a test importing this file for createHandler starts nothing.
+if (process.env.RUNTIME === 'lambda') {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([handler.warm(), new Promise<void>((resolve) => { timer = setTimeout(resolve, INIT_BUDGET_MS); })]);
+  clearTimeout(timer);
+}
