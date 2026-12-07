@@ -99,3 +99,22 @@ export function presenceSnapshot(
     .map((row) => ({ ...row, status: now - row.lastActiveAt < idleAfterMs ? 'active' : 'idle' }))
     .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
 }
+
+type PresenceRow = ReturnType<typeof presenceSnapshot>[number];
+
+/**
+ * One list from several (Render's Socket.IO tabs and the WebSocket API's tabs while browsers are on
+ * either): a person on both is one row, their tabs added, the device they used most recently.
+ */
+export function mergePresence(lists: ReadonlyArray<ReadonlyArray<PresenceRow>>, now = Date.now(), idleAfterMs = IDLE_AFTER_MS): PresenceRow[] {
+  const byUser = new Map<string, PresenceRow>();
+  for (const row of lists.flat()) {
+    const have = byUser.get(row.userId);
+    if (!have) { byUser.set(row.userId, { ...row }); continue; }
+    have.tabs += row.tabs;
+    if (row.lastActiveAt >= have.lastActiveAt) { have.lastActiveAt = row.lastActiveAt; have.device = row.device; }
+  }
+  return [...byUser.values()]
+    .map((row) => ({ ...row, status: now - row.lastActiveAt < idleAfterMs ? 'active' : 'idle' }))
+    .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+}

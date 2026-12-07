@@ -15,9 +15,10 @@ import dns from 'dns';
 import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
-import { createPresence, deviceFromUserAgent } from './src/services/presence.ts';
+import { createPresence, deviceFromUserAgent, mergePresence, presenceSnapshot } from './src/services/presence.ts';
+import * as lambdaRuntime from './src/db/lambdaRuntime/index.ts';
 import { resolveSocketStaff } from './src/realtime/socketStaff.ts';
-import { broadcasterFromEnv, createWebSocketIo, realtimeMode, sendsOverSocketIo, teeIo } from './src/realtime/realtimeIo.ts';
+import { broadcasterFromEnv, createWebSocketIo, realtimeMode, sendsOverSocketIo, sendsOverWebSocket, teeIo } from './src/realtime/realtimeIo.ts';
 import type { IoOperator } from './src/realtime/realtimeIo.ts';
 import { resolveSocketToken } from './src/services/staffIdentity.ts';
 import { registerBranchRoomJoins } from './src/services/socketAccess.ts';
@@ -470,15 +471,28 @@ const savePresenceLastSeen = (userId: string) => {
   if (userId && presence.dueToSave(userId)) writeLastSeen(userId, new Date());
 };
 
+// Everyone online: Render's own Socket.IO tabs, plus (once live updates use the WebSocket API) the tabs
+// kept in Postgres. One person on both is one row.
+async function onlineNow() {
+  const own = presence.snapshot();
+  if (!sendsOverWebSocket(realtimeMode())) return own;
+  try {
+    return mergePresence([own, presenceSnapshot(await lambdaRuntime.signedInConnections())]);
+  } catch (err) {
+    console.error('[presence] the WebSocket tabs could not be read:', (err as Error)?.message || err);
+    return own;
+  }
+}
+
 // The list changes on every tab opened, closed or used, and by itself as
 // people go idle; one push per second at most, and only to viewers.
 let presenceTimer: ReturnType<typeof setTimeout> | null = null;
 let lastPresenceSent = '';
 function announcePresence() {
   if (presenceTimer) return;
-  presenceTimer = setTimeout(() => {
+  presenceTimer = setTimeout(async () => {
     presenceTimer = null;
-    const list = presence.snapshot();
+    const list = await onlineNow();
     const sent = JSON.stringify(list.map(({ userId, status, device, tabs }) => [userId, status, device, tabs]));
     if (sent === lastPresenceSent) return;
     lastPresenceSent = sent;
@@ -1396,8 +1410,8 @@ app.use('/api', createUserOnboardingRouter({ authenticate, requirePermission, lo
 
 // Who is online right now — the first load of Users & Roles' Online badges;
 // after that the list is pushed over the socket (presence_update).
-app.get('/api/admin/users/presence', authenticate, usersAccess('view'), (req: Request, res: Response) => {
-  res.json(presence.snapshot());
+app.get('/api/admin/users/presence', authenticate, usersAccess('view'), async (req: Request, res: Response) => {
+  res.json(await onlineNow());
 });
 
 // Get all users (manage_users permission needed)
