@@ -47,6 +47,15 @@ Render env: `LAMBDA_API_URL` (API Gateway base URL, no trailing slash), `LAMBDA_
   locally, logged once a minute at most); any other method answers **502**
   `{ error: 'The server is busy — please try again.' }` (never re-sent: a write could
   land twice).
+- **A busy refusal** (2026-12-07): a function at its reserved concurrency is refused by API
+  Gateway at once with its own plain answer (`apigw-requestid` header, status 429 / 500 / 502 /
+  503, body exactly `{"message":"Internal Server Error"}`, `Too Many Requests`,
+  `Service Unavailable` or `Bad Gateway`). A **GET/HEAD** that gets one is sent again after 250 ms,
+  then 700 ms (`BUSY_RETRY_DELAYS_MS`; only if the refusal came within 3 s, so a crash or a
+  timeout isn't repeated), and is then **served on Render**, logged like the unreachable case.
+  The app's own 5xx (no gateway header, or any other body) goes through as it is, and a write is
+  never sent again. Why: the Dashboard opening fires a dozen calls at once into `sales`
+  (12 reserved runs, no warm instance) and the 4 refused ones showed as "Couldn't load resources".
 
 ### Lambda → Render (the relay, `POST /api/internal/relay`, `src/server/socketRelay.ts`)
 

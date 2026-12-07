@@ -370,6 +370,84 @@ describe('createLambdaForward', () => {
     expect(seen).toHaveLength(2);
   });
 
+  describe('when API Gateway refuses a read as busy', () => {
+    const GATEWAY_500 = '{"message":"Internal Server Error"}';
+    const refuse = (res: http.ServerResponse, body = GATEWAY_500, status = 500) => {
+      res.statusCode = status;
+      res.setHeader('apigw-requestid', 'abc=');
+      res.setHeader('content-type', 'application/json');
+      res.end(body);
+    };
+
+    it('tries the read again and gives the person the answer that follows', async () => {
+      let calls = 0;
+      upstreamHandler = (_req, res) => {
+        if (++calls <= 2) return refuse(res);
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ from: 'lambda' }));
+      };
+      const base = await render({ busyRetryDelaysMs: [5, 5] });
+      const res = await fetch(`${base}/api/permits/list`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ from: 'lambda' });
+      expect(seen).toHaveLength(3);
+      expect(seen[2].url).toBe('/api/permits/list');
+    });
+
+    it('serves the read on Render once the tries are used up, and says so', async () => {
+      upstreamHandler = (_req, res) => refuse(res, '{"message":"Too Many Requests"}', 429);
+      const log = quietLog();
+      const base = await render({ busyRetryDelaysMs: [5, 5], log });
+      const res = await fetch(`${base}/api/permits/list?x=1`);
+      expect(await res.json()).toEqual({ local: true, path: '/api/permits/list?x=1', body: null });
+      expect(seen).toHaveLength(3);
+      expect(log.warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not retry without busyRetryDelaysMs, and serves the read on Render', async () => {
+      upstreamHandler = (_req, res) => refuse(res);
+      const base = await render({ busyRetryDelaysMs: [] });
+      expect((await (await fetch(`${base}/api/permits/list`)).json()).local).toBe(true);
+      expect(seen).toHaveLength(1);
+    });
+
+    it('passes the app’s own 500 through: no gateway header, or a body that is not the gateway’s', async () => {
+      upstreamHandler = (_req, res) => { res.statusCode = 500; res.end(GATEWAY_500); };
+      const base = await render({ busyRetryDelaysMs: [5, 5] });
+      const plain = await fetch(`${base}/api/permits/list`);
+      expect(plain.status).toBe(500);
+      expect(await plain.text()).toBe(GATEWAY_500);
+      expect(seen).toHaveLength(1);
+
+      upstreamHandler = (_req, res) => refuse(res, '{"error":"Failed to fetch dashboard resources"}');
+      const app = await fetch(`${base}/api/permits/list`);
+      expect(app.status).toBe(500);
+      expect(await app.json()).toEqual({ error: 'Failed to fetch dashboard resources' });
+      expect(seen).toHaveLength(2);
+    });
+
+    it('never sends a write again', async () => {
+      upstreamHandler = (_req, res) => refuse(res);
+      const base = await render({ busyRetryDelaysMs: [5, 5] });
+      const res = await fetch(`${base}/api/permits/save`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"a":1}' });
+      expect(res.status).toBe(500);
+      expect(await res.text()).toBe(GATEWAY_500);
+      expect(seen).toHaveLength(1);
+    });
+
+    it('stops waiting when the browser goes away', async () => {
+      upstreamHandler = (_req, res) => refuse(res);
+      const base = await render({ busyRetryDelaysMs: [200, 200] });
+      const ctrl = new AbortController();
+      const pending = fetch(`${base}/api/permits/list`, { signal: ctrl.signal }).catch(() => null);
+      await new Promise((r) => setTimeout(r, 60));
+      ctrl.abort();
+      await pending;
+      await new Promise((r) => setTimeout(r, 500));
+      expect(seen).toHaveLength(1);
+    });
+  });
+
   it('cuts the answer off when Lambda breaks after it started', async () => {
     upstreamHandler = (_req, res) => {
       res.writeHead(200, { 'content-type': 'text/plain', 'content-length': 1000 });
