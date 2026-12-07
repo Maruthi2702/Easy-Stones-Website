@@ -166,6 +166,33 @@ describe('Seattle reader', () => {
     expect(await src.details('7116062-CN')).toEqual({ license: 'VIVIDDL801B4' });
     await expect(src.details('7000001-CN')).rejects.toThrow(/didn’t show the permit/);
   });
+
+  it('follows the portal’s redirects with the session cookie they set, which the record page needs', async () => {
+    const page = '<h1>Record 7163214-CN</h1><span>Contractor License: </span></div><div><span>WESTMCI012D3</span>';
+    const home = '<html>Seattle Services Portal home</html>';
+    const hop = (status: number, location: string, cookie?: string) => ({ ok: false, status, headers: { get: (k: string) => (k.toLowerCase() === 'location' ? location : null), getSetCookie: () => (cookie ? [`${cookie}; path=/; HttpOnly`] : []) }, text: async () => '' });
+    const seen: string[] = [];
+    const fetchImpl = async (url: string, init: { headers?: Record<string, string> } = {}) => {
+      seen.push(url);
+      const cookie = init.headers?.Cookie || '';
+      if (url.includes('LinkToRecord')) return hop(302, 'https://services.seattle.gov/Portal/urlrouting.ashx?x=1', 'ASP.NET_SessionId=abc');
+      if (url.includes('urlrouting')) return hop(302, '/Portal/cap/CapDetail.aspx?id=1');
+      if (url.includes('CapDetail')) return res(cookie.includes('ASP.NET_SessionId=abc') ? page : home, { type: 'text/html' });
+      return res('?', { type: 'text/html' });
+    };
+    const src = createSeattleSource({ fetchImpl: fetchImpl as never, sleep: noSleep });
+    expect(await src.details('7163214-CN')).toEqual({ license: 'WESTMCI012D3' });
+    expect(seen).toHaveLength(3);
+  });
+
+  it('does not follow a redirect to another host', async () => {
+    const away = { ok: false, status: 302, headers: { get: () => 'https://example.com/steal', getSetCookie: () => [] }, text: async () => '<html>elsewhere</html>' };
+    const seen: string[] = [];
+    const fetchImpl = async (url: string) => { seen.push(url); return away; };
+    const src = createSeattleSource({ fetchImpl: fetchImpl as never, sleep: noSleep });
+    await expect(src.details('7163214-CN')).rejects.toThrow(/answered 302/);
+    expect(seen).toHaveLength(1);
+  });
 });
 
 describe('Shoreline reader', () => {
