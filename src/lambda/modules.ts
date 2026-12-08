@@ -79,10 +79,19 @@ export const WORKER_CONCURRENCY = { jobs: 4, realtime: 4 } as const;
 
 export const DEFAULT_MODULE: ModuleName = 'sales';
 
+/**
+ * A full vCPU (2026-12-08). Lambda gives CPU in proportion to memory: 1024 MB is about 0.6 of a core, 512 MB
+ * about 0.3. These functions are CPU-bound where it shows — loading the 10 MB bundle on a cold start, JSON for
+ * the Dashboard's lists, argon2id at sign-in — so a request finishes sooner and costs about the same per call;
+ * the kept-warm instances cost more (about $30 a month more for the eight). Lower it again here if the timing
+ * log (`filter t = "req"`) shows no gain.
+ */
+export const ONE_VCPU_MB = 1769;
+
 export const MODULES: Record<ModuleName, ModuleSpec> = {
   auth: {
     about: 'Staff sign-in, first password, users, roles, locations, the signed-in person\'s own settings',
-    memoryMb: 512, timeoutSeconds: 15, provisioned: 1, reservedConcurrency: 5,
+    memoryMb: ONE_VCPU_MB, timeoutSeconds: 15, provisioned: 1, reservedConcurrency: 5,
     prefixes: [
       '/api/auth', '/api/user', '/api/nav-order',
       '/api/admin/users', '/api/admin/roles', '/api/admin/locations'
@@ -90,7 +99,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   },
   sales: {
     about: 'Customers, visits, resources, calendar, dashboard, goals, visit schedule, route planner, leads, tracking, push (also where anything unlisted lands)',
-    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 18,
+    memoryMb: ONE_VCPU_MB, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 18,
     // A Dashboard opening is about a dozen calls at once; most land on sales.
     warmHours: { instances: 5, ...WORKING_HOURS },
     prefixes: [
@@ -102,7 +111,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   },
   ops: {
     about: 'Deliveries, Daily Report, payments, lost sales, check-in, holds, inventory, purchasing, suppliers, accounting, card receipts',
-    memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 8,
+    memoryMb: ONE_VCPU_MB, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 8,
     warmHours: { instances: 2, ...WORKING_HOURS },
     prefixes: [
       '/api/deliveries', '/api/delivery-columns', '/api/trucks', '/api/daily-reports',
