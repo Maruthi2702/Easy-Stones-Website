@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import * as schema from './schema/index.ts';
 import type { Db } from './copy/plan.ts';
 import { iamPoolConfig, iamTargetFrom } from './rdsConnection.ts';
+import { currentTiming, noteConnect, noteQuery } from '../server/requestTiming.ts';
 
 export const MIGRATIONS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'drizzle');
 
@@ -19,8 +20,51 @@ export interface OpenDb {
   close: () => Promise<void>;
 }
 
-/** `max`: connections in the pool (2 for scripts; the server asks for more, src/db/appDb.ts). */
-export async function openDb(url: string, { max = 2 }: { max?: number } = {}): Promise<OpenDb> {
+type PoolLike = {
+  query: (...args: unknown[]) => unknown;
+  on: (event: string, listener: (...args: unknown[]) => void) => unknown;
+};
+type ClientLike = { query: (...args: unknown[]) => unknown };
+
+const isPromise = (v: unknown): v is Promise<unknown> => !!v && typeof (v as Promise<unknown>).then === 'function';
+
+/** Wraps `target.query` so every query that returns a promise is timed into the request it ran for. */
+function timeQueries(target: ClientLike): void {
+  const original = target.query;
+  target.query = function timedQuery(this: unknown, ...args: unknown[]) {
+    const timing = currentTiming();
+    const began = performance.now();
+    const out = original.apply(this, args);
+    // A query given a callback (pg-pool's own pool.query does that) returns nothing to wait on: the pool's wrapper times it.
+    if (timing && isPromise(out)) {
+      const done = () => noteQuery(performance.now() - began, timing);
+      out.then(done, done);
+    }
+    return out;
+  };
+}
+
+/**
+ * What every request on this pool reports (src/server/requestTiming.ts): its queries and their time, and
+ * when it had to open a new connection. And an error on an idle connection (the database restarted, the
+ * network dropped it) is logged, not thrown: with no listener Node ends the whole process over it.
+ */
+export function instrumentPool(pool: PoolLike, log: Pick<Console, 'warn'> = console): void {
+  timeQueries(pool);
+  pool.on('connect', (client) => {
+    noteConnect();
+    timeQueries(client as ClientLike);
+  });
+  pool.on('error', (err) => {
+    log.warn('[db] an idle Postgres connection failed and was dropped:', (err as Error)?.message || err);
+  });
+}
+
+/**
+ * `max`: connections in the pool (2 for scripts; the server asks for more, src/db/appDb.ts).
+ * `idleTimeoutMillis` / `keepAlive`: poolTuning in poolSize.ts (the server passes them; scripts don't).
+ */
+export async function openDb(url: string, { max = 2, idleTimeoutMillis, keepAlive }: { max?: number; idleTimeoutMillis?: number; keepAlive?: boolean } = {}): Promise<OpenDb> {
   if (url.startsWith('pglite:')) {
     const where = url.slice('pglite:'.length);
     const { PGlite } = await import('@electric-sql/pglite');
@@ -33,7 +77,9 @@ export async function openDb(url: string, { max = 2 }: { max?: number } = {}): P
   // RDS from Render: `?auth=iam` signs IAM tokens and verifies TLS (rdsConnection.ts).
   // Any other URL goes to pg as written (sslmode in the URL).
   const target = iamTargetFrom(url, process.env.AWS_REGION);
-  const pool = target ? new pg.Pool({ ...(await iamPoolConfig(target)), max }) : new pg.Pool({ connectionString: url, max });
+  const tuning = { max, ...(idleTimeoutMillis !== undefined && { idleTimeoutMillis }), ...(keepAlive !== undefined && { keepAlive }) };
+  const pool = target ? new pg.Pool({ ...(await iamPoolConfig(target)), ...tuning }) : new pg.Pool({ connectionString: url, ...tuning });
+  instrumentPool(pool as unknown as PoolLike);
   return { db: drizzle(pool, { schema, casing: 'snake_case' }) as unknown as Db, close: () => pool.end() };
 }
 

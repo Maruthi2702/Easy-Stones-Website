@@ -13,7 +13,7 @@
 import { sql } from 'drizzle-orm';
 import { openDb, type OpenDb } from './client.ts';
 import type { Db } from './copy/plan.ts';
-import { connectionsPerInstance } from './poolSize.ts';
+import { poolTuning } from './poolSize.ts';
 
 export type DbArea = 'customers' | 'deliveries' | 'payments' | 'checkin' | 'daily_reports' | 'card_receipts' | 'lost_sales' | 'inventory_transit' | 'purchasing' | 'inventory' | 'holds' | 'fuelman' | 'accounting' | 'suppliers' | 'settings' | 'staff' | 'types' | 'small' | 'permits';
 export type AreaDatabase = 'mongo' | 'postgres';
@@ -43,9 +43,9 @@ export async function appDb(): Promise<Db> {
   if (!opened) {
     const url = process.env.DATABASE_URL;
     if (!url) throw new Error('An area is switched to Postgres (DB_<AREA>=postgres) but DATABASE_URL is not set.');
-    // Render: several requests at once (RDS t4g.micro allows ~80 connections). A Lambda instance
-    // takes one request at a time, so it holds one (poolSize.ts).
-    opened = openDb(url, { max: connectionsPerInstance() });
+    // Render: several requests at once. A Lambda instance takes one request at a time and holds
+    // three, kept open across pauses (poolSize.ts: connectionsPerInstance, poolTuning).
+    opened = openDb(url, poolTuning());
     opened.catch(() => { opened = null; });
   }
   return (await opened).db;

@@ -19,6 +19,8 @@ import { loadAppSecret } from './secrets.ts';
 import { MAX_ANSWER_BYTES, answerSize, capAnswerSize, jsonResult, runHttpApiEvent } from './httpApi.ts';
 import { offloadLargeAnswer } from '../services/largeAnswers.ts';
 import type { HttpApiEvent, HttpApiResult, NodeApp } from './httpApi.ts';
+import { newTiming, timeRequest } from '../server/requestTiming.ts';
+import type { RequestTiming } from '../server/requestTiming.ts';
 
 type LambdaContext = { callbackWaitsForEmptyEventLoop?: boolean; awsRequestId?: string };
 type Log = Pick<Console, 'log' | 'warn' | 'error'>;
@@ -41,6 +43,32 @@ type HandlerParts = {
   log?: Log;
 };
 
+/** A path with its ids taken out, so the log can be grouped by route: /api/customers/:id/visits. */
+export function routeShape(path: string): string {
+  return path.split('/').map((part) => (
+    /^[0-9a-f]{24}$/i.test(part) || /^\d+$/.test(part) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(part) ? ':id' : part
+  )).join('/');
+}
+
+const ms = (n: number) => Math.round(n);
+
+/**
+ * One JSON line per request, for CloudWatch Logs Insights (`filter t = "req" | stats avg(ms), pct(ms, 95) by route`):
+ * where the time went — waiting for the instance to be ready, the app (of it, the database), the work the
+ * request left running, and sending its live updates.
+ */
+export function requestLogLine(parts: {
+  method: string; path: string; status: number; cold: boolean; module: string;
+  readyMs: number; appMs: number; settleMs: number; flushMs: number; totalMs: number; timing: RequestTiming;
+}): string {
+  const { method, path, status, cold, module, readyMs, appMs, settleMs, flushMs, totalMs, timing } = parts;
+  return JSON.stringify({
+    t: 'req', module, method, route: routeShape(path), status, cold,
+    ms: ms(totalMs), ready: ms(readyMs), app: ms(appMs), db: ms(timing.dbMs), q: timing.queries, conn: timing.connects,
+    settle: ms(settleMs), flush: ms(flushMs)
+  });
+}
+
 export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = loadServer, flush = flushRelay, offload = (result, l) => offloadLargeAnswer(result, {}, l), log = console }: HandlerParts = {}) {
   let secrets: Promise<void> | null = null;
   let server: Promise<{ app: NodeApp; ready: () => Promise<unknown> }> | null = null;
@@ -61,9 +89,12 @@ export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = l
     }
   }
 
+  let served = 0;
+
   const handler = async function handler(event: HttpApiEvent, context: LambdaContext = {}): Promise<HttpApiResult> {
     context.callbackWaitsForEmptyEventLoop = false;
     const what = `${event.requestContext?.http?.method} ${event.rawPath}`;
+    const startedAt = performance.now();
     try {
       await (secrets ??= loadSecrets().catch((err) => { secrets = null; throw err; }));
     } catch (err) {
@@ -85,8 +116,15 @@ export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = l
       return jsonResult(503, { error: 'The server is busy — please try again.' });
     }
 
+    const cold = served++ === 0;
+    const readyMs = performance.now() - startedAt;
+    const timing = newTiming();
+    let status = 500;
+    let appMs = 0;
     try {
-      const answer = await runHttpApiEvent(app, event, via);
+      const answer = await timeRequest(() => runHttpApiEvent(app, event, via), timing).result;
+      appMs = performance.now() - timing.startedAt;
+      status = answer.statusCode;
       // Over 6 MB: the answer goes to S3 and Render's forwarder fetches it (or a 502 when that isn't possible).
       if (answerSize(answer) > MAX_ANSWER_BYTES) {
         const moved = await offload(answer, log);
@@ -98,8 +136,15 @@ export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = l
       return jsonResult(500, { error: 'Something went wrong on the server.' });
     } finally {
       // A frozen Lambda would stop emails, pushes and the like half-done: let them finish, then send the live updates they made.
+      const settleAt = performance.now();
       await settlePending(10_000, log as Pick<Console, 'warn'>);
+      const flushAt = performance.now();
       await flush();
+      const endAt = performance.now();
+      log.log(requestLogLine({
+        method: event.requestContext?.http?.method ?? '', path: event.rawPath ?? '', status, cold, module: process.env.MODULE ?? '',
+        readyMs, appMs: appMs || settleAt - timing.startedAt, settleMs: flushAt - settleAt, flushMs: endAt - flushAt, totalMs: endAt - startedAt, timing
+      }));
     }
   };
   return Object.assign(handler, { warm });

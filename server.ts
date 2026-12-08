@@ -220,6 +220,7 @@ import { upgradedHash } from './src/services/passwordHash.ts';
 import { findDeliveries, movePending, freightDeliveries } from './src/db/deliveries/index.ts';
 import { withDbRetry } from './src/utils/dbRetry.ts';
 import { relay, onRelayFlush } from './src/lambda/relay.ts';
+import { requestTimingMiddleware } from './src/server/requestTiming.ts';
 import { permitSyncOnLambda } from './src/permits/syncOnLambda.ts';
 import path from 'path';
 import fs from 'fs';
@@ -829,6 +830,11 @@ if (!IS_LAMBDA) {
     canary: process.env.LAMBDA_CANARY, // for whom those routes go to Lambda (src/server/lambdaCanary.ts)
   }));
 }
+
+// Where each API request's time goes (database, queries, new connections): a Server-Timing header, and
+// on Lambda one log line per request (src/server/requestTiming.ts, src/lambda/handler.ts). After the
+// forwarder, so Render never stamps its own figures on an answer a Lambda sent.
+app.use('/api', requestTimingMiddleware);
 
 // Compression middleware - reduces response sizes by 70-90%
 app.use(compression());
