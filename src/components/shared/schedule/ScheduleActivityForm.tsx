@@ -228,7 +228,7 @@ export default function ScheduleActivityForm({
                             <SegmentedToggle
                                 label="Length"
                                 value={minutes}
-                                onChange={(v) => { setMinutes(v); setPickedTime(''); }}
+                                onChange={setMinutes}
                                 options={lengths.map(lengthOption)}
                             />
                         </div>
