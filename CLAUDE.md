@@ -1495,6 +1495,13 @@ Frontend-only changes (`src/features/**` screens, CSS) don't need step 2. A chan
 (`src/lambda/modules.ts`, `src/jobs/registry.ts`) also needs `node scripts/lambda-infra-config.ts --write <aws-infra>`
 and a CDK deploy in aws-infra (`npx cdk deploy easy-surfaces-prod-api -c env=prod`; us-east-1 stacks are blocked by the
 organisation's policy). Job schedules stay paused (`api.workers.schedulesEnabled`) while Render's timers run the jobs.
+**After ANY aws-infra `cdk deploy` of the api stack — including one that fails and rolls back — check every module's `live`
+alias and redeploy** (2026-12-08: a rollback put the modules back on version 1, CloudFormation's placeholder, and every
+API call answered 503 "No code uploaded to easy-surfaces-prod-api-<module> yet", i.e. staff saw "Connection interrupted").
+Run `LAMBDA_ENV=prod node scripts/lambda-deploy.ts --all` from a clean checkout of the commit Render runs, never at the same
+time as the `cdk deploy`, then curl `/api/user/me` through Render (401 = real code, 503 = placeholder). Right after a deploy,
+auth and sales (warm instances) keep serving the old version for ~3 minutes (alias `AdditionalVersionWeights` on the old
+version until provisioned concurrency is READY) — wait, don't edit the alias. A `write EPIPE` from the script: rerun that module.
 The secret `easy-surfaces/prod/app` is rewritten whole by `scripts/lambda-secrets.ts` (export Render's env first; it
 reuses FORWARD_SECRET / RELAY_SECRET from the file), and a Lambda reads it only at a cold start.
 
