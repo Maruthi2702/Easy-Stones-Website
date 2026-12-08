@@ -96,6 +96,14 @@ start before the app is imported.
   The wait is capped at `INIT_BUDGET_MS` (8 s; Lambda throws an init over 10 s away and repeats it in the
   request); it never rejects, a failed part is retried by the request, and a request arriving mid warm-up
   shares the same promises. Tests: the last block of `handler.test.ts`.
+- **Warm instances in working hours** (2026-12-07). Sign-in keeps one instance warm all day
+  (`provisioned`); `sales` keeps 5 and `ops` 2 from 3:45 AM to 6:00 PM Pacific, Mon–Fri (`warmHours`,
+  `WORKING_HOURS` in `modules.ts`: 15 minutes before 7 AM at Atlanta to 6 PM at Seattle). The infra repo turns
+  them on and off with Application Auto Scaling scheduled actions on the `live` alias (`config/lambda-app.yaml`
+  is generated from here, `node scripts/lambda-infra-config.ts --write <aws-infra>`, then
+  `npx cdk deploy easy-surfaces-prod-api --exclusively -c env=prod`). The deploy script moving the alias moves
+  them too. A deploy at night leaves them up until the next 6 PM. A function's warm count must stay below its
+  `reservedConcurrency`. About $5 a month per instance at these hours (~$33 for the 7).
 - The in-memory caches (`memoryCache`: customer dropdown / map, sales reps, products)
   are not used on Lambda (always read fresh); a bust on Lambda is relayed to Render.
 - A request without the right `x-forward-secret` answers 403 (so API Gateway's own
