@@ -16,6 +16,11 @@ import { resolveSocketStaff } from '../realtime/socketStaff.ts';
 import { resolveSocketToken } from '../services/staffIdentity.ts';
 import * as staffData from '../db/staff/index.ts';
 import { postgresOnlyProblems } from './boot.ts';
+import { createRelay } from './relay.ts';
+import type { RelayMessage } from './relay.ts';
+import { deliverLiveUpdates, isLiveUpdateEvent } from './liveUpdates.ts';
+import type { LiveUpdateEvent } from './liveUpdates.ts';
+import type { WebSocketMessage } from '../realtime/realtimeIo.ts';
 
 export type WsEvent = {
   requestContext: { routeKey: string; connectionId: string; domainName: string; stage: string };
@@ -26,8 +31,18 @@ type Log = Pick<Console, 'log' | 'warn' | 'error'>;
 type Parts = {
   loadSecrets?: () => Promise<void>;
   handlersFor?: (endpoint: string) => RealtimeHandlers;
+  /** Live updates an API function handed over (src/lambda/liveUpdates.ts): to Render, and to the WebSocket connections. */
+  sendToRender?: (messages: RelayMessage[], from: string) => Promise<void>;
+  deliverWsFor?: (endpoint: string) => (messages: WebSocketMessage[]) => Promise<void>;
   log?: Log;
 };
+
+const realSendToRender = (messages: RelayMessage[], from: string) => createRelay({ from: () => from }).send(messages);
+
+function realDeliverWsFor(endpoint: string) {
+  const broadcaster = createBroadcaster({ post: createApiGatewayPoster({ endpoint }) });
+  return async (messages: WebSocketMessage[]) => { await Promise.all(messages.map((m) => broadcaster.emit(m.rooms, m.event, m.args))); };
+}
 
 const ok = { statusCode: 200 };
 
@@ -41,14 +56,26 @@ function realHandlersFor(endpoint: string): RealtimeHandlers {
   });
 }
 
-export function createRealtimeLambda({ loadSecrets = () => loadAppSecret(), handlersFor = realHandlersFor, log = console }: Parts = {}) {
+export function createRealtimeLambda({
+  loadSecrets = () => loadAppSecret(), handlersFor = realHandlersFor, sendToRender = realSendToRender, deliverWsFor = realDeliverWsFor, log = console
+}: Parts = {}) {
   let secrets: Promise<void> | null = null;
   const cache = new Map<string, RealtimeHandlers>();
+  const deliverers = new Map<string, (messages: WebSocketMessage[]) => Promise<void>>();
 
-  return async function handler(event: WsEvent): Promise<{ statusCode: number }> {
+  return async function handler(event: WsEvent | LiveUpdateEvent): Promise<{ statusCode: number }> {
     await (secrets ??= loadSecrets().then(() => {
       for (const problem of postgresOnlyProblems(process.env)) log.error(`[realtime] ${problem}`);
     }).catch((err) => { secrets = null; throw err; }));
+
+    // Not a WebSocket event: an API function's live updates, sent after it answered.
+    if (isLiveUpdateEvent(event)) {
+      const { endpoint } = event.liveUpdates;
+      let deliverWs = deliverers.get(endpoint);
+      if (!deliverWs) deliverers.set(endpoint, deliverWs = deliverWsFor(endpoint));
+      await deliverLiveUpdates(event.liveUpdates, { sendToRender, deliverWs: (_e, messages) => deliverWs!(messages), log });
+      return ok;
+    }
 
     const { routeKey, connectionId, domainName, stage } = event.requestContext;
     const endpoint = `https://${domainName}/${stage}`;

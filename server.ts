@@ -219,7 +219,7 @@ import { spendPasswordCheck, unknownNameAttempt } from './src/services/unknownAc
 import { upgradedHash } from './src/services/passwordHash.ts';
 import { findDeliveries, movePending, freightDeliveries } from './src/db/deliveries/index.ts';
 import { withDbRetry } from './src/utils/dbRetry.ts';
-import { relay, onRelayFlush } from './src/lambda/relay.ts';
+import { relay, useWebSocketQueue } from './src/lambda/relay.ts';
 import { requestTimingMiddleware } from './src/server/requestTiming.ts';
 import { permitSyncOnLambda } from './src/permits/syncOnLambda.ts';
 import path from 'path';
@@ -456,7 +456,9 @@ const legacyIo = (IS_LAMBDA ? relay.io : io) as unknown as IoOperator;
 app.set('io', webSocketIo
   ? (sendsOverSocketIo(realtimeMode()) ? teeIo(legacyIo, webSocketIo.io) : webSocketIo.io)
   : legacyIo);
-if (webSocketIo && IS_LAMBDA) onRelayFlush(webSocketIo.flush);
+// On Lambda the WebSocket updates are sent when the request ends — handed to the realtime function in one
+// asynchronous invoke when LIVE_UPDATES_FUNCTION is set, so nobody waits for the posts (src/lambda/liveUpdates.ts).
+if (webSocketIo && IS_LAMBDA) useWebSocketQueue(webSocketIo);
 
 // ── Who is online ────────────────────────────────────────────────────────────
 const presence = createPresence();

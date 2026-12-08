@@ -33,7 +33,7 @@ const roomList = (rooms: string | string[]) => (Array.isArray(rooms) ? rooms : [
 type Log = Pick<Console, 'warn' | 'error'>;
 
 export function createWebSocketIo(broadcaster: Pick<Broadcaster, 'emit'>, { immediate = false, log = console }: { immediate?: boolean; log?: Log } = {}) {
-  let queue: Array<{ rooms: string[]; event: string; args: unknown[] }> = [];
+  let queue: WebSocketMessage[] = [];
 
   const operator = (rooms: string[]): IoOperator => ({
     emit(event, ...args) {
@@ -51,12 +51,22 @@ export function createWebSocketIo(broadcaster: Pick<Broadcaster, 'emit'>, { imme
     in: (more) => operator([...rooms, ...roomList(more)])
   });
 
-  async function flush(): Promise<void> {
-    const messages = queue; queue = [];
+  /** Empties the queue. */
+  const take = (): WebSocketMessage[] => { const messages = queue; queue = []; return messages; };
+  /** Sends these to every connection in their rooms (here, or in the realtime function: src/lambda/liveUpdates.ts). */
+  async function deliver(messages: WebSocketMessage[]): Promise<void> {
     await Promise.all(messages.map((m) => broadcaster.emit(m.rooms, m.event, m.args)));
   }
-  return { io: operator([]), flush, pending: () => queue.length };
+  async function flush(): Promise<void> {
+    await deliver(take());
+  }
+  return { io: operator([]), flush, take, deliver, pending: () => queue.length };
 }
+
+/** One queued WebSocket update: `rooms: []` is everyone. */
+export type WebSocketMessage = { rooms: string[]; event: string; args: unknown[] };
+/** What the Lambda flush needs from the WebSocket side. */
+export type WebSocketQueue = { take: () => WebSocketMessage[]; deliver: (messages: WebSocketMessage[]) => Promise<void> };
 
 /** The operator that does everything each of these does. */
 export function teeIo(...targets: IoOperator[]): IoOperator {

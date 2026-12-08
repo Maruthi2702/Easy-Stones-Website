@@ -9,6 +9,8 @@
  * that has been worked out is never lost because Render didn't take its live update.
  */
 import type { RelayBust, RelayCacheName, RelayEmit } from '../server/socketRelay.ts';
+import { handOffLiveUpdates } from './liveUpdates.ts';
+import type { WebSocketQueue } from '../realtime/realtimeIo.ts';
 
 export type RelayMessage = RelayEmit | RelayBust;
 
@@ -101,11 +103,22 @@ export function createRelay({
     return caches.size ? [{ type: 'bust', caches: [...caches] }, ...emits] : emits;
   }
 
-  /** Send what's queued. Resolves once Render answered (or didn't); never rejects. */
-  async function flush(): Promise<void> {
-    if (!queue.length) return;
+  /** Empties the queue: what a flush would send (busts merged into one message). */
+  function take(): RelayMessage[] {
+    if (!queue.length) return [];
     const messages = merged(queue);
     queue = [];
+    return messages;
+  }
+
+  /** Send what's queued. Resolves once Render answered (or didn't); never rejects. */
+  async function flush(): Promise<void> {
+    await send(take());
+  }
+
+  /** Sends these messages to Render (from another function too: src/lambda/liveUpdates.ts). Never rejects. */
+  async function send(messages: RelayMessage[]): Promise<void> {
+    if (!messages.length) return;
     const target = url();
     const key = secret();
     if (!target || !key) {
@@ -128,13 +141,38 @@ export function createRelay({
     }
   }
 
-  return { io, bust, flush, pending };
+  return { io, bust, flush, pending, take, send };
 }
 
 /** The one relay a Lambda instance uses (server.ts and handler.ts). */
 export const relay = createRelay();
 
 const extraFlushers: Array<() => Promise<void>> = [];
-/** Something else to send before the function freezes (the WebSocket updates, src/realtime/realtimeIo.ts). */
+/** Something else to send before the function freezes. */
 export const onRelayFlush = (flush: () => Promise<void>) => { extraFlushers.push(flush); };
-export const flushRelay = async (): Promise<void> => { await Promise.all([relay.flush(), ...extraFlushers.map((f) => f().catch((err) => console.error('[relay] a live update failed:', err)))]); };
+
+/** The WebSocket API's queue (src/realtime/realtimeIo.ts), set by server.ts when live updates use it. */
+let webSocketQueue: WebSocketQueue | null = null;
+export const useWebSocketQueue = (queue: WebSocketQueue | null) => { webSocketQueue = queue; };
+
+/**
+ * Everything a request queued, sent before the function freezes. With WebSocket updates among them and
+ * LIVE_UPDATES_FUNCTION set, the whole batch goes to the realtime function in one asynchronous invoke and
+ * this returns at once (src/lambda/liveUpdates.ts); otherwise, or if that hand-off fails, it is sent here.
+ */
+export const flushRelay = async (): Promise<void> => {
+  const ws = webSocketQueue?.take() ?? [];
+  const toRender = relay.take();
+  const sendHere = async () => {
+    await Promise.all([
+      relay.send(toRender),
+      ws.length && webSocketQueue ? webSocketQueue.deliver(ws).catch((err) => console.error('[relay] a live update failed:', err)) : null,
+      ...extraFlushers.map((f) => f().catch((err) => console.error('[relay] a live update failed:', err)))
+    ]);
+  };
+  if (ws.length && await handOffLiveUpdates({ relay: toRender, ws })) {
+    await Promise.all(extraFlushers.map((f) => f().catch((err) => console.error('[relay] a live update failed:', err))));
+    return;
+  }
+  await sendHere();
+};

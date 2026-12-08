@@ -104,6 +104,19 @@ start before the app is imported.
   `npx cdk deploy easy-surfaces-prod-api --exclusively -c env=prod`). The deploy script moving the alias moves
   them too. A deploy at night leaves them up until the next 6 PM. A function's warm count must stay below its
   `reservedConcurrency`. About $5 a month per instance at these hours (~$33 for the 7).
+- **Live updates after the answer** (2026-12-08, `src/lambda/liveUpdates.ts`). With `LIVE_UPDATES_FUNCTION` set (aws-infra sets it
+  to the realtime function and grants the invoke), a request whose queue holds WebSocket updates hands the whole batch — the
+  WebSocket updates and Render's Socket.IO emits and cache busts — to the realtime function in **one asynchronous invoke**
+  and answers; the realtime function sends it (`deliverLiveUpdates`; never throws, no retry, dropped after 2 minutes). Before,
+  the person waited for a post per open tab (about 200, 25 at a time) plus the POST to Render. A batch with no WebSocket
+  updates (REALTIME_MODE=socketio), one over 240 KB, or an invoke that fails is sent by the API function as before.
+- **Where the time goes** (2026-12-08, `src/server/requestTiming.ts`): every `/api` answer carries `Server-Timing`
+  (database time, queries, new connections, the whole), and each Lambda request logs one JSON line
+  (`{"t":"req","module","route","status","cold","ms","ready","app","db","q","conn","settle","flush"}`). In CloudWatch Logs
+  Insights: `filter t = "req" | stats count(), avg(ms), pct(ms, 95), avg(db), sum(conn) by route | sort pct(ms, 95) desc`.
+- **Postgres connections stay open across pauses** (2026-12-08, `poolTuning` in `src/db/poolSize.ts`): 4 minutes idle on a
+  Lambda (pg's default 10 s made most requests after a pause open a new TLS + IAM connection), TCP keep-alive, and an
+  idle connection's error is logged instead of ending the process.
 - The in-memory caches (`memoryCache`: customer dropdown / map, sales reps, products)
   are not used on Lambda (always read fresh); a bust on Lambda is relayed to Render.
 - A request without the right `x-forward-secret` answers 403 (so API Gateway's own
