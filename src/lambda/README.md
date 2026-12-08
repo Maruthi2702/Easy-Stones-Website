@@ -117,8 +117,17 @@ start before the app is imported.
 - **Postgres connections stay open across pauses** (2026-12-08, `poolTuning` in `src/db/poolSize.ts`): 4 minutes idle on a
   Lambda (pg's default 10 s made most requests after a pause open a new TLS + IAM connection), TCP keep-alive, and an
   idle connection's error is logged instead of ending the process.
-- The in-memory caches (`memoryCache`: customer dropdown / map, sales reps, products)
-  are not used on Lambda (always read fresh); a bust on Lambda is relayed to Render.
+- **The lists are kept between requests, by version** (2026-12-08, `src/services/versionedCache.ts`, migration `0048`):
+  the customer dropdown and map, sales reps, products and the staff directory (`teamDirectory.ts`) are kept on each
+  instance with the version of their list (`cache_versions`: customers / users / products) they were read under, and used
+  only while it is still current — one small query per request, shared by every list it reads. Every write that empties
+  Render's copy adds one to the version (`bumpCacheVersions`, from `bustCustomerCaches` / `bustUserCaches` /
+  `bustProductCache` in server.ts; the relayed bust only empties Render's memory, so a write isn't counted twice). Without
+  the table every read goes to the database as before. A new cached list adds its key to `LIST_OF` and its writes call the
+  matching bust.
+- **Memory = 1 vCPU for auth, sales and ops** (2026-12-08, `ONE_VCPU_MB` = 1769 in `modules.ts`): a Lambda's CPU follows
+  its memory, so at 1024 MB the JSON / Excel work and the cold start ran at ~0.6 of a core. Needs the aws-infra config
+  regenerated and a CDK deploy.
 - A request without the right `x-forward-secret` answers 403 (so API Gateway's own
   URL can't be used to go around Render). `host` is set from `x-forwarded-host` and
   `req.ip` / `req.protocol` match what Render saw.
