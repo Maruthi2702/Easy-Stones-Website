@@ -21,6 +21,19 @@ import { LAMBDA_POOL } from '../db/poolSize.ts';
 
 export type ModuleName = 'auth' | 'sales' | 'ops' | 'heavy' | 'public' | 'files' | 'permits';
 
+/**
+ * Warm instances for part of the week. The infra turns them on at `from` and off at `to` on `days`, on
+ * `timezone`'s clock (Application Auto Scaling scheduled actions on the `live` alias).
+ */
+export type WarmHours = { instances: number; days: string; from: string; to: string; timezone: string };
+
+/**
+ * Working hours, 2026-12-07: Mon–Fri, 3:45 AM–6:00 PM Pacific = from 15 minutes before 7 AM at the earliest
+ * branch (Atlanta, Eastern) to 6 PM at the latest (Seattle / Kent). A warm instance costs about $5 a month
+ * per GB at these hours, so a wider window is cheaper than a rep's first click being slow.
+ */
+export const WORKING_HOURS = { days: 'MON-FRI', from: '03:45', to: '18:00', timezone: 'America/Los_Angeles' } as const;
+
 export type ModuleSpec = {
   /** What the function is for, in a line (shown in the infra config and alarms). */
   about: string;
@@ -29,6 +42,8 @@ export type ModuleSpec = {
   timeoutSeconds: number;
   /** Instances kept warm (provisioned concurrency); 0 = none. Sign-in is the only one that earns it. */
   provisioned: number;
+  /** Instances kept warm only during working hours (scheduled provisioned concurrency); absent = none. */
+  warmHours?: WarmHours;
   /** Cap on concurrent runs, so a burst can't use every RDS connection (null = share the account's pool). */
   reservedConcurrency: number | null;
   /** Path prefixes (always start with /api). */
@@ -76,6 +91,8 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   sales: {
     about: 'Customers, visits, resources, calendar, dashboard, goals, visit schedule, route planner, leads, tracking, push (also where anything unlisted lands)',
     memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 18,
+    // A Dashboard opening is about a dozen calls at once; most land on sales.
+    warmHours: { instances: 5, ...WORKING_HOURS },
     prefixes: [
       '/api/customers', '/api/schedule', '/api/calendar', '/api/dashboard', '/api/sales-goals',
       '/api/visit-cadence', '/api/visit-locations', '/api/visit-types', '/api/resource-types',
@@ -86,6 +103,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   ops: {
     about: 'Deliveries, Daily Report, payments, lost sales, check-in, holds, inventory, purchasing, suppliers, accounting, card receipts',
     memoryMb: 1024, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 8,
+    warmHours: { instances: 2, ...WORKING_HOURS },
     prefixes: [
       '/api/deliveries', '/api/delivery-columns', '/api/trucks', '/api/daily-reports',
       '/api/payments-received', '/api/lost-sales', '/api/checkin', '/api/holds', '/api/suppliers',

@@ -61,6 +61,17 @@ export function renderInfraConfig(): string {
       `      reservedConcurrency: ${m.reservedConcurrency}`
     );
     if (m.provisioned > 0) out.push(`      provisionedConcurrency: ${m.provisioned}`);
+    if (m.warmHours) {
+      const w = m.warmHours;
+      out.push(
+        '      warmHours:',
+        `        instances: ${w.instances}`,
+        `        days: ${w.days}`,
+        `        from: "${w.from}"`,
+        `        to: "${w.to}"`,
+        `        timezone: ${w.timezone}`
+      );
+    }
     if (FILES_ACCESS[name] !== 'none') out.push(`      filesBucket: ${FILES_ACCESS[name]}`);
     if (name === DEFAULT_MODULE) out.push('      catchAll: true # a route nobody listed still answers');
     out.push('      paths:', ...m.prefixes.map((p) => `        - ${p}`));

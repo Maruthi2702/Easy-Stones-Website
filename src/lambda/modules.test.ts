@@ -73,8 +73,21 @@ describe('the registry is consistent', () => {
     // It follows the pool: a bigger pool breaks the budget instead of silently passing.
     expect(connectionDemand(LAMBDA_POOL + 1).total).toBeGreaterThan(connectionDemand().total);
   });
-  it('gives only sign-in a warm instance', () => {
+  it('gives only sign-in a warm instance all day', () => {
     expect(MODULE_NAMES.filter((n) => MODULES[n].provisioned > 0)).toEqual(['auth']);
+  });
+  it('warms sales and ops in working hours, never more than they may run at once', () => {
+    expect(MODULE_NAMES.filter((n) => MODULES[n].warmHours)).toEqual(['sales', 'ops']);
+    for (const n of MODULE_NAMES) {
+      const w = MODULES[n].warmHours;
+      if (!w) continue;
+      expect(MODULES[n].provisioned).toBe(0); // one way of staying warm per function
+      expect(w.instances).toBeGreaterThan(0);
+      expect(w.instances).toBeLessThan(MODULES[n].reservedConcurrency as number); // room left for a burst
+      expect(w.from).toMatch(/^([01]\d|2[0-3]):[0-5]\d$/);
+      expect(w.to).toMatch(/^([01]\d|2[0-3]):[0-5]\d$/);
+      expect(w.from < w.to).toBe(true); // a window inside one day
+    }
   });
 });
 
