@@ -7,6 +7,7 @@ import type { Db } from '../copy/plan.ts';
 import { acquireLease, finishLease, extendLease, leaseOf, allLeases } from './jobLeases.ts';
 import { CONNECTION_TTL_MS, replaceRoomsWithPrefix, otherTabsOf, addConnection, removeConnection, setUser, joinRoom, leaveRoom, touch, connectionsInRoom, allConnectionIds, signedInConnections, sweepExpired } from './wsConnections.ts';
 import { jobLeases, wsConnections } from '../schema/lambdaRuntime.ts';
+import { bumpCacheVersions, readCacheVersions } from './cacheVersions.ts';
 
 describe('lambda runtime tables', () => {
   let client: PGlite; let db: Db;
@@ -16,6 +17,19 @@ describe('lambda runtime tables', () => {
     await migrateDb(db, 'pglite:memory');
   }, 60_000);
   afterAll(async () => { await client?.close(); });
+
+  describe('cache versions', () => {
+    it('reads 0 for a list never bumped, and one more after each bump', async () => {
+      expect([...(await readCacheVersions(['customers', 'users'], db))]).toEqual([['customers', 0], ['users', 0]]);
+      await bumpCacheVersions(['customers'], db);
+      await bumpCacheVersions(['customers', 'users', 'customers'], db);
+      expect(Object.fromEntries(await readCacheVersions(['customers', 'users', 'products'], db))).toEqual({ customers: 2, users: 1, products: 0 });
+    });
+    it('asks nothing for no lists', async () => {
+      expect((await readCacheVersions([], db)).size).toBe(0);
+      await expect(bumpCacheVersions([], db)).resolves.toBeUndefined();
+    });
+  });
 
   describe('job leases', () => {
     it('lets one run take a job and turns the next one away', async () => {

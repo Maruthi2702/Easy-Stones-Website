@@ -2,15 +2,25 @@ import type { Request } from 'express';
 /**
  * The server's side of teamScope.js: reads the staff list (who works where)
  * and answers, for one request, whose work the person sees on the dashboard
- * and who is on their team for Edit/Delete. Read fresh each time — the users
- * collection is small, and a change in Users & Roles applies at once.
+ * and who is on their team for Edit/Delete. Read fresh each time on Render; a
+ * Lambda keeps it until Users & Roles changes (useStaffDirectoryCache below).
  */
 import * as staffData from '../db/staff/index.ts';
 import mongoose from 'mongoose';
 import { teammatesOf, visiblePeople, narrowPeople, parseRepsParam, calendarPeople } from '../utils/teamScope.ts';
 import { displayNameOf } from '../utils/salesReps.ts';
 
-const staffDirectory = () => staffData.findUsers({}, { select: '_id location assignedLocations displayName username' });
+const loadStaffDirectory = () => staffData.findUsers({}, { select: '_id location assignedLocations displayName username' });
+
+type DirectoryCache = (load: typeof loadStaffDirectory) => ReturnType<typeof loadStaffDirectory>;
+let directoryCache: DirectoryCache | null = null;
+/**
+ * On a Lambda, server.ts keeps the list in its versioned cache (src/services/versionedCache.ts: dropped as soon
+ * as Users & Roles changes, and at most a minute old). Unset (Render, tests): read fresh each time.
+ */
+export const useStaffDirectoryCache = (cache: DirectoryCache | null) => { directoryCache = cache; };
+
+const staffDirectory = () => (directoryCache ? directoryCache(loadStaffDirectory) : loadStaffDirectory());
 
 /** The signed-in staff member as teamScope.js reads them. */
 export const viewerOf = (req: Request) => ({

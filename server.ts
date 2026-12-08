@@ -197,7 +197,7 @@ import { startAutoSubmitDailyReports } from './src/jobs/autoSubmitDailyReports.t
 import { ANY_EDIT_VISIT_PERMISSIONS, ANY_DELETE_VISIT_PERMISSIONS } from './src/utils/visitAccess.ts';
 import { homeLocationOf, homeLocationProblem, fallbackHomeLocation } from './src/utils/locationFilter.ts';
 import { dashboardRangeDates } from './src/utils/dashboardMatch.ts';
-import { dashboardPeopleOf, teamOfRequest } from './src/services/teamDirectory.ts';
+import { dashboardPeopleOf, teamOfRequest, useStaffDirectoryCache } from './src/services/teamDirectory.ts';
 import { pickPanelFollowUps } from './src/utils/followUpPanel.ts';
 import { FOLLOW_UP_RANGE_IDS, FOLLOW_UP_STATUSES, followUpsInView, withStatus, followUpCounts, doneThisWeek } from './src/utils/followUpList.ts';
 import createScheduleRouter, { createScheduleEmitter } from './src/routes/schedule.ts';
@@ -221,6 +221,9 @@ import { findDeliveries, movePending, freightDeliveries } from './src/db/deliver
 import { withDbRetry } from './src/utils/dbRetry.ts';
 import { relay, useWebSocketQueue } from './src/lambda/relay.ts';
 import { requestTimingMiddleware } from './src/server/requestTiming.ts';
+import { createVersionedCache } from './src/services/versionedCache.ts';
+import type { CacheList } from './src/services/versionedCache.ts';
+import { track } from './src/services/pendingWork.ts';
 import { permitSyncOnLambda } from './src/permits/syncOnLambda.ts';
 import path from 'path';
 import fs from 'fs';
@@ -331,22 +334,57 @@ const cachePut = <T extends Loose[] | Loose>(key: CacheKey, data: T): T => {
   return data;
 };
 
-// Helper to bust the product cache after any write
-// On Lambda a bust empties Render's caches (relayed: src/server/socketRelay.ts).
-const bustProductCache = () => {
-  if (IS_LAMBDA) return relay.bust('products');
+// On a Lambda an instance keeps its copy only while the list's version in Postgres is the one it read it
+// under (src/services/versionedCache.ts); every bust below adds one to it. Render keeps its own memory as before.
+const lambdaCache = createVersionedCache({ readVersions: (names) => lambdaRuntime.readCacheVersions(names) });
+const LIST_OF: Record<CacheKey, CacheList> = { products: 'products', salesreps: 'users', customerDropdown: 'customers', customerMap: 'customers' };
+
+/** A shared list: from this server's memory when it is still current, else `load()` (and kept). */
+async function cachedList<T extends Loose[] | Loose>(key: CacheKey, load: () => Promise<T>): Promise<T> {
+  if (IS_LAMBDA) return lambdaCache.read(key, LIST_OF[key], memoryCache.TTL, load);
+  return (cacheHit(key as 'products') as T | null) ?? cachePut(key, await load());
+}
+
+// The staff list behind every team check (src/services/teamDirectory.ts): on a Lambda the same versioned
+// copy, at most a minute old (a change in Users & Roles still applies on the next request).
+if (IS_LAMBDA) useStaffDirectoryCache((load) => lambdaCache.read('staffDirectory', 'users', 60_000, load));
+
+let versionWarned = false;
+/** Adds one to the lists' versions, so every Lambda instance drops its copy. Waited for before a Lambda answers. */
+const bumpVersions = (lists: CacheList[]) => {
+  const done = lambdaRuntime.bumpCacheVersions(lists).catch((err) => {
+    if (!versionWarned) console.warn('[cache] list version not bumped:', (err as Error)?.message || err);
+    versionWarned = true;
+  });
+  if (IS_LAMBDA) track(done);
+};
+
+// What a bust empties on Render. The relay (a write on a Lambda) calls these alone: that write bumped the version itself.
+const clearProductMemory = () => {
   memoryCache.products.data = null;
   memoryCache.products.lastFetched = 0;
   console.log('🗑️ Product cache invalidated');
 };
-
-// Customer writes change both the dropdown and, via role edits, the staff list.
-const bustCustomerCaches = () => {
-  if (IS_LAMBDA) return relay.bust('customers');
+const clearCustomerMemory = () => {
   memoryCache.customerDropdown.data = null;
   memoryCache.customerDropdown.lastFetched = 0;
   memoryCache.customerMap.data = null;
   memoryCache.customerMap.lastFetched = 0;
+};
+
+// Helper to bust the product cache after any write
+// On Lambda a bust empties Render's caches (relayed: src/server/socketRelay.ts).
+const bustProductCache = () => {
+  bumpVersions(['products']);
+  if (IS_LAMBDA) return relay.bust('products');
+  clearProductMemory();
+};
+
+// Customer writes change both the dropdown and, via role edits, the staff list.
+const bustCustomerCaches = () => {
+  bumpVersions(['customers']);
+  if (IS_LAMBDA) return relay.bust('customers');
+  clearCustomerMemory();
 };
 
 // Pins written in the background after a bulk import: the map's cached copy is stale.
@@ -355,15 +393,19 @@ onCustomersGeocoded(() => {
   app.get('io')?.emit('customer_update');
 });
 
-const bustUserCaches = () => {
-  if (IS_LAMBDA) return relay.bust('users');
+const clearUserMemory = () => {
   memoryCache.salesreps.data = null;
   memoryCache.salesreps.lastFetched = 0;
   // Open browsers hold their own copy of the staff list (/api/salesreps, loaded
   // once per page); tell them it changed so a deactivated person leaves their
   // filters without a reload. No payload: each one asks again with its own login.
-  // On Lambda the bust above is relayed here and lands in this function on Render.
+  // On Lambda the bust is relayed and lands here on Render.
   io?.emit('staff_update');
+};
+const bustUserCaches = () => {
+  bumpVersions(['users']);
+  if (IS_LAMBDA) return relay.bust('users');
+  clearUserMemory();
 };
 
 // Base64 upload to the file store (S3 or Cloudinary — src/services/fileStore.ts)
@@ -822,7 +864,7 @@ if (!IS_LAMBDA) {
   app.use('/api', createSocketRelayRouter({
     secret: process.env.RELAY_SECRET,
     io: io!,
-    bust: { customers: bustCustomerCaches, users: bustUserCaches, products: bustProductCache },
+    bust: { customers: clearCustomerMemory, users: clearUserMemory, products: clearProductMemory },
   }));
   app.use(createLambdaForward({
     apiUrl: process.env.LAMBDA_API_URL,
@@ -973,8 +1015,7 @@ const failedLoginLimiter = rateLimit({
 // Only public catalog fields and the viewer's permitted selling price leave this route.
 app.use('/api/products', createPublicProductsRouter({
   jwtSecret: JWT_SECRET,
-  getProducts: async () => cacheHit('products')
-    || cachePut('products', await small.listProducts())
+  getProducts: () => cachedList('products', () => small.listProducts())
 }));
 
 /**
@@ -2537,13 +2578,8 @@ app.get('/api/customers', authenticate, requirePermission('view_customers'), val
 // it answers anyone with a Sales page — not a website customer or a kiosk.
 app.get('/api/customers/dropdown', authenticate, requireSalesPage, async (req: Request, res: Response) => {
   try {
-    const cached = cacheHit('customerDropdown');
-    if (cached) return res.json(cached);
-
     // The fields and the rep's name: src/db/customers (MongoDB or Postgres).
-    const customers = await customerData.dropdownCustomers();
-
-    res.json(cachePut('customerDropdown', customers));
+    res.json(await cachedList('customerDropdown', () => customerData.dropdownCustomers()));
   } catch (error) {
     console.error('Error fetching customers for dropdown:', error);
     res.status(500).json({ message: 'Failed to fetch customers', error: (error as Error).message });
@@ -2556,7 +2592,7 @@ app.get('/api/customers/dropdown', authenticate, requireSalesPage, async (req: R
 app.use('/api/customers', createCustomerMapRouter({
   authenticate,
   requirePermission,
-  cache: { get: () => cacheHit('customerMap'), put: (pins: Loose) => cachePut('customerMap', pins) }
+  cache: { read: (build: () => Promise<Loose[]>) => cachedList('customerMap', build) }
 }));
 
 // Get dashboard statistics (optimized aggregation)
@@ -2875,9 +2911,7 @@ app.get('/api/salesreps', authenticate, requireSalesPage, async (req: Request, r
     return res.status(403).json({ error: 'Access denied.' });
   }
   try {
-    const cached = cacheHit('salesreps');
-    if (cached) return res.json(cached);
-
+    res.json(await cachedList('salesreps', async () => {
     const [users, driverRoles] = await Promise.all([
       staffData.findUsers({}, { select: 'username displayName email role location assignedLocations isActive' }),
       // Roles with Delivery Schedule → Driver view: their users are the truck
@@ -2902,7 +2936,8 @@ app.get('/api/salesreps', authenticate, requireSalesPage, async (req: Request, r
       // shows on what they did, but offered for nothing new.
       isActive: user.isActive !== false
     }));
-    res.json(cachePut('salesreps', { success: true, data: formattedUsers }));
+    return { success: true, data: formattedUsers };
+    }));
   } catch (error) {
     console.error('Error fetching sales reps:', error);
     res.status(500).json({ message: 'Failed to fetch sales reps' });

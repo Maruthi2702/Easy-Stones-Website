@@ -49,14 +49,12 @@ export const mapDetailsOf = (c: Loose) => ({
   notes: c.quickNote
 });
 
-export default function createCustomerMapRouter({ authenticate, requirePermission, cache }: { authenticate: RequestHandler; requirePermission: (permission: string) => RequestHandler; cache: Loose }) {
+export default function createCustomerMapRouter({ authenticate, requirePermission, cache }: { authenticate: RequestHandler; requirePermission: (permission: string) => RequestHandler; cache: { read: (build: () => Promise<Loose[]>) => Promise<Loose[]> } }) {
   const router = express.Router();
   const gate = [authenticate, requirePermission('view_route_planner')];
 
-  const allPins = async () => {
-    const cached = cache.get();
-    return cached || cache.put(await buildMapPins());
-  };
+  // The server's shared copy (Render's memory, or a Lambda's versioned one): built only when it has none current.
+  const allPins = () => cache.read(buildMapPins);
 
   /** The signed-in person as the scope rule reads them, and the staff it checks reps against. */
   const scopeFor = async (req: Request) => {

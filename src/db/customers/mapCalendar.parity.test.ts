@@ -127,7 +127,7 @@ it('keeps HTTP map permissions and branch scope, rep filtering and details bound
         req.user = JSON.parse(String(req.headers['x-test-user'])); next();
       },
       requirePermission: key => (req, res, next) => req.user.permissions.includes(key) ? next() : res.sendStatus(403),
-      cache: { get: () => cached, put: (value: Loose[]) => { cached = value; return value; } }
+      cache: { read: async (build: () => Promise<Loose[]>) => (cached ??= await build()) }
     }));
     const mapGet = (path: string, allowed = true) => request(mapApp).get(`/api/customers${path}`).set('x-test-user', JSON.stringify({
       id: String(owner), role: 'sales_rep', assignedLocations: ['Seattle'], location: 'Seattle', permissions: allowed ? ['view_route_planner'] : []

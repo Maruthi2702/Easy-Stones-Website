@@ -18,7 +18,8 @@ const { default: User } = await import('../models/User.ts');
 let mongo!: MongoMemoryServer;
 let app!: import('express').Express;
 let store: Loose[] | null = null;
-const cache = { get: vi.fn(() => store), put: vi.fn((pins: Loose[]) => { store = pins; return pins; }) };
+let builds = 0;
+const cache = { read: vi.fn(async (build: () => Promise<Loose[]>) => { if (!store) { builds += 1; store = await build(); } return store; }) };
 
 const id = () => new mongoose.Types.ObjectId();
 const DANA = id(); const MARCUS = id(); const ALEX = id(); const CHRIS = id();
@@ -59,8 +60,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   store = null;
-  cache.get.mockClear();
-  cache.put.mockClear();
+  cache.read.mockClear();
+  builds = 0;
   await User.collection.deleteMany({});
   await Customer.collection.deleteMany({});
   await User.collection.insertMany([
@@ -133,7 +134,7 @@ describe('GET /map — the pin', () => {
   it('builds the pins once and reuses them', async () => {
     await get('/map');
     await get('/map/rep-counts');
-    expect(cache.put).toHaveBeenCalledTimes(1);
+    expect(builds).toBe(1);
     await Customer.collection.deleteMany({}); // a later request is answered from the held copy
     expect(companies(await get('/map'))).toHaveLength(4);
   });

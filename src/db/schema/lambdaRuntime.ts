@@ -11,8 +11,12 @@
  * has said so, the rooms it joined, its device and when it was last used. It is Socket.IO's room
  * list and the "who is online" list in one table. A row is deleted when the tab disconnects; one
  * that was missed (the connection dropped without telling us) is swept after `expires_at`.
+ *
+ * `cache_versions`: one row per shared list a server keeps in memory (customers, users, products). A write
+ * that changes the list adds one to its version; each Lambda instance keeps its copy only while the version
+ * it read it under is still the current one (src/services/versionedCache.ts).
  */
-import { pgTable, text, boolean, integer, index } from 'drizzle-orm/pg-core';
+import { pgTable, text, boolean, integer, bigint, index } from 'drizzle-orm/pg-core';
 import { moment, textArray } from './columns.ts';
 
 export const jobLeases = pgTable('job_leases', {
@@ -43,3 +47,9 @@ export const wsConnections = pgTable('ws_connections', {
   index('ws_connections_user_idx').on(t.userId),
   index('ws_connections_expires_idx').on(t.expiresAt)
 ]);
+
+export const cacheVersions = pgTable('cache_versions', {
+  name: text('name').primaryKey(),
+  version: bigint('version', { mode: 'number' }).notNull().default(0),
+  changedAt: moment('changed_at').notNull()
+});
