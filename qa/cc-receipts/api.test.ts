@@ -28,7 +28,7 @@ const REP = hex(1), MANAGER = hex(2), DIRECTOR = hex(3), ACCOUNTANT = hex(4), OT
 const CARD = hex(10), BRANCH = hex(20);
 const PEOPLE = [
   { _id: REP, username: 'rep', displayName: 'Receipt Holder', role: 'sales_rep', location: 'Seattle', isActive: true },
-  { _id: MANAGER, username: 'manager', displayName: 'First Approver', role: 'manager', isActive: true },
+  { _id: MANAGER, username: 'manager', displayName: 'Branch Manager', role: 'manager', location: 'Seattle', isActive: true },
   { _id: DIRECTOR, username: 'director', displayName: 'Second Approver', role: 'director', isActive: true },
   { _id: ACCOUNTANT, username: 'accountant', displayName: 'Accounting', role: 'accounting', isActive: true },
   { _id: OTHER, username: 'other', displayName: 'Other Holder', role: 'sales_rep', isActive: true },
@@ -38,7 +38,7 @@ vi.mock('../../src/db/staff/index.ts', () => ({
   userById: async (id: unknown) => PEOPLE.find(p => p._id === String(id)) ?? null,
   userExists: async ({ _id }: { _id: string }) => PEOPLE.some(p => p._id === _id),
   findUsers: async (filter: Loose) => PEOPLE.filter(p => !filter?.role?.$in || filter.role.$in.includes(p.role)),
-  findRole: async ({ name }: { name: string }) => ({ name, approvesCardReceiptsOf: name === 'manager' || name === 'director' ? ['sales_rep'] : [] })
+  findRole: async ({ name }: { name: string }) => ({ name })
 }));
 const { default: receiptsRouter } = await import('../../src/routes/cardReceipts.ts');
 const { default: statementsRouter } = await import('../../src/routes/cardReceiptStatements.ts');
@@ -53,6 +53,8 @@ const who = (id: string, permissions: string[]) => ({ ...PEOPLE.find(p => p._id 
 const holder = who(REP, [P.USE]);
 const manager = who(MANAGER, [P.APPROVE]);
 const director = who(DIRECTOR, [P.APPROVE]);
+// The Accounting approval (2026-11-23: every receipt needs it; a branch manager adds the second from $150).
+const accountant = who(ACCOUNTANT, [P.APPROVE]);
 const admin = who(ACCOUNTANT, [...ALL_CARD_RECEIPT_PERMISSIONS]);
 const other = who(OTHER, [P.USE]);
 const base = (over: Loose = {}) => ({
@@ -153,29 +155,32 @@ describe('Real database accounting acceptance controls', () => {
     await api(other).post('/expenses', body).expect(409);
     expect((await rawExpense(expense.id)).status).toBe('waiting');
   });
-  it('APPROVAL: $150 needs one approval; $150.01 needs two distinct approvers', async () => {
-    const small = await add({ total: '150.00' });
-    expect((await approve(manager, small.expense).expect(200)).body.expense.status).toBe('approved');
-    const big = await add({ total: '150.01' });
-    const first = (await approve(manager, big.expense).expect(200)).body.expense;
-    expect(first).toMatchObject({ status: 'waiting', step: 2 });
-    await approve({ ...director, id: MANAGER }, first).expect(403);
-    expect((await approve(director, first).expect(200)).body.expense.status).toBe('approved');
+  it('APPROVAL: under $150 Accounting alone; from $150 Accounting and the branch manager, two people', async () => {
+    const small = await add({ total: '149.99' });
+    await approve(manager, small.expense).expect(403); // a branch manager alone never finishes one
+    expect((await approve(accountant, small.expense).expect(200)).body.expense.status).toBe('approved');
+    const big = await add({ total: '150.00' });
+    const first = (await approve(accountant, big.expense).expect(200)).body.expense;
+    expect(first.status).toBe('waiting');
+    await approve(accountant, first).expect(403); // not the same person twice
+    await approve(director, first).expect(403); // a manager of another branch
+    expect((await approve(manager, first).expect(200)).body.expense.status).toBe('approved');
   });
   it('APPROVAL: sequential stale decisions, later edits and voids cannot alter an approved expense', async () => {
     const { body, expense } = await add();
     await api(holder).put('/expenses/' + expense.id, { ...body, note: 'Changed' }).expect(200);
-    await approve(manager, { ...expense, updatedAt: '2020-01-01T00:00:00.000Z' }).expect(409);
+    await approve(accountant, { ...expense, updatedAt: '2020-01-01T00:00:00.000Z' }).expect(409);
     const current = (await api(holder).get('/expenses?month=2026-11')).body.expenses[0];
-    await approve(manager, current).expect(200);
+    await approve(accountant, current).expect(200);
     await api(holder).put('/expenses/' + expense.id, body).expect(409);
     await api(holder).post('/expenses/' + expense.id + '/void', { reason: 'Mistake' }).expect(409);
   });
-  it('APPROVAL: editing after step one clears the first approval', async () => {
+  it('APPROVAL: once anyone has approved, the holder can no longer edit or void it (2026-11-26)', async () => {
     const { body, expense } = await add({ total: '200.00' });
-    await approve(manager, expense).expect(200);
-    const edited = await api(holder).put('/expenses/' + expense.id, { ...body, note: 'Correction' }).expect(200);
-    expect(edited.body.expense).toMatchObject({ step: 1, approval: null, status: 'waiting' });
+    await approve(accountant, expense).expect(200);
+    await api(holder).put('/expenses/' + expense.id, { ...body, note: 'Correction' }).expect(409);
+    await api(holder).post('/expenses/' + expense.id + '/void', { reason: 'Mistake' }).expect(409);
+    expect((await rawExpense(expense.id)).note).not.toBe('Correction');
   });
   it('IDEMPOTENCY: sequential retry creates one expense and one audit event', async () => {
     const { body, expense } = await add();
@@ -220,7 +225,7 @@ describe('Real database accounting acceptance controls', () => {
     const fresh = who(hex(900), [P.USE]);
     await api(fresh).post('/attachments', { data: 'https://example.test/file.pdf' }).expect(400);
     await api(fresh).post('/attachments', { data: 'data:text/html;base64,SGk=' }).expect(400);
-    for (let n = 0; n < 38; n++) await api(fresh).post('/attachments', { data: 'data:image/png;base64,SGk=' }).expect(200);
+    for (let n = 0; n < 98; n++) await api(fresh).post('/attachments', { data: 'data:image/png;base64,SGk=' }).expect(200);
     await api(fresh).post('/attachments', { data: 'data:image/png;base64,SGk=' }).expect(429);
   });
   it('FILES: private attachment access and attachment reuse are limited to the holder and authorized viewers', async () => {
@@ -283,7 +288,8 @@ describe('Accounting defect reproductions (ordinary assertions; failures remain 
   it('CC-03: saving incomplete details on an Amex missing row must not remove it from missing-receipt totals', async () => {
     await importFile().expect(200);
     const e = (await api(holder).get('/expenses?month=2026-11')).body.expenses[0];
-    await api(holder).put('/expenses/' + e.id, base({ receiptUrl: '', lostReason: '', category: '' })).expect(200);
+    // No drafts since 2026-11-26: the incomplete save is refused, so the charge stays missing.
+    await api(holder).put('/expenses/' + e.id, base({ receiptUrl: '', lostReason: '', category: '' })).expect(400);
     const view = (await api(admin).get('/statements?month=2026-11').expect(200)).body;
     expect.soft(view.missingNow).toEqual({ count: 1, cents: 1000 });
     expect.soft(view.lines[0].status).toBe('missing');
@@ -311,7 +317,7 @@ describe('Accounting defect reproductions (ordinary assertions; failures remain 
   });
   it('CC-06: deleting a category cannot leave an approved receipt missing its newly required customer', async () => {
     const { expense } = await add();
-    await approve(manager, expense).expect(200);
+    await approve(accountant, expense).expect(200);
     await api(admin).del('/categories/' + hex(40), { replaceWith: hex(41) }).expect(200);
     const saved = await rawExpense(expense.id);
     expect(saved.category === 'fuel' || saved.status !== 'approved' || Boolean(saved.customerId)).toBe(true);
@@ -332,7 +338,7 @@ describe('Accounting defect reproductions (ordinary assertions; failures remain 
     });
     const editing = api(holder).put('/expenses/' + expense.id, { ...body, total: '99.00' }).then(r => r);
     await entered;
-    const approval = await approve(manager, expense);
+    const approval = await approve(accountant, expense);
     release();
     const edit = await editing;
     expect(approval.status).toBe(200);
@@ -349,7 +355,7 @@ describe('Accounting defect reproductions (ordinary assertions; failures remain 
       if (entry.action === 'approved') { enter(); await held; }
       return original(id, set, entry);
     });
-    const approving = approve(manager, expense).then(r => r);
+    const approving = approve(accountant, expense).then(r => r);
     await entered;
     await api(holder).put('/expenses/' + expense.id, { ...body, total: '200.00' }).expect(200);
     release();
@@ -368,7 +374,7 @@ describe('Accounting defect reproductions (ordinary assertions; failures remain 
     });
     const voiding = api(holder).post('/expenses/' + expense.id + '/void', { reason: 'Mistake' }).then(r => r);
     await entered;
-    await approve(manager, expense).expect(200);
+    await approve(accountant, expense).expect(200);
     release();
     expect.soft((await voiding).status).toBe(409);
     expect.soft((await rawExpense(expense.id)).voidedAt).toBeNull();
