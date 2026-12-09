@@ -799,15 +799,26 @@ body.light-theme-active .ccr-selbar { background: #0f172a; border-color: #0f172a
 .ccr-bank.is-encore { background: rgba(124, 58, 237, 0.18); color: #a78bfa; }
 body.light-theme-active .ccr-bank.is-amex { background: #e4efff; color: #1747a6; }
 body.light-theme-active .ccr-bank.is-encore { background: #f1e9ff; color: #5b21b6; }
+/* A person's card on a phone is one stacked block (head, then their cards). It borrows .ccr-card, whose two-column
+   grid (text | auto) put the cards beside the name and squeezed the name to a letter a line (2026-12-09). */
+.ccr-card.ccr-hold { grid-template-columns: minmax(0, 1fr); }
 .ccr-hold-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ccr-hold-head .ccr-who { flex: 1; }
 .ccr-hold-tags { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .ccr-two { font-size: 12.5px; font-weight: 600; color: var(--ccr-muted); }
 .ccr-hold.is-none { background: var(--ccr-wait-bg); }
-@media (max-width: 599px) {
-  .ccr-hold { padding: 12px 14px; }
-  .ccr-hold .ccr-cardlines { padding-left: 48px; gap: 6px; }
-  .ccr-hold .ccr-cardline { min-height: 44px; }
+@media (max-width: 639px) {
+  .ccr-hold { padding: 14px; }
+  .ccr-hold .ccr-cardlines { padding-left: 48px; gap: 4px; }
+  .ccr-hold .ccr-cardline { min-height: 52px; padding: 8px 0; border-top: 1px solid var(--ccr-line-soft); }
+  .ccr-hold .ccr-cardline:first-child { border-top: 0; }
+  .ccr-hold .ccr-cardline-main { gap: 3px; }
+  .ccr-hold .ccr-card-meta { overflow-wrap: anywhere; }
+  /* The tools under the tabs: search and the round Filters on one row, then "N not assigned yet" and Add card. */
+  .ccr-cards-bar .dsx { order: 1; flex: 1 1 calc(100% - 56px); min-width: 0; }
+  .ccr-cards-bar .lf { order: 2; }
+  .ccr-cards-bar .ccr-chip-btn { order: 3; }
+  .ccr-cards-bar > .ccr-btn.gold { order: 4; margin-left: auto; }
 }
 
 /* ── Phone: the receipt list (owner's design, 2026-11-26; claude.ai canvas "Card Receipts — Expenses, Waiting,
