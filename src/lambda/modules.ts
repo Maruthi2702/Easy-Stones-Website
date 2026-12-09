@@ -40,7 +40,7 @@ export type ModuleSpec = {
   memoryMb: number;
   /** API Gateway's own limit is 30 s; a function the API calls is kept under it. */
   timeoutSeconds: number;
-  /** Instances kept warm (provisioned concurrency); 0 = none. Sign-in is the only one that earns it. */
+  /** Instances kept warm all day (provisioned concurrency); 0 = none. Only the staff session checks (auth) earn it. */
   provisioned: number;
   /** Instances kept warm only during working hours (scheduled provisioned concurrency); absent = none. */
   warmHours?: WarmHours;
@@ -132,6 +132,9 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   public: {
     about: 'The public website: products, colours, contact form, website-customer sign-in, the supplier portal',
     memoryMb: 512, timeoutSeconds: 15, provisioned: 0, reservedConcurrency: 4,
+    // Staff sign-in is /api/customer/login, which lives here (not in auth), and so is /api/products, which every
+    // page load asks for. With no warm instance the first sign-in after a quiet spell took 6-12 s (2026-12-08).
+    warmHours: { instances: 1, ...WORKING_HOURS },
     prefixes: [
       '/api/products', '/api/easy-stones-colors', '/api/crossover-sheet', '/api/contact',
       '/api/customer', '/api/supplier-portal'

@@ -96,8 +96,9 @@ start before the app is imported.
   The wait is capped at `INIT_BUDGET_MS` (8 s; Lambda throws an init over 10 s away and repeats it in the
   request); it never rejects, a failed part is retried by the request, and a request arriving mid warm-up
   shares the same promises. Tests: the last block of `handler.test.ts`.
-- **Warm instances in working hours** (2026-12-07). Sign-in keeps one instance warm all day
-  (`provisioned`); `sales` keeps 2 and `ops` 1 (5 and 2 until 2026-12-08, cut for cost) from 3:45 AM to 6:00 PM Pacific, Mon–Fri (`warmHours`,
+- **Warm instances in working hours** (2026-12-07). The session checks (`auth`: verify, token, me) keep one instance warm all day
+  (`provisioned`); `public` (website sign-in `/api/customer/login`, `/api/products`) keeps 1 in working hours — it had none and the
+  first sign-in after a quiet spell took 6–12 s (2026-12-08); `sales` keeps 2 and `ops` 1 (5 and 2 until 2026-12-08, cut for cost) from 3:45 AM to 6:00 PM Pacific, Mon–Fri (`warmHours`,
   `WORKING_HOURS` in `modules.ts`: 15 minutes before 7 AM at Atlanta to 6 PM at Seattle). The infra repo turns
   them on and off with Application Auto Scaling scheduled actions on the `live` alias (`config/lambda-app.yaml`
   is generated from here, `node scripts/lambda-infra-config.ts --write <aws-infra>`, then

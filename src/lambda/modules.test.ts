@@ -73,11 +73,15 @@ describe('the registry is consistent', () => {
     // It follows the pool: a bigger pool breaks the budget instead of silently passing.
     expect(connectionDemand(LAMBDA_POOL + 1).total).toBeGreaterThan(connectionDemand().total);
   });
-  it('gives only sign-in a warm instance all day', () => {
+  it('gives only the session checks (auth) a warm instance all day', () => {
     expect(MODULE_NAMES.filter((n) => MODULES[n].provisioned > 0)).toEqual(['auth']);
   });
-  it('warms sales and ops in working hours, never more than they may run at once', () => {
-    expect(MODULE_NAMES.filter((n) => MODULES[n].warmHours)).toEqual(['sales', 'ops']);
+  it('keeps the sign-in route in a module that is warm', () => {
+    const home = MODULE_NAMES.find((n) => MODULES[n].prefixes.includes('/api/customer'));
+    expect(home && (MODULES[home].warmHours || MODULES[home].provisioned > 0)).toBeTruthy();
+  });
+  it('warms sales, ops and public (where sign-in is) in working hours, never more than they may run at once', () => {
+    expect(MODULE_NAMES.filter((n) => MODULES[n].warmHours)).toEqual(['sales', 'ops', 'public']);
     for (const n of MODULE_NAMES) {
       const w = MODULES[n].warmHours;
       if (!w) continue;
