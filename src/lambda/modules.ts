@@ -136,9 +136,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   public: {
     about: 'The public website: products, colours, contact form, website-customer sign-in, the supplier portal',
     memoryMb: 512, timeoutSeconds: 15, provisioned: 0, reservedConcurrency: 4,
-    // /api/products is asked for on every page load and this module gets few requests, so its instance went idle between
-    // them and about 4 in 10 calls started cold (2026-12-08). Sign-in moved to auth.
-    warmHours: { instances: 1, ...WORKING_HOURS },
+    // No warm instance (owner, 2026-12-08): sign-in moved to auth, so nothing here is on the path to the first screen.
     prefixes: [
       '/api/products', '/api/easy-stones-colors', '/api/crossover-sheet', '/api/contact',
       '/api/customer', '/api/supplier-portal'
