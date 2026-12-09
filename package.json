@@ -25,7 +25,8 @@
     "lambda:site-deploy": "node scripts/frontend-deploy.ts",
     "pg:compare": "node --env-file-if-exists=.env scripts/pg-compare.ts",
     "pg:ping": "node scripts/pg-ping.ts",
-    "pg:migrate": "node scripts/pg-migrate.ts"
+    "pg:migrate": "node scripts/pg-migrate.ts",
+    "pg:location-check": "node scripts/location-person-check.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",
