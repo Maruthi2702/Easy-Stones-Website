@@ -16,6 +16,8 @@ import {
 import AmexUploadForm from './AmexUploadForm';
 import UnknownCards from './UnknownCards';
 import FilterMenu from '../components/FilterMenu';
+import LocationFilter from '../../../components/shared/LocationFilter';
+import { FormPicker, FormSearchPicker, SegmentedToggle } from '../../../components/shared/form/FormControls';
 import type { StatementLine, StatementsView, UploadResult } from './statementsApi';
 import './Statements.css';
 
@@ -104,7 +106,7 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   const statusChoices = [{ value: 'all', label: 'All', count: base.length },
     ...LINE_STATUSES.filter((s) => counts[s.key].count || s.key === 'matched' || s.key === 'missing')
       .map((s) => ({ value: s.key, label: statusWord(s.key, s.label), count: counts[s.key].count, dot: DOT[s.key] }))];
-  const holderChoices = [{ value: '', label: 'Everyone' }, ...holders.map((h) => ({ value: h.name, label: h.name, count: h.count }))];
+  const holderChoices: { value: string; label: string; count?: number }[] = [{ value: '', label: 'Everyone' }, ...holders.map((h) => ({ value: h.name, label: h.name, count: h.count }))];
   const bankChoices = BANK_KEYS.map((b) => ({ value: b, label: BANK_NAMES[b], count: linesOfBank(view?.lines || [], b).length }));
 
   const filters = (
@@ -113,6 +115,42 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
       <FilterMenu label="Status" value={status} clearTo="all" choices={statusChoices} onChange={(v) => setStatus(v as LineStatus | 'all')} />
       <FilterMenu label="Cardholder" value={holder} clearTo="" choices={holderChoices} onChange={setHolder} searchable={holders.length > 8} align="right" />
     </>
+  );
+  // Phone: one round Filters icon beside Upload opens a sheet with the same three choices (owner, 2026-12-09, canvas
+  // comment: icon beside the ⋯ menu on every phone screen). Bank always has a pick, so Clear all leaves it alone.
+  const phoneFilter = (
+    <LocationFilter
+      options={[]} value="" onChange={() => {}} wide phoneSheet
+      active={status !== 'all' || Boolean(holder)}
+      activeCount={(status !== 'all' ? 1 : 0) + (holder ? 1 : 0)}
+      onClear={() => { setStatus('all'); setHolder(''); }}
+      doneLabel={rows.length ? `Show ${rows.length.toLocaleString()} line${rows.length === 1 ? '' : 's'}` : 'No lines match'}
+    >
+      <div className="fm-tokens ccr-fields">
+        <div className="lf-group" role="group" aria-labelledby="ccr-s-bank">
+          <span className="lf-group-label" id="ccr-s-bank">Bank</span>
+          <SegmentedToggle<string> label="Bank" value={bank} onChange={pickBank}
+            options={bankChoices.map((b) => ({ value: b.value, label: `${b.label} · ${b.count}` }))} />
+        </div>
+        <div className="lf-group">
+          <label className="lf-group-label" htmlFor="ccr-s-status">Status</label>
+          <FormPicker id="ccr-s-status" value={status} onChange={(v) => setStatus(v as LineStatus | 'all')}
+            options={statusChoices.map((c) => ({ value: c.value, label: `${c.label} · ${c.count}` }))} sheetTitle="Status" keepInForm />
+        </div>
+        <div className="lf-group">
+          <label className="lf-group-label" htmlFor="ccr-s-holder">Cardholder</label>
+          {holders.length > 8 ? (
+            <FormSearchPicker id="ccr-s-holder" value={holder} onChange={setHolder}
+              options={holderChoices.map((c) => ({ value: c.value, label: c.count != null ? `${c.label} · ${c.count}` : c.label }))}
+              searchPlaceholder="Search people" sheetTitle="Cardholder" maxResults={200} keepInForm />
+          ) : (
+            <FormPicker id="ccr-s-holder" value={holder} onChange={setHolder}
+              options={holderChoices.map((c) => ({ value: c.value, label: c.count != null ? `${c.label} · ${c.count}` : c.label }))}
+              sheetTitle="Cardholder" keepInForm />
+          )}
+        </div>
+      </div>
+    </LocationFilter>
   );
   const searchBox = (
     <DashboardSearch value={search} onChange={setSearch} label={`Search ${name} lines`} placeholder="Search merchant, cardholder, card"
@@ -175,8 +213,8 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
       {portaled ? <>{createPortal(<>{searchBox}{uploadButton}</>, headSlot)}{createPortal(filters, tabSlot)}</> : (
         <>
           {searchBox}
-          <div className="ccr-st-bar">{filters}{uploadUp ? null : <span className="ccr-st-bar-end">{uploadButton}</span>}</div>
-          {uploadUp ? createPortal(uploadButton, headSlot!) : null}
+          {isPhone ? null : <div className="ccr-st-bar">{filters}<span className="ccr-st-bar-end">{uploadButton}</span></div>}
+          {isPhone ? (uploadUp ? createPortal(<>{phoneFilter}{uploadButton}</>, headSlot!) : <div className="ccr-st-bar">{phoneFilter}{uploadButton}</div>) : null}
         </>
       )}
 

@@ -1900,6 +1900,15 @@ last upload is a card with "N receipts missing · Show them" (sets Status to Mis
 a rounded square), Cards tab on a phone. Checked in Chromium at 390px in dark and light with a stubbed API; **never on a real iPhone** —
 check press-and-hold (it also blocks the iOS callout and text selection on rows), the sideways tabs and the Approve buttons there.
 
+**Phone Filters (2026-12-09, on `feat/ccr-phone-filters`; claude.ai artifact **Credit Card Receipts — Final Designs**, the phone Filters boards; the owner's canvas comments set every rule).**
+Under 640px the title reads **CC Receipts** and Filters is a **round 44px icon beside the round ⋯** in the header on Expenses, Waiting for me and
+Statements (beside Upload there) — no Filters row under the tabs; the period / "$ waiting" stays as a quiet line (`.ccr-fbar`). It opens as a **bottom
+sheet** over a dimmed, locked page (`LocationFilter`'s opt-in `phoneSheet` prop: `.lf-pop--sheet`, `lf-scrim`, `lockPage`; every other screen's
+filter is unchanged and still a floating panel): handle, Filters + count badge, red ✕, the fields scrolling, a pinned **Clear all** / **Show N receipts**.
+Statements' sheet holds Bank (segmented, Clear all leaves it), Status and Cardholder; the old dropdown row is desktop only. Status / Statement / Category /
+Cardholder open their own list as a second sheet (`keepInForm`'s fallback). Checked in Chromium at Pixel 7 (light, stubbed API); **not in dark, not on a
+real iPhone, and the sheet's handle doesn't drag** (✕, the dimmed page and Show N close it). Desktop and tablet are unchanged.
+
 **Cards tab, in the Customers look** (2026-11-25, owner; claude.ai artifact **Cards tab redesign canvas**,
 https://claude.ai/artifact/T24JF9juv4RC2q4pwXELPZ): one entry per person with their Amex / Encore cards listed inside it, **sorted by
 location A–Z, then name A–Z, people with no holder last** (`src/features/cardReceipts/cardsView.ts`, tested). The page header holds

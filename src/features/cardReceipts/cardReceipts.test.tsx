@@ -819,13 +819,16 @@ describe('on a phone (owner’s design, 2026-11-26)', () => {
   beforeEach(() => phone(true));
   afterEach(() => { delete (window as { matchMedia?: unknown }).matchMedia; });
 
-  it('has the Customers header: search on its own row, the tabs, then Filters with the period beside it — and no Select button', async () => {
+  it('has the phone header: round Filters icon beside the round ⋯, search on its own row, the tabs, the period as a line — and no Select button', async () => {
     fake.waiting = [];
     await show(['view_all_card_receipts', 'export_card_receipts']);
     expect(document.querySelector('.ccr-psearch input')).toBeTruthy();
-    expect(document.querySelector('.ccr-more-sq')).toBeTruthy();
+    // The Filters icon sits in the header beside ⋯ (owner, 2026-12-09), not in a row under the tabs.
+    const tools = document.querySelector('.ccr-head .ccr-ptools') as HTMLElement;
+    expect(tools.querySelector('.lf-btn')).toBeTruthy();
+    expect(tools.querySelector('.ccr-more-sq')).toBeTruthy();
     const bar = document.querySelector('.ccr-fbar') as HTMLElement;
-    expect(bar.querySelector('.lf-btn')).toBeTruthy();
+    expect(bar.querySelector('.lf-btn')).toBeNull();
     expect(bar.textContent).toContain('October 2026');
     // Not the old subtitle beside the title, and no Select button anywhere.
     expect(document.querySelector('.ccr-head .ccr-ttl-sub')).toBeNull();
@@ -888,6 +891,20 @@ describe('on a phone (owner’s design, 2026-11-26)', () => {
     const sent = fake.posted.find((p) => /\/expenses\/w4\/send-back$/.test(p.url));
     expect(sent?.body.comment).toBe('Which customer was this for?');
     expect(sent?.body.reason).toBe('');
+  });
+
+  it('opens Filters as a bottom sheet over a dimmed, locked page; the scrim closes it and the page unlocks', async () => {
+    fake.waiting = [];
+    await show(['view_all_card_receipts']);
+    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+    const pop = document.querySelector('.lf-pop') as HTMLElement;
+    expect(pop.className).toContain('lf-pop--sheet');
+    expect(pop.querySelector('.lf-pop-body #ccr-f-status')).toBeTruthy();
+    expect(document.querySelector('.lf-scrim')).toBeTruthy();
+    expect(document.body.style.position).toBe('fixed');
+    fireEvent.click(document.querySelector('.lf-scrim') as HTMLElement);
+    expect(document.querySelector('.lf-pop')).toBeNull();
+    expect(document.body.style.position).toBe('');
   });
 
   it('leaves the desktop alone off a phone: the toolbar, not the phone header', async () => {

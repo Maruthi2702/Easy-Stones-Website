@@ -277,3 +277,32 @@ body.light-theme-active .lf-pop { box-shadow: 0 24px 60px rgba(15, 23, 42, 0.18)
 .light-theme .lf-check:hover { background: var(--fm-hover, #f1f5f9); }
 .light-theme-active .lf-select,
 .light-theme .lf-select { background-color: var(--fm-in, #ffffff); border-color: var(--fm-bd, #cbd5e1); color: var(--fm-tx, #0f172a); }
+
+/* ── Phone bottom sheet (opt-in: LocationFilter's `phoneSheet`, Credit Card Receipts) ──
+   Design: claude.ai artifact "Credit Card Receipts — Final Designs", the phone Filters boards. Pinned to the screen
+   (never sized from visualViewport — CLAUDE.md, Phones), the page dimmed and locked behind it; the fields scroll
+   between a fixed header and a fixed footer. Every other screen's panel is untouched: this only matches
+   .lf-pop--sheet, which the component adds only on a phone when asked. */
+.lf-scrim { position: fixed; inset: 0; z-index: 999; background: rgba(15, 23, 42, 0.42); }
+.lf-pop.lf-pop--sheet {
+  position: fixed;
+  inset: 54px 0 0 0;
+  width: auto;
+  max-width: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 22px 22px 0 0;
+  animation: lf-sheet 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes lf-sheet { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.lf-handle { flex: none; width: 40px; height: 5px; margin: 9px auto 0; border-radius: 9px; background: var(--fm-bd2); }
+.lf-pop--sheet .lf-pop-head { flex: none; margin: 0; padding: 6px 8px 8px 18px; }
+.lf-pop--sheet .lf-pop-close { width: 44px; height: 44px; background: none; }
+.lf-pop--sheet .lf-pop-close svg { box-sizing: content-box; padding: 8px; border-radius: 50%; background: var(--fm-x); color: #fff; }
+.lf-pop-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 20px; display: flex; flex-direction: column; gap: 20px; }
+.lf-pop-body > .lf-extra { gap: 20px; }
+.lf-pop--sheet .lf-pop-foot { flex: none; margin: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); border-radius: 0; }
+.lf-pop--sheet .lf-clear { height: 52px; }
+.lf-pop--sheet .lf-done { flex: 1; height: 52px; font-size: 16px; border-radius: 12px; }

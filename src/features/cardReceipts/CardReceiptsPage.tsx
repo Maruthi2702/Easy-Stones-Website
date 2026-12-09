@@ -271,6 +271,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           user={currentUser}
           active={filtered || periodOn}
           wide
+          phoneSheet
           onClear={clearFilters}
           activeCount={(periodOn ? 1 : 0) + (queueActive ? 1 : 0) + (peopleFilter.active ? 1 : 0) + (filters.category ? 1 : 0) + (filters.bank ? 1 : 0) + (filters.statement ? 1 : 0) + (filters.status !== 'all' ? 1 : 0)}
           doneLabel={rows.length ? `Show ${rows.length} receipt${rows.length === 1 ? '' : 's'}` : 'No receipts match'}
@@ -332,7 +333,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
         <div className="ccr-head">
           {sidebarToggle}
           <div className="ccr-ttl">
-            <h1>{isPhone && !data.viewAll ? 'Card receipts' : 'Credit Card Receipts'}</h1>
+            <h1>{isPhone ? 'CC Receipts' : 'Credit Card Receipts'}</h1>
             {titleCount != null ? <span className="ccr-hcount">{titleCount.toLocaleString()}</span> : null}
             {subtitle && !phoneHead ? <span className="ccr-ttl-sub">{subtitle}</span> : null}
           </div>
@@ -344,7 +345,8 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
               {moreNode}
             </div>
           ) : null}
-          {phoneHead && moreNode ? <div className="ccr-more-sq">{moreNode}</div> : null}
+          {/* Phone: the round Filters icon beside the round ⋯ (owner, 2026-12-09, canvas comment) — no Filters row under the tabs. */}
+          {phoneHead ? <div className="ccr-ptools">{filterNode}{moreNode ? <div className="ccr-more-sq">{moreNode}</div> : null}</div> : null}
         </div>
         {phoneHead ? <div className="ccr-psearch">{searchNode}</div> : null}
 
@@ -374,8 +376,8 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
         ) : null}
         {/* Phone: the Statements month is its own row under the tabs, so the tabs can scroll sideways. */}
         {isPhone && tab === 'statements' && data.month ? <PeriodBar month={data.month} today={me?.today || ''} onMonth={data.setMonth} /> : null}
-        {/* Phone: the Filters button under the tabs with the period beside it (the Customers tab's filter row). */}
-        {phoneHead ? <div className="ccr-fbar">{filterNode}{phoneSub ? <span className="ccr-ttl-sub">{phoneSub}</span> : null}</div> : null}
+        {/* Phone: the period (or what's waiting) as a quiet line under the tabs. */}
+        {phoneHead && phoneSub ? <div className="ccr-fbar"><span className="ccr-ttl-sub">{phoneSub}</span></div> : null}
 
         {data.error ? <div className="ccr-note is-error" role="alert">{data.error}</div> : null}
         {tab === 'waiting' && data.waitingError ? (

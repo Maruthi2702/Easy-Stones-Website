@@ -877,8 +877,12 @@ body.light-theme-active .ccr-bank.is-encore { background: #f1e9ff; color: #5b21b
      then a Filters button with the period beside it. */
   .ccr-head { flex-wrap: nowrap; }
   .ccr-ttl { flex: 1; flex-wrap: nowrap; }
-  .ccr-more-sq { margin-left: auto; flex: none; }
-  .ccr-more-sq .row-menu-btn { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--ccr-line); background: var(--ccr-surface); color: var(--ccr-text-2); }
+  /* The Filters icon and ⋯ are round 44px circles, like every other screen size's (owner, 2026-12-09). */
+  .ccr-ptools { margin-left: auto; flex: none; display: flex; align-items: center; gap: 10px; }
+  .ccr-more-sq { flex: none; }
+  .ccr-more-sq .row-menu-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--ccr-line); background: var(--ccr-surface); color: var(--ccr-text-2); }
+  .ccr .ccr-ptools .lf .lf-btn { width: 44px !important; height: 44px !important; }
+  .ccr .ccr-ptools .lf .lf-btn svg { width: 18px; height: 18px; }
   .ccr-psearch .dsx, .ccr-st > .dsx { flex: none; width: 100%; max-width: none; height: 44px; border-radius: 12px; }
   .ccr-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
   .ccr-tabs::-webkit-scrollbar { display: none; }
@@ -886,10 +890,10 @@ body.light-theme-active .ccr-bank.is-encore { background: #f1e9ff; color: #5b21b
   /* The header's tool slot (Statements' Upload goes there on a phone) sits beside the title; empty, it takes no room. */
   .ccr-head .ccr-tools { order: 0; flex: none; margin-left: auto; }
   .ccr-head .ccr-tools:empty { display: none; }
-  .ccr-head .ccr-tools .ccr-btn.gold { width: 40px; height: 40px; padding: 0; border-radius: 10px; }
-  .ccr-fbar { display: flex; align-items: center; gap: 12px; }
-  .ccr .ccr-fbar .lf .lf-btn { width: auto !important; height: 36px !important; padding: 0 12px 0 10px !important; border-radius: 8px !important; gap: 7px; }
-  .ccr .ccr-fbar .lf .lf-btn::after { content: 'Filters'; font-size: 13.5px; font-weight: 550; }
+  .ccr-head .ccr-tools { gap: 10px; align-items: center; }
+  .ccr-head .ccr-tools .ccr-btn.gold { width: 44px; height: 44px; padding: 0; border-radius: 50%; }
+  .ccr .ccr-head .ccr-tools .lf .lf-btn { width: 44px !important; height: 44px !important; }
+  .ccr-fbar { display: flex; align-items: center; min-height: 20px; }
 }
 
 /* Add several: a saved row says it took the place of the bank report's row. */

@@ -2,6 +2,8 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Filter, X } from 'lucide-react';
 import { ALL_LOCATIONS, locationNames, homeLocationOf, orderLocations } from '../../utils/locationFilter';
 import LocationPicker from './form/LocationPicker';
+import useIsPhone from './form/useIsPhone';
+import { lockPage, unlockPage } from './pageLock';
 import './form/FormModal.css';
 import './LocationFilter.css';
 
@@ -123,6 +125,8 @@ export type LocationFilterProps = LocationFieldProps & {
   doneLabel?: string;
   /** How many filters are on, shown as a badge by the title; none / 0 hides it. */
   activeCount?: number;
+  /** On a phone (<640px) open as a bottom sheet over a dimmed page instead of a floating panel. Off by default; only Credit Card Receipts asks for it so far. */
+  phoneSheet?: boolean;
 };
 
 const LocationFilter = ({
@@ -140,9 +144,12 @@ const LocationFilter = ({
   wide = false,
   label = 'Filters',
   doneLabel = 'Close',
-  activeCount = 0
+  activeCount = 0,
+  phoneSheet = false
 }: LocationFilterProps) => {
   const [open, setOpen] = useState(false);
+  const isPhone = useIsPhone();
+  const sheet = phoneSheet && isPhone;
   // Where the panel sits, in px from the button's left edge: lined up with
   // the button's right edge, then nudged to stay 16px inside the screen —
   // on a phone the button is often too near one side for either edge to fit.
@@ -164,6 +171,13 @@ const LocationFilter = ({
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
+
+  // A sheet locks the page behind it (pageLock.ts), so a drag or the keyboard can't scroll the screen under it.
+  useEffect(() => {
+    if (!open || !sheet) return undefined;
+    lockPage();
+    return unlockPage;
+  }, [open, sheet]);
 
   const names: string[] = locationNames(options);
   const hasExtra = children != null;
@@ -188,6 +202,31 @@ const LocationFilter = ({
     setOpen(o => !o);
   };
 
+  const body = (
+    <>
+      {hasExtra && (
+        <div className="lf-extra">
+          {typeof children === 'function' ? children({ close }) : children}
+        </div>
+      )}
+      {showLocation && (
+        <LocationField
+          options={names}
+          value={picked}
+          onChange={onChange}
+          user={user}
+          multiple={multiple}
+          allLabel={allLabel}
+        />
+      )}
+      {hasAfter && (
+        <div className="lf-after">
+          {typeof after === 'function' ? after({ close }) : after}
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div className={`lf ${className}`} ref={rootRef}>
       <button
@@ -203,8 +242,10 @@ const LocationFilter = ({
         {lit && <span className="lf-dot" aria-hidden="true" />}
       </button>
 
+      {open && sheet && <div className="lf-scrim" onClick={close} aria-hidden="true" />}
       {open && (
-        <div className={`lf-pop fm-tokens${wide ? ' lf-pop--wide' : ''}`} style={{ left: panelLeft }} role="dialog" aria-label={label}>
+        <div className={`lf-pop fm-tokens${wide ? ' lf-pop--wide' : ''}${sheet ? ' lf-pop--sheet' : ''}`} style={sheet ? undefined : { left: panelLeft }} role="dialog" aria-label={label}>
+          {sheet && <span className="lf-handle" aria-hidden="true" />}
           <div className="lf-pop-head">
             <span className="lf-pop-title">{label}</span>
             {activeCount > 0 && <span className="lf-badge" aria-label={`${activeCount} on`}>{activeCount}</span>}
@@ -212,26 +253,7 @@ const LocationFilter = ({
               <X size={16} strokeWidth={2.4} />
             </button>
           </div>
-          {hasExtra && (
-            <div className="lf-extra">
-              {typeof children === 'function' ? children({ close }) : children}
-            </div>
-          )}
-          {showLocation && (
-            <LocationField
-              options={names}
-              value={picked}
-              onChange={onChange}
-              user={user}
-              multiple={multiple}
-              allLabel={allLabel}
-            />
-          )}
-          {hasAfter && (
-            <div className="lf-after">
-              {typeof after === 'function' ? after({ close }) : after}
-            </div>
-          )}
+          {sheet ? <div className="lf-pop-body">{body}</div> : body}
           <div className="lf-pop-foot">
             <button
               type="button"
