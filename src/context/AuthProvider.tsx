@@ -134,25 +134,36 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             // and someone signs in again on the same tab, the one in memory is
             // the old, expired one — and the delivery board would keep re-using
             // it to rejoin its live-update rooms, silently failing.
-            try {
-                const tokenRes = await fetch(`${API_URL}/api/auth/token`, { credentials: 'include' });
-                if (tokenRes.ok) {
-                    const tokenData = await tokenRes.json();
-                    if (requestId === authRequest.current && tokenData.token) setAuthToken(tokenData.token);
+            //
+            // The profile is asked for at the same time (2026-12-08): it never
+            // used the new token (it sends the one held before, or the cookie),
+            // and each of the three calls is a full trip through Render to the
+            // API, so waiting for this one first added a whole round trip to
+            // every page load. Both are finished before anything below runs.
+            const tokenJob = (async () => {
+                try {
+                    const tokenRes = await fetch(`${API_URL}/api/auth/token`, { credentials: 'include' });
+                    if (tokenRes.ok) {
+                        const tokenData = await tokenRes.json();
+                        if (requestId === authRequest.current && tokenData.token) setAuthToken(tokenData.token);
+                    }
+                } catch {
+                    // Non-fatal — everything else here already works off the cookie alone
                 }
-            } catch {
-                // Non-fatal — everything else here already works off the cookie alone
-            }
+            })();
 
             // Then fetch full profile based on authType
             const profileUrl = authData.authType === 'admin'
                 ? `${API_URL}/api/user/me`
                 : `${API_URL}/api/customer/me`;
 
-            const profileRes = await fetch(profileUrl, {
-                headers,
-                credentials: 'include'
-            });
+            const [, profileRes] = await Promise.all([
+                tokenJob,
+                fetch(profileUrl, {
+                    headers,
+                    credentials: 'include'
+                })
+            ]);
 
             if (profileRes.ok) {
                 const userData = await profileRes.json();

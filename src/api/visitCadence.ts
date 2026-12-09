@@ -31,6 +31,28 @@ export type VisitsDueAnswer = { today: string; canViewTeam: boolean; people: Per
 
 type Get<T> = { data: T | null; loading: boolean; error: string; reload: () => void; setData: (value: T | null) => void };
 
+type Answer = { ok: boolean; body: Record<string, unknown> };
+const inflightGets = new Map<string, Promise<Answer>>();
+
+/**
+ * One request for the same question asked twice at once. The Visits tab's "Visits due" panel and its Goals / By rep
+ * view both ask for the same week on load, and the week is the dashboard's heaviest read (17 queries), so the second
+ * asker waits for the first's answer instead of sending its own. `key` carries the refresh counters: a reload after a
+ * save never reuses an answer that began before it, and a settled request is forgotten at once.
+ */
+function sharedGet(key: string, url: string): Promise<Answer> {
+    const hit = inflightGets.get(key);
+    if (hit) return hit;
+    const request = (async (): Promise<Answer> => {
+        const res = await authFetch(`${API_URL}${url}`);
+        return { ok: res.ok, body: await res.json().catch(() => ({})) };
+    })();
+    inflightGets.set(key, request);
+    const forget = () => { if (inflightGets.get(key) === request) inflightGets.delete(key); };
+    request.then(forget, forget);
+    return request;
+}
+
 /** A GET that keeps the last answer while a new one loads; `url` null does nothing. */
 function useGet<T>(url: string | null, failure: string, refreshKey = 0): Get<T> {
     const [data, setData] = useState<T | null>(null);
@@ -44,10 +66,9 @@ function useGet<T>(url: string | null, failure: string, refreshKey = 0): Get<T> 
         setError('');
         (async () => {
             try {
-                const res = await authFetch(`${API_URL}${url}`);
-                const body = await res.json().catch(() => ({}));
+                const { ok, body } = await sharedGet(`${url}|${refreshKey}|${tick}`, url);
                 if (cancelled) return;
-                if (!res.ok) { setError(body?.message || failure); return; }
+                if (!ok) { setError(String(body?.message || failure)); return; }
                 setData(body as T);
             } catch {
                 if (!cancelled) setError(failure);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
+import { loadStaff } from '../../api/salesRepOptions';
 import { toSalesRepList } from '../../utils/salesReps';
 import type { LocationRecord, StaffMember } from '../../types/records';
 
@@ -14,11 +15,10 @@ export function useSalesDirectory() {
     const [locations, setLocations] = useState<LocationRecord[]>([]);
     const [salesReps, setSalesReps] = useState<StaffMember[]>([]);
 
+    // The same one staff list the rep dropdowns read (loaded once, shared): this used to ask /api/salesreps again itself.
     async function fetchSalesReps() {
         try {
-            const response = await authFetch(`${API_URL}/api/salesreps`);
-            if (!response.ok) return;
-            setSalesReps(toSalesRepList(await response.json()));
+            setSalesReps(toSalesRepList(await loadStaff()));
         } catch (error) {
             console.error('❌ [FETCH] Error fetching sales reps:', error);
         }

@@ -57,3 +57,43 @@ describe('recoverable authentication failures', () => {
     expect(result.current.loading).toBe(false);
   });
 });
+
+describe('start-up asks for the token and the profile together', () => {
+  it('sends the profile request without waiting for the token answer', async () => {
+    let releaseToken: () => void = () => {};
+    const tokenHeld = new Promise<void>((resolve) => { releaseToken = resolve; });
+    const seen: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      const u = String(url); seen.push(u.split('/api/')[1] || u);
+      if (u.endsWith('/verify')) return reply({ valid: true, authType: 'admin', role: 'sales_rep' });
+      if (u.endsWith('/token')) { await tokenHeld; return reply({ token: 'late-token' }); }
+      return reply({ _id: 'u1', username: 'rep', role: 'sales_rep', permissions: [] });
+    });
+    const { result } = open();
+    await waitFor(() => expect(seen).toContain('user/me'));      // asked while the token is still outstanding
+    expect(result.current.user).toBeNull();                       // …but nobody is signed in until both are back
+    expect(result.current.loading).toBe(true);
+    releaseToken();
+    await waitFor(() => expect(result.current.user?._id).toBe('u1'));
+    expect(seen).toEqual(['auth/verify', 'auth/token', 'user/me']);
+  });
+
+  it('still signs in when the token call fails', async () => {
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.endsWith('/verify')) return reply({ valid: true, authType: 'admin', role: 'sales_rep' });
+      if (u.endsWith('/token')) throw new Error('offline');
+      return reply({ _id: 'u1', username: 'rep', role: 'sales_rep', permissions: [] });
+    });
+    const { result } = open();
+    await waitFor(() => expect(result.current.user?._id).toBe('u1'));
+    expect(result.current.authError).toBeNull();
+  });
+
+  it('keeps the token the server gave', async () => {
+    const { result } = open();
+    await waitFor(() => expect(result.current.user?._id).toBe('u1'));
+    const { getAuthToken } = await import('../api/authToken');
+    expect(getAuthToken()).toBe('isolated-test-token');
+  });
+});
