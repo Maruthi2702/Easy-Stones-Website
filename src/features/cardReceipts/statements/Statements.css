@@ -41,7 +41,8 @@ body.light-theme-active .ccr-branch.is-salt-lake-city { background: rgba(14, 116
 body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.1); color: #9a3412; border-color: rgba(154, 52, 18, 0.28); }
 /* Status: the Customers tab's status dot (9px) and word. */
 .ccr-stage { display: grid; gap: 2px; min-width: 0; }
-.ccr-stage-l { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ccr-text); white-space: nowrap; }
+/* flex-wrap (2026-12-08): a tag (Lost receipt, Asked …) drops under the status on a narrow table instead of running off its edge. */
+.ccr-stage-l { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; font-weight: 600; color: var(--ccr-text); white-space: nowrap; }
 .ccr-stage-l.is-none { color: var(--ccr-muted); font-weight: 500; }
 .ccr-stage-d { padding-left: 17px; font-size: 12.5px; color: var(--ccr-muted); }
 .ccr-sdot { width: 9px; height: 9px; border-radius: 50%; flex: none; box-sizing: border-box; display: inline-block; }

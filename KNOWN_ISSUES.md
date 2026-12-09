@@ -265,11 +265,8 @@ all already on `main`, kept as they were.
 
 ## Credit Card Receipts — other
 
-- [ ] (2026-11-30) `src/db/cardReceipts/cardReceipts.parity.test.ts` has 3 failing tests that predate the multi-file work (they also fail on a clean
-      checkout): "keeps an unfinished one as a draft…", "a $150+ receipt: Accounting, a question to the branch manager…" and "sub-categories …".
-      They save receipts with no category / receipt, which the routes have refused since "no drafts" (2026-11-26), so the test's `POST` answers 400.
-      The tests need complete bodies (a "who sees what" test next to them also failed on a clean checkout, and passes only because other tests now
-      add October receipts). Not fixed here.
+- [x] (2026-11-30) `src/db/cardReceipts/cardReceipts.parity.test.ts` had 3 tests that still saved drafts (refused since "no drafts",
+      2026-11-26). Fixed in `cbb3e7db`; all 22 pass (checked 2026-12-08).
 
 ## 3rd-Party Freight — other
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MAX_BATCH, batchLeftOut, batchNote, batchRoom, batchSummary, isBatchMarker, rowReadiness } from './receiptBatch.ts';
+import { MAX_BATCH, batchLeftOut, batchNote, batchRoom, batchSummary, blockedLabel, isBatchMarker, rowReadiness } from './receiptBatch.ts';
 
 describe('Add several receipts: the rules', () => {
   it('holds up to 25 and says how many were left out', () => {
@@ -26,6 +26,17 @@ describe('Add several receipts: the rules', () => {
     expect(rowReadiness({ value: {}, missing: {} })).toBe('ready');
     expect(rowReadiness({ value: {}, missing: { category: 'Choose a category' } })).toBe('incomplete');
     expect(rowReadiness({ missing: {} })).toBe('blocked');
+  });
+  it('names what really blocks a row', () => {
+    expect(blockedLabel({ merchant: 'x', date: 'x', total: 'x' })).toBe('Needs merchant, date and total');
+    expect(blockedLabel({ total: 'x' })).toBe('Needs total');
+    expect(blockedLabel({ merchant: 'x', total: 'x' })).toBe('Needs merchant and total');
+    expect(blockedLabel({ receipt: 'Upload the receipt again' })).toBe('Upload it again');
+    expect(blockedLabel({ category: 'gone' })).toBe('Pick another category');
+    expect(blockedLabel({ subcategory: 'gone' })).toBe('Pick another category');
+    expect(blockedLabel({ lostReason: 'short' })).toBe('Say more about the lost receipt');
+    expect(blockedLabel({ tip: 'bad' })).toBe('Check the amounts');
+    expect(blockedLabel({})).toBe('Needs details');
   });
   it('sums up a finished batch', () => {
     expect(batchSummary([{ status: 'waiting', matchedMissing: true }, { status: 'waiting', matchedMissing: false }, { status: 'waiting', matchedMissing: false, merged: true }], 0))
