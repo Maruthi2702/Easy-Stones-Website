@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   CARD_RECEIPTS, canOpenReceipts, categoryKey, cleanCategory, parseCents, formatMoney, usDate, shiftMonth, monthLabel, rangeProblem, inRange, rangeLabel, shortDay, MAX_RANGE_DAYS,
   suggestCardLabel, cleanCard, cleanExpense, missingFor, missingLine, statusAfterSave, mayStayIncomplete, holderMayEdit, changeSummary,
-  possibleRepeat, mergeIntoSaved, mergeableRepeat, repeatInfoOf, cleanApproverRoles, decisionProblem, statusTotals, exportRows, billMismatch, typedBillMismatch, billMismatchLine, receiptFilesOf, storedReceiptFiles, type CategoryLike
+  possibleRepeat, mergeIntoSaved, mergeableRepeat, repeatInfoOf, decisionProblem, statusTotals, exportRows, billMismatch, typedBillMismatch, billMismatchLine, receiptFilesOf, storedReceiptFiles, type CategoryLike
 } from './cardReceipts.ts';
 
 const CATS: CategoryLike[] = [
@@ -259,9 +259,6 @@ describe('more than one file for one payment (2026-11-30)', () => {
 });
 
 describe('approval', () => {
-  it('cleans a role’s saved list of roles (still written on a role save, read by nothing)', () => {
-    expect(cleanApproverRoles(['Sales_Rep', 'manager', 'manager', ''])).toEqual(['sales_rep', 'manager']);
-  });
   it('approves only a waiting one, and a lost receipt only with a comment', () => {
     expect(decisionProblem('approve', { status: 'waiting' }, '')).toBe('');
     expect(decisionProblem('approve', { status: 'waiting', lostReason: 'lost' }, '')).toMatch(/comment/);

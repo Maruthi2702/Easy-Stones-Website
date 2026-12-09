@@ -75,7 +75,7 @@ export const askIsOpen = (e: Expense) => Boolean(e.ask && !e.ask.answeredAt);
 export const chipsShown = (e: Expense): ApprovalChip[] => (e.status === 'waiting' || e.status === 'approved' ? e.chips || [] : []);
 /** "Accounting ✓ Maria" / "Manager or Admin — waiting". */
 export const chipText = (c: ApprovalChip) => (c.done ? `${c.label} ✓ ${c.by}`.trim() : `${c.label} — waiting`);
-/** The table's short form: "Acct ✓ · Mgr –". */
+/** The short form, for phone rows and a tablet's table: "Acct ✓ · Mgr –". */
 export const chipShort = (c: ApprovalChip) =>
   `${c.key === 'accounting' ? 'Acct' : c.label === 'Admin' ? 'Admin' : 'Mgr'} ${c.done ? '✓' : '–'}`;
 export const firstName = (name: string) => String(name || '').trim().split(/\s+/)[0] || '';

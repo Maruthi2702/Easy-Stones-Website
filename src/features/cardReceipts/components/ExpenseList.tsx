@@ -3,7 +3,7 @@ import type { RowMenuItem } from '../../../components/shared/RowMenu';
 import { formatMoney, isBigReceipt, statusOf, usDate } from '../../../utils/cardReceipts';
 import { statementKindLabel } from '../../../utils/statementRows';
 import { askAgeText } from '../../../utils/receiptApproval';
-import { askIsOpen, categoryText, chipText, chipsShown, firstName, isPdfUrl, statusLine } from '../cardReceiptsView';
+import { askIsOpen, categoryText, chipShort, chipText, chipsShown, firstName, isPdfUrl, statusLine } from '../cardReceiptsView';
 import { branchClass } from '../statements/statementsView';
 import PhoneRows, { type QuickActions } from './PhoneRows';
 import type { Category, Expense } from '../types';
@@ -61,10 +61,12 @@ export function ExpenseStatus({ e, categories }: { e: Expense; categories: Categ
   const s = statusOf(e.status);
   const chips = e.status === 'waiting' ? chipsShown(e) : [];
   const detail = chips.length ? chips.map(chipText).join(' · ') : statusLine(e, categories);
+  // Under 1024px the line is one line (CSS): the short approvals, or the words cut with …; the title has them whole.
+  const short = chips.length ? chips.map(chipShort).join(' · ') : detail;
   return (
     <span className="ccr-stage">
       <span className="ccr-stage-l ccr-stage-l--tags"><span className="ccr-stage-w"><span className={`ccr-sdot is-${s?.colour || 'draft'}`} aria-hidden="true" />{s?.label || e.status}</span><Tags e={e} /></span>
-      {detail ? <span className="ccr-stage-d">{detail}</span> : null}
+      {detail ? <span className="ccr-stage-d" title={detail}><span className="ccr-stage-full">{detail}</span><span className="ccr-stage-short">{short}</span></span> : null}
     </span>
   );
 }

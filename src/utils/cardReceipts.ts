@@ -632,12 +632,6 @@ export const repeatInfoOf = (e: { _id?: unknown; id?: unknown; merchant?: unknow
 
 // ── Approval ────────────────────────────────────────────────────────────────
 
-const roleKey = (r: unknown) => String(r ?? '').trim().toLowerCase();
-
-/** A role's saved list of the roles whose receipts it approves. */
-export const cleanApproverRoles = (value: unknown) =>
-  Array.isArray(value) ? [...new Set(value.map(roleKey).filter(Boolean))] : [];
-
 /** Approve: only a waiting one; a lost receipt needs a comment. Send back: always a comment. */
 export function decisionProblem(action: 'approve' | 'send_back', e: { status: string; lostReason?: string; voided?: unknown }, comment: string) {
   if (e.voided) return 'This expense was voided.';

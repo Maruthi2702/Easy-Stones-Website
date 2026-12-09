@@ -136,7 +136,6 @@ import { createReceiptScanner } from './src/services/receiptScan.ts';
 import createSuppliersRouter from './src/routes/suppliers.ts';
 import createProjectLeadsRouter from './src/routes/projectLeads.ts';
 import createSupplierPortalRouter from './src/routes/supplierPortal.ts';
-import { cleanApproverRoles } from './src/utils/cardReceipts.ts';
 import createDeliveriesRouter, { deliveryRoomsFor } from './src/routes/deliveries.ts';
 import createCheckInRouter from './src/routes/checkIn.ts';
 import createFuelManRouter from './src/fuelman/router.ts';
@@ -1898,7 +1897,7 @@ app.post('/api/admin/roles', verifyAnyAuth, requireAction(ROLES.ADD), async (req
 app.put('/api/admin/roles/:id', verifyAnyAuth, requireAction(ROLES.EDIT), validateScalarRequest, async (req: Request, res: Response) => {
   const requestParams = scalarParams(req);
   try {
-    const { permissions, displayName, manageableRoles, approvesCardReceiptsOf } = req.body;
+    const { permissions, displayName, manageableRoles } = req.body;
     const roleId = requestParams.id;
 
     const role = await staffData.roleDocById(roleId);
@@ -1909,8 +1908,8 @@ app.put('/api/admin/roles/:id', verifyAnyAuth, requireAction(ROLES.EDIT), valida
     if (permissions !== undefined) role.permissions = permissions;
     if (displayName !== undefined) role.displayName = displayName;
     if (manageableRoles !== undefined) role.manageableRoles = cleanManageableRoles(manageableRoles, role.name);
-    // Credit Card Receipts: whose receipts this role approves (src/utils/cardReceipts.ts).
-    if (approvesCardReceiptsOf !== undefined) role.approvesCardReceiptsOf = cleanApproverRoles(approvesCardReceiptsOf);
+    // approvesCardReceiptsOf is no longer written (2026-12-09): receipt approval is receiptApproval.ts's rule, not a role list.
+    // The column stays, unread, until a migration drops it.
 
     await role.save();
     // A role's permissions decide who counts as a delivery driver in the
