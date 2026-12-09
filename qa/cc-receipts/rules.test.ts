@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { read, utils, write } from 'xlsx';
 import {
-  CARD_RECEIPTS, cleanExpense, parseCents, canApprove, isBigReceipt,
+  CARD_RECEIPTS, cleanExpense, parseCents, isBigReceipt,
   decisionProblem, exportRows, statusTotals, PRIVATE_RECEIPT_ROUTE,
   privateReceiptNameOf, isMonth
 } from '../../src/utils/cardReceipts.ts';
 import { amexCents, cardForDigits, planMatches, readAmexActivity } from '../../src/utils/amexStatement.ts';
-import { receiptFileProblem, MAX_RECEIPT_BYTES } from '../../src/utils/receiptFile.ts';
+import { receiptFileProblem, MAX_RECEIPT_PDF_BYTES } from '../../src/utils/receiptFile.ts';
+import { slotFor, type ApprovalState } from '../../src/utils/receiptApproval.ts';
 
 const categories = [{ name: 'fuel', label: 'Fuel', active: true }];
 const expense = (over: Record<string, unknown> = {}) => ({
@@ -52,16 +53,30 @@ describe('Money and date acceptance controls', () => {
 });
 
 describe('Approval, reports, attachment and reconciliation boundaries', () => {
-  it.each([[14999, false], [15000, false], [15001, true]])('APPROVAL: boundary %i requires second approval = %s', (cents, expected) => {
+  // $150.00 and above needs the second approval (owner, 2026-11-23: was over $150).
+  it.each([[14999, false], [15000, true], [15001, true]])('APPROVAL: boundary %i requires second approval = %s', (cents, expected) => {
     expect(isBigReceipt(cents as number)).toBe(expected);
   });
-  const approver = { id: 'manager', role: 'director', permissions: [CARD_RECEIPTS.APPROVE] };
-  it('APPROVAL: never approves own expense, including at the second step', () => {
-    expect(canApprove({ approver, holder: { id: 'manager', role: 'sales_rep' }, approverRoles: ['sales_rep'], cents: 15001, step1By: 'other' })).toBe(false);
+  // Approval since 2026-11-23 (src/utils/receiptApproval.ts): Accounting always, plus a branch manager / Admin from $150.
+  const APPROVE = [CARD_RECEIPTS.APPROVE];
+  const acct = { id: 'acct', role: 'accounting', permissions: APPROVE };
+  const mgr = { id: 'mgr', role: 'manager', permissions: APPROVE, location: 'Seattle' };
+  const state = (over: Partial<ApprovalState> = {}): ApprovalState => ({
+    userId: 'rep', holderRole: 'sales_rep', location: 'Seattle', cents: 15000, status: 'waiting',
+    approval: null, secondApproval: null, ask: null, ...over
   });
-  it('APPROVAL: two different people are needed over $150', () => {
-    expect(canApprove({ approver, holder: { id: 'rep', role: 'sales_rep' }, approverRoles: ['sales_rep'], cents: 15001, step1By: 'manager' })).toBe(false);
-    expect(canApprove({ approver, holder: { id: 'rep', role: 'sales_rep' }, approverRoles: [], cents: 15001, step1By: 'other' })).toBe(true);
+  const decided = (by: string) => ({ by, byName: by, at: '2026-11-20T00:00:00.000Z', comment: '' }) as unknown as ApprovalState['approval'];
+  it('APPROVAL: never approves own expense, including at the second step', () => {
+    expect(slotFor({ ...mgr, id: 'rep' }, state())).toBeNull();
+    expect(slotFor({ ...acct, id: 'rep' }, state({ holderRole: 'accounting' }))).toBeNull();
+  });
+  it('APPROVAL: two different people are needed from $150', () => {
+    expect(slotFor(acct, state())).toBe('accounting');
+    expect(slotFor(mgr, state())).toBe('second');
+    expect(slotFor(mgr, state({ cents: 14999 }))).toBeNull();
+    // The person who gave one approval can't give the other.
+    expect(slotFor({ ...acct, id: 'adm', role: 'admin' }, state({ approval: decided('acct') }))).toBe('second');
+    expect(slotFor({ ...acct, id: 'acct', role: 'admin' }, state({ approval: decided('acct') }))).toBeNull();
   });
   it.each(['draft', 'missing', 'sent_back', 'approved'])('APPROVAL: cannot decide status %s', (status) => {
     expect(decisionProblem('approve', { status }, 'OK')).toBeTruthy();
@@ -84,14 +99,19 @@ describe('Approval, reports, attachment and reconciliation boundaries', () => {
     const book = utils.book_new();
     utils.book_append_sheet(book, utils.json_to_sheet(rows), 'Receipts');
     const sheet = read(write(book, { type: 'buffer', bookType: 'xlsx' }), { type: 'buffer' }).Sheets.Receipts!;
-    expect(sheet.E2).toMatchObject({ t: 's', v: '=1+1' });
-    expect(sheet.E2.f).toBeUndefined();
-    expect(sheet.L2).toMatchObject({ t: 's', v: '@SUM(1,1)' });
+    // Find cells by their header: columns were added since (Bank, Entry type, More receipt links).
+    const col = (header: string) => Object.keys(sheet).find((k) => /^[A-Z]+1$/.test(k) && sheet[k].v === header)!.replace('1', '');
+    const merchant = sheet[col('Description') + '2'] ?? sheet[col('Merchant') + '2'];
+    expect(merchant).toMatchObject({ t: 's', v: '=1+1' });
+    expect(merchant.f).toBeUndefined();
+    const note = Object.keys(sheet).filter((k) => /^[A-Z]+2$/.test(k)).map((k) => sheet[k]).find((c) => c.v === '@SUM(1,1)');
+    expect(note).toMatchObject({ t: 's', v: '@SUM(1,1)' });
+    expect(note.f).toBeUndefined();
   });
   it.each([
     [{ name: 'empty.pdf', type: 'application/pdf', size: 0 }, false],
-    [{ name: 'receipt.pdf', type: 'application/pdf', size: MAX_RECEIPT_BYTES }, true],
-    [{ name: 'large.pdf', type: 'application/pdf', size: MAX_RECEIPT_BYTES + 1 }, false],
+    [{ name: 'receipt.pdf', type: 'application/pdf', size: MAX_RECEIPT_PDF_BYTES }, true],
+    [{ name: 'large.pdf', type: 'application/pdf', size: MAX_RECEIPT_PDF_BYTES + 1 }, false],
     [{ name: 'receipt.html', type: 'text/html', size: 10 }, false],
     [{ name: 'receipt.exe', type: 'application/octet-stream', size: 10 }, false],
     [{ name: 'receipt.HEIC', type: '', size: 10 }, true]

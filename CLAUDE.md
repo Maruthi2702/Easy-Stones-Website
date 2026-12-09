@@ -1808,8 +1808,11 @@ models `src/models/CardReceipts.ts` (`CompanyCard`, `ReceiptCategory`, `CardExpe
   `/scan` reads a private file itself (bytes, uploader only). The aws-infra files stack answers 403 for everything
   under `private/` (`PRIVATE_BLOCK_FUNCTION`; **needs `cdk deploy` of the files stack**, order doesn't matter). The
   Excel's Receipt link is the site address (opens only when signed in). Only S3 can keep a private file (Cloudinary /
-  disk stay public); receipts saved before 2026-11-20 are still public links until a copy script moves them
-  (not written). **Not done:** the Cardholder filter, not the dashboard's People field, narrows the list.
+  disk stay public); receipts saved before 2026-11-20 are still public links until
+  `scripts/card-receipts-private.ts` moves them (2026-12-09, Render shell: dry run → `--copy` → check → `--delete-public <run>`
+  → `--apply`; `--undo <run>` until then; rules `src/db/cardReceipts/privateFiles.ts` + `src/services/receiptPrivateCopy.ts`, tested;
+  backups in `cloudinary_to_s3_backups`, collection `card_expenses`; no history line, `updatedAt` kept; disk / foreign links are
+  listed, never fetched). **Not run on live yet.** **Not done:** the Cardholder filter, not the dashboard's People field, narrows the list.
 - **Hardening of 2026-11-24 (review S5–S8, on `fix/card-receipts-hardening`):** a PDF sent to `/attachments` must start
   with `%PDF-` (`src/utils/receiptPdf.ts`); **setting up a card from the Statements tab** (`POST /statements/cards`, or card
   picks in a preview / import) needs **Manage cards**, not just the Amex check; `/api/card-receipts` parses JSON up to
