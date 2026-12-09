@@ -1,0 +1,40 @@
+# Runs `npm run lambda:verify` on every pull request and on every push to main:
+# types, the server import check, the routing / handler / secret / deploy-plan tests, and a real esbuild of the
+# three Lambda bundles (scripts/lambda-bundle.test.ts). It uploads nothing and needs no AWS credentials or secrets.
+# Deploying is still `scripts/lambda-deploy.ts` (CLAUDE.md, "Deploying server code").
+name: Lambda verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: lambda-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      # Some tests start an in-memory MongoDB (mongodb-memory-server), which downloads its binary on first use.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - run: npm ci
+
+      - run: npm run lambda:verify
