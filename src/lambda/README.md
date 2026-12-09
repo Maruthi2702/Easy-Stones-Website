@@ -188,6 +188,29 @@ Gateway CORS — the app answers CORS itself). Config: `code: external` on the m
 (`config/environments/dev.yaml`); until the first upload the function answers 503.
 Deploy only the API stack: `npx cdk deploy easy-surfaces-dev-api --exclusively -c env=dev`.
 
+## Shipping without breaking it (2026-12-08, `feat/lambda-api-hardening`)
+
+**Before every deploy: `npm run lambda:verify`** (about a minute). It runs `tsc`, the server import check and every test that
+guards the move: the routing table, the handler, the secret loader, the deploy plan, and a **real esbuild of all three
+bundles** (`scripts/lambda-bundle.test.ts`) that loads each `index.mjs` in its own Node process, checks every worker thread
+the server starts was built, that no path in this checkout leaked in, and that the realtime function did not take in `server.ts`.
+
+What stops a bad deploy now, and where:
+
+| Failure | Caught by |
+| --- | --- |
+| a new `/api/<name>` nobody routed | `modules.test.ts` |
+| a module over API Gateway's 30 s, or caps past RDS's connections | `modules.test.ts` |
+| an import esbuild can't resolve, a worker not emitted, a path from this machine in the bundle | `lambda-bundle.test.ts` |
+| the server reads an env key no one classified (so it never reaches the Lambda secret) | `scripts/lambda-secrets.test.ts` — **these `scripts/` tests were not in `npm test` until 2026-12-08** (`vite.config.ts`'s `include`), and one had already gone stale |
+| `config/lambda-app.yaml` in aws-infra out of date | `infraConfig.test.ts` with `LAMBDA_INFRA_DIR=<aws-infra>` |
+| a half-deployed set (the jobs build failed after realtime was live) | `--all` now **builds every kind first and uploads only when all are good** |
+| an instance answering 503 forever after one failed start | `handler.ts` forgets a failed app load (`loadAppOnce`); the secret and the jobs function already did |
+| "which code is this Lambda running?" | `/api/health` `commit` — Render's, or on a Lambda the commit stamped into the bundle (`src/utils/buildCommit.ts`, `+dirty` for uncommitted changes) |
+
+`--all` builds **three** bundles (realtime, jobs, one API bundle used by every module — they only differ by the function's
+`MODULE` setting), not nine. `--zip-only` does the same builds and uploads nothing.
+
 ## First module: Permits
 
 `LAMBDA_ROUTES=/api/permits,!/api/permits/refresh` — `/refresh` starts a pull that runs

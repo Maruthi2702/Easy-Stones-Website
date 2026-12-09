@@ -82,11 +82,16 @@ export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = l
   async function warm(): Promise<void> {
     try {
       await (secrets ??= loadSecrets().catch((err) => { secrets = null; throw err; }));
-      const loaded = await (server ??= loadApp());
+      const loaded = await (server ??= loadAppOnce());
       await loaded.ready();
     } catch (err) {
       log.error('[lambda] warm-up failed (the first request will try again):', err);
     }
+  }
+
+  /** Loads the app once; a failure is forgotten, so the next request tries again instead of every one answering the same 503 until the instance is replaced. */
+  function loadAppOnce() {
+    return loadApp().catch((err) => { server = null; throw err; });
   }
 
   let served = 0;
@@ -108,7 +113,7 @@ export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = l
 
     let app: NodeApp;
     try {
-      const loaded = await (server ??= loadApp());
+      const loaded = await (server ??= loadAppOnce());
       await loaded.ready();
       app = loaded.app;
     } catch (err) {

@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { X509Certificate } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { RUNTIME_FILES, aliasPlan, migrationFiles, promotePlan, targetFor } from './lambda-deploy.ts';
+import { RUNTIME_FILES, aliasPlan, allPlan, migrationFiles, promotePlan, targetFor } from './lambda-deploy.ts';
+import { MODULE_NAMES } from '../src/lambda/modules.ts';
 
 describe('Lambda Postgres TLS assets', () => {
   it('ships the RDS trust bundle at the path the bundled connection code reads', () => {
@@ -56,5 +57,29 @@ describe('the migrations the jobs function carries', () => {
     for (const e of journal.entries) expect(files).toContain(`drizzle/${e.tag}.sql`);
     expect(files.some((f) => /snapshot/.test(f))).toBe(false);
     expect(files.reduce((n, f) => n + fs.statSync(path.join(root, f)).size, 0)).toBeLessThan(2 * 1024 * 1024);
+  });
+});
+
+describe('what `--all` builds and uploads', () => {
+  const plan = allPlan('prod', MODULE_NAMES);
+
+  it('builds each kind once — one API bundle serves every module', () => {
+    expect(plan.builds.map((t) => t.kind)).toEqual(['realtime', 'jobs', 'api']);
+  });
+
+  it('uploads realtime, then jobs, then every module the registry lists, each from its own kind of build', () => {
+    expect(plan.uploads.map((u) => u.target.functionName)).toEqual([
+      'easy-surfaces-prod-realtime', 'easy-surfaces-prod-jobs', ...MODULE_NAMES.map((m) => `easy-surfaces-prod-api-${m}`)
+    ]);
+    for (const u of plan.uploads) expect(u.build).toBe(u.target.kind);
+  });
+
+  it('never leaves a module out of the upload that the registry has (a new module is deployed without touching this file)', () => {
+    const modules = plan.uploads.filter((u) => u.target.kind === 'api').map((u) => u.target.module);
+    expect(modules).toEqual([...MODULE_NAMES]);
+  });
+
+  it('refuses to run with no API modules', () => {
+    expect(() => allPlan('prod', [])).toThrow(/No API modules/);
   });
 });

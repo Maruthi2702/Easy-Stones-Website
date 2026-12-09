@@ -1484,8 +1484,10 @@ and the timers. **A push to `main` only deploys Render. The Lambdas keep running
 change to server code (`server.ts`, `src/routes`, `src/services`, `src/db`, `src/utils` the server reads, `src/jobs`,
 `src/lambda`) deploy both, or the two run different versions of the same API:
 
+0. `npm run lambda:verify` first (types, routing, a real build of all three bundles, the secret's key list). `/api/health` `commit` on a
+   Lambda is the commit stamped into its bundle (`<sha>+dirty` = deployed from uncommitted changes), so Render and a Lambda can be compared.
 1. Push to `main`; wait for Render to say **Live** (`/api/health` `commit` = the pushed sha).
-2. `LAMBDA_ENV=prod node scripts/lambda-deploy.ts --all` (or `--module <name>` / `--function jobs|realtime` when only
+2. `LAMBDA_ENV=prod node scripts/lambda-deploy.ts --all` (builds all three bundles first, uploads only if every build is good; or `--module <name>` / `--function jobs|realtime` when only
    one is touched; `--canary 10` first for a risky change, `--rollback` to undo). It needs AWS credentials and
    `node_modules`; the order it uses is safe (realtime, jobs, then each module).
 3. Check the AWS side: CloudWatch `AWS/Lambda` errors / throttles per `easy-surfaces-prod-api-<module>` and API

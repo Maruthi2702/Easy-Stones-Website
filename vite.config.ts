@@ -93,7 +93,7 @@ export default defineConfig({
   // Pure logic and backend tests use node; React suites opt into jsdom with
   // their @vitest-environment directive. Browser journeys use Playwright.
   test: {
-    include: ['src/**/*.test.{js,ts,tsx}', 'mobile/src/**/*.test.ts'],
+    include: ['src/**/*.test.{js,ts,tsx}', 'scripts/**/*.test.ts', 'mobile/src/**/*.test.ts'],
     // Tests on an in-memory Postgres (PGlite) apply every migration in beforeEach; with 40+ migrations that passes the
     // default 10 s hook limit when files run side by side (2026-11-26: 23 false failures in the receipts suites).
     hookTimeout: 60_000,

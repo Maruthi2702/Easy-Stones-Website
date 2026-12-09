@@ -52,8 +52,8 @@ export const SERVER_KEYS = [
   'REALTIME_MODE', 'REALTIME_WS_ENDPOINT',
   // push: Apple (src/services/apns.ts) and Android (src/services/fcm.ts); without them a Lambda sends no notification
   'APNS_KEY_ID', 'APNS_KEY_P8', 'APNS_TEAM_ID', 'APNS_TOPIC', 'FCM_SERVICE_ACCOUNT_JSON',
-  // Postgres connections per instance (src/db/poolSize.ts); unset = 3 on Lambda
-  'DB_POOL_MAX',
+  // Postgres connections per instance and how long an idle one is kept (src/db/poolSize.ts); unset = 3 and the default on Lambda
+  'DB_POOL_MAX', 'DB_POOL_IDLE_MS',
   // Claude: receipt reading and the voice assistant answer 503 without the key (a personal key also needs the workspace)
   'ANTHROPIC_API_KEY', 'ANTHROPIC_WORKSPACE_ID', 'RECEIPT_SCAN_MODEL', 'VISIT_EXTRACT_MODEL',
   // argon2id for new passwords (src/services/passwordHash.ts): without it a Lambda writes bcrypt
@@ -75,6 +75,8 @@ export const DROPPED_ON_PURPOSE: Record<string, string> = {
   LAMBDA_SHADOW: 'Render\'s forwarder',
   LAMBDA_SHADOW_SAMPLE: 'Render\'s forwarder',
   BACKGROUND_JOBS_FUNCTION: 'set on the function itself',
+  BUILD_COMMIT: 'written into the bundle by scripts/lambda-deploy.ts, never a setting',
+  LIVE_UPDATES_FUNCTION: 'set on the function itself (aws-infra: the realtime function\'s name)',
   LAMBDA_TASK_ROOT: 'set by Lambda',
   RUNTIME: 'set on the function itself',
   MODULE: 'set on the function itself',

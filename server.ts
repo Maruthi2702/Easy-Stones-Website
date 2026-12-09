@@ -1,4 +1,5 @@
 import type { AuthenticatedStaffDocument } from './src/types/server.ts';
+import { runningCommit } from './src/utils/buildCommit.ts';
 import { scalarQuery, scalarParams, validateScalarRequest } from './src/server/scalarRequest.ts';
 import type { Loose } from './src/types/records.ts';
 import type { Response, Request, NextFunction } from 'express';
@@ -4538,7 +4539,8 @@ app.get('/api/health', async (req: Request, res: Response) => {
     runtime: IS_LAMBDA ? `lambda:${process.env.MODULE || 'api'}` : 'render',
     // Which commit is running (Render sets RENDER_GIT_COMMIT): a failed deploy
     // leaves the old build serving, so this is how a push is seen to be live.
-    commit: process.env.RENDER_GIT_COMMIT ? process.env.RENDER_GIT_COMMIT.slice(0, 7) : null,
+    // A Lambda has no such variable: the deploy stamps its bundle with the commit it was built from (src/utils/buildCommit.ts).
+    commit: runningCommit(),
     // Which database the customer area reads and writes, and whether the cutover pause is on (the runbook checks both).
     customersOn: areasOnPostgres().includes('customers') ? 'postgres' : 'mongo',
     deliveriesOn: areasOnPostgres().includes('deliveries') ? 'postgres' : 'mongo',

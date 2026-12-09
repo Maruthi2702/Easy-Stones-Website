@@ -7,7 +7,7 @@
  *   --canary 10   (API modules) keep `live` on the old version and send 10% of requests to the new one
  *   --promote     (API modules) no build: send everything to the version a canary is testing
  *   --rollback    (API modules) no build: point `live` back at the version it ran before the last deploy
- *   node scripts/lambda-deploy.ts --all                        every function, in the order that is safe (realtime, jobs, then each module)
+ *   node scripts/lambda-deploy.ts --all                        every function: all builds first (the API is built once for every module), uploaded only if every build is good; order realtime, jobs, then each module
  *   node scripts/lambda-deploy.ts --module permits --zip-only  build and zip; print where and how big; upload nothing
  *   --out <dir>   build there (kept) instead of a temporary folder
  *
@@ -133,10 +133,22 @@ const playwrightStub: Plugin = {
   }
 };
 
-async function bundle(outDir: string, entry: string): Promise<string[]> {
+/**
+ * The commit being built, stamped into the bundle as `process.env.BUILD_COMMIT` (src/utils/buildCommit.ts) so `/api/health`
+ * on a Lambda says what it runs. `+dirty` when the working tree has uncommitted changes: that deploy is not the pushed commit.
+ */
+export function buildCommit(cwd = ROOT): string {
+  try {
+    const git = (...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return `${git('rev-parse', '--short=7', 'HEAD')}${git('status', '--porcelain') ? '+dirty' : ''}`;
+  } catch { return 'unknown'; }
+}
+
+export async function bundle(outDir: string, entry: string): Promise<string[]> {
   const { build } = await import('esbuild');
   const workers = new Set<string>();
   const built = new Set<string>();
+  const commit = buildCommit();
   const one = async (entry: string, outfile: string) => {
     await build({
       entryPoints: [entry],
@@ -146,6 +158,7 @@ async function bundle(outDir: string, entry: string): Promise<string[]> {
       // The MongoDB driver, express and the AWS SDK are CommonJS and call require().
       banner: { js: "import { createRequire as __lambdaRequire } from 'node:module'; const require = __lambdaRequire(import.meta.url);" },
       external: EXTERNAL,
+      define: { 'process.env.BUILD_COMMIT': JSON.stringify(commit) },
       plugins: [sourcePlaces(posix(path.relative(outDir, path.dirname(outfile))), workers), playwrightStub],
       logLevel: 'warning'
     });
@@ -292,6 +305,29 @@ const sizeOf = (dir: string): number => fs.readdirSync(dir, { withFileTypes: tru
   .reduce((n, e) => n + (e.isDirectory() ? sizeOf(path.join(dir, e.name)) : fs.lstatSync(path.join(dir, e.name)).size), 0);
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
+/**
+ * What a finished build must look like before anything is uploaded (`lambda-bundle.test.ts` and `--all` both run it):
+ * the entry file is there, every worker the server starts has its own bundled file, and the realtime function stayed
+ * small (it must never bundle server.ts — a connection storm after a deploy would then pay the whole cold start).
+ * Returns the problems; empty = fine.
+ */
+export function bundleProblems(outDir: string, kind: Target['kind'], workers: string[]): string[] {
+  const problems: string[] = [];
+  const index = path.join(outDir, 'index.mjs');
+  if (!fs.existsSync(index)) return [`${kind}: index.mjs was not built`];
+  for (const w of workers) {
+    const built = path.join(outDir, w.replace(/\.ts$/, '.mjs'));
+    if (!fs.existsSync(built)) problems.push(`${kind}: the worker ${w} was not built (${path.relative(outDir, built)})`);
+  }
+  if (kind === 'realtime' && fs.statSync(index).size > REALTIME_MAX_BYTES) {
+    problems.push(`realtime: index.mjs is ${mb(fs.statSync(index).size)}, over ${mb(REALTIME_MAX_BYTES)} — something pulled server.ts into it`);
+  }
+  return problems;
+}
+
+/** The realtime bundle is about 4 MB; the API's is about 11. Past this it has taken in the server. */
+export const REALTIME_MAX_BYTES = 8 * 1024 * 1024;
+
 export async function buildZip(outDir: string, target: Pick<Target, 'kind' | 'entry'> = { kind: 'api', entry: 'src/lambda/handler.ts' }): Promise<{ zip: string; zipped: number; unzipped: number; workers: string[]; sharp: string }> {
   fs.mkdirSync(outDir, { recursive: true });
   for (const e of fs.readdirSync(outDir)) fs.rmSync(path.join(outDir, e), { recursive: true, force: true });
@@ -306,18 +342,29 @@ export async function buildZip(outDir: string, target: Pick<Target, 'kind' | 'en
   return { zip, zipped: fs.statSync(zip).size, unzipped, workers, sharp };
 }
 
-async function deployOne(t: Target) {
+type Built = { target: Target; outDir: string; zip: string; zipped: number; unzipped: number; workers: string[]; sharp: string };
+
+const LAMBDA_ZIP_LIMIT = 50 * 1024 * 1024;
+const LAMBDA_UNZIPPED_LIMIT = 250 * 1024 * 1024;
+
+/** Build one function's zip and check it; nothing is uploaded. Throws on anything Lambda would refuse or the build got wrong. */
+async function buildOne(t: Target): Promise<Built> {
   const given = valueOf('--out');
   const outDir = given ? path.resolve(given, t.functionName) : fs.mkdtempSync(path.join(os.tmpdir(), `lambda-${t.kind}-`));
-  const { zip, zipped, unzipped, workers, sharp } = await buildZip(outDir, t);
-  console.log(`Built ${zip}: ${mb(zipped)} zipped, ${mb(unzipped)} unzipped (Lambda allows 50 MB / 250 MB).`);
-  console.log(`  ${t.functionName}: sharp ${sharp}; workers: ${workers.join(', ') || 'none'}`);
-  if (zipped > 50 * 1024 * 1024 || unzipped > 250 * 1024 * 1024) throw new Error('Too big for Lambda.');
-  if (flag('--zip-only')) { console.log(`--zip-only: nothing uploaded. The folder is ${outDir}`); return; }
+  const built = await buildZip(outDir, t);
+  console.log(`Built ${built.zip}: ${mb(built.zipped)} zipped, ${mb(built.unzipped)} unzipped (Lambda allows 50 MB / 250 MB).`);
+  console.log(`  ${t.functionName}: sharp ${built.sharp}; workers: ${built.workers.join(', ') || 'none'}`);
+  if (built.zipped > LAMBDA_ZIP_LIMIT || built.unzipped > LAMBDA_UNZIPPED_LIMIT) throw new Error(`${t.functionName}: too big for Lambda.`);
+  const problems = bundleProblems(outDir, t.kind, built.workers);
+  if (problems.length) throw new Error(`${t.functionName}: the build is wrong:\n  ${problems.join('\n  ')}`);
+  return { target: t, outDir, ...built };
+}
 
+async function uploadOne(b: Built, onlyTarget: Target = b.target) {
+  const t = onlyTarget;
   const { LambdaClient, UpdateFunctionCodeCommand, PublishVersionCommand, GetAliasCommand, UpdateAliasCommand, waitUntilFunctionUpdatedV2 } = await import('@aws-sdk/client-lambda');
   const lambda = new LambdaClient({ region: process.env.AWS_REGION || 'us-east-2' });
-  await lambda.send(new UpdateFunctionCodeCommand({ FunctionName: t.functionName, ZipFile: fs.readFileSync(zip) }));
+  await lambda.send(new UpdateFunctionCodeCommand({ FunctionName: t.functionName, ZipFile: fs.readFileSync(b.zip) }));
   await waitUntilFunctionUpdatedV2({ client: lambda, maxWaitTime: 300 }, { FunctionName: t.functionName });
   console.log(`Uploaded the code to ${t.functionName}.`);
   if (t.kind === 'api') {
@@ -330,7 +377,47 @@ async function deployOne(t: Target) {
     console.log(canary === undefined ? `live -> version ${Version} (was ${alias.FunctionVersion}).` : `live stays on ${plan.version}; ${canary}% go to version ${Version}. Finish with --promote, undo with --rollback.`);
   }
   console.log(`Deployed ${t.functionName}.`);
-  if (!given) fs.rmSync(outDir, { recursive: true, force: true });
+}
+
+const cleanUp = (b: Built) => { if (!valueOf('--out')) fs.rmSync(b.outDir, { recursive: true, force: true }); };
+
+async function deployOne(t: Target) {
+  const b = await buildOne(t);
+  try {
+    if (flag('--zip-only')) { console.log(`--zip-only: nothing uploaded. The folder is ${b.outDir}`); return; }
+    await uploadOne(b);
+  } finally { if (!flag('--zip-only')) cleanUp(b); }
+}
+
+/**
+ * The order `--all` uploads in: the WebSocket function first (nothing calls it until the browser is switched), the jobs
+ * function next, then the API functions. Which build each one uses: every API module is the same bundle (MODULE is the
+ * function's own setting), so the API is built once, not once per module.
+ */
+export function allPlan(env: string, modules: readonly string[]): { builds: Target[]; uploads: Array<{ target: Target; build: Target['kind'] }> } {
+  const realtime = targetFor('realtime', undefined, env);
+  const jobs = targetFor('jobs', undefined, env);
+  const apis = modules.map((m) => targetFor('api', m, env));
+  if (!apis.length) throw new Error('No API modules to deploy.');
+  return { builds: [realtime, jobs, apis[0]], uploads: [realtime, jobs, ...apis].map((target) => ({ target, build: target.kind })) };
+}
+
+/**
+ * `--all`: build every kind first (one realtime, one jobs, one API), check them all, and only then upload. A build that fails
+ * on the jobs function used to be found after the realtime one was already live; now nothing is uploaded unless every build is good.
+ */
+async function deployAll(env: string) {
+  const { MODULE_NAMES } = await import('../src/lambda/modules.ts');
+  const plan = allPlan(env, MODULE_NAMES);
+  const built = new Map<Target['kind'], Built>();
+  try {
+    for (const t of plan.builds) built.set(t.kind, await buildOne(t));
+    if (flag('--zip-only')) { console.log('--zip-only: nothing uploaded.'); return; }
+    console.log(`All ${built.size} builds are good: uploading ${plan.uploads.length} functions.`);
+    for (const u of plan.uploads) await uploadOne(built.get(u.build)!, u.target);
+  } finally {
+    if (!flag('--zip-only')) for (const b of built.values()) cleanUp(b);
+  }
 }
 
 /** `--promote` / `--rollback`: move the alias, no build. */
@@ -359,13 +446,7 @@ async function main() {
     await moveAlias(targetFor('api', valueOf('--module'), env), flag('--promote') ? 'promote' : 'rollback');
     return;
   }
-  if (flag('--all')) {
-    const { MODULE_NAMES } = await import('../src/lambda/modules.ts');
-    // The WebSocket function first (nothing calls it until the browser is switched), the jobs function next, then the APIs.
-    const targets = [targetFor('realtime', undefined, env), targetFor('jobs', undefined, env), ...MODULE_NAMES.map((m) => targetFor('api', m, env))];
-    for (const t of targets) await deployOne(t);
-    return;
-  }
+  if (flag('--all')) { await deployAll(env); return; }
   if (fn && fn !== 'jobs' && fn !== 'realtime') throw new Error('--function is jobs or realtime (for an API function use --module <name>)');
   await deployOne(targetFor(fn === 'jobs' || fn === 'realtime' ? fn : 'api', valueOf('--module'), env));
 }

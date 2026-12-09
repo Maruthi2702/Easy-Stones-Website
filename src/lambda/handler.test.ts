@@ -263,6 +263,31 @@ describe('warm-up before the first request', () => {
     expect([secretLoads, appLoads]).toEqual([1, 1]);
   });
 
+  it('tries loading the app again after it failed to load, instead of answering 503 until the instance is replaced', async () => {
+    let loads = 0;
+    const handler = createHandler({
+      loadSecrets: async () => {},
+      loadApp: async () => { if (++loads === 1) throw new Error('importing the server failed'); return { app: testApp(), ready: async () => {} }; },
+      flush: async () => {}, log: quiet
+    });
+    await expect(handler.warm()).resolves.toBeUndefined(); // the warm-up failed: it says the request will try again
+    expect((await handler(event())).statusCode).toBe(200);
+    expect(loads).toBe(2);
+    expect((await handler(event())).statusCode).toBe(200);
+    expect(loads).toBe(2); // and once loaded, never again
+  });
+
+  it('answers 503, then recovers, when the app fails to load during a request', async () => {
+    let loads = 0;
+    const handler = createHandler({
+      loadSecrets: async () => {},
+      loadApp: async () => { if (++loads === 1) throw new Error('boom'); return { app: testApp(), ready: async () => {} }; },
+      flush: async () => {}, log: quiet
+    });
+    expect((await handler(event())).statusCode).toBe(503);
+    expect((await handler(event())).statusCode).toBe(200);
+  });
+
   it('never rejects, and a failed secret is tried again by the request', async () => {
     let tries = 0;
     const handler = createHandler({
