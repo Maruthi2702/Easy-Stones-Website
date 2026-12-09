@@ -220,9 +220,9 @@ export default function ReceiptCategoriesPage({ currentUser, sidebarToggle = nul
   return (
     <div className="ccr">
       <div className="ccr-page">
-        <div className="ccr-head">
+        <div className="ccr-head ccr-head--stack">
           {sidebarToggle}
-          <div className="ccr-ttl"><h1>Receipt Categories</h1><span>The list staff pick from, in this order</span></div>
+          <div className="ccr-ttl"><h1>Receipt Categories</h1><span className="ccr-ttl-sub">The list staff pick from, in this order</span></div>
           {allow.add ? <button type="button" className="ccr-btn gold" style={{ marginLeft: 'auto' }} onClick={() => setOpen({ kind: 'add' })}><Plus size={16} aria-hidden="true" /> Add category</button> : null}
         </div>
         {error ? <div className="ccr-note is-error" role="alert">{error}</div> : null}

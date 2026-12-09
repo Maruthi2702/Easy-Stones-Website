@@ -5,7 +5,7 @@ import { FormSection, FormRow, FormField, FormPicker, FormSearchPicker } from '.
 import { DatePicker } from '../../../components/shared/calendar/Calendar';
 import { useCustomerOptions } from '../../../api/customerOptions';
 import { cleanExpense, defaultSubOf, fieldsOf, formatMoney, usDate } from '../../../utils/cardReceipts';
-import { MAX_BATCH, batchSummary, rowReadiness } from '../../../utils/receiptBatch';
+import { MAX_BATCH, batchSummary, blockedLabel, rowReadiness } from '../../../utils/receiptBatch';
 import type { ReceiptScan } from '../../../utils/receiptScan';
 import type { ExpenseBody, UploadOptions, UploadResult } from '../cardReceiptsApi';
 import CardToggle from '../components/CardToggle';
@@ -198,7 +198,7 @@ function Row({ row, index, sameAs, categories, today, check, customerOptions, cu
     : row.save === 'failed' ? 'Didn’t save'
     : row.stage === 'uploading' ? 'Uploading…' : row.stage === 'reading' ? 'Reading…'
     : row.stage === 'unreadable' ? 'Upload failed'
-    : state === 'ready' ? 'Ready' : state === 'incomplete' ? (check.missing.category ? 'Needs a category' : 'Needs details') : 'Needs merchant, date, total';
+    : state === 'ready' ? 'Ready' : state === 'incomplete' ? (check.missing.category ? 'Needs a category' : 'Needs details') : blockedLabel(check.problems);
   const tone = row.save === 'saved' ? 'ok' : row.save === 'failed' || row.save === 'repeat' || row.stage === 'unreadable' || (state === 'blocked' && !working) ? 'bad' : state === 'ready' ? 'ok' : 'wait';
   const isImage = row.file.type !== 'application/pdf';
   const [preview, setPreview] = useState('');

@@ -42,8 +42,21 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 /* Status: the Customers tab's status dot (9px) and word. */
 .ccr-stage { display: grid; gap: 2px; min-width: 0; }
 .ccr-stage-l { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ccr-text); white-space: nowrap; }
+/* Expenses (2026-12-08): the dot and status stay together and a tag (Lost receipt, Asked …) drops under them on a narrow
+   table instead of running off its edge. */
+.ccr-stage-l--tags { flex-wrap: wrap; row-gap: 4px; }
+.ccr-stage-w { display: inline-flex; align-items: center; gap: 8px; }
 .ccr-stage-l.is-none { color: var(--ccr-muted); font-weight: 500; }
 .ccr-stage-d { padding-left: 17px; font-size: 12.5px; color: var(--ccr-muted); }
+/* A tablet's table (2026-12-09): the grey line is one line — Expenses shows the short approvals ("Acct ✓ · Mgr –", as
+   on a phone), anything longer is cut with … and whole in the title — so a row stays two lines high. width 0 + min-width 100%:
+   the line fills the column without widening it. Desktop keeps the full words; phones use cards, not this table. */
+.ccr-stage-short { display: none; }
+@media (max-width: 1023px) {
+  .ccr-table .ccr-stage-d { display: block; box-sizing: border-box; width: 0; min-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ccr-table .ccr-stage-full { display: none; }
+  .ccr-table .ccr-stage-short { display: inline; }
+}
 .ccr-sdot { width: 9px; height: 9px; border-radius: 50%; flex: none; box-sizing: border-box; display: inline-block; }
 .ccr-sdot.is-ok { background: #16a34a; } .ccr-sdot.is-wait { background: #d4af37; } .ccr-sdot.is-back { background: #e08a00; }
 .ccr-sdot.is-miss { background: #dc2626; } .ccr-sdot.is-none { background: transparent; border: 2px solid var(--ccr-muted); }

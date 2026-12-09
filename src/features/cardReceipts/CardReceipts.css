@@ -158,6 +158,10 @@ body.light-theme-active .fm-overlay {
 .ccr-table td { padding: 8px 12px; height: 60px; border-bottom: 1px solid var(--ccr-line-soft); vertical-align: middle; }
 .ccr-table tbody tr:last-child td { border-bottom: 0; }
 .ccr-table tbody tr { cursor: pointer; }
+/* A merchant breaks between words only (2026-12-08): `overflow-wrap: anywhere` on .ccr-st-m lets the table squeeze the
+   column to one letter wide, so a tablet showed "Moonsu / n India Grill". break-word keeps a whole word as the column's
+   least width; a long code with no spaces still wraps. */
+.ccr-table .ccr-st-m { overflow-wrap: break-word; }
 .ccr-table tbody tr:hover td { background: var(--ccr-hover); }
 /* Matched with a line on a bank statement = green. Nothing else colours a row (owner, 2026-11-24: red and amber removed). */
 .ccr-table tbody tr.is-ok td { background: var(--ccr-row-ok); border-bottom-color: var(--ccr-row-ok-line); }
@@ -889,6 +893,10 @@ body.light-theme-active .ccr-bank.is-encore { background: #f1e9ff; color: #5b21b
      then a Filters button with the period beside it. */
   .ccr-head { flex-wrap: nowrap; }
   .ccr-ttl { flex: 1; flex-wrap: nowrap; }
+  /* Receipt Categories (2026-12-08): title with its line under it, Add category on the row below — not three squeezed columns. */
+  .ccr-head.ccr-head--stack { flex-wrap: wrap; }
+  .ccr-head--stack .ccr-ttl { flex: 1 1 100%; flex-wrap: wrap; gap: 2px 10px; }
+  .ccr-head--stack .ccr-ttl-sub { flex-basis: 100%; }
   /* The Filters icon and ⋯ are round 44px circles, like every other screen size's (owner, 2026-12-09). */
   .ccr-ptools { margin-left: auto; flex: none; display: flex; align-items: center; gap: 10px; }
   .ccr-more-sq { flex: none; }

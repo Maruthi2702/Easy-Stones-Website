@@ -32,6 +32,18 @@ export type RowReadiness = 'ready' | 'incomplete' | 'blocked';
 export const rowReadiness = (check: { value?: unknown; missing: Record<string, unknown> }): RowReadiness =>
   !check.value ? 'blocked' : Object.keys(check.missing).length === 0 ? 'ready' : 'incomplete';
 
+/** A blocked row's chip: what actually stops it, from cleanExpense's `problems` (2026-12-08 — it used to say
+ *  "Needs merchant, date, total" whatever the problem was, e.g. a file that needed uploading again). */
+export function blockedLabel(problems: Record<string, unknown>): string {
+  const bill = (['merchant', 'date', 'total'] as const).filter((k) => problems[k]);
+  if (bill.length) return `Needs ${bill.length === 1 ? bill[0] : `${bill.slice(0, -1).join(', ')} and ${bill[bill.length - 1]}`}`;
+  if (problems.receipt) return 'Upload it again';
+  if (problems.category || problems.subcategory) return 'Pick another category';
+  if (problems.lostReason) return 'Say more about the lost receipt';
+  if (problems.subtotal || problems.fees || problems.tax || problems.tip) return 'Check the amounts';
+  return 'Needs details';
+}
+
 /** What a finished batch says: "4 sent for approval · 2 replaced report rows". (An older saved receipt that stays as it was counts as sent.) */
 export function batchSummary(saved: { status: string; matchedMissing: boolean; /** It updated a receipt already saved instead of adding one. */ merged?: boolean }[], failed: number): string {
   const added = saved.filter((s) => !s.merged);

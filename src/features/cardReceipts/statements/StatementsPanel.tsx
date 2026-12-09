@@ -281,7 +281,7 @@ function Stage({ stage }: { stage: LineStage }) {
   return (
     <span className="ccr-stage">
       <span className={`ccr-stage-l is-${stage.tone}`}><span className={`ccr-sdot is-${stage.tone}`} aria-hidden="true" />{stage.label}</span>
-      {stage.detail ? <span className="ccr-stage-d">{stage.detail}</span> : null}
+      {stage.detail ? <span className="ccr-stage-d" title={stage.detail}>{stage.detail}</span> : null}
     </span>
   );
 }
