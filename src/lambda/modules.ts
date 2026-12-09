@@ -90,10 +90,14 @@ export const ONE_VCPU_MB = 1769;
 
 export const MODULES: Record<ModuleName, ModuleSpec> = {
   auth: {
-    about: 'Staff sign-in, first password, users, roles, locations, the signed-in person\'s own settings',
+    about: 'Sign-in (staff and website customers), first password, users, roles, locations, the signed-in person\'s own settings',
     memoryMb: ONE_VCPU_MB, timeoutSeconds: 15, provisioned: 1, reservedConcurrency: 5,
     prefixes: [
       '/api/auth', '/api/user', '/api/nav-order',
+      // The sign-in itself (2026-12-08): it lived in public with no warm instance, so the first sign-in after a quiet
+      // spell took 6-12 s. Here it has the warm instance all day and a full vCPU for the password check. The longest
+      // prefix wins, so /api/customer/register stays in public.
+      '/api/customer/login', '/api/customer/me', '/api/customer/logout',
       '/api/admin/users', '/api/admin/roles', '/api/admin/locations'
     ]
   },
@@ -132,8 +136,8 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   public: {
     about: 'The public website: products, colours, contact form, website-customer sign-in, the supplier portal',
     memoryMb: 512, timeoutSeconds: 15, provisioned: 0, reservedConcurrency: 4,
-    // Staff sign-in is /api/customer/login, which lives here (not in auth), and so is /api/products, which every
-    // page load asks for. With no warm instance the first sign-in after a quiet spell took 6-12 s (2026-12-08).
+    // /api/products is asked for on every page load and this module gets few requests, so its instance went idle between
+    // them and about 4 in 10 calls started cold (2026-12-08). Sign-in moved to auth.
     warmHours: { instances: 1, ...WORKING_HOURS },
     prefixes: [
       '/api/products', '/api/easy-stones-colors', '/api/crossover-sheet', '/api/contact',

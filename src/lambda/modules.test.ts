@@ -20,7 +20,8 @@ describe('which function serves a path', () => {
     expect(moduleFor('/api/customers/import/preview')).toBe('heavy');
   });
   it('keeps the website customer and the staff customers apart', () => {
-    expect(moduleFor('/api/customer/login')).toBe('public');
+    expect(moduleFor('/api/customer/login')).toBe('auth'); // moved from public 2026-12-08, see below
+    expect(moduleFor('/api/customer/register')).toBe('public');
     expect(moduleFor('/api/customers/dropdown')).toBe('sales');
     expect(moduleFor('/api/permitsx')).toBe(DEFAULT_MODULE);
   });
@@ -76,11 +77,16 @@ describe('the registry is consistent', () => {
   it('gives only the session checks (auth) a warm instance all day', () => {
     expect(MODULE_NAMES.filter((n) => MODULES[n].provisioned > 0)).toEqual(['auth']);
   });
-  it('keeps the sign-in route in a module that is warm', () => {
-    const home = MODULE_NAMES.find((n) => MODULES[n].prefixes.includes('/api/customer'));
-    expect(home && (MODULES[home].warmHours || MODULES[home].provisioned > 0)).toBeTruthy();
+  it('serves sign-in from a module that is warm all day, and leaves registration in public', () => {
+    for (const path of ['/api/customer/login', '/api/customer/me', '/api/customer/logout']) {
+      expect(moduleFor(path)).toBe('auth');
+    }
+    expect(MODULES.auth.provisioned).toBeGreaterThan(0);
+    expect(moduleFor('/api/customer/register')).toBe('public');
+    expect(moduleFor('/api/customer/login?next=/sales')).toBe('auth');
+    expect(moduleFor('/api/customers/list')).toBe('sales'); // '/api/customer' never matches '/api/customers'
   });
-  it('warms sales, ops and public (where sign-in is) in working hours, never more than they may run at once', () => {
+  it('warms sales, ops and public (products) in working hours, never more than they may run at once', () => {
     expect(MODULE_NAMES.filter((n) => MODULES[n].warmHours)).toEqual(['sales', 'ops', 'public']);
     for (const n of MODULE_NAMES) {
       const w = MODULES[n].warmHours;
