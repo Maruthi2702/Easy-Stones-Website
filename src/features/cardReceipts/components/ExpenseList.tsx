@@ -63,7 +63,7 @@ export function ExpenseStatus({ e, categories }: { e: Expense; categories: Categ
   const detail = chips.length ? chips.map(chipText).join(' · ') : statusLine(e, categories);
   return (
     <span className="ccr-stage">
-      <span className="ccr-stage-l"><span className={`ccr-sdot is-${s?.colour || 'draft'}`} aria-hidden="true" />{s?.label || e.status}<Tags e={e} /></span>
+      <span className="ccr-stage-l ccr-stage-l--tags"><span className="ccr-stage-w"><span className={`ccr-sdot is-${s?.colour || 'draft'}`} aria-hidden="true" />{s?.label || e.status}</span><Tags e={e} /></span>
       {detail ? <span className="ccr-stage-d">{detail}</span> : null}
     </span>
   );
