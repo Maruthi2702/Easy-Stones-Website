@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Ban, Camera, ChevronLeft, ChevronRight, Clock, CreditCard, Download, FileText, Info, ReceiptText, Trash2, X } from 'lucide-react';
+import { Ban, Camera, ChevronLeft, ChevronRight, Clock, CreditCard, Download, FileArchive, FileText, Info, ReceiptText, Trash2, X } from 'lucide-react';
 import useIsPhone from '../../components/shared/form/useIsPhone';
 import DashboardSearch from '../../components/shared/DashboardSearch';
 import LocationFilter from '../../components/shared/LocationFilter';
@@ -31,6 +31,8 @@ import ExpenseForm from './components/ExpenseForm';
 import AddReceiptChoice from './components/AddReceiptChoice';
 import BulkReceiptsForm from './bulk/BulkReceiptsForm';
 import ExportDialog from './components/ExportDialog';
+import AuditDialog from './components/AuditDialog';
+import { mayDownloadAudit } from '../../utils/receiptAudit';
 import PeriodField from './components/PeriodField';
 import CameraCapture from './components/CameraCapture';
 import VoidExpenseForm from './components/VoidExpenseForm';
@@ -45,7 +47,7 @@ import './CardReceipts.css';
 export type CardReceiptsPageProps = { currentUser: ReceiptsUser | null; sidebarToggle?: ReactNode };
 
 type Tab = 'expenses' | 'waiting' | 'statements' | 'cards';
-type Open = { kind: 'choose' } | { kind: 'export' } | { kind: 'camera' } | { kind: 'several' } | { kind: 'add'; lost?: boolean; files?: File[] } | { kind: 'edit'; expense: Expense; files?: File[] } | { kind: 'attach'; expense: Expense } | { kind: 'attach-camera'; expense: Expense } | { kind: 'void'; expense: Expense } | { kind: 'delete'; expense: Expense } | { kind: 'bulk'; mode: 'void' | 'delete'; expenses: Expense[] }
+type Open = { kind: 'choose' } | { kind: 'export' } | { kind: 'audit' } | { kind: 'camera' } | { kind: 'several' } | { kind: 'add'; lost?: boolean; files?: File[] } | { kind: 'edit'; expense: Expense; files?: File[] } | { kind: 'attach'; expense: Expense } | { kind: 'attach-camera'; expense: Expense } | { kind: 'void'; expense: Expense } | { kind: 'delete'; expense: Expense } | { kind: 'bulk'; mode: 'void' | 'delete'; expenses: Expense[] }
   | { kind: 'ask'; expense: Expense } | { kind: 'sendback'; expense: Expense } | { kind: 'reopen'; expense: Expense } | { kind: 'remind'; expenses: Expense[] } | null;
 
 /**
@@ -68,6 +70,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   const canUse = can(currentUser, CARD_RECEIPTS.USE);
   const canExport = can(currentUser, CARD_RECEIPTS.EXPORT);
   const canExportAll = can(currentUser, CARD_RECEIPTS.EXPORT_ALL);
+  const canAudit = mayDownloadAudit(currentUser);
   const canCards = can(currentUser, CARD_RECEIPTS.MANAGE_CARDS) || can(currentUser, CARD_RECEIPTS.VIEW_ALL);
   const canStatements = can(currentUser, CARD_RECEIPTS.STATEMENTS);
   const canRemind = can(currentUser, CARD_RECEIPTS.REMIND);
@@ -243,9 +246,11 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
     if (!failed.length) setOpen(null);
     return failed;
   };
-  const exportItems = canExport || canExportAll
-    ? [{ key: 'export', label: 'Export…', icon: Download, accent: true, onClick: () => setOpen({ kind: 'export' }) }]
-    : [];
+  const exportItems = [
+    ...(canExport || canExportAll ? [{ key: 'export', label: 'Export…', icon: Download, accent: true, onClick: () => setOpen({ kind: 'export' }) }] : []),
+    // Download receipts for audit (2026-12-09): Accounting and Admins with Export all.
+    ...(canAudit ? [{ key: 'audit', label: 'Download receipts for audit…', icon: FileArchive, onClick: () => setOpen({ kind: 'audit' }) }] : [])
+  ];
 
   // The period on screen: a custom range on the Expenses tab, else the month.
   const periodRange = tab === 'expenses' ? data.range : null;
@@ -597,6 +602,10 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
       {open?.kind === 'export' ? (
         <ExportDialog month={data.month || ''} range={periodRange} canExport={canExport} canExportAll={canExportAll} startBank={filters.bank}
           onExport={runExport} onClose={() => setOpen(null)} />
+      ) : null}
+
+      {open?.kind === 'audit' ? (
+        <AuditDialog today={me?.today || new Date().toISOString().slice(0, 10)} startBank={filters.bank} onClose={() => setOpen(null)} say={say} />
       ) : null}
 
       {open?.kind === 'void' ? (

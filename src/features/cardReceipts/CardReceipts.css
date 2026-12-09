@@ -919,3 +919,25 @@ body.light-theme-active .ccr-bank.is-encore { background: #f1e9ff; color: #5b21b
 /* Add several: a saved row says it took the place of the bank report's row. */
 .ccr-bulk-matched { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; }
 .ccr-bulk-matched svg { flex: none; }
+
+/* ── Download receipts for audit (2026-12-09; AuditDialog.tsx, design: "Card Receipts Export Pop-up" board Audit) ── */
+.ccr-aud-intro { margin: 0 0 14px; font-size: 13px; line-height: 19px; color: var(--fm-mut); }
+.ccr-aud-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ccr-aud-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; color: var(--fm-tx); cursor: pointer; }
+.ccr-aud-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--fm-gold); }
+.ccr-aud-summary { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--fm-bd); background: var(--fm-in); font-size: 13px; line-height: 19px; color: var(--fm-tx); }
+.ccr-aud-summary strong { font-size: 15px; font-weight: 600; }
+.ccr-aud-muted { font-size: 13px; line-height: 19px; color: var(--fm-mut); margin: 0; }
+.ccr-aud-warn { font-size: 13px; line-height: 19px; color: var(--fm-err); margin: 0; }
+.ccr-aud-state { display: flex; flex-direction: column; gap: 12px; color: var(--fm-tx); }
+.ccr-aud-state > strong { font-size: 15px; font-weight: 600; }
+.ccr-aud-bar { height: 8px; border-radius: 4px; background: var(--fm-bd); overflow: hidden; }
+.ccr-aud-bar > span { display: block; height: 100%; background: var(--fm-gold); transition: width .3s ease; }
+.ccr-aud-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ccr-aud-parts li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--fm-bd); border-radius: 10px; color: var(--fm-mut); }
+.ccr-aud-part { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ccr-aud-name { font-size: 13px; font-weight: 500; color: var(--fm-tx); overflow-wrap: anywhere; }
+.ccr-aud-dl { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--fm-gold-bd); border-radius: 8px; background: var(--fm-gold); color: var(--fm-on-gold); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.ccr-aud-dl:disabled { opacity: .7; cursor: default; }
+.ccr-aud-again { align-self: flex-start; min-height: 44px; padding: 0 14px; border: 1px solid var(--fm-bd2); border-radius: 8px; background: transparent; color: var(--fm-tx); font: inherit; font-size: 14px; cursor: pointer; }
+.ccr-aud-again:hover { background: var(--fm-hover); }

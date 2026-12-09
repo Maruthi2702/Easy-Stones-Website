@@ -15,6 +15,10 @@ import {
   isAccountingSide, isBranchManagerOf, isManagerRole, isAdminRole, holderKindOf, mayViewHolderReceipts
 } from '../utils/receiptApproval.ts';
 import { newId } from '../db/ids.ts';
+import * as audits from '../db/cardReceipts/audits.ts';
+import type { AuditRecord } from '../db/cardReceipts/audits.ts';
+import { auditChoiceProblem, cleanAuditChoice, mayDownloadAudit, planAudit, type AuditChoice, type AuditExpense } from '../utils/receiptAudit.ts';
+import { auditDownloadLink, auditsAvailable, partsFor, receiptFileSizes, startAudit } from '../services/receiptAudit.ts';
 import { isBatchMarker, batchNote, type BatchMarker } from '../utils/receiptBatch.ts';
 import rateLimit from 'express-rate-limit';
 import { PostgresRateLimitStore } from '../services/rateLimitStore.ts';
@@ -662,6 +666,101 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       console.error('[card-receipts] export failed:', error);
       res.status(500).json({ message: 'Could not load the expenses.' });
     }
+  });
+
+  /**
+   * Download receipts for audit (2026-12-09; rules src/utils/receiptAudit.ts, the job src/services/receiptAudit.ts):
+   * Accounting and Admins with Export all. Every cardholder's receipts in the period (an Admin's own included: only the
+   * accounting side gets here). `preview` writes nothing; a POST plans the ZIPs and starts writing them in the background.
+   */
+  const auditAllowed = (req: Request, res: Response): boolean => {
+    if (!mayDownloadAudit(userOf(req))) { res.status(403).json({ message: 'Only Accounting and Admins with Export all can download receipts for audit.' }); return false; }
+    if (!auditsAvailable()) { res.status(503).json({ message: 'Receipts for audit need the S3 file store, which this server doesn’t use.' }); return false; }
+    return true;
+  };
+  const planAuditFor = async (req: Request, choice: AuditChoice) => {
+    const [rows, sizes, categories] = await Promise.all([
+      db.listExpenses({ kind: 'range', from: choice.from, to: choice.to }, EXPENSE_EXPORT_CAP),
+      receiptFileSizes(),
+      categoriesList()
+    ]);
+    if (rows.length >= EXPENSE_EXPORT_CAP) throw Object.assign(new Error('That period has too many receipts for one download. Pick a shorter one.'), { status: 413 });
+    const viewer = approvalViewerOf(req);
+    const views = (await viewsOf(rows, viewer)).filter((v) => onBank(v, choice.bank) && mayViewHolderReceipts(viewer, v.holderRole, v.userId));
+    return planAudit(views as AuditExpense[], sizes, { includeVoided: choice.includeVoided, categories: categories.map(categoryView) });
+  };
+  const auditView = (r: AuditRecord) => ({
+    id: r.id, from: r.from, to: r.to, bank: r.bank, includeVoided: r.includeVoided, status: r.status,
+    parts: r.parts.map((p) => ({ n: p.n, name: p.name, files: p.files, bytes: p.zipBytes || p.bytes, done: Boolean(p.doneAt) })),
+    totalFiles: r.totalFiles, totalBytes: r.totalBytes, doneFiles: r.doneFiles, error: r.status === 'failed' ? r.error : '',
+    createdAt: r.createdAt, readyAt: r.readyAt, expiresAt: r.expiresAt
+  });
+  const auditFailure = (res: Response, error: unknown, what: string) => {
+    const status = Number((error as { status?: number })?.status) || 500;
+    if (status >= 500) console.error(`[card-receipts] audit ${what} failed:`, error);
+    res.status(status).json({ message: status < 500 ? (error as Error).message : 'Could not prepare the receipts. Try again.' });
+  };
+
+  router.post('/audits/preview', authenticate, async (req: Request, res: Response) => {
+    if (!auditAllowed(req, res)) return;
+    const choice = cleanAuditChoice(req.body);
+    if (!choice) return res.status(400).json({ message: auditChoiceProblem(req.body) || 'Pick a period.' });
+    try {
+      const plan = await planAuditFor(req, choice);
+      res.json({ receipts: plan.receipts, files: plan.files, bytes: plan.bytes, noFile: plan.noFile, parts: plan.parts.length });
+    } catch (error) { auditFailure(res, error, 'preview'); }
+  });
+
+  router.post('/audits', authenticate, async (req: Request, res: Response) => {
+    if (!auditAllowed(req, res)) return;
+    const choice = cleanAuditChoice(req.body);
+    if (!choice) return res.status(400).json({ message: auditChoiceProblem(req.body) || 'Pick a period.' });
+    try {
+      const plan = await planAuditFor(req, choice);
+      if (!plan.receipts) return res.status(400).json({ message: 'There are no receipts in that period.' });
+      const id = newId();
+      const record = await audits.createAudit({
+        id, requestedBy: userIdOf(req), requestedByName: nameOf(userOf(req)), ...choice,
+        plan: { entries: plan.entries, rows: plan.rows, receipts: plan.receipts, noFile: plan.noFile },
+        parts: partsFor(id, choice, plan.parts), totalFiles: plan.files, totalBytes: plan.bytes
+      });
+      console.log(`[card-receipts] audit ${id} by ${userIdOf(req)}: ${choice.from}..${choice.to}${choice.bank ? ` · ${choice.bank}` : ''}${choice.includeVoided ? ' · with voided' : ''} · ${plan.receipts} receipts, ${plan.files} files, ${plan.parts.length} ZIPs`);
+      if (record.status !== 'ready') startAudit(id);
+      res.status(201).json({ audit: auditView(record), receipts: plan.receipts, noFile: plan.noFile });
+    } catch (error) { auditFailure(res, error, 'start'); }
+  });
+
+  router.get('/audits', authenticate, async (req: Request, res: Response) => {
+    if (!auditAllowed(req, res)) return;
+    try {
+      const list = await audits.recentAudits(userIdOf(req), new Date(Date.now() - 2 * 24 * 3600_000));
+      res.json({ audits: list.map(auditView) });
+    } catch (error) { auditFailure(res, error, 'list'); }
+  });
+
+  router.get('/audits/:id', authenticate, validateScalarRequest, async (req: Request, res: Response) => {
+    if (!auditAllowed(req, res)) return;
+    const { id = '' } = scalarParams(req) as { id?: string };
+    try {
+      const record = mongoose.isValidObjectId(id) ? await audits.getAudit(id) : null;
+      if (!record || record.requestedBy !== userIdOf(req)) return res.status(404).json({ message: 'Not found.' });
+      res.json({ audit: auditView(record) });
+    } catch (error) { auditFailure(res, error, 'read'); }
+  });
+
+  /** A five-minute link to one finished ZIP, only for the person who asked for it, only while it's kept. */
+  router.get('/audits/:id/parts/:n/link', authenticate, validateScalarRequest, async (req: Request, res: Response) => {
+    if (!auditAllowed(req, res)) return;
+    const { id = '', n = '' } = scalarParams(req) as { id?: string; n?: string };
+    try {
+      const record = mongoose.isValidObjectId(id) ? await audits.getAudit(id) : null;
+      if (!record || record.requestedBy !== userIdOf(req)) return res.status(404).json({ message: 'Not found.' });
+      if (record.status === 'expired') return res.status(410).json({ message: 'This download has expired. Prepare it again.' });
+      const part = record.parts.find((p) => String(p.n) === n);
+      if (!part || !part.doneAt) return res.status(409).json({ message: 'That ZIP isn’t ready yet.' });
+      console.log(`[card-receipts] audit ${id} ZIP ${part.n} downloaded by ${userIdOf(req)}`);
+      res.json({ url: await auditDownloadLink(part.key), name: part.name });
+    } catch (error) { auditFailure(res, error, 'link'); }
   });
 
   /**
