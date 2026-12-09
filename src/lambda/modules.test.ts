@@ -86,8 +86,8 @@ describe('the registry is consistent', () => {
     expect(moduleFor('/api/customer/login?next=/sales')).toBe('auth');
     expect(moduleFor('/api/customers/list')).toBe('sales'); // '/api/customer' never matches '/api/customers'
   });
-  it('warms sales, ops and public (products) in working hours, never more than they may run at once', () => {
-    expect(MODULE_NAMES.filter((n) => MODULES[n].warmHours)).toEqual(['sales', 'ops', 'public']);
+  it('warms only sales and ops in working hours, never more than they may run at once', () => {
+    expect(MODULE_NAMES.filter((n) => MODULES[n].warmHours)).toEqual(['sales', 'ops']);
     for (const n of MODULE_NAMES) {
       const w = MODULES[n].warmHours;
       if (!w) continue;

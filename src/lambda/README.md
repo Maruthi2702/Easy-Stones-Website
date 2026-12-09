@@ -97,7 +97,7 @@ start before the app is imported.
   request); it never rejects, a failed part is retried by the request, and a request arriving mid warm-up
   shares the same promises. Tests: the last block of `handler.test.ts`.
 - **Warm instances in working hours** (2026-12-07). Sign-in and the session checks (`auth`: login, verify, token, me) keep one instance warm all day
-  (`provisioned`); `public` (`/api/products`, asked for on every page load) keeps 1 in working hours. Sign-in itself (`/api/customer/login`, `me`,
+  (`provisioned`); `public` keeps none (owner, 2026-12-08: it briefly had 1 in working hours for `/api/products`). Sign-in itself (`/api/customer/login`, `me`,
   `logout`) was in `public` and moved to `auth` on 2026-12-08: it had no warm instance and the first sign-in after a quiet
   spell took 6–12 s; `/api/customer/register` stays in `public`; `sales` keeps 2 and `ops` 1 (5 and 2 until 2026-12-08, cut for cost) from 3:45 AM to 6:00 PM Pacific, Mon–Fri (`warmHours`,
   `WORKING_HOURS` in `modules.ts`: 15 minutes before 7 AM at Atlanta to 6 PM at Seattle). The infra repo turns
@@ -105,7 +105,7 @@ start before the app is imported.
   is generated from here, `node scripts/lambda-infra-config.ts --write <aws-infra>`, then
   `npx cdk deploy easy-surfaces-prod-api --exclusively -c env=prod`). The deploy script moving the alias moves
   them too. A deploy at night leaves them up until the next 6 PM. A function's warm count must stay below its
-  `reservedConcurrency`. About $5 a month per instance at these hours (~$33 for the 7).
+  `reservedConcurrency`. About $5 a month per instance at these hours (~$15 for the 3).
 - **Live updates after the answer** (2026-12-08, `src/lambda/liveUpdates.ts`). With `LIVE_UPDATES_FUNCTION` set (aws-infra sets it
   to the realtime function and grants the invoke), a request whose queue holds WebSocket updates hands the whole batch — the
   WebSocket updates and Render's Socket.IO emits and cache busts — to the realtime function in **one asynchronous invoke**

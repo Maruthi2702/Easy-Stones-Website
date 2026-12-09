@@ -214,7 +214,7 @@ export default function CardsPanel({ canManage, canSetUp = false, month = '', on
       <DashboardSearch value={filters.search} onChange={(search) => patch({ search })} label="Search cards" placeholder="Search name, card ID, last digits"
         count={filters.search ? `${shown.length} of ${cards.length}` : null} />
       <LocationFilter
-        options={[]} value="" onChange={() => {}} user={user} wide
+        options={[]} value="" onChange={() => {}} user={user} wide phoneSheet
         active={filtersOn(filters) > 0}
         activeCount={filtersOn(filters) - (filters.search.trim() ? 1 : 0)}
         onClear={() => setFilters((f) => ({ ...NO_CARD_FILTERS, search: f.search }))}
