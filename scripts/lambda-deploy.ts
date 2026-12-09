@@ -5,6 +5,7 @@
  *   node scripts/lambda-deploy.ts --function jobs              the scheduled jobs function (easy-surfaces-<env>-jobs)
  *   node scripts/lambda-deploy.ts --function realtime          the WebSocket function (easy-surfaces-<env>-realtime)
  *   --canary 10   (API modules) keep `live` on the old version and send 10% of requests to the new one
+ *   (a deploy, with or without --canary, refuses while a canary is running on the alias — finish it with --promote or --rollback first)
  *   --promote     (API modules) no build: send everything to the version a canary is testing
  *   --rollback    (API modules) no build: point `live` back at the version it ran before the last deploy
  *   node scripts/lambda-deploy.ts --all                        every function: all builds first (the API is built once for every module), uploaded only if every build is good; order realtime, jobs, then each module
@@ -69,14 +70,67 @@ export function targetFor(kind: Target['kind'], module: string | undefined, env:
   return { kind, module, functionName: `${base}-api-${module}`, entry: 'src/lambda/handler.ts' };
 }
 
+type AliasState = { version: string; extra?: Record<string, number> };
+
+/**
+ * Traffic the alias sends to a version other than its own: a canary, or a promote that is still moving (an alias with warm
+ * instances keeps all traffic on the old version until the new version's instances are ready — it shows as the old version
+ * with weight 1.0, for a few minutes). A weight of 0 is a leftover and means nothing.
+ */
+export function runningCanary(current: AliasState): { version: string; weight: number } | null {
+  const [version, weight] = Object.entries(current.extra ?? {}).find(([, w]) => w > 0) ?? [];
+  return version === undefined ? null : { version, weight: weight as number };
+}
+
+/** Why a deploy must not touch this alias, or null. A canary in flight is somebody's test: a deploy over it would silently end it. */
+export function canaryRefusal(functionName: string, current: AliasState): string | null {
+  const busy = runningCanary(current);
+  if (!busy) return null;
+  const module = /-api-([a-z0-9-]+)$/.exec(functionName)?.[1] ?? '<name>';
+  const share = `${Math.round(busy.weight * 100)}%`;
+  return `${functionName}: version ${busy.version} already has ${share} of the traffic — a canary is running, or a promote is still moving to the new version's warm instances (wait a few minutes). `
+    + `Finish it first: --module ${module} --promote, or --module ${module} --rollback.`;
+}
+
 /**
  * What `live` should hold after a deploy. `current` is what the alias holds now; `fresh` the version
  * just published. A canary leaves the alias on `current` and weights `fresh`; without one `fresh` takes all.
+ * Refuses while another canary is running on the alias (both ways: a canary over a canary replaces it, a full deploy over one ends it).
  */
-export function aliasPlan(current: { version: string; extra?: Record<string, number> }, fresh: string, canaryPercent?: number): { version: string; extra: Record<string, number> } {
+export function aliasPlan(current: AliasState, fresh: string, canaryPercent?: number, functionName = 'this alias'): { version: string; extra: Record<string, number> } {
+  const refusal = canaryRefusal(functionName, current);
+  if (refusal) throw new Error(refusal);
   if (canaryPercent === undefined) return { version: fresh, extra: {} };
   if (!Number.isFinite(canaryPercent) || canaryPercent < 1 || canaryPercent > 99) throw new Error('--canary is a percent from 1 to 99');
   return { version: current.version, extra: { [fresh]: canaryPercent / 100 } };
+}
+
+/**
+ * Before anything is built or uploaded: every API function in this deploy must be free of a running canary. `--all` checks all of them first, so
+ * it can't upload realtime and jobs and then stop at the third function. `getAlias` reads `live` (injected so it can be tested).
+ */
+export async function canaryProblems(targets: Target[], getAlias: (functionName: string) => Promise<AliasState>): Promise<string[]> {
+  const problems: string[] = [];
+  for (const t of targets) {
+    if (t.kind !== 'api') continue;
+    const why = canaryRefusal(t.functionName, await getAlias(t.functionName));
+    if (why) problems.push(why);
+  }
+  return problems;
+}
+
+async function readLiveAlias(functionName: string): Promise<AliasState> {
+  const { LambdaClient, GetAliasCommand } = await import('@aws-sdk/client-lambda');
+  const lambda = new LambdaClient({ region: process.env.AWS_REGION || 'us-east-2' });
+  const alias = await lambda.send(new GetAliasCommand({ FunctionName: functionName, Name: 'live' }));
+  return { version: alias.FunctionVersion!, extra: alias.RoutingConfig?.AdditionalVersionWeights };
+}
+
+/** The same check as a step of the deploy; `--zip-only` uploads nothing, so it needs no AWS and skips it. */
+async function refuseIfCanary(targets: Target[]) {
+  if (flag('--zip-only')) return;
+  const problems = await canaryProblems(targets, readLiveAlias);
+  if (problems.length) throw new Error(`Nothing was built or uploaded.\n  ${problems.join('\n  ')}`);
 }
 
 /** `--promote`: the version a canary is testing takes everything. */
@@ -372,7 +426,7 @@ async function uploadOne(b: Built, onlyTarget: Target = b.target) {
     const { Version } = await lambda.send(new PublishVersionCommand({ FunctionName: t.functionName, Description: `deployed ${new Date().toISOString()}` }));
     const alias = await lambda.send(new GetAliasCommand({ FunctionName: t.functionName, Name: 'live' }));
     const canary = valueOf('--canary');
-    const plan = aliasPlan({ version: alias.FunctionVersion!, extra: alias.RoutingConfig?.AdditionalVersionWeights }, Version!, canary === undefined ? undefined : Number(canary));
+    const plan = aliasPlan({ version: alias.FunctionVersion!, extra: alias.RoutingConfig?.AdditionalVersionWeights }, Version!, canary === undefined ? undefined : Number(canary), t.functionName);
     await lambda.send(new UpdateAliasCommand({ FunctionName: t.functionName, Name: 'live', FunctionVersion: plan.version, RoutingConfig: { AdditionalVersionWeights: plan.extra }, Description: `before: ${alias.FunctionVersion}` }));
     console.log(canary === undefined ? `live -> version ${Version} (was ${alias.FunctionVersion}).` : `live stays on ${plan.version}; ${canary}% go to version ${Version}. Finish with --promote, undo with --rollback.`);
   }
@@ -382,6 +436,7 @@ async function uploadOne(b: Built, onlyTarget: Target = b.target) {
 const cleanUp = (b: Built) => { if (!valueOf('--out')) fs.rmSync(b.outDir, { recursive: true, force: true }); };
 
 async function deployOne(t: Target) {
+  await refuseIfCanary([t]);
   const b = await buildOne(t);
   try {
     if (flag('--zip-only')) { console.log(`--zip-only: nothing uploaded. The folder is ${b.outDir}`); return; }
@@ -409,6 +464,7 @@ export function allPlan(env: string, modules: readonly string[]): { builds: Targ
 async function deployAll(env: string) {
   const { MODULE_NAMES } = await import('../src/lambda/modules.ts');
   const plan = allPlan(env, MODULE_NAMES);
+  await refuseIfCanary(plan.uploads.map((u) => u.target));
   const built = new Map<Target['kind'], Built>();
   try {
     for (const t of plan.builds) built.set(t.kind, await buildOne(t));

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { X509Certificate } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { RUNTIME_FILES, aliasPlan, allPlan, migrationFiles, promotePlan, targetFor } from './lambda-deploy.ts';
+import { RUNTIME_FILES, aliasPlan, allPlan, canaryProblems, canaryRefusal, migrationFiles, promotePlan, runningCanary, targetFor } from './lambda-deploy.ts';
 import { MODULE_NAMES } from '../src/lambda/modules.ts';
 
 describe('Lambda Postgres TLS assets', () => {
@@ -81,5 +81,69 @@ describe('what `--all` builds and uploads', () => {
 
   it('refuses to run with no API modules', () => {
     expect(() => allPlan('prod', [])).toThrow(/No API modules/);
+  });
+});
+
+describe('a deploy never runs over a canary that is already running', () => {
+  it('sees a canary (any weight above zero) and ignores a leftover weight of zero', () => {
+    expect(runningCanary({ version: '11' })).toBeNull();
+    expect(runningCanary({ version: '11', extra: {} })).toBeNull();
+    expect(runningCanary({ version: '9', extra: { '10': 0 } })).toBeNull(); // what a rollback leaves on an alias with warm instances
+    expect(runningCanary({ version: '11', extra: { '14': 0.1 } })).toEqual({ version: '14', weight: 0.1 });
+  });
+
+  it('sees a promote that is still moving: the old version keeps all the traffic until the new one\'s warm instances are ready', () => {
+    expect(runningCanary({ version: '14', extra: { '11': 1 } })).toEqual({ version: '11', weight: 1 });
+  });
+
+  it('says which function, what share, and how to finish it', () => {
+    const why = canaryRefusal('easy-surfaces-prod-api-permits', { version: '10', extra: { '12': 0.1 } })!;
+    expect(why).toContain('easy-surfaces-prod-api-permits');
+    expect(why).toContain('version 12');
+    expect(why).toContain('10%');
+    expect(why).toContain('--module permits --promote');
+    expect(why).toContain('--module permits --rollback');
+    expect(canaryRefusal('easy-surfaces-prod-api-permits', { version: '10' })).toBeNull();
+  });
+
+  it('refuses to plan an alias update over a canary — a canary over a canary would replace it, a full deploy would end it', () => {
+    const busy = { version: '11', extra: { '12': 0.1 } };
+    expect(() => aliasPlan(busy, '13', 10, 'easy-surfaces-prod-api-ops')).toThrow(/easy-surfaces-prod-api-ops.*already has 10%/);
+    expect(() => aliasPlan(busy, '13')).toThrow(/canary is running/);
+  });
+
+  it('still plans normally on a quiet alias, including one with a leftover zero weight', () => {
+    expect(aliasPlan({ version: '9', extra: { '10': 0 } }, '11', 10)).toEqual({ version: '9', extra: { '11': 0.1 } });
+    expect(aliasPlan({ version: '9', extra: { '10': 0 } }, '11')).toEqual({ version: '11', extra: {} });
+  });
+
+  it('leaves --promote and --rollback working, which are how a canary is finished', () => {
+    expect(promotePlan({ version: '11', extra: { '12': 0.1 } })).toEqual({ version: '12', extra: {} });
+  });
+
+  describe('the check before anything is built', () => {
+    const plan = allPlan('prod', MODULE_NAMES);
+    const targets = plan.uploads.map((u) => u.target);
+
+    it('passes when no API function has a canary', async () => {
+      expect(await canaryProblems(targets, async () => ({ version: '3' }))).toEqual([]);
+    });
+
+    it('names every function that has one, so one run shows everything to finish', async () => {
+      const aliases: Record<string, { version: string; extra?: Record<string, number> }> = {
+        'easy-surfaces-prod-api-auth': { version: '11', extra: { '14': 0.1 } },
+        'easy-surfaces-prod-api-files': { version: '10', extra: { '12': 0.1 } }
+      };
+      const problems = await canaryProblems(targets, async (fn) => aliases[fn] ?? { version: '1' });
+      expect(problems).toHaveLength(2);
+      expect(problems[0]).toContain('api-auth');
+      expect(problems[1]).toContain('api-files');
+    });
+
+    it('reads the alias of API functions only — realtime and jobs have none', async () => {
+      const asked: string[] = [];
+      await canaryProblems(targets, async (fn) => { asked.push(fn); return { version: '1' }; });
+      expect(asked).toEqual(MODULE_NAMES.map((m) => `easy-surfaces-prod-api-${m}`));
+    });
   });
 });
