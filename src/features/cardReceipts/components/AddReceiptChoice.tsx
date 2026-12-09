@@ -88,7 +88,7 @@ export default function AddReceiptChoice({ onCamera, onLost, title = 'Add receip
 
           <button type="button" className="ccr-choice-row" onClick={() => fileRef.current?.click()}>
             <span className="ccr-choice-icon"><Upload size={22} aria-hidden="true" /></span>
-            <span className="ccr-choice-text"><b>Upload</b><small>Photos or PDFs from your phone. Pick several for the same payment</small></span>
+            <span className="ccr-choice-text"><b>Upload</b><small>A photo or PDF · several is fine</small></span>
             <ChevronRight size={20} className="ccr-choice-chev" aria-hidden="true" />
           </button>
 
