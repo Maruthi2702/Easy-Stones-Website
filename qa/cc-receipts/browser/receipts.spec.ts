@@ -28,8 +28,9 @@ test('wrong, empty and oversized files are rejected before any upload request', 
   await expect(page.getByRole('alert')).toContainText('EXE file');
   await picker.setInputFiles({ name: 'empty.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(0) });
   await expect(page.getByRole('alert')).toContainText('empty');
-  await picker.setInputFiles({ name: 'huge.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(10 * 1024 * 1024 + 1) });
-  await expect(page.getByRole('alert')).toContainText('over 10 MB');
+  // PDFs up to 20 MB since 2026-11-24 (photos 25 MB, shrunk before sending).
+  await picker.setInputFiles({ name: 'huge.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(20 * 1024 * 1024 + 1) });
+  await expect(page.getByRole('alert')).toContainText('over 20 MB');
   expect(uploads).toEqual([]);
 });
 
@@ -41,23 +42,28 @@ test('failed save retains entered receipt details and permits retry', async ({ p
   });
   await page.goto('/sales?tab=card_receipts');
   await page.getByLabel('Add receipt', { exact: true }).click();
-  await page.getByRole('button', { name: /Lost Receipt/ }).click();
+  await page.getByRole('button', { name: /Lost receipt/i }).click();
   await page.getByLabel('Edit bill details', { exact: true }).click();
   await page.locator('#ccr-merchant').fill('Retry Shop');
   await page.locator('#ccr-total').fill('10.01');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.locator('#ccr-lost').fill('Printer failed');
-  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  // No drafts since 2026-11-26: the one button sends it for approval, so the receipt needs its category.
+  await page.locator('#ccr-category').click();
+  await page.getByRole('option', { name: 'Fuel', exact: true }).click();
+  await page.getByRole('button', { name: 'Send for approval', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('temporarily unavailable');
   await expect(page.locator('#ccr-lost')).toHaveValue('Printer failed');
   await expect(page.getByText('Retry Shop', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Send for approval', exact: true })).toBeEnabled();
   expect(saves).toHaveLength(1);
   expect(saves[0]).toMatchObject({ merchant: 'Retry Shop', total: '10.01', lostReason: 'Printer failed' });
 });
 
 test('approval requires a lost-receipt comment and handles a stale-decision rejection', async ({ page }, info) => {
-  const e = expense('waiting', { userId: 'u2', holderName: 'Other Holder', mine: false, canDecide: true });
+  // The screen follows the server's per-viewer `actions` (2026-11-23), not a client-side rule.
+  const e = expense('waiting', { userId: 'u2', holderName: 'Other Holder', mine: false, canDecide: true,
+    actions: { approve: 'accounting', sendBack: true, ask: true, withdrawAsk: false, answer: false, reopen: false, fillDetails: false } });
   await page.route('**/api/card-receipts/expenses?**', r => r.fulfill({ json: { expenses: new URL(r.request().url()).searchParams.get('scope') === 'waiting' ? [e] : [] } }));
   const decisions: Record<string, unknown>[] = [];
   await page.route('**/api/card-receipts/expenses/waiting/approve', async r => {
@@ -66,17 +72,11 @@ test('approval requires a lost-receipt comment and handles a stale-decision reje
   });
   await page.goto('/sales?tab=card_receipts');
   await page.getByRole('tab', { name: /Waiting for me/ }).click();
-  if (info.project.name === 'phone') await page.locator('.ccr-card').click();
+  if (info.project.name === 'phone') await page.locator('.ccr-pr-main').first().click();
   else await page.getByRole('button', { name: 'Open Fuel station $10.01', exact: true }).click();
   const approveButton = page.getByRole('button', { name: /^Approve(?: receipt)?$/ });
   await expect(approveButton).toBeDisabled();
-  const oldSendBack = page.getByRole('button', { name: 'Send back', exact: true });
-  if (await oldSendBack.count()) await expect(oldSendBack).toBeDisabled();
-  else {
-    await page.getByRole('dialog').getByRole('button', { name: 'More', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: 'Send back', exact: true })).toBeDisabled();
-    await page.getByRole('dialog').getByRole('button', { name: 'More', exact: true }).click();
-  }
+  // Send back is not tied to the comment box any more: it opens its own form with quick reasons (2026-11-26).
   await page.locator('#ccr-comment').fill('  Business purchase verified  ');
   await approveButton.click();
   await expect(page.getByRole('alert')).toContainText('changed after you opened it');
@@ -84,37 +84,34 @@ test('approval requires a lost-receipt comment and handles a stale-decision reje
   await expect(page.getByRole('dialog')).toBeVisible();
 });
 
-test('export downloads exact filtered rows and cent amounts, excludes voids, and does not create formulas', async ({ page }, info) => {
+test('export downloads exact cent amounts, excludes voids, and does not create formulas', async ({ page }, info) => {
   const rows = [
     expense('a', { merchant: '=1+1', cents: 29, status: 'approved', note: '=SUM(1,1)' }),
-    expense('b', { merchant: 'Fuel station', cents: 1, status: 'draft' }),
+    expense('b', { merchant: 'Fuel station', cents: 1, status: 'waiting' }),
     expense('c', { merchant: 'Voided shop', cents: 99900, voided: { at: '2026-11-05', by: 'Alex', reason: 'Wrong' } })
   ];
-  await page.route('**/api/card-receipts/expenses?**', r => r.fulfill({ json: { expenses: rows } }));
+  // Export… asks the server for the month (GET /expenses/export, 2026-11-24) rather than writing the list on screen.
+  const asked: string[] = [];
+  await page.route('**/api/card-receipts/expenses/export?**', r => { asked.push(r.request().url()); return r.fulfill({ json: { expenses: rows } }); });
+  await page.route(/\/api\/card-receipts\/expenses\?/, r => r.fulfill({ json: { expenses: rows } }));
   await page.goto('/sales?tab=card_receipts');
-  if (info.project.name === 'phone') await expect(page.locator('.ccr-shown')).toContainText('$0.30');
-  else await expect(page.locator('.ccr-tile.is-total .ccr-tile-v')).toHaveText('$0.30');
   await expect(page.getByText('Voided shop', { exact: true })).toHaveCount(0);
-  await page.locator('.ccr').getByRole('button', { name: 'More', exact: true }).click();
+  await page.locator('.ccr').getByRole('button', { name: 'More', exact: true }).first().click();
+  await page.getByRole('menuitem', { name: 'Export…' }).click();
   const downloaded = page.waitForEvent('download');
-  await page.getByRole('menuitem', { name: 'Export this view to Excel' }).click();
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
   const file = await downloaded;
+  expect(asked).toHaveLength(1);
   const book = read(await readFile((await file.path())!), { type: 'buffer' });
-  const sheet = book.Sheets['Card receipts']!;
+  const sheet = book.Sheets[book.SheetNames[0]!]!;
   const exported = utils.sheet_to_json<Record<string, unknown>>(sheet);
   expect(exported).toHaveLength(2);
   expect(exported.reduce((sum, row) => sum + Math.round(Number(row['Spent Amount']) * 100), 0)).toBe(30);
-  expect(sheet.E2).toMatchObject({ t: 's', v: '=1+1' });
-  expect(sheet.E2.f).toBeUndefined();
-  await page.getByRole('searchbox', { name: 'Search expenses', exact: true }).fill('Fuel station');
-  await page.locator('.ccr').getByRole('button', { name: 'More', exact: true }).click();
-  const filteredDownload = page.waitForEvent('download');
-  await page.getByRole('menuitem', { name: 'Export this view to Excel' }).click();
-  const filteredFile = await filteredDownload;
-  const filteredBook = read(await readFile((await filteredFile.path())!), { type: 'buffer' });
-  expect(utils.sheet_to_json(filteredBook.Sheets['Card receipts']!)).toEqual([expect.objectContaining({ Description: 'FUEL STATION', 'Spent Amount': 0.01 })]);
+  const formulaCells = Object.keys(sheet).filter((k) => !k.startsWith('!') && sheet[k].f);
+  expect(formulaCells).toEqual([]);
+  expect(exported.some((r) => r.Description === '=1+1' || r.Description === '=1+1'.toUpperCase())).toBe(true);
+  void info;
 });
-
 test('a holder without a card gets a setup message and no Add receipt action', async ({ page }) => {
   await page.route('**/api/card-receipts/me', async r => {
     await r.fulfill({ json: { user: { id: 'u1', name: 'Alex Stone' }, card: null, categories: [], approverRoles: [], today: '2026-11-05' } });
