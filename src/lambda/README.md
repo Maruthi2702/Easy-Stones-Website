@@ -97,7 +97,7 @@ start before the app is imported.
   request); it never rejects, a failed part is retried by the request, and a request arriving mid warm-up
   shares the same promises. Tests: the last block of `handler.test.ts`.
 - **Warm instances in working hours** (2026-12-07). Sign-in keeps one instance warm all day
-  (`provisioned`); `sales` keeps 5 and `ops` 2 from 3:45 AM to 6:00 PM Pacific, Mon–Fri (`warmHours`,
+  (`provisioned`); `sales` keeps 2 and `ops` 1 (5 and 2 until 2026-12-08, cut for cost) from 3:45 AM to 6:00 PM Pacific, Mon–Fri (`warmHours`,
   `WORKING_HOURS` in `modules.ts`: 15 minutes before 7 AM at Atlanta to 6 PM at Seattle). The infra repo turns
   them on and off with Application Auto Scaling scheduled actions on the `live` alias (`config/lambda-app.yaml`
   is generated from here, `node scripts/lambda-infra-config.ts --write <aws-infra>`, then

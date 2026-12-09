@@ -101,7 +101,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
     about: 'Customers, visits, resources, calendar, dashboard, goals, visit schedule, route planner, leads, tracking, push (also where anything unlisted lands)',
     memoryMb: ONE_VCPU_MB, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 18,
     // A Dashboard opening is about a dozen calls at once; most land on sales.
-    warmHours: { instances: 5, ...WORKING_HOURS },
+    warmHours: { instances: 2, ...WORKING_HOURS },
     prefixes: [
       '/api/customers', '/api/schedule', '/api/calendar', '/api/dashboard', '/api/sales-goals',
       '/api/visit-cadence', '/api/visit-locations', '/api/visit-types', '/api/resource-types',
@@ -112,7 +112,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
   ops: {
     about: 'Deliveries, Daily Report, payments, lost sales, check-in, holds, inventory, purchasing, suppliers, accounting, card receipts',
     memoryMb: ONE_VCPU_MB, timeoutSeconds: 29, provisioned: 0, reservedConcurrency: 8,
-    warmHours: { instances: 2, ...WORKING_HOURS },
+    warmHours: { instances: 1, ...WORKING_HOURS },
     prefixes: [
       '/api/deliveries', '/api/delivery-columns', '/api/trucks', '/api/daily-reports',
       '/api/payments-received', '/api/lost-sales', '/api/checkin', '/api/holds', '/api/suppliers',
