@@ -382,6 +382,12 @@ body.light-theme-active .ccr-preview { background: var(--fm-card); }
 .ccr-bill-addtip:hover:not(:disabled) { background: var(--fm-hover); }
 .ccr-bill-total { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--fm-bd, rgba(255, 255, 255, 0.18)); font-size: 18px; color: var(--fm-tx); }
 .ccr-bill-total strong { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ccr-bill-sub.is-reading { display: flex; align-items: center; gap: 8px; color: var(--fm-gold, #d4af37); }
+.ccr-spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(212, 175, 55, 0.3); border-top-color: var(--fm-gold, #d4af37); animation: ccr-rot 0.8s linear infinite; }
+.ccr-sk { display: inline-block; vertical-align: middle; border-radius: 6px; background: linear-gradient(90deg, var(--fm-seg, #26262a) 0%, var(--fm-seg-on, #3a3a40) 50%, var(--fm-seg, #26262a) 100%); background-size: 200% 100%; animation: ccr-sh 1.3s linear infinite; }
+@keyframes ccr-sh { to { background-position: -200% 0; } }
+@keyframes ccr-rot { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ccr-sk, .ccr-spin { animation: none; } }
 .ccr-bill-note { margin: 12px 0 0; font-size: 13px; color: var(--fm-mut); }
 .ccr-bill-note.is-check { color: var(--fm-err, #d93025); font-weight: 600; }
 /* A check, never a block: the same photo twice, or subtotal + tax + tip not adding up to the total (2026-11-24). */
