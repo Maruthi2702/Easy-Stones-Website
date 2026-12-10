@@ -1489,7 +1489,9 @@ change to server code (`server.ts`, `src/routes`, `src/services`, `src/db`, `src
 1. Push to `main`; wait for Render to say **Live** (`/api/health` `commit` = the pushed sha).
 2. `LAMBDA_ENV=prod node scripts/lambda-deploy.ts --all` (builds all three bundles first, uploads only if every build is good; or `--module <name>` / `--function jobs|realtime` when only
    one is touched; `--canary 10` first for a risky change, then `--canary-check` (read-only: CLEAN / WAIT / PROBLEM from the logs) before `--promote`; `--rollback` to undo). It needs AWS credentials and
-   `node_modules`; the order it uses is safe (realtime, jobs, then each module).
+   `node_modules`; the order it uses is safe (realtime, jobs, then each module). Each zip goes to the CDK assets bucket first
+   (`lambda-deploy/<function>/`, 8 MB parts retried, deleted after; `LAMBDA_DEPLOY_BUCKET` overrides) and Lambda takes it from
+   there (2026-12-09: the one ~40 MB upload kept dying with `write EPIPE`), so the deployer also needs S3 write / delete there.
 3. Check the AWS side: CloudWatch `AWS/Lambda` errors / throttles per `easy-surfaces-prod-api-<module>` and API
    Gateway 5xx (ApiId `qqfepwjewe`), as after any cutover.
 
@@ -2099,7 +2101,7 @@ The drawer's fixed "<cardholder> added the receipt" Activity line now shows only
 (every expense has one: a person's upload, or the statement check's "Missing receipt: … charge …" under the uploader's name) —
 it used to name the cardholder on rows the statement upload made, before they had done anything, and doubled every other first line.
 
-## Download receipts for audit: every file of a period in ZIPs (2026-12-09, on `feat/receipt-audit-zip`)
+## Download receipts for audit: every file of a period in ZIPs (2026-12-09, live: main ea320061, Render and every prod Lambda)
 
 Design and the owner's calls: claude.ai artifact **Card Receipts Export Pop-up** (https://claude.ai/artifact/Kwi3UnW7tYAb7j56F6295p,
 the audit boards). Credit Card Receipts ⋯ → **Download receipts for audit…** (`components/AuditDialog.tsx`, FormModal S): a period
@@ -2118,13 +2120,14 @@ them and not counted — `withBankTotals`, owner 2026-12-09). ZIPs are store-onl
 `src/services/receiptAudit.ts` writes each ZIP straight to S3 by multipart upload (`zipWriter.ts`, `s3MultipartSink.ts`) under
 `private/exports/receipt-audits/<id>/`, which the bucket deletes after a day; a run stops starting ZIPs after 10 minutes and the next
 picks up at the next one (a 14-minute lease on the row stops two runners; 4 tries, then failed). Render's timer
-(`startReceiptAuditSweep`, every 2 min) and the jobs Lambda's `receipt-audit-zips` (every 15 min, paused with the other schedules)
+(`startReceiptAuditSweep`, every 2 min) and the jobs Lambda's `receipt-audit-zips` (every 15 min; its schedule is deployed to the prod API stack from aws-infra 78f54aa but
+DISABLED with the other schedules, so for now Render's timer does it)
 pick up what's left. Ready = an email and a push **to the person who asked only**; the pop-up shows progress and, when ready, a
 Download per ZIP (`GET /audits/:id/parts/:n/link`, a 5-minute signed S3 link, only for the asker); a ZIP is gone after 24 h. A
 file it can't read is listed in `Files that could not be read.txt` inside the ZIP. **Receipts are kept 5 years** (owner) — the
 files are never deleted by the app, and (owner's option B) aws-infra's files stack copies every new file under `private/CardReceipts/` into a separate **receipt-archive** bucket by S3 replication (deletes not copied, no version deletable, old versions kept 1827 days; **deployed 2026-12-09** from aws-infra main (1964c98), and the 405 receipts stored before it were copied by Batch Replication job `84510fc1-4373-4a31-8607-136d63bf9ffa`, 405 of 405).
-**Run `npm run pg:migrate -- --apply` on Render for 0049 before this reaches main**, then deploy the Lambdas. **Never run with real
-S3, a real browser, real mail or a real phone push.**
+Migration 0049 was applied on Render 2026-12-09. **Never tried with a real download in a browser, a real ZIP in S3, real mail or a
+real phone push, or the index opened in Excel.**
 
 ## Card receipt reminders as one daily digest (2026-12-01, on `feat/receipt-digest`) — rules and data built, NOTHING SENDS YET
 
