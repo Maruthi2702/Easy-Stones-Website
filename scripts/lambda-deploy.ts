@@ -415,12 +415,61 @@ async function buildOne(t: Target): Promise<Built> {
   return { target: t, outDir, ...built };
 }
 
+const PART_BYTES = 8 * 1024 * 1024;
+
+/** Retry one call a few times, waiting longer each time: a part that dies mid-send is simply sent again. */
+async function withRetries<T>(what: string, run: () => Promise<T>, tries = 5): Promise<T> {
+  for (let i = 1; ; i++) {
+    try { return await run(); } catch (err) {
+      if (i >= tries) throw err;
+      console.log(`  ${what} failed (${(err as Error).message}); trying again (${i + 1} of ${tries}).`);
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
+    }
+  }
+}
+
+/**
+ * Put a zip in the account's CDK assets bucket (LAMBDA_DEPLOY_BUCKET overrides) under lambda-deploy/, in 8 MB parts,
+ * each retried. Returns where it is and a remove() for after Lambda has taken it (never throws).
+ */
+async function stageZip(zip: string, functionName: string): Promise<{ bucket: string; key: string; remove: () => Promise<void> }> {
+  const { S3Client, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand, DeleteObjectCommand } = await import('@aws-sdk/client-s3');
+  const { LambdaClient, GetFunctionConfigurationCommand } = await import('@aws-sdk/client-lambda');
+  const region = process.env.AWS_REGION || 'us-east-2';
+  const account = async () => (await new LambdaClient({ region }).send(new GetFunctionConfigurationCommand({ FunctionName: functionName }))).FunctionArn!.split(':')[4];
+  const bucket = process.env.LAMBDA_DEPLOY_BUCKET || `cdk-hnb659fds-assets-${await account()}-${region}`;
+  const key = `lambda-deploy/${functionName}/${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomBytes(4).toString('hex')}.zip`;
+  const s3 = new S3Client({ region });
+  const body = fs.readFileSync(zip);
+  const { UploadId } = await withRetries('Starting the upload', () => s3.send(new CreateMultipartUploadCommand({ Bucket: bucket, Key: key })));
+  try {
+    const parts: Array<{ ETag: string; PartNumber: number }> = [];
+    for (let at = 0, n = 1; at < body.length; at += PART_BYTES, n++) {
+      const piece = body.subarray(at, at + PART_BYTES);
+      const { ETag } = await withRetries(`Part ${n}`, () => s3.send(new UploadPartCommand({ Bucket: bucket, Key: key, UploadId, PartNumber: n, Body: piece })));
+      parts.push({ ETag: ETag!, PartNumber: n });
+    }
+    await withRetries('Finishing the upload', () => s3.send(new CompleteMultipartUploadCommand({ Bucket: bucket, Key: key, UploadId, MultipartUpload: { Parts: parts } })));
+  } catch (err) {
+    await s3.send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: key, UploadId })).catch(() => {});
+    throw err;
+  }
+  console.log(`  Staged ${mb(body.length)} at s3://${bucket}/${key}.`);
+  const remove = async () => { await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key })).catch((err) => console.log(`  Couldn't delete s3://${bucket}/${key}: ${(err as Error).message}`)); };
+  return { bucket, key, remove };
+}
+
 async function uploadOne(b: Built, onlyTarget: Target = b.target) {
   const t = onlyTarget;
   const { LambdaClient, UpdateFunctionCodeCommand, PublishVersionCommand, GetAliasCommand, UpdateAliasCommand, waitUntilFunctionUpdatedV2 } = await import('@aws-sdk/client-lambda');
   const lambda = new LambdaClient({ region: process.env.AWS_REGION || 'us-east-2' });
-  await lambda.send(new UpdateFunctionCodeCommand({ FunctionName: t.functionName, ZipFile: fs.readFileSync(b.zip) }));
-  await waitUntilFunctionUpdatedV2({ client: lambda, maxWaitTime: 300 }, { FunctionName: t.functionName });
+  // The zip goes to S3 first, in small retried parts, and Lambda takes it from there: one 40 MB request straight to
+  // Lambda kept dying mid-send (EPIPE / ECONNRESET, 2026-12-09) on a connection S3's multipart upload rides out.
+  const staged = await stageZip(b.zip, t.functionName);
+  try {
+    await lambda.send(new UpdateFunctionCodeCommand({ FunctionName: t.functionName, S3Bucket: staged.bucket, S3Key: staged.key }));
+    await waitUntilFunctionUpdatedV2({ client: lambda, maxWaitTime: 300 }, { FunctionName: t.functionName });
+  } finally { await staged.remove(); }
   console.log(`Uploaded the code to ${t.functionName}.`);
   if (t.kind === 'api') {
     // API Gateway calls the `live` alias: publish what was just uploaded and move the alias to it.
