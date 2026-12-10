@@ -1812,7 +1812,7 @@ models `src/models/CardReceipts.ts` (`CompanyCard`, `ReceiptCategory`, `CardExpe
   `scripts/card-receipts-private.ts` moves them (2026-12-09, Render shell: dry run → `--copy` → check → `--delete-public <run>`
   → `--apply`; `--undo <run>` until then; rules `src/db/cardReceipts/privateFiles.ts` + `src/services/receiptPrivateCopy.ts`, tested;
   backups in `cloudinary_to_s3_backups`, collection `card_expenses`; no history line, `updatedAt` kept; disk / foreign links are
-  listed, never fetched). **Not run on live yet.** **Not done:** the Cardholder filter, not the dashboard's People field, narrows the list.
+  listed, never fetched). **Run on live 2026-12-09** (run `private-202612091727-a7bf`: 3 old public files moved and their public copies deleted). **Not done:** the Cardholder filter, not the dashboard's People field, narrows the list.
 - **Hardening of 2026-11-24 (review S5–S8, on `fix/card-receipts-hardening`):** a PDF sent to `/attachments` must start
   with `%PDF-` (`src/utils/receiptPdf.ts`); **setting up a card from the Statements tab** (`POST /statements/cards`, or card
   picks in a preview / import) needs **Manage cards**, not just the Amex check; `/api/card-receipts` parses JSON up to
@@ -2098,6 +2098,32 @@ upload, by "<bank> check", placed in time order, `updatedAt` untouched, safe to 
 The drawer's fixed "<cardholder> added the receipt" Activity line now shows only for a record whose history has no `added` entry
 (every expense has one: a person's upload, or the statement check's "Missing receipt: … charge …" under the uploader's name) —
 it used to name the cardholder on rows the statement upload made, before they had done anything, and doubled every other first line.
+
+## Download receipts for audit: every file of a period in ZIPs (2026-12-09, on `feat/receipt-audit-zip`)
+
+Design and the owner's calls: claude.ai artifact **Card Receipts Export Pop-up** (https://claude.ai/artifact/Kwi3UnW7tYAb7j56F6295p,
+the audit boards). Credit Card Receipts ⋯ → **Download receipts for audit…** (`components/AuditDialog.tsx`, FormModal S): a period
+(Tax year, this quarter, or From–To, at most five years), a Card (Amex and Encore / Amex / Encore) and **Include voided receipts**
+(off by default), a live count ("2,140 receipts · 2,310 files · About 1.1 GB, in 3 ZIPs"), then **Prepare download**. **Only
+Accounting and Admins holding Export all** (`mayDownloadAudit`: `isAccountingSide` + `export_all_card_receipts`), and it holds
+**every** cardholder's receipts in the period, an Admin's own included. Every rule is `src/utils/receiptAudit.ts` (tested): inside
+the ZIP, folders by **bank, then month** (`Amex/2026-11/`, voided ones under `Voided/`), files named
+`2026-11-05 MARU92069 Mayuri Bakery 123.45.jpg` (a payment's other files `(2)`, a name taken twice `[2]`), every ZIP starts with
+**Receipts index.xlsx** (the export's columns + Voided, File, ZIP; a charge with no file is listed with why — lost receipt, fee,
+refund, missing, not in storage). ZIPs are store-only, at most **500 MB** each (`AUDIT_PART_BYTES`), named
+`receipts-2026-amex-encore-part-1-of-3.zip`. Only the private files (`private/CardReceipts/`) are read; an old public link counts as
+"not in storage". **How it runs:** `POST /api/card-receipts/audits` plans it at once (the list + one S3 listing for sizes) into
+`card_receipt_audits` (migration **0049**, Postgres only, `src/db/cardReceipts/audits.ts`) and starts `startBackground('receipt-audit-zips')`;
+`src/services/receiptAudit.ts` writes each ZIP straight to S3 by multipart upload (`zipWriter.ts`, `s3MultipartSink.ts`) under
+`private/exports/receipt-audits/<id>/`, which the bucket deletes after a day; a run stops starting ZIPs after 10 minutes and the next
+picks up at the next one (a 14-minute lease on the row stops two runners; 4 tries, then failed). Render's timer
+(`startReceiptAuditSweep`, every 2 min) and the jobs Lambda's `receipt-audit-zips` (every 15 min, paused with the other schedules)
+pick up what's left. Ready = an email and a push **to the person who asked only**; the pop-up shows progress and, when ready, a
+Download per ZIP (`GET /audits/:id/parts/:n/link`, a 5-minute signed S3 link, only for the asker); a ZIP is gone after 24 h. A
+file it can't read is listed in `Files that could not be read.txt` inside the ZIP. **Receipts are kept 5 years** (owner) — the
+files are never deleted by the app, and (owner's option B) aws-infra's files stack copies every new file under `private/CardReceipts/` into a separate **receipt-archive** bucket by S3 replication (deletes not copied, no version deletable, old versions kept 1827 days; **deployed 2026-12-09** from aws-infra main (1964c98), and the 405 receipts stored before it were copied by Batch Replication job `84510fc1-4373-4a31-8607-136d63bf9ffa`, 405 of 405).
+**Run `npm run pg:migrate -- --apply` on Render for 0049 before this reaches main**, then deploy the Lambdas. **Never run with real
+S3, a real browser, real mail or a real phone push.**
 
 ## Card receipt reminders as one daily digest (2026-12-01, on `feat/receipt-digest`) — rules and data built, NOTHING SENDS YET
 

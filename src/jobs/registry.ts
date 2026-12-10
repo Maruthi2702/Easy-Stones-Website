@@ -24,6 +24,7 @@ import { runItems, runningRunIds } from '../services/spsImportRunner.ts';
 import { geocodePendingCustomers } from '../services/customerGeocoding.ts';
 import { runStartupJob } from '../services/startupJob.ts';
 import { sendCheckInAlertEmail } from '../services/emailService.ts';
+import { sweepAudits } from '../services/receiptAudit.ts';
 
 type PermitSync = ReturnType<typeof createPermitSync>;
 
@@ -112,6 +113,12 @@ export const JOB_SPECS = {
       const r = await presenceTick({ broadcaster, previousNote, now: now.getTime() });
       return r.note;
     }
+  },
+  'receipt-audit-zips': {
+    about: 'Credit card receipts: writes the ZIPs of a "Download receipts for audit" request (every request still waiting, a ZIP at a time)',
+    // A backstop: a request is handed to the jobs function the moment it is made; this catches a lost hand-off.
+    schedule: { rate: 'rate(15 minutes)' }, leaseMs: 14 * MIN,
+    run: async ({ now }) => sweepAudits(now)
   },
   'sps-import-run': {
     about: 'Customers: works an SPS import run in time slices; the sweeper starts the next slice',
@@ -214,6 +221,7 @@ export const SERVER_TIMERS: Record<string, string> = {
   'permitSync.start': 'permits-tick',
   resumeRunningImports: 'sps-import-sweep',
   resumePendingGeocoding: 'customer-geocoding',
+  startReceiptAuditSweep: 'receipt-audit-zips',
   startReferenceSync: '(not needed: Lambda has no MongoDB)',
   announcePresence: 'realtime-tick',
   keepAlive: '(not needed on Lambda)'
