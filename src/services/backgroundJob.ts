@@ -11,8 +11,12 @@ import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 
 export type LambdaSender = Pick<LambdaClient, 'send'>;
 
+// One client per instance, kept: a new one for every call opened a new secure connection each time.
+let shared: LambdaClient | undefined;
+const sharedClient = () => (shared ??= new LambdaClient({}));
+
 /** Starts `job` in its own invocation of the jobs function and returns at once. */
-export async function invokeJob(functionName: string, job: string, payload: Record<string, unknown> = {}, client: LambdaSender = new LambdaClient({})): Promise<void> {
+export async function invokeJob(functionName: string, job: string, payload: Record<string, unknown> = {}, client: LambdaSender = sharedClient()): Promise<void> {
   await client.send(new InvokeCommand({ FunctionName: functionName, InvocationType: 'Event', Payload: Buffer.from(JSON.stringify({ job, payload })) }));
 }
 

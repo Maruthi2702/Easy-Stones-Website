@@ -23,6 +23,7 @@ import { presenceTick } from '../realtime/presenceTick.ts';
 import { runItems, runningRunIds } from '../services/spsImportRunner.ts';
 import { geocodePendingCustomers } from '../services/customerGeocoding.ts';
 import { runStartupJob } from '../services/startupJob.ts';
+import { sendCheckInAlertEmail } from '../services/emailService.ts';
 
 type PermitSync = ReturnType<typeof createPermitSync>;
 
@@ -141,6 +142,16 @@ export const JOB_SPECS = {
     about: 'Customers: map pins for the ones a bulk import left pending, a time slice at a time (the work list is the database, so a slice that runs out of time is simply carried on by the next)',
     schedule: { rate: 'rate(2 minutes)' }, leaseMs: 90_000,
     run: async () => (await geocodePendingCustomers()).note
+  },
+  'checkin-alert': {
+    about: 'Check-In: the office\'s "a visitor checked in" email, one run per check-in (payload runId + checkIn), started by the check-in routes so they answer without waiting for a mail server',
+    schedule: null, leaseMs: 2 * MIN,
+    run: async ({ payload }) => {
+      const checkIn = payload.checkIn as Record<string, unknown> | undefined;
+      if (!checkIn || typeof checkIn !== 'object') throw new Error('checkin-alert needs the check-in in its payload');
+      await sendCheckInAlertEmail(checkIn);
+      return `sent for ${String(checkIn.name ?? '').slice(0, 40)}`;
+    }
   },
   'startup-seeds': {
     about: 'Database migrations (payload migrations=apply) and the start-up seeds Render runs at every start: standard roles, new permission grants, type lists, colours',

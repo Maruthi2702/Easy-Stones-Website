@@ -33,8 +33,8 @@ describe('the job registry', () => {
       if (s && 'rate' in s) expect(JOB_SPECS[name].leaseMs / 60_000, name).toBeLessThanOrEqual(Math.max(minutes(s.rate), 5));
     }
   });
-  it('only leaves unscheduled the jobs another job starts, and the one a person asks for (startup-seeds)', () => {
-    expect(JOB_NAMES.filter((n) => JOB_SPECS[n].schedule === null)).toEqual(['sps-import-run', 'startup-seeds', 'permit-source']);
+  it('only leaves unscheduled the jobs another job starts, the ones a request starts (checkin-alert) and the one a person asks for (startup-seeds)', () => {
+    expect(JOB_NAMES.filter((n) => JOB_SPECS[n].schedule === null)).toEqual(['sps-import-run', 'checkin-alert', 'startup-seeds', 'permit-source']);
   });
 });
 

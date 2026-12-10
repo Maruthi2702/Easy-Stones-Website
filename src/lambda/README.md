@@ -130,6 +130,15 @@ start before the app is imported.
 - **Memory = 1 vCPU for auth, sales and ops** (2026-12-08, `ONE_VCPU_MB` = 1769 in `modules.ts`): a Lambda's CPU follows
   its memory, so at 1024 MB the JSON / Excel work and the cold start ran at ~0.6 of a core. Needs the aws-infra config
   regenerated and a CDK deploy.
+- **Work that must not hold an answer goes to the jobs function** (2026-12-09, `startBackground`, `src/services/backgroundJob.ts`):
+  the log's `settle` column is time a request waited, after its own work, for tracked background work (`pendingWork.ts`).
+  The office's check-in alert email was 1.1 s of it on a 36 ms check-in, so `src/services/checkInAlert.ts` now hands it to
+  the unscheduled job `checkin-alert` (one lease per check-in through `runId`); Render, with no jobs function, sends it
+  itself as before. Find the next one with `filter t = "req" and settle >= 100 | stats count(), avg(settle) by method, route`.
+- **The Route Planner's pins** (2026-12-09): a rebuild after any customer write cost ~465 ms against 21 ms for a kept copy
+  and 17 of 18 calls were rebuilds. `mapCustomerPins` now reads only what a pin carries and counts visits in one pass; the
+  pins and the rep counts, asked together, share one rebuild (`versionedCache.ts` `loading`); and the scope rule reads the
+  cached staff directory (`staffDirectory`, which now carries `role`) instead of its own query.
 - A request without the right `x-forward-secret` answers 403 (so API Gateway's own
   URL can't be used to go around Render). `host` is set from `x-forwarded-host` and
   `req.ip` / `req.protocol` match what Render saw.
