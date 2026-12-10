@@ -6,6 +6,7 @@
  *   node scripts/lambda-deploy.ts --function realtime          the WebSocket function (easy-surfaces-<env>-realtime)
  *   --canary 10   (API modules) keep `live` on the old version and send 10% of requests to the new one
  *   (a deploy, with or without --canary, refuses while a canary is running on the alias — finish it with --promote or --rollback first)
+ *   --canary-check [--module m] [--min-requests 20]   read-only: for each canary running, its requests / 5xx / 4xx / crashes against live, and CLEAN / WAIT / PROBLEM (exit 0 / 2 / 1); see lambda-canary-check.ts
  *   --promote     (API modules) no build: send everything to the version a canary is testing
  *   --rollback    (API modules) no build: point `live` back at the version it ran before the last deploy
  *   node scripts/lambda-deploy.ts --all                        every function: all builds first (the API is built once for every module), uploaded only if every build is good; order realtime, jobs, then each module
@@ -498,6 +499,13 @@ async function moveAlias(t: Target, how: 'promote' | 'rollback') {
 async function main() {
   const env = process.env.LAMBDA_ENV || 'dev';
   const fn = valueOf('--function');
+  if (flag('--canary-check')) {
+    const { runCanaryCheck, MIN_REQUESTS } = await import('./lambda-canary-check.ts');
+    const { MODULE_NAMES } = await import('../src/lambda/modules.ts');
+    const min = valueOf('--min-requests');
+    process.exitCode = await runCanaryCheck(env, valueOf('--module'), min === undefined ? MIN_REQUESTS : Number(min), MODULE_NAMES, (m) => targetFor('api', m, env).functionName);
+    return;
+  }
   if (flag('--promote') || flag('--rollback')) {
     await moveAlias(targetFor('api', valueOf('--module'), env), flag('--promote') ? 'promote' : 'rollback');
     return;

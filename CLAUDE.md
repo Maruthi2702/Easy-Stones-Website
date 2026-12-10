@@ -1488,7 +1488,7 @@ change to server code (`server.ts`, `src/routes`, `src/services`, `src/db`, `src
    Lambda is the commit stamped into its bundle (`<sha>+dirty` = deployed from uncommitted changes), so Render and a Lambda can be compared.
 1. Push to `main`; wait for Render to say **Live** (`/api/health` `commit` = the pushed sha).
 2. `LAMBDA_ENV=prod node scripts/lambda-deploy.ts --all` (builds all three bundles first, uploads only if every build is good; or `--module <name>` / `--function jobs|realtime` when only
-   one is touched; `--canary 10` first for a risky change, `--rollback` to undo). It needs AWS credentials and
+   one is touched; `--canary 10` first for a risky change, then `--canary-check` (read-only: CLEAN / WAIT / PROBLEM from the logs) before `--promote`; `--rollback` to undo). It needs AWS credentials and
    `node_modules`; the order it uses is safe (realtime, jobs, then each module).
 3. Check the AWS side: CloudWatch `AWS/Lambda` errors / throttles per `easy-surfaces-prod-api-<module>` and API
    Gateway 5xx (ApiId `qqfepwjewe`), as after any cutover.
