@@ -361,27 +361,44 @@ body.light-theme-active .ccr-preview { background: var(--fm-card); }
 .ccr-textbtn:disabled { opacity: 0.5; cursor: not-allowed; }
 /* ── Bill details card (Add / Edit receipt; BillCard.tsx) ── */
 .ccr-bill { border: 1px solid var(--fm-bd, rgba(255, 255, 255, 0.18)); border-radius: 16px; padding: 14px; background: var(--fm-in, #111113); }
-.ccr-bill-head { display: flex; align-items: center; gap: 14px; }
-.ccr-bill-thumb { position: relative; flex: none; width: 56px; height: 60px; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: var(--fm-seg, #2a2a2c); color: var(--fm-mut); display: grid; place-items: center; cursor: pointer; }
-.ccr-bill-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.ccr-bill-thumb:disabled { cursor: default; opacity: 0.7; }
-.ccr-bill-thumb:focus-visible, .ccr-bill-edit:focus-visible, .ccr-bill-addtip:focus-visible { outline: 2px solid var(--fm-gold, #d4af37); outline-offset: 2px; }
+/* Option D (2026-12-09): a tall photo on the left, the details on the right, the receipt's actions under both. */
+.ccr-bd { display: flex; gap: 16px; align-items: flex-start; }
+.ccr-bd-photo { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.ccr-bd-thumb { position: relative; width: 96px; height: 236px; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--fm-seg, #2a2a2c); color: var(--fm-mut); display: grid; place-items: center; cursor: pointer; }
+.ccr-bd-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ccr-bd-thumb:disabled { cursor: default; opacity: 0.7; }
+.ccr-bd-view { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--fm-gold, #d4af37); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.ccr-bd-view:disabled { opacity: 0.5; cursor: default; }
+.ccr-bd-view-short { display: none; }
+.ccr-bd-thumb:focus-visible, .ccr-bd-view:focus-visible, .ccr-bd-name:focus-visible, .ccr-bd-line:focus-visible { outline: 2px solid var(--fm-gold, #d4af37); outline-offset: 2px; }
 .ccr-bill-pdf { font-weight: 700; font-size: 12px; color: var(--fm-label); }
-.ccr-bill-who { flex: 1; min-width: 0; }
-.ccr-bill-name { font-size: 18px; font-weight: 600; color: var(--fm-tx); overflow-wrap: anywhere; }
-.ccr-bill-name.is-empty { color: var(--fm-mut); font-weight: 500; }
-.ccr-bill-sub { margin-top: 2px; font-size: 14px; color: var(--fm-mut); font-variant-numeric: tabular-nums; }
-.ccr-bill-edit { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--fm-seg, #2a2a2c); color: var(--fm-label); display: grid; place-items: center; cursor: pointer; }
-.ccr-bill-edit:hover:not(:disabled) { background: var(--fm-seg-on, #3a3a3c); }
-.ccr-bill-edit:disabled { opacity: 0.5; cursor: default; }
-.ccr-bill-rows { margin: 16px 0 0; display: grid; gap: 12px; }
-.ccr-bill-rows > div, .ccr-bill-total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.ccr-bill-rows dt { font-size: 16px; color: var(--fm-label); }
-.ccr-bill-rows dd { margin: 0; font-size: 16px; color: var(--fm-label); font-variant-numeric: tabular-nums; }
-.ccr-bill-addtip { margin-top: 14px; width: 100%; height: 46px; border-radius: 12px; border: 1px solid var(--fm-bd, rgba(255, 255, 255, 0.18)); background: transparent; color: var(--fm-tx); font: inherit; font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
-.ccr-bill-addtip:hover:not(:disabled) { background: var(--fm-hover); }
-.ccr-bill-total { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--fm-bd, rgba(255, 255, 255, 0.18)); font-size: 18px; color: var(--fm-tx); }
-.ccr-bill-total strong { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ccr-bd-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.ccr-bd-col .fm-field { margin: 0; }
+.ccr-bd-name { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0; border: 0; background: none; color: var(--fm-tx); font: inherit; font-size: 18px; font-weight: 700; text-align: left; cursor: pointer; }
+.ccr-bd-name span { min-width: 0; overflow-wrap: anywhere; }
+.ccr-bd-name svg { flex: none; color: var(--fm-mut); }
+.ccr-bd-line { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--fm-tx); font: inherit; text-align: left; cursor: pointer; }
+.ccr-bd-line:hover { background: var(--fm-hover); }
+.ccr-bd-line.is-warn { background: var(--ccr-warn-bg); }
+.ccr-bd-dot { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--fm-gold, #d4af37); color: #111; }
+.ccr-bd-line.is-warn .ccr-bd-dot { background: var(--ccr-warn, #ffb020); }
+.ccr-bd-line-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ccr-bd-line-label { font-size: 12px; color: var(--fm-mut); }
+.ccr-bd-line-value { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ccr-bd-line-note { margin-top: 2px; font-size: 12px; color: var(--ccr-warn); }
+.ccr-bd-chev { flex: none; color: var(--fm-mut); transition: transform 0.15s; }
+.ccr-bd-chev.is-up { transform: rotate(180deg); }
+.ccr-bd-parts { display: flex; flex-direction: column; gap: 10px; }
+.ccr-bd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ccr-sk-field { display: block; width: 100%; height: 40px; border-radius: 9px; }
+.ccr-sk-field.is-short { width: 70%; }
+.ccr-bd-actions { margin-top: 14px; }
+.ccr-bd-actions .ccr-bill-links { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ccr-bd-actions .ccr-bill-links > .ccr-textbtn:only-child { grid-column: 1 / -1; }
+.ccr-bd-actions .ccr-textbtn { min-height: 44px; padding: 0 8px; border: 1px solid var(--fm-bd, rgba(255, 255, 255, 0.18)); border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 7px; text-align: center; white-space: nowrap; }
+.ccr-bd-actions .ccr-textbtn.is-quiet { color: var(--fm-mut); }
+.ccr-bd-actions .ccr-textbtn:hover:not(:disabled) { background: var(--fm-hover); }
+.ccr-bd-actions .ccr-files { margin-top: 10px; }
 .ccr-bill-sub.is-reading { display: flex; align-items: center; gap: 8px; color: var(--fm-gold, #d4af37); }
 .ccr-spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(212, 175, 55, 0.3); border-top-color: var(--fm-gold, #d4af37); animation: ccr-rot 0.8s linear infinite; }
 .ccr-sk { display: inline-block; vertical-align: middle; border-radius: 6px; background: linear-gradient(90deg, var(--fm-seg, #26262a) 0%, var(--fm-seg-on, #3a3a40) 50%, var(--fm-seg, #26262a) 100%); background-size: 200% 100%; animation: ccr-sh 1.3s linear infinite; }
@@ -411,7 +428,6 @@ body.light-theme-active .ccr-preview { background: var(--fm-card); }
 .ccr-money { position: relative; }
 .ccr-money > span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-weight: 700; color: var(--fm-mut); pointer-events: none; }
 .ccr-money .fm-input { padding-left: 26px; font-variant-numeric: tabular-nums; }
-.ccr-row-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .ccr-people { display: flex; flex-wrap: wrap; gap: 8px; }
 .ccr-person { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 6px 0 12px; border-radius: 16px; background: var(--fm-chip-bg, rgba(255, 255, 255, 0.07)); color: var(--fm-label); font-size: 14px; }
 .ccr-person button { width: 22px; height: 22px; border-radius: 50%; border: 0; background: transparent; color: var(--fm-mut); cursor: pointer; display: grid; place-items: center; }
@@ -449,14 +465,14 @@ body.light-theme-active .ccr-preview { background: var(--fm-card); }
   .ccr-page { padding: 14px 16px 140px; gap: 12px; }
   /* Add / Edit receipt: a tighter Bill details card so the form fits the screen. */
   .ccr-bill { padding: 10px 12px; border-radius: 14px; }
-  .ccr-bill-head { gap: 10px; }
-  .ccr-bill-thumb { width: 44px; height: 50px; }
-  .ccr-bill-rows { margin-top: 8px; gap: 8px; }
-  .ccr-bill-rows dt, .ccr-bill-rows dd { font-size: 15px; }
-  .ccr-bill-addtip { margin-top: 10px; height: 44px; }
-  .ccr-bill-total { margin-top: 10px; padding-top: 10px; }
+  .ccr-bd { gap: 12px; }
+  .ccr-bd-thumb { width: 72px; height: 150px; }
+  .ccr-bd-view-long { display: none; }
+  .ccr-bd-view-short { display: inline; }
+  .ccr-bd-actions { margin-top: 10px; }
+  .ccr-bd-actions .ccr-textbtn { font-size: 12px; gap: 5px; padding: 0 4px; }
+  .ccr-bd-actions .ccr-textbtn svg { display: none; }
   .ccr-bill-note { margin-top: 8px; }
-  .ccr-bill-links { margin-top: 4px; }
   .ccr-ttl h1 { font-size: 20px; }
   .ccr-tools { order: 6; flex: 1 1 100%; margin-left: 0; }
   .ccr-tools .dsx { flex: 1; }
@@ -469,7 +485,6 @@ body.light-theme-active .ccr-preview { background: var(--fm-card); }
   .ccr-fab { right: 18px; bottom: calc(20px + var(--app-bottom-h, 0px)); }
   .ccr-ro { min-height: 46px; font-size: 16px; }
   .ccr-more-btn { width: 44px; height: 44px; }
-  .ccr-row-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ccr-cat-row { grid-template-columns: 32px minmax(0, 1fr) 44px; }
   .ccr-cat-row .ccr-col-wide, .ccr-cat-row .ccr-cat-shown { display: none; }
 }

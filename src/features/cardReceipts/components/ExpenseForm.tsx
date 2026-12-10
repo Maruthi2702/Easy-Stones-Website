@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Plus, X } from 'lucide-react';
+import { ArrowLeftRight, Camera, FileText, FileX, Plus, X } from 'lucide-react';
 import BillCard, { type BillField, type BillValues } from './BillCard';
-import BillDetailsEdit from './BillDetailsEdit';
 import ReceiptPreview from './ReceiptPreview';
 import FormModal from '../../../components/shared/form/FormModal';
 import { FormSection, FormField, FormPicker, FormSearchPicker } from '../../../components/shared/form/FormControls';
@@ -33,12 +32,12 @@ const fromExpense = (e: Expense): Values => ({
 });
 
 const LABELS = { receipt: 'Receipt', lostReason: 'Why there’s no receipt', date: 'Date', merchant: 'Merchant', total: 'Total', subtotal: 'Subtotal', fees: 'Fees', tax: 'Tax', tip: 'Tip', category: 'Category', subcategory: 'Sub-category', customer: 'Customer', note: 'Note' };
-/** The fields on the Edit bill details screen (the pencil); the rest are on the form itself. */
+/** The fields on the Bill details card; the rest are on the form itself. */
 const BILL_FIELDS: readonly BillField[] = ['merchant', 'date', 'total', 'subtotal', 'fees', 'tax', 'tip'];
 const isBillField = (k: string): k is BillField => (BILL_FIELDS as readonly string[]).includes(k);
 const billOf = (v: Values): BillValues => ({ merchant: v.merchant, date: v.date, total: v.total, subtotal: v.subtotal, fees: v.fees, tax: v.tax, tip: v.tip });
-const pick = (p: ExpenseProblems, bill: boolean): ExpenseProblems =>
-  Object.fromEntries(Object.entries(p).filter(([k]) => isBillField(k) === bill)) as ExpenseProblems;
+const billErrorsOf = (p: ExpenseProblems): Partial<Record<BillField, string>> =>
+  Object.fromEntries(Object.entries(p).filter(([k, v]) => isBillField(k) && v)) as Partial<Record<BillField, string>>;
 
 export type ExpenseFormProps = {
   /** Editing this expense; absent to add one. */
@@ -77,9 +76,9 @@ export type ExpenseFormProps = {
 /**
  * Add / Edit receipt, on the form template (FORM_TEMPLATE.md), laid out like
  * Splitwise's bill screen (owner, 2026-11-20): the Bill details card (photo,
- * merchant, total, subtotal, fees, tax, tip — BillCard), then the category (and what
- * that category asks for) and a note. The pencil opens Edit bill details in
- * the same window (BillDetailsEdit): merchant, date, total, subtotal, fees, tax, tip.
+ * merchant, date, total, subtotal, fees, tax, tip — BillCard, edited in place since
+ * 2026-12-09, option D of the "Bill details redesign" artifact), then the category (and
+ * what that category asks for) and a note. There is no separate Edit bill details screen.
  *
  * The photo or PDF uploads the moment it's picked; Save sends its address.
  * There are no drafts (owner, 2026-11-26): the receipt (or a lost-receipt reason),
@@ -114,10 +113,8 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
   const chosenCard = cards.find((c) => c._id === cardId);
   const [serverProblems, setServerProblems] = useState<ExpenseProblems>({});
   const [repeat, setRepeat] = useState<RepeatInfo | null>(null);
-  // Which screen of the window: the form, or Edit bill details (the pencil).
-  const [view, setView] = useState<'form' | 'bill'>('form');
-  const [billStart, setBillStart] = useState<BillValues | null>(null);
-  const [billSubmitted, setBillSubmitted] = useState(false);
+  // Asks the Bill details card to open one field and put the cursor in it (a failed save, a reading that left it blank).
+  const [focusBill, setFocusBill] = useState<{ field: BillField; n: number } | null>(null);
   // The receipt shown large at the top of the window while the details are checked or typed.
   const [viewing, setViewing] = useState(false);
   // Which of the payment's files the large view opens on (0 = the first).
@@ -168,23 +165,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
   const dirty = (Object.keys(start) as (keyof Values)[]).filter((k) => JSON.stringify(values[k]) !== JSON.stringify(start[k])).length
     + (lost !== (Boolean(expense?.lostReason) || startLost) ? 1 : 0);
 
-  /** Opens Edit bill details, remembering what was there so ✕ can put it back. */
-  const openBill = (focus?: BillField, showErrors = false) => {
-    setBillStart(billOf(valuesRef.current));
-    setBillSubmitted(showErrors);
-    setView('bill');
-    if (focus) setTimeout(() => goToField(focus), 60);
-  };
-  const closeBill = (keep: boolean) => {
-    if (!keep && billStart) set(billStart);
-    setView('form');
-  };
-  const submitBill = () => {
-    const bill = pick(problems, true);
-    const first = BILL_FIELDS.find((k) => bill[k]);
-    if (first) { setBillSubmitted(true); goToField(first); return; }
-    closeBill(true);
-  };
+  const openBill = (field: BillField) => setFocusBill((f) => ({ field, n: (f?.n ?? 0) + 1 }));
 
   /** Uploads the first file and reads it. Answers its address ('' when it didn't go up). `skipRead`: the caller reads every file together afterwards. */
   const pickFile = async (file: File | undefined, { skipRead = false }: { skipRead?: boolean } = {}): Promise<string> => {
@@ -281,7 +262,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialFile]);
 
-  // Nothing read (or reading is off): open Edit bill details, with the photo large to type from.
+  // Nothing read (or reading is off): open the merchant / total on the card, with the photo large to type from.
   const askForDetails = (now: Values, image: boolean) => {
     if (now.merchant.trim() && now.total.trim()) return;
     if (image) setViewing(true);
@@ -330,8 +311,8 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
     const keys = Object.keys(LABELS) as (keyof typeof LABELS)[];
     const first = keys.find((k) => check.problems[k as keyof ExpenseProblems] || serverProblems[k as keyof ExpenseProblems])
       ?? keys.find((k) => problems[k as keyof ExpenseProblems]);
-    // A problem in the bill details is fixed on the edit screen.
-    if (first && isBillField(first)) { openBill(first, true); return; }
+    // A problem in the bill details is fixed on the Bill details card.
+    if (first && isBillField(first)) { openBill(first); return; }
     if (first) { goToField(first); return; }
     if (awaitingConfirm) { goToField('category'); return; }
     setSaving(true);
@@ -347,7 +328,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
       setServerError(e.message);
       setSaving(false);
       const billProblem = BILL_FIELDS.find((k) => fromServer[k]);
-      if (billProblem) openBill(billProblem, true);
+      if (billProblem) openBill(billProblem);
     }
   };
 
@@ -374,7 +355,6 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
     .map((s) => ({ value: s.name, label: s.active ? s.label : `${s.label} (hidden)`, keywords: s.label }));
   const customerOptions = useMemo(() => customers.options.map((o) => ({ value: o.value, label: o.label, description: o.description, keywords: o.keywords })), [customers.options]);
   const cardNote = reading ? 'Reading the receipt…' : readLine;
-  const onBillScreen = view === 'bill';
 
   // The photo slot: take one when there is none, else see it large (a PDF too, drawn here).
   const onPhoto = () => {
@@ -386,25 +366,25 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
 
   return (
     <FormModal
-      title={onBillScreen ? 'Edit bill details' : editing ? <>Edit receipt <span className="fm-title-sub">· {expense?.merchant}</span></> : <>Add receipt <span className="fm-title-sub">· {chosenCard?.label || cardLabel}</span></>}
+      title={editing ? <>Edit receipt <span className="fm-title-sub">· {expense?.merchant}</span></> : <>Add receipt <span className="fm-title-sub">· {chosenCard?.label || cardLabel}</span></>}
       size="m"
-      onClose={onBillScreen ? () => closeBill(false) : onClose}
-      onSubmit={onBillScreen ? submitBill : () => submit(false)}
-      submitLabel={onBillScreen ? 'Save' : 'Send for approval'}
-      saving={onBillScreen ? false : saving}
-      submitDisabled={onBillScreen ? false : uploading || reading || (editing && !dirty)}
-      dirtyCount={onBillScreen ? 0 : dirty}
+      onClose={onClose}
+      onSubmit={() => submit(false)}
+      submitLabel="Send for approval"
+      saving={saving}
+      submitDisabled={uploading || reading || (editing && !dirty)}
+      dirtyCount={dirty}
       discardTitle={editing ? 'Discard your changes?' : 'Discard this receipt?'}
-      errors={onBillScreen ? (billSubmitted ? pick(problems, true) : {}) : (submitted ? { ...pick(problems, false), ...(awaitingConfirm ? { category: confirmWords } : {}) } : {})}
-      showErrors={onBillScreen ? billSubmitted : submitted}
+      errors={submitted ? { ...problems, ...(awaitingConfirm ? { category: confirmWords } : {}) } : {}}
+      showErrors={submitted}
       fieldLabels={LABELS}
     >
       {serverError ? (
         <div className="ccr-form-error" role="alert">
           {repeat
             ? <><RepeatLine repeat={repeat} />
-              {onMerge && repeat.canMerge ? <button type="button" className="fm-btn fm-btn-small fm-btn-primary" onClick={() => { setView('form'); updateSaved(repeat.id); }} disabled={saving}>Update the saved one</button> : null}
-              <button type="button" className="fm-btn fm-btn-small" onClick={() => { setView('form'); submit(true); }} disabled={saving}>Save anyway</button></>
+              {onMerge && repeat.canMerge ? <button type="button" className="fm-btn fm-btn-small fm-btn-primary" onClick={() => { updateSaved(repeat.id); }} disabled={saving}>Update the saved one</button> : null}
+              <button type="button" className="fm-btn fm-btn-small" onClick={() => { submit(true); }} disabled={saving}>Save anyway</button></>
             : serverError}
         </div>
       ) : null}
@@ -417,10 +397,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
       <input ref={fileRef} type="file" accept="image/*,application/pdf" hidden onChange={(e) => pickFile(e.target.files?.[0])} />
       <input ref={moreRef} type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => addMore(e.target.files)} />
 
-      {onBillScreen ? (
-        <BillDetailsEdit values={billOf(values)} errors={billSubmitted ? pick(problems, true) : {}} today={today} set={set} fromBank={expense?.status === 'missing'} warnings={[lost ? '' : dupLine, lost ? '' : splitLine]} />
-      ) : (
-        <>
+      <>
           {forOthers ? (
             <FormSection>
               <FormField name="holder" id="ccr-holder" label="Receipt for" required error={submitted && !holderId ? 'Choose whose receipt this is' : ''}>
@@ -437,24 +414,28 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
           <FormSection>
             <FormField name="receipt" id="ccr-file-btn" label="Bill details" error={submitted ? problems.receipt : ''}>
               <BillCard {...billOf(values)} receiptUrl={lost ? '' : values.receiptUrl} lost={lost} uploading={uploading} reading={reading} note={reading ? '' : cardNote} noteTone={!reading && readLine ? 'check' : undefined}
-                viewingLarge={viewing} onPhoto={onPhoto} onEdit={(focus) => openBill(focus)}
-                warnings={[lost ? '' : dupLine, lost ? '' : splitLine, billMismatchLine(typedBillMismatch(values))]} />
-              <div className="ccr-bill-links">
-                {!lost ? (
-                  <>
-                    <button id="ccr-file-btn" type="button" className="ccr-textbtn" onClick={() => fileRef.current?.click()} disabled={uploading}>
-                      {values.receiptUrl ? 'Replace the photo' : 'Take photo or choose file'}
-                    </button>
-                    <button type="button" className="ccr-textbtn" onClick={() => setLost(true)} disabled={uploading}>I lost the receipt</button>
-                  </>
-                ) : (
-                  <button type="button" className="ccr-textbtn" onClick={() => setLost(false)}>Found it? Upload the receipt instead</button>
-                )}
-              </div>
-              {/* Two or three invoices for one payment: the first file is the one above, these are the rest. */}
-              {!lost && values.receiptUrl ? (
-                <div className="ccr-files">
-                  {values.moreReceipts.length ? (
+                viewingLarge={viewing} onPhoto={onPhoto} today={today} errors={submitted ? billErrorsOf(problems) : {}} set={set} fromBank={expense?.status === 'missing'} focusRequest={focusBill}
+                warnings={[lost ? '' : dupLine, lost ? '' : splitLine]}>
+                <div className="ccr-bill-links">
+                  {!lost ? (
+                    <>
+                      <button id="ccr-file-btn" type="button" className="ccr-textbtn" onClick={() => fileRef.current?.click()} disabled={uploading}>
+                        {values.receiptUrl ? <ArrowLeftRight size={15} aria-hidden="true" /> : <Camera size={15} aria-hidden="true" />}{values.receiptUrl ? 'Replace photo' : 'Take photo or choose file'}
+                      </button>
+                      {values.receiptUrl && values.moreReceipts.length + 1 < MAX_RECEIPT_FILES ? (
+                        <button type="button" className="ccr-textbtn" onClick={() => moreRef.current?.click()} disabled={uploading || addingMore}>
+                          <Plus size={15} aria-hidden="true" />{addingMore ? 'Uploading…' : 'Add another file'}
+                        </button>
+                      ) : null}
+                      <button type="button" className="ccr-textbtn is-quiet" onClick={() => setLost(true)} disabled={uploading}><FileX size={15} aria-hidden="true" />I lost it</button>
+                    </>
+                  ) : (
+                    <button type="button" className="ccr-textbtn" onClick={() => setLost(false)}>Found it? Upload the receipt instead</button>
+                  )}
+                </div>
+                {/* The payment's other files: a chip each (open / remove). */}
+                {!lost && values.receiptUrl && values.moreReceipts.length ? (
+                  <div className="ccr-files">
                     <ul className="ccr-files-list" aria-label="Other files for this payment">
                       {values.moreReceipts.map((url, i) => (
                         <li key={url}>
@@ -465,14 +446,10 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
                         </li>
                       ))}
                     </ul>
-                  ) : null}
-                  {values.moreReceipts.length + 1 < MAX_RECEIPT_FILES ? (
-                    <button type="button" className="ccr-textbtn ccr-addfile" onClick={() => moreRef.current?.click()} disabled={uploading || addingMore}>
-                      <Plus size={14} aria-hidden="true" />{addingMore ? 'Uploading…' : 'Add another invoice or receipt for this payment'}
-                    </button>
-                  ) : <span className="ccr-sub">{MAX_RECEIPT_FILES} files is the most for one payment.</span>}
-                </div>
-              ) : null}
+                    {values.moreReceipts.length + 1 >= MAX_RECEIPT_FILES ? <span className="ccr-sub">{MAX_RECEIPT_FILES} files is the most for one payment.</span> : null}
+                  </div>
+                ) : null}
+              </BillCard>
             </FormField>
             {lost ? (
               <FormField name="lostReason" id="ccr-lost" label="Why there’s no receipt" required error={submitted ? (problems.lostReason || problems.receipt) : ''}>
@@ -521,8 +498,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
               <textarea id="ccr-note" className="fm-input fm-textarea" rows={2} maxLength={500} autoCapitalize="sentences" placeholder="Anything the approver should know" value={values.note} onChange={(e) => set({ note: e.target.value })} />
             </FormField>
           </FormSection>
-        </>
-      )}
+      </>
     </FormModal>
   );
 }

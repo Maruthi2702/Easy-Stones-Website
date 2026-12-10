@@ -339,16 +339,13 @@ describe('the Credit Card Receipts page', () => {
     await show(['use_card_receipts']);
     expect(screen.queryByRole('tab')).toBeNull();
     openAdd();
-    // The form is the Bill details card, the category and a note; the pencil opens Edit bill details.
+    // The form is the Bill details card (merchant, date, total and its parts are typed right there), the category and a note.
     expect(text()).toContain('Bill details');
-    expect(document.getElementById('ccr-merchant')).toBeNull();
-    fireEvent.click(screen.getByLabelText('Edit bill details'));
-    expect(text()).toContain('Edit bill details');
+    expect(text()).not.toContain('Edit bill details');
     fireEvent.change(document.getElementById('ccr-merchant')!, { target: { value: 'SP PARK' } });
     fireEvent.change(document.getElementById('ccr-total')!, { target: { value: '12.85' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(text()).toContain('$12.85');
-    expect(text()).toContain('SP PARK');
+    expect((document.getElementById('ccr-merchant') as HTMLInputElement).value).toBe('SP PARK');
+    expect((document.getElementById('ccr-total') as HTMLInputElement).value).toBe('12.85');
     expect(text()).not.toContain('Saves as a draft');
     // No drafts: with no receipt (or lost reason) and no category, nothing is sent and the form says what's missing.
     const before = fake.posted.length;
@@ -359,17 +356,12 @@ describe('the Credit Card Receipts page', () => {
     expect(text()).not.toContain('Saved as a draft');
   });
 
-  it('puts ✕ on Edit bill details back to what the card showed, and "+ Add tip" opens it', async () => {
+  it('has the subtotal, fees, tax and tip on the card under Total, and the Total row folds them away', async () => {
     await show(['use_card_receipts']);
     openAdd();
-    fireEvent.click(screen.getByLabelText('Edit bill details'));
-    fireEvent.change(document.getElementById('ccr-merchant')!, { target: { value: 'Typed then dropped' } });
-    fireEvent.click(screen.getByLabelText('Close'));
-    expect(text()).toContain('Bill details');
-    expect(text()).not.toContain('Typed then dropped');
-    fireEvent.click(screen.getByRole('button', { name: /Add tip/ }));
-    expect(text()).toContain('Edit bill details');
-    expect(document.getElementById('ccr-tip')).not.toBeNull();
+    for (const id of ['ccr-subtotal', 'ccr-fees', 'ccr-tax', 'ccr-tip']) expect(document.getElementById(id)).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Total/ }));
+    expect(document.getElementById('ccr-tip')).toBeNull();
   });
 
   it('shows a Missing receipt row’s date and total as the bank’s, not editable (review B10)', async () => {
@@ -380,18 +372,18 @@ describe('the Credit Card Receipts page', () => {
     await settle();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add receipt' }));
     await settle();
-    fireEvent.click(screen.getByLabelText('Edit bill details'));
     expect(text()).toContain('come from the bank’s statement');
     expect(document.querySelector('input#ccr-total')).toBeNull();
     expect(document.getElementById('ccr-total')?.textContent).toBe('$45.18');
-    expect(document.getElementById('ccr-merchant')).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Merchant SHELL/ })).toBeTruthy();
   });
 
-  it('sends someone to Edit bill details when a save is missing the merchant or total', async () => {
+  it('says what is missing on the card when a save lacks the merchant or total', async () => {
     await show(['use_card_receipts']);
     openAdd();
     fireEvent.click(screen.getByRole('button', { name: 'Send for approval' }));
-    expect(text()).toContain('Edit bill details');
+    expect(document.querySelector('[data-field="merchant"] .fm-error')).not.toBeNull();
+    expect(document.querySelector('[data-field="total"] .fm-error')).not.toBeNull();
     expect(fake.posted.length).toBe(0);
   });
 
@@ -784,7 +776,6 @@ describe('checks that never block (2026-11-24)', () => {
     await show(['use_card_receipts']);
     fireEvent.click(screen.getByLabelText('Add receipt'));
     fireEvent.click(screen.getByRole('button', { name: /Lost Receipt/ }));
-    fireEvent.click(screen.getByLabelText('Edit bill details'));
     fireEvent.change(document.getElementById('ccr-merchant')!, { target: { value: 'Shell' } });
     fireEvent.change(document.getElementById('ccr-total')!, { target: { value: '43.20' } });
     fireEvent.change(document.getElementById('ccr-subtotal')!, { target: { value: '38.20' } });
@@ -793,8 +784,6 @@ describe('checks that never block (2026-11-24)', () => {
     fireEvent.change(document.getElementById('ccr-tip')!, { target: { value: '2.00' } });
     expect(text()).not.toContain('add up to');
     fireEvent.change(document.getElementById('ccr-tip')!, { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    // Back on the form, the bill card says it too.
     expect(text()).toContain('add up to $41.20, not the total of $43.20');
   });
 

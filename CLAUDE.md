@@ -1713,17 +1713,24 @@ models `src/models/CardReceipts.ts` (`CompanyCard`, `ReceiptCategory`, `CardExpe
   ~1,050 charges a month). Not done: a real-receipt test.
 - **Add / Edit receipt looks like Splitwise's bill screen** (owner, 2026-11-20, on
   `feat/receipt-bill-screen`; a deliberate step away from FORM_TEMPLATE's field-by-field
-  layout for this one form): a **Bill details** card (`components/BillCard.tsx`: photo,
-  merchant, total · date, Subtotal, Tax, Tip or "+ Add tip", Total, and the reading's note),
-  then Category (with what that category asks for: customer, attendees, purpose) and a Note.
-  The **pencil** (or "+ Add tip") swaps the same FormModal to **Edit bill details**
-  (`components/BillDetailsEdit.tsx`: merchant, date, total, subtotal, tax, tip; Save goes back,
-  ✕ puts back what was there). A save missing merchant / date / total, or a server answer about
-  them, opens that screen; after a photo, if the reading left merchant or total blank (or reading
-  is off) it opens by itself with the photo large. Total is what was charged to the card;
+  layout for this one form): a **Bill details** card (`components/BillCard.tsx`), then Category (with what that
+  category asks for: customer, attendees, purpose) and a Note. **Since 2026-12-09 the card is option D of the
+  claude.ai artifact "Bill details redesign"** (https://claude.ai/artifact/4f4b621e-28b4-49c8-a44e-ad75602e0fca; the
+  interactive prototype is https://claude.ai/artifact/HGPhDhmTRTHqd2mfozdGdR): a tall photo on the left with
+  "View receipt", and on the right the merchant (a name with a pencil; an empty box when blank), the **Date** (the
+  shared `DatePicker`, never after today), and a **Total** row that opens (it starts open) to the Total with
+  Subtotal / Fees / Tax / Tip. Everything is edited **in place** — there is no separate Edit bill details screen
+  any more (`BillDetailsEdit.tsx` is gone, so are "+ Add tip" and ✕-puts-it-back). The receipt's actions — Replace
+  photo, Add another file, I lost it, and a chip per extra file — are the card's `children`, a row under the
+  details. While a photo uploads or is read the fields are a pulsing skeleton ("Reading your receipt…"). A save
+  missing merchant / date / total, or a server answer about them, shows the error on that field and opens it
+  (`focusRequest` → `goToField`); after a photo, if the reading left merchant or total blank (or reading
+  is off) the merchant box shows and the photo opens large. On a Missing receipt row the date and total are
+  read-only ("come from the bank's statement"). Never opened in a real app with real logins; checked in Chromium
+  with a harness (desktop 900px, phone 390px, dark only). Total is what was charged to the card;
   subtotal / tax / tip are information only and never change it — but since 2026-11-24 (owner's ask) a **warning** says
   when subtotal + tax + tip (a missing tax / tip is 0; nothing is checked without a subtotal) isn't the total, on the bill
-  card, the Edit bill details screen and the opened receipt (`billMismatch` / `typedBillMismatch` in `cardReceipts.ts`,
+  card (short note on the Total row, the full line when it is open) and the opened receipt (`billMismatch` / `typedBillMismatch` in `cardReceipts.ts`,
   tested). It never blocks a save or an approval (a receipt can carry a discount or fee).
   **Fees (2026-11-26, on `feat/receipt-fees`):** a delivery-app receipt (delivery charge + service fee) used to warn every time, so the
   bill has an optional **Fees** amount beside subtotal / tax / tip (`fees_cents`, migration `0040`; MongoDB `feesCents`) and the check is
