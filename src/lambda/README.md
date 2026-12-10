@@ -206,7 +206,27 @@ What stops a bad deploy now, and where:
 | `config/lambda-app.yaml` in aws-infra out of date | `infraConfig.test.ts` with `LAMBDA_INFRA_DIR=<aws-infra>` |
 | a half-deployed set (the jobs build failed after realtime was live) | `--all` now **builds every kind first and uploads only when all are good** |
 | an instance answering 503 forever after one failed start | `handler.ts` forgets a failed app load (`loadAppOnce`); the secret and the jobs function already did |
+| a canary promoted on a guess (4 requests proved nothing; 64 did) | `--canary-check` (below) says CLEAN / WAIT / PROBLEM from the logs, not from a feeling |
+| a deploy over someone else's running canary | every deploy refuses while an alias has one (`canaryRefusal`) |
 | "which code is this Lambda running?" | `/api/health` `commit` — Render's, or on a Lambda the commit stamped into the bundle (`src/utils/buildCommit.ts`, `+dirty` for uncommitted changes) |
+
+**Canary, then judge it with `--canary-check`** (read-only, never moves an alias):
+
+```
+LAMBDA_ENV=prod node scripts/lambda-deploy.ts --module ops --canary 10
+LAMBDA_ENV=prod node scripts/lambda-deploy.ts --canary-check            # every module; or --module ops; --min-requests 20
+LAMBDA_ENV=prod node scripts/lambda-deploy.ts --module ops --promote    # only after CLEAN (or --rollback after PROBLEM)
+```
+
+For each alias with a canary it reads CloudWatch Logs for the canary's version and the live one **since the canary was published**
+(the deploy writes `deployed <time>` in the version's description) and counts requests, 5xx, 4xx, crash / timeout lines and p95.
+**CLEAN** = at least `--min-requests` (20) answered, no 5xx, no crash line, 4xx not clearly above live's (more than 10 points higher and at
+least 3 of them), and it prints the exact `--promote` command. **WAIT** = nothing wrong yet but too few requests (use the app, or check later).
+**PROBLEM** = any 5xx or crash line even on 3 requests, or clearly more 4xx than live; it prints the `--rollback` command. A p95 over 1 s and
+twice live's is only a note. A promote still handing over to warm instances (`auth`, `sales`, `ops`: the old version shows weight 1.0 for about a
+minute) reads "moving", not a canary. Exit code 0 = clean or none, 1 = a problem, 2 = wait / moving, so a script can use it. Rules and tests:
+`scripts/lambda-canary-check.ts` / `.test.ts`. It needs the same AWS credentials as a deploy (Lambda read + CloudWatch Logs read).
+Not built: promoting by itself when CLEAN (a person still runs `--promote`).
 
 `--all` builds **three** bundles (realtime, jobs, one API bundle used by every module — they only differ by the function's
 `MODULE` setting), not nine. `--zip-only` does the same builds and uploads nothing.

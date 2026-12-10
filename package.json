@@ -80,6 +80,7 @@
     "zxing-wasm": "2.1.2"
   },
   "devDependencies": {
+    "@aws-sdk/client-cloudwatch-logs": "^3.1164.0",
     "@aws-sdk/client-lambda": "^3.1164.0",
     "@babel/core": "^7.29.13",
     "@capacitor/assets": "^4.0.0",
