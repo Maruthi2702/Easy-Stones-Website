@@ -10,7 +10,7 @@ import mongoose from 'mongoose';
 import { teammatesOf, visiblePeople, narrowPeople, parseRepsParam, calendarPeople } from '../utils/teamScope.ts';
 import { displayNameOf } from '../utils/salesReps.ts';
 
-const loadStaffDirectory = () => staffData.findUsers({}, { select: '_id location assignedLocations displayName username' });
+const loadStaffDirectory = () => staffData.findUsers({}, { select: '_id role location assignedLocations displayName username' });
 
 type DirectoryCache = (load: typeof loadStaffDirectory) => ReturnType<typeof loadStaffDirectory>;
 let directoryCache: DirectoryCache | null = null;
@@ -20,7 +20,8 @@ let directoryCache: DirectoryCache | null = null;
  */
 export const useStaffDirectoryCache = (cache: DirectoryCache | null) => { directoryCache = cache; };
 
-const staffDirectory = () => (directoryCache ? directoryCache(loadStaffDirectory) : loadStaffDirectory());
+/** Everyone's role, branches and name; also what the Route Planner's scope rule reads (src/routes/customerMap.ts). */
+export const staffDirectory = () => (directoryCache ? directoryCache(loadStaffDirectory) : loadStaffDirectory());
 
 /** The signed-in staff member as teamScope.js reads them. */
 export const viewerOf = (req: Request) => ({

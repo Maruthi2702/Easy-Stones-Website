@@ -16,17 +16,29 @@ const castId = (id: string) => {
 };
 
 export async function mapCustomerPins(db: Db): Promise<Loose[]> {
-  const rows = await db.select({ c: customers, locationName: locations.name,
-    repUsername: users.username, repDisplayName: users.displayName,
-    lastVisitAt: sql<string | null>`(select max(${visits.visitDate})::text from ${visits} where ${visits.customerId} = ${customers.id})`,
-    visitCount: sql<number>`(select count(*)::integer from ${visits} where ${visits.customerId} = ${customers.id})`
+  // Only what a pin carries (a customer row is ~470 bytes, a pin ~150), and every customer's newest visit and visit
+  // count worked out in one pass over `visits` instead of two lookups per customer (2026-12-09: a rebuild took ~350 ms).
+  const visitStats = db.select({
+    customerId: visits.customerId,
+    lastVisitAt: sql<string>`max(${visits.visitDate})::text`.as('last_visit_at'),
+    visitCount: sql<number>`count(*)::integer`.as('visit_count')
+  }).from(visits).groupBy(visits.customerId).as('visit_stats');
+  const rows = await db.select({
+    c: {
+      id: customers.id, company: customers.company, contactName: customers.contactName, city: customers.city,
+      geocodePrecision: customers.geocodePrecision, salesRepId: customers.salesRepId, customerType: customers.customerType,
+      level: customers.level, status: customers.status, lat: customers.lat, lng: customers.lng
+    },
+    locationName: locations.name, repUsername: users.username, repDisplayName: users.displayName,
+    lastVisitAt: visitStats.lastVisitAt, visitCount: visitStats.visitCount
   }).from(customers).innerJoin(locations, eq(locations.id, customers.locationId))
-    .leftJoin(users, eq(users.id, customers.salesRepId)).where(isNotNull(customers.lat))
+    .leftJoin(users, eq(users.id, customers.salesRepId)).leftJoin(visitStats, eq(visitStats.customerId, customers.id))
+    .where(isNotNull(customers.lat))
     .orderBy(bytewise(customers.company), bytewise(customers.contactName), asc(customers.id));
   return rows.map(r => ({ ...nonNull({ _id: r.c.id, company: r.c.company, contactName: r.c.contactName,
     city: r.c.city, precision: r.c.geocodePrecision, salesRep: r.c.salesRepId,
     salesRepName: repNameOf(r), customerType: r.c.customerType, level: r.c.level, status: r.c.status, location: r.locationName }),
-    coordinates: nonNull({ lat: r.c.lat, lng: r.c.lng }), lastVisitAt: r.lastVisitAt, visitCount: r.visitCount }));
+    coordinates: nonNull({ lat: r.c.lat, lng: r.c.lng }), lastVisitAt: r.lastVisitAt ?? null, visitCount: r.visitCount ?? 0 }));
 }
 
 export async function mapCustomerRecord(db: Db, id: string): Promise<Loose | null> {

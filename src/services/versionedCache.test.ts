@@ -28,6 +28,39 @@ describe('the versioned cache', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it('lets two requests that miss at the same moment share one read', async () => {
+    const { cache, versions } = setup();
+    let release!: (rows: string[]) => void;
+    const load = vi.fn(() => new Promise<string[]>((resolve) => { release = resolve; }));
+    const pins = cache.read('customerMap', 'customers', 600_000, load);
+    const counts = cache.read('customerMap', 'customers', 600_000, load);
+    await new Promise((r) => setTimeout(r, 5));
+    release(['pin']);
+    expect(await pins).toEqual(['pin']);
+    expect(await counts).toEqual(['pin']);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    // A write that lands while one is loading is not served that read: the next request after it loads again.
+    versions.set('customers', 1);
+    const again = vi.fn(async () => ['newer']);
+    expect(await cache.read('customerMap', 'customers', 600_000, again)).toEqual(['newer']);
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not keep a read that failed, for the next request or for the ones that waited on it', async () => {
+    const { cache } = setup();
+    const failing = vi.fn(async () => { throw new Error('database away'); });
+    const [a, b] = await Promise.allSettled([
+      cache.read('customerMap', 'customers', 600_000, failing),
+      cache.read('customerMap', 'customers', 600_000, failing)
+    ]);
+    expect(a.status).toBe('rejected');
+    expect(b.status).toBe('rejected');
+    expect(failing).toHaveBeenCalledTimes(1);
+    const ok = vi.fn(async () => ['fine']);
+    expect(await cache.read('customerMap', 'customers', 600_000, ok)).toEqual(['fine']);
+  });
+
   it('reads the list again once its copy is older than allowed', async () => {
     const { cache, tick } = setup();
     const load = vi.fn(async () => ['x']);

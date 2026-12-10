@@ -1,5 +1,5 @@
 import { validateScalarRequest, scalarQuery, scalarParams } from '../server/scalarRequest.ts';
-import * as staffData from '../db/staff/index.ts';
+import { staffDirectory } from '../services/teamDirectory.ts';
 import type { Loose } from '../types/records.ts';
 import type { RequestHandler, Request } from 'express';
 import express from 'express';
@@ -59,7 +59,7 @@ export default function createCustomerMapRouter({ authenticate, requirePermissio
   /** The signed-in person as the scope rule reads them, and the staff it checks reps against. */
   const scopeFor = async (req: Request) => {
     const me = req.authUserDoc;
-    const staff = await staffData.findUsers({}, { select: 'username role location assignedLocations' });
+    const staff = await staffDirectory();
     return {
       user: {
         id: req.userId ?? req.user?.id,
