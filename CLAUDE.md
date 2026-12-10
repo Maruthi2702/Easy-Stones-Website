@@ -2121,7 +2121,7 @@ picks up at the next one (a 14-minute lease on the row stops two runners; 4 trie
 pick up what's left. Ready = an email and a push **to the person who asked only**; the pop-up shows progress and, when ready, a
 Download per ZIP (`GET /audits/:id/parts/:n/link`, a 5-minute signed S3 link, only for the asker); a ZIP is gone after 24 h. A
 file it can't read is listed in `Files that could not be read.txt` inside the ZIP. **Receipts are kept 5 years** (owner) — the
-files are never deleted by the app; the bucket's 90-day rule on old versions is not changed yet (an aws-infra change, not made).
+files are never deleted by the app, and (owner's option B) aws-infra's files stack copies every new file under `private/CardReceipts/` into a separate **receipt-archive** bucket by S3 replication (deletes not copied, no version deletable, old versions kept 1827 days; branch `feat/receipt-archive`, **not deployed yet**; the receipts stored before it need the one-time Batch Replication in aws-infra's README).
 **Run `npm run pg:migrate -- --apply` on Render for 0049 before this reaches main**, then deploy the Lambdas. **Never run with real
 S3, a real browser, real mail or a real phone push.**
 
