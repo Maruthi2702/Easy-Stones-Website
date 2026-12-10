@@ -6,11 +6,24 @@ import type { Expense } from './types';
 /** A private receipt's link is this site's own address: it opens only for someone signed in who may see it. */
 const withSite = (u: string) => (u.startsWith('/') ? `${window.location.origin}${u}` : u);
 
+/** Excel's money format: dollar sign, thousands comma, always two decimals, a minus for refunds. */
+const MONEY_FORMAT = '$#,##0.00;-$#,##0.00';
+
 export async function writeExcel(list: readonly Expense[], categories: readonly CategoryLike[], file: string) {
   const XLSX = await import('xlsx');
   const ws = XLSX.utils.json_to_sheet(exportRows(list.map((e) => ({
     ...e, receiptUrl: e.receiptUrl ? withSite(e.receiptUrl) : e.receiptUrl, moreReceipts: (e.moreReceipts || []).map(withSite)
   })), categories));
+  // Spent Amount stays a number (accounting adds it up) but is shown as money, always two decimals, like the app: $44.20.
+  const range = XLSX.utils.decode_range(ws['!ref'] || 'A1');
+  for (let c = range.s.c; c <= range.e.c; c += 1) {
+    if (ws[XLSX.utils.encode_cell({ r: 0, c })]?.v !== 'Spent Amount') continue;
+    for (let r = 1; r <= range.e.r; r += 1) {
+      const cell = ws[XLSX.utils.encode_cell({ r, c })];
+      if (cell && cell.t === 'n') cell.z = MONEY_FORMAT;
+    }
+    ws['!cols'] = Object.assign([], ws['!cols'], { [c]: { wch: 14 } });
+  }
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Card receipts');
   XLSX.writeFile(wb, file);
