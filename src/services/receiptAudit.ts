@@ -27,7 +27,7 @@ import { siteBase } from './receiptReminders.ts';
 import { SENDER_NAME } from '../utils/emailSender.ts';
 import { RECEIPTS_PATH } from '../utils/receiptReminders.ts';
 import {
-  AUDIT_INDEX_NAME, AUDIT_KEEP_HOURS, AUDIT_ZIP_PREFIX, auditSummaryLines, auditZipName, rowsWithZipNames, sizeText
+  AUDIT_INDEX_NAME, AUDIT_KEEP_HOURS, AUDIT_ZIP_PREFIX, auditSummaryLines, auditZipName, rowsWithZipNames, sizeText, withBankTotals
 } from '../utils/receiptAudit.ts';
 import { PRIVATE_RECEIPT_KEY_PREFIX, usDate } from '../utils/cardReceipts.ts';
 
@@ -98,7 +98,7 @@ export async function buildAudit(id: string, { stopAfterMs = AUDIT_SLICE_MS }: {
   const client = deps.s3 ?? s3(env);
   const parts: AuditPartState[] = record.parts.map((p) => ({ ...p }));
   const choice = { from: record.from, to: record.to, bank: record.bank };
-  const index = indexWorkbook(rowsWithZipNames(plan.rows, choice, parts.length));
+  const index = indexWorkbook(withBankTotals(rowsWithZipNames(plan.rows, choice, parts.length)));
   try {
     for (const part of parts) {
       if (part.doneAt) continue;

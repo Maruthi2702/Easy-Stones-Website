@@ -2110,7 +2110,8 @@ Accounting and Admins holding Export all** (`mayDownloadAudit`: `isAccountingSid
 the ZIP, folders by **bank, then month** (`Amex/2026-11/`, voided ones under `Voided/`), files named
 `2026-11-05 MARU92069 Mayuri Bakery 123.45.jpg` (a payment's other files `(2)`, a name taken twice `[2]`), every ZIP starts with
 **Receipts index.xlsx** (the export's columns + Voided, File, ZIP; a charge with no file is listed with why — lost receipt, fee,
-refund, missing, not in storage). ZIPs are store-only, at most **500 MB** each (`AUDIT_PART_BYTES`), named
+refund, missing, not in storage; then a **total row per bank** and one for both banks, in cents, voided receipts listed after
+them and not counted — `withBankTotals`, owner 2026-12-09). ZIPs are store-only, at most **500 MB** each (`AUDIT_PART_BYTES`), named
 `receipts-2026-amex-encore-part-1-of-3.zip`. Only the private files (`private/CardReceipts/`) are read; an old public link counts as
 "not in storage". **How it runs:** `POST /api/card-receipts/audits` plans it at once (the list + one S3 listing for sizes) into
 `card_receipt_audits` (migration **0049**, Postgres only, `src/db/cardReceipts/audits.ts`) and starts `startBackground('receipt-audit-zips')`;

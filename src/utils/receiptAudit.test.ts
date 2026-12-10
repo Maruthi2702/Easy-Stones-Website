@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   auditAmount, auditChoiceProblem, auditFileStem, auditFolder, auditKeyOf, auditPeriodKey, auditQuickPeriods, auditSummaryLines,
-  auditZipName, cleanAuditChoice, mayDownloadAudit, planAudit, rowsWithZipNames, safeNamePart, type AuditExpense
+  auditZipName, cleanAuditChoice, mayDownloadAudit, planAudit, rowsWithZipNames, safeNamePart, withBankTotals, type AuditExpense
 } from './receiptAudit.ts';
 import { CARD_RECEIPTS } from './cardReceipts.ts';
 
@@ -142,5 +142,37 @@ describe('the plan', () => {
       noFile: '46 charges have no file (lost receipts, fees, refunds) and are listed in the Excel'
     });
     expect(auditSummaryLines({ receipts: 1, files: 0, bytes: 0, noFile: 1, parts: 1 }).size).toBe('No files in this period');
+  });
+});
+
+describe('the index’s bank totals', () => {
+  const sizes = new Map([[key(1), 10], [key(2), 10], [key(3), 10], [key(4), 10], [key(5), 10]]);
+  const pick = (rows: Array<Record<string, string | number>>) => rows.map((r) => [r['Transaction Date'], r['Spent Amount'], r.Bank, r.File ?? '']);
+
+  it('adds a total after each bank, then one for both, worked in cents, and leaves voided receipts out of them', () => {
+    const plan = planAudit([
+      expense(1, { cents: 10 }),
+      expense(2, { id: 'e2', date: '2026-11-06', cents: 20 }),
+      expense(3, { id: 'e3', date: '2026-11-07', cents: -5820, statementKind: 'refund', receiptUrl: '' }),
+      expense(4, { id: 'e4', issuer: 'encore', cents: 6402 }),
+      expense(5, { id: 'e5', cents: 99999, voided: { at: '2026-11-06', by: 'x', reason: 'charged twice' } })
+    ], sizes, { includeVoided: true });
+    const rows = withBankTotals(plan.rows);
+    expect(rows).toHaveLength(plan.rows.length + 3);
+    expect(pick(rows.filter((r) => String(r['Transaction Date']).endsWith('total')))).toEqual([
+      ['Amex total', -57.9, 'Amex', '3 charges; voided receipts not counted'],
+      ['Encore total', 64.02, 'Encore', '1 charge; voided receipts not counted'],
+      ['Amex and Encore total', 6.12, '', '4 charges; voided receipts not counted']
+    ]);
+    // 0.10 + 0.20 is 0.30 here, never 0.30000000000000004.
+    expect(withBankTotals(planAudit([expense(1, { cents: 10 }), expense(2, { id: 'e2', cents: 20 })], sizes).rows).at(-1)!['Spent Amount']).toBe(0.3);
+    expect(rows.at(-1)!.Voided).toBe('Yes: charged twice');
+    expect(rows.indexOf(rows.find((r) => r['Transaction Date'] === 'Encore total')!)).toBeLessThan(rows.length - 2);
+  });
+
+  it('has one total for one bank, and none for an empty period', () => {
+    const rows = withBankTotals(planAudit([expense(1), expense(2, { id: 'e2' })], sizes).rows);
+    expect(pick(rows.slice(-1))).toEqual([['Amex total', 246.9, 'Amex', '2 charges']]);
+    expect(withBankTotals([])).toEqual([]);
   });
 });

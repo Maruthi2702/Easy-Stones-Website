@@ -5,7 +5,8 @@
  *
  * - Folders by bank, then month: `Amex/2026-11/2026-11-05 MARU92069 Mayuri Bakery 123.45.jpg`; a payment's other files
  *   get " (2)", " (3)"; voided receipts (only when asked) go under `Voided/`.
- * - The Excel ("Receipts index.xlsx", in every ZIP) has one row per charge, a file or not, with where its files are.
+ * - The Excel ("Receipts index.xlsx", in every ZIP) has one row per charge, a file or not, with where its files are,
+ *   and a total per bank (`withBankTotals`).
  * - ZIPs of up to 500 MB each (`AUDIT_PART_BYTES`), kept 24 hours.
  * - Only Accounting and Admins holding Export all (`mayDownloadAudit`).
  *
@@ -96,6 +97,8 @@ export function safeNamePart(v: unknown, max = 60): string {
     .replace(/[. ]+$/, '');
   return s;
 }
+
+const fmt = (n: number) => n.toLocaleString('en-US');
 
 /** 12345 → "123.45", -5820 → "-58.20" (no $ or thousands commas: a file name). */
 export const auditAmount = (cents: number) => `${cents < 0 ? '-' : ''}${(Math.abs(Math.round(cents)) / 100).toFixed(2)}`;
@@ -244,9 +247,44 @@ export function rowsWithZipNames(rows: readonly AuditRow[], c: Pick<AuditChoice,
   }));
 }
 
+/**
+ * The index's rows with a total after each bank's charges, then one for both banks when the file holds two
+ * (owner, 2026-12-09). Voided receipts come after the totals and are not counted: the bank's report has no such charge.
+ * Sums are worked in cents, so the total reads the same as the bank's.
+ */
+export function withBankTotals(rows: readonly AuditRow[]): AuditRow[] {
+  const live = rows.filter((r) => !r.Voided);
+  const voided = rows.filter((r) => r.Voided);
+  const banks: Array<{ bank: string; cents: number; count: number }> = [];
+  const out: AuditRow[] = [];
+  const total = (label: string, bank: string, cents: number, count: number): AuditRow => ({
+    'Transaction Date': label,
+    'Spent Amount': cents / 100,
+    Bank: bank,
+    File: `${fmt(count)} charge${count === 1 ? '' : 's'}${voided.length ? '; voided receipts not counted' : ''}`
+  });
+  for (const r of live) {
+    const bank = String(r.Bank || 'Amex');
+    let last = banks[banks.length - 1];
+    if (!last || last.bank !== bank) {
+      if (last) out.push(total(`${last.bank} total`, last.bank, last.cents, last.count));
+      last = { bank, cents: 0, count: 0 };
+      banks.push(last);
+    }
+    last.cents += Math.round(Number(r['Spent Amount'] || 0) * 100);
+    last.count += 1;
+    out.push(r);
+  }
+  const last = banks[banks.length - 1];
+  if (last) out.push(total(`${last.bank} total`, last.bank, last.cents, last.count));
+  if (banks.length > 1) {
+    out.push(total(`${banks.map((b) => b.bank).join(' and ')} total`, '', banks.reduce((n, b) => n + b.cents, 0), banks.reduce((n, b) => n + b.count, 0)));
+  }
+  return [...out, ...voided];
+}
+
 // ── Words ───────────────────────────────────────────────────────────────────
 
-const fmt = (n: number) => n.toLocaleString('en-US');
 export const sizeText = (bytes: number) => {
   const mb = bytes / (1024 * 1024);
   if (mb >= 1000) return `${(mb / 1024).toFixed(1)} GB`;

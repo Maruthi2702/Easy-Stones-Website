@@ -120,7 +120,8 @@ describe('buildAudit', () => {
     expect(entries[1]!.data).toEqual(files[key(1)]);
     const sheet = read(entries[0]!.data).Sheets.Receipts!;
     const rows = utils.sheet_to_json<Record<string, string>>(sheet);
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(6);
+    expect(rows.at(-1)).toMatchObject({ 'Transaction Date': 'Amex total', 'Spent Amount': 150, Bank: 'Amex', File: '5 charges' });
     expect(rows.find((r) => r.Description === 'SHOP 5')!.File).toBe('No file · Lost receipt: lost');
     expect(rows.find((r) => r.Description === 'SHOP 4')!.ZIP).toBe('receipts-2026-amex-encore-part-2-of-2.zip');
     expect(readZip(fake.objects.get(record.parts[1]!.key)!.body).map((e) => e.name)).toEqual([
