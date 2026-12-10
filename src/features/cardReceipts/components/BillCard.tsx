@@ -20,6 +20,8 @@ type Props = BillValues & {
   /** "I lost the receipt": no photo, a receipt icon instead. */
   lost: boolean;
   uploading: boolean;
+  /** The AI is reading the photo: the values pulse instead of showing a dash, and nothing can be typed over them. */
+  reading?: boolean;
   /** "Reading the receipt…" / what was filled in. */
   note: string;
   /** 'check': what was read off the receipt, shown in red so it gets looked at. */
@@ -40,11 +42,15 @@ type Props = BillValues & {
  * (BillDetailsEdit), so the form itself stays short: this card, the category
  * and a note.
  */
-export default function BillCard({ merchant, date, total, subtotal, fees, tax, tip, receiptUrl, lost, uploading, note, noteTone, viewingLarge, warnings = [], onPhoto, onEdit }: Props) {
+export default function BillCard({ merchant, date, total, subtotal, fees, tax, tip, receiptUrl, lost, uploading, reading = false, note, noteTone, viewingLarge, warnings = [], onPhoto, onEdit }: Props) {
   const day = dayLabel(date);
   const totalText = money(total);
   const blank = !merchant.trim() && !totalText;
+  const busy = uploading || reading;
+  /** A pulsing bar where a value will appear (the reading is on its way). */
+  const pending = (width: number, height = 16) => <span className="ccr-sk" style={{ width, height }} aria-hidden="true" />;
   const sub = uploading ? 'Uploading…'
+    : reading ? <><span className="ccr-spin" aria-hidden="true" />Reading your receipt…</>
     : blank ? (receiptUrl || lost ? 'Tap the pencil to type the details' : 'Take a photo of the receipt')
       : [totalText, day].filter(Boolean).join(' · ');
 
@@ -59,27 +65,27 @@ export default function BillCard({ merchant, date, total, subtotal, fees, tax, t
             : (lost ? <FileText size={22} aria-hidden="true" /> : <Camera size={22} aria-hidden="true" />)}
         </button>
         <div className="ccr-bill-who">
-          <div className={`ccr-bill-name${merchant.trim() ? '' : ' is-empty'}`}>{merchant.trim() || 'Receipt details'}</div>
-          <div className="ccr-bill-sub">{sub}</div>
+          <div className={`ccr-bill-name${merchant.trim() ? '' : ' is-empty'}`}>{reading && !merchant.trim() ? pending(150, 18) : merchant.trim() || 'Receipt details'}</div>
+          <div className={`ccr-bill-sub${reading ? ' is-reading' : ''}`} role={reading ? 'status' : undefined}>{sub}</div>
         </div>
-        <button type="button" className="ccr-bill-edit" onClick={() => onEdit()} aria-label="Edit bill details" disabled={uploading}>
+        <button type="button" className="ccr-bill-edit" onClick={() => onEdit()} aria-label="Edit bill details" disabled={busy}>
           <Pencil size={18} aria-hidden="true" />
         </button>
       </div>
 
       <dl className="ccr-bill-rows">
-        <div><dt>Subtotal</dt><dd>{money(subtotal) || '—'}</dd></div>
+        <div><dt>Subtotal</dt><dd>{money(subtotal) || (reading ? pending(64) : '—')}</dd></div>
         {money(fees) ? <div><dt>Fees</dt><dd>{money(fees)}</dd></div> : null}
-        <div><dt>Tax</dt><dd>{money(tax) || '—'}</dd></div>
+        <div><dt>Tax</dt><dd>{money(tax) || (reading ? pending(48) : '—')}</dd></div>
         {money(tip) ? <div><dt>Tip</dt><dd>{money(tip)}</dd></div> : null}
       </dl>
       {!money(tip) ? (
-        <button type="button" className="ccr-bill-addtip" onClick={() => onEdit('tip')} disabled={uploading}>
+        <button type="button" className="ccr-bill-addtip" onClick={() => onEdit('tip')} disabled={busy}>
           <Plus size={16} aria-hidden="true" /> Add tip
         </button>
       ) : null}
 
-      <div className="ccr-bill-total"><span>Total</span><strong>{totalText || '—'}</strong></div>
+      <div className="ccr-bill-total"><span>Total</span><strong>{totalText || (reading ? pending(84, 20) : '—')}</strong></div>
       {note ? <p className={`ccr-bill-note${noteTone === 'check' ? ' is-check' : ''}`} aria-live="polite">{note}</p> : null}
       <WarnLines lines={warnings} />
     </div>

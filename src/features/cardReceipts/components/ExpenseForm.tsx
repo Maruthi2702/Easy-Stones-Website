@@ -436,7 +436,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
           ) : null}
           <FormSection>
             <FormField name="receipt" id="ccr-file-btn" label="Bill details" error={submitted ? problems.receipt : ''}>
-              <BillCard {...billOf(values)} receiptUrl={lost ? '' : values.receiptUrl} lost={lost} uploading={uploading} note={cardNote} noteTone={!reading && readLine ? 'check' : undefined}
+              <BillCard {...billOf(values)} receiptUrl={lost ? '' : values.receiptUrl} lost={lost} uploading={uploading} reading={reading} note={reading ? '' : cardNote} noteTone={!reading && readLine ? 'check' : undefined}
                 viewingLarge={viewing} onPhoto={onPhoto} onEdit={(focus) => openBill(focus)}
                 warnings={[lost ? '' : dupLine, lost ? '' : splitLine, billMismatchLine(typedBillMismatch(values))]} />
               <div className="ccr-bill-links">
