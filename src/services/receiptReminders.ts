@@ -48,14 +48,21 @@ const defaultPhonesOf = async (ids: string[]) => [...new Set((await devicesFor(i
  */
 export function reminderEmailHtml(words: EmailWords, link: string, { bare = false }: { bare?: boolean } = {}) {
   // Tables and outright colours, so a forward keeps its look (see the Selection Sheet email).
-  const row = (r: { title: string; sub: string; amount: string; note?: string }, first: boolean) => `
+  // The box has rounded corners but mail clients ignore overflow:hidden, so a cell that sits in a corner is rounded itself
+  // (9px = the box's 10px minus its 1px border); otherwise a grey band's square corner shows past the border.
+  const corners = (top: boolean, bottom: boolean, side: 'l' | 'r') => {
+    const t = top ? '9px' : '0';
+    const b = bottom ? '9px' : '0';
+    return top || bottom ? `border-radius:${side === 'l' ? `${t} 0 0 ${b}` : `0 ${t} ${b} 0`};` : '';
+  };
+  const row = (r: { title: string; sub: string; amount: string; note?: string }, first: boolean, last = false, top = false) => `
         <tr>
-          <td style="padding:16px 16px 18px;${first ? '' : 'border-top:1px solid #e2e8f0;'}font-family:Inter,Arial,sans-serif;color:#0f172a">
+          <td style="padding:16px 16px 18px;${first ? '' : 'border-top:1px solid #e2e8f0;'}${corners(top, last, 'l')}font-family:Inter,Arial,sans-serif;color:#0f172a">
             <div style="font-size:15px;font-weight:600;color:#0f172a">${escapeHtml(r.title)}</div>
             ${r.sub ? `<div style="font-size:13px;line-height:1.4;color:#64748b;padding-top:7px">${escapeHtml(r.sub)}</div>` : ''}
             ${r.note ? `<div style="font-size:13px;line-height:1.4;color:#64748b;padding-top:5px">${escapeHtml(r.note)}</div>` : ''}
           </td>
-          <td align="right" valign="top" style="padding:16px 16px 18px;${first ? '' : 'border-top:1px solid #e2e8f0;'}font-family:Inter,Arial,sans-serif;font-size:15px;font-weight:700;color:#0f172a;white-space:nowrap">${escapeHtml(r.amount)}</td>
+          <td align="right" valign="top" style="padding:16px 16px 18px;${first ? '' : 'border-top:1px solid #e2e8f0;'}${corners(top, last, 'r')}font-family:Inter,Arial,sans-serif;font-size:15px;font-weight:700;color:#0f172a;white-space:nowrap">${escapeHtml(r.amount)}</td>
         </tr>`;
   // The opening words are paragraphs with **bold** marks; the statement notice has one plain sentence.
   const paragraphs = words.paras?.length ? words.paras : [words.intro];
@@ -63,14 +70,15 @@ export function reminderEmailHtml(words: EmailWords, link: string, { bare = fals
   // A heading row per bank (owner, 2026-12-10), its receipts under it; plain rows when no bank is known.
   const heading = (g: { heading: string; amount: string }, first: boolean) => `
         <tr>
-          <td style="padding:9px 16px;${first ? '' : 'border-top:1px solid #e2e8f0;'}background:#f1f5f9;font-family:Inter,Arial,sans-serif;font-size:13px;font-weight:700;color:#334155">${escapeHtml(g.heading)}</td>
-          <td align="right" style="padding:9px 16px;${first ? '' : 'border-top:1px solid #e2e8f0;'}background:#f1f5f9;font-family:Inter,Arial,sans-serif;font-size:13px;font-weight:700;color:#334155;white-space:nowrap">${escapeHtml(g.amount)}</td>
+          <td style="padding:9px 16px;${first ? '' : 'border-top:1px solid #e2e8f0;'}${corners(first, false, 'l')}background:#f1f5f9;font-family:Inter,Arial,sans-serif;font-size:13px;font-weight:700;color:#334155">${escapeHtml(g.heading)}</td>
+          <td align="right" style="padding:9px 16px;${first ? '' : 'border-top:1px solid #e2e8f0;'}${corners(first, false, 'r')}background:#f1f5f9;font-family:Inter,Arial,sans-serif;font-size:13px;font-weight:700;color:#334155;white-space:nowrap">${escapeHtml(g.amount)}</td>
         </tr>`;
+  const hasTotal = Boolean(words.total);
   const body = words.groups?.length
-    ? words.groups.map((g, gi) => heading(g, gi === 0) + g.rows.map((r, i) => row(r, i === 0)).join('')).join('')
-    : words.rows.map((r, i) => row(r, i === 0)).join('');
+    ? words.groups.map((g, gi, all) => heading(g, gi === 0) + g.rows.map((r, i) => row(r, i === 0, !hasTotal && gi === all.length - 1 && i === g.rows.length - 1)).join('')).join('')
+    : words.rows.map((r, i, all) => row(r, i === 0, !hasTotal && i === all.length - 1, i === 0)).join('');
   return `
-    <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;color:#0f172a">
+    <table role="presentation" width="560" align="center" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;margin:0 auto"><tr><td align="left" style="font-family:Inter,Arial,sans-serif;color:#0f172a">
       ${bare ? '' : `      <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px"><tr>
         <td width="30" height="30" align="center" valign="middle" bgcolor="#c9a227" style="width:30px;height:30px;border-radius:8px;font-weight:700;font-size:15px;color:#1f1a08">E</td>
         <td style="padding-left:10px;font-size:12px;font-weight:700;letter-spacing:1px;color:#334155">EASY SURFACES</td>
@@ -83,17 +91,17 @@ export function reminderEmailHtml(words: EmailWords, link: string, { bare = fals
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 22px;border:1px solid #e2e8f0;border-radius:10px;border-collapse:separate">
         ${body}
         ${words.total ? `<tr>
-          <td style="padding:12px 16px;border-top:1px solid #e2e8f0;background:#f8fafc;font-family:Inter,Arial,sans-serif;font-size:13px;color:#475569">${words.rows.length} receipts</td>
-          <td align="right" style="padding:12px 16px;border-top:1px solid #e2e8f0;background:#f8fafc;font-family:Inter,Arial,sans-serif;font-size:13px;font-weight:700;color:#0f172a">${escapeHtml(words.total)}</td>
+          <td style="padding:12px 16px;border-top:1px solid #e2e8f0;${corners(false, true, 'l')}background:#f8fafc;font-family:Inter,Arial,sans-serif;font-size:13px;color:#475569">${words.rows.length} receipts</td>
+          <td align="right" style="padding:12px 16px;border-top:1px solid #e2e8f0;${corners(false, true, 'r')}background:#f8fafc;font-family:Inter,Arial,sans-serif;font-size:13px;font-weight:700;color:#0f172a">${escapeHtml(words.total)}</td>
         </tr>` : ''}
       </table>
-      ${link ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="left" width="100%"><tr><td align="left" style="padding:0 0 22px">
+      ${link ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"><tr><td align="left" style="padding:0 0 22px">
         <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
           <td align="center" valign="middle" bgcolor="#c9a227" style="background-color:#c9a227;border-radius:10px;padding:13px 22px;font-family:Inter,Arial,sans-serif;font-size:15px;font-weight:700;color:#1f1a08"><a href="${escapeHtml(link)}" style="font-family:Inter,Arial,sans-serif;font-size:15px;font-weight:700;color:#1f1a08;text-decoration:none">${escapeHtml(words.button)}</a></td>
         </tr></table>
       </td></tr></table>` : ''}
-      <p style="margin:0;font-size:13px;color:#5a6574;line-height:1.5;border-top:1px solid #e2e8f0;padding-top:14px">Sales → Credit Card Receipts</p>
-    </div>`;
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid #e2e8f0;padding:14px 0 0;font-family:Inter,Arial,sans-serif;font-size:13px;line-height:1.5;color:#5a6574">Sales → Credit Card Receipts</td></tr></table>
+    </td></tr></table>`;
 }
 
 /** Who of these people can't be reached: no email address, no phone with the app (names). */
