@@ -573,7 +573,6 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           startLost={open.kind === 'add' && Boolean(open.lost)}
           initialFile={open.files?.[0] ?? null}
           initialMore={open.files?.slice(1)}
-          confirmCategory={open.kind === 'edit' && Boolean(open.files?.length)}
           cardLabel={me?.card?.label || ''}
           cards={open.kind === 'edit' && !open.expense.mine ? [] : me?.cards || []}
           holders={canAddForOthers ? addHolders : []}

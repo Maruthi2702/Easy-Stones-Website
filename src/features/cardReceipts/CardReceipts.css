@@ -122,8 +122,6 @@ body.light-theme-active .fm-overlay {
 .ccr-note.is-error { background: var(--ccr-miss-bg); color: var(--ccr-miss); }
 .ccr-note.is-warn { background: var(--ccr-warn-bg); color: var(--ccr-warn); }
 /* Upload receipt: the category to confirm, with its one-tap button. */
-.ccr-confirm { align-items: center; justify-content: space-between; flex-wrap: wrap; }
-.ccr-confirm .fm-btn { flex: none; }
 
 /* ── Tiles ── */
 .ccr-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }

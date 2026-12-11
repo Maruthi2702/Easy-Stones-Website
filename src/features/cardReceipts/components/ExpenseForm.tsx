@@ -48,11 +48,6 @@ export type ExpenseFormProps = {
   initialFile?: File | null;
   /** More files chosen with it in that step (2026-11-30): all for the same payment. They go up after the first and every file is read together. */
   initialMore?: File[];
-  /**
-   * Upload receipt on an expense that came from the bank's report: once a receipt is on it, the person must confirm the
-   * category (the reading's guess, or their own pick) before Save works. Off for every other add / edit.
-   */
-  confirmCategory?: boolean;
   cardLabel: string;
   /** Every active card of the person; the Card choice shows with two or more. */
   cards?: Card[];
@@ -89,7 +84,7 @@ export type ExpenseFormProps = {
  * (src/utils/receiptScan.ts); the card says which, so they get checked, and
  * when merchant or total are still blank the edit screen opens for them.
  */
-export default function ExpenseForm({ expense, startLost = false, initialFile = null, initialMore = [], confirmCategory = false, cardLabel, cards: ownCards = [], holders = [], meId = '', categories, today, upload, scan, onSave, onMerge, onClose }: ExpenseFormProps) {
+export default function ExpenseForm({ expense, startLost = false, initialFile = null, initialMore = [], cardLabel, cards: ownCards = [], holders = [], meId = '', categories, today, upload, scan, onSave, onMerge, onClose }: ExpenseFormProps) {
   const editing = Boolean(expense);
   const start = useMemo(() => (expense ? fromExpense(expense) : blank(today)), [expense, today]);
   const [values, setValues] = useState<Values>(start);
@@ -128,6 +123,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
   const [dupLine, setDupLine] = useState('');
   // Several files read together and they look like different payments (a warning; Save still works).
   const [splitLine, setSplitLine] = useState('');
+  // The person picked the category themselves: a later reading of all the files must not replace it.
   const [categoryConfirmed, setCategoryConfirmed] = useState(false);
   const confirmedRef = useRef(false);
   confirmedRef.current = categoryConfirmed;
@@ -152,9 +148,6 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
   const lacking = expense && mayStayIncomplete(expense) ? {} : check.missing;
   const problems: ExpenseProblems = { ...lacking, ...check.problems, ...serverProblems };
 
-  // Upload receipt: a receipt is on it and nobody has confirmed (or picked) the category yet.
-  const awaitingConfirm = confirmCategory && !lost && Boolean(values.receiptUrl) && !categoryConfirmed;
-  const confirmWords = values.category ? 'Confirm the category before saving.' : 'Pick the category before saving.';
 
   const set = (patch: Partial<Values>) => {
     for (const k of Object.keys(patch)) readerFilled.current.delete(k as ScanField); // a person's change is theirs, not the reader's
@@ -314,7 +307,6 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
     // A problem in the bill details is fixed on the Bill details card.
     if (first && isBillField(first)) { openBill(first); return; }
     if (first) { goToField(first); return; }
-    if (awaitingConfirm) { goToField('category'); return; }
     setSaving(true);
     setServerError('');
     try {
@@ -375,7 +367,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
       submitDisabled={uploading || reading || (editing && !dirty)}
       dirtyCount={dirty}
       discardTitle={editing ? 'Discard your changes?' : 'Discard this receipt?'}
-      errors={submitted ? { ...problems, ...(awaitingConfirm ? { category: confirmWords } : {}) } : {}}
+      errors={submitted ? problems : {}}
       showErrors={submitted}
       fieldLabels={LABELS}
     >
@@ -466,17 +458,11 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
           ) : null}
 
           <FormSection>
-            <FormField name="category" id="ccr-category" label="Category" required error={(submitted ? problems.category : '') || (submitted ? check.missing.category : '') || (submitted && awaitingConfirm ? confirmWords : '')}>
+            <FormField name="category" id="ccr-category" label="Category" required error={(submitted ? problems.category : '') || (submitted ? check.missing.category : '')}>
               <FormSearchPicker id="ccr-category" value={values.category}
                 onChange={(c) => { setCategoryConfirmed(true); set({ category: c, subcategory: defaultSubOf(offered.find((o) => o.name === c))?.name || '' }); }} options={categoryOptions}
                 placeholder="Choose a category" searchPlaceholder="Search categories" sheetTitle="Category" maxResults={200} error={submitted ? problems.category : ''} keepInForm />
             </FormField>
-            {awaitingConfirm && !uploading && !reading ? (
-              <div className="ccr-note is-warn ccr-confirm" role="status">
-                <span>{values.category ? <>Check the category: <b>{categoryText(categories, values)}</b>. Pick another if it’s wrong.</> : 'Pick the category for this receipt.'}</span>
-                {values.category ? <button type="button" className="fm-btn fm-btn-small" onClick={() => setCategoryConfirmed(true)}>Yes, it’s right</button> : null}
-              </div>
-            ) : null}
             {subOptions.length ? (
               <FormField name="subcategory" id="ccr-subcategory" label="Sub-category" required error={(submitted ? problems.subcategory : '') || (submitted ? check.missing.subcategory : '')}>
                 <FormPicker id="ccr-subcategory" value={values.subcategory} onChange={(s) => set({ subcategory: s })} options={subOptions}
