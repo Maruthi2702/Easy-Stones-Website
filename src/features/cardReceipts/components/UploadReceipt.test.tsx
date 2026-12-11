@@ -58,45 +58,30 @@ describe('the choice for an existing expense', () => {
   });
 });
 
-describe('confirming the category after the upload', () => {
+describe('the category after the upload', () => {
   const open = async (category: string, onSave = vi.fn(async (_body: unknown) => undefined)) => {
     const upload = vi.fn(() => later({ url: '/api/card-receipts/files/pdf_1700000000000_aaaaaaaaaaaaaaaaaaaaaaaa.pdf' }));
     const scan = vi.fn(() => later({ scan: { isReceipt: true, date: '', merchant: '', totalCents: null, subtotalCents: null, feesCents: null, taxCents: null, tipCents: null, category } }));
-    render(<ExpenseForm expense={fromReport() as never} initialFile={pdf()} confirmCategory cardLabel="MARU92069" holderName="Krish" today="2026-11-26"
+    render(<ExpenseForm expense={fromReport({ status: 'missing' }) as never} initialFile={pdf()} cardLabel="MARU92069" holderName="Krish" today="2026-11-26"
       categories={CATEGORIES as never} upload={upload} scan={scan} onSave={onSave} onClose={() => {}} />);
     await settle();
     return { onSave, upload };
   };
 
-  it('holds Save until the read category is confirmed', async () => {
+  it('asks for no confirmation of the read category', async () => {
     const { onSave } = await open('fuel');
-    expect(text()).toContain('Check the category');
-    fireEvent.click(screen.getByRole('button', { name: /Send for approval/ }));
-    await settle();
-    expect(onSave).not.toHaveBeenCalled();
-    expect(text()).toContain('Confirm the category before saving.');
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, it’s right' }));
     expect(text()).not.toContain('Check the category');
+    expect(screen.queryByRole('button', { name: 'Yes, it’s right' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Send for approval/ }));
     await settle();
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave.mock.calls[0][0]).toMatchObject({ category: 'fuel', receiptUrl: expect.stringContaining('/files/') });
   });
 
-  it('asks for a pick when the reading found no category', async () => {
+  it('still needs a category when the reading found none', async () => {
     const { onSave } = await open('');
-    expect(text()).toContain('Pick the category for this receipt.');
-    expect(screen.queryByRole('button', { name: 'Yes, it’s right' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Send for approval/ }));
     await settle();
     expect(onSave).not.toHaveBeenCalled();
-  });
-
-  it('does not ask anything of an ordinary edit', async () => {
-    const onSave = vi.fn(async () => undefined);
-    render(<ExpenseForm expense={fromReport({ category: 'fuel', receiptUrl: '/x.jpg' }) as never} cardLabel="MARU92069" holderName="Krish" today="2026-11-26"
-      categories={CATEGORIES as never} upload={async () => ({ url: '' })} onSave={onSave} onClose={() => {}} />);
-    await settle();
-    expect(text()).not.toContain('Check the category');
   });
 });

@@ -6,7 +6,7 @@ import { isTodo } from './cardReceiptsView';
 import * as api from './cardReceiptsApi';
 import type { DetailsBody, ExpenseBody } from './cardReceiptsApi';
 import { reasonOf } from './cardReceiptsView';
-import type { Expense, Me, ReceiptsUser, RemindBody } from './types';
+import type { AddableHolder, Expense, Me, ReceiptsUser, RemindBody } from './types';
 
 /** The least time between two reads of Waiting for me / To do when the page comes back into view. */
 export const REFRESH_GAP_MS = 30_000;
@@ -66,14 +66,6 @@ export function useCardReceipts(user: ReceiptsUser | null) {
     try { localStorage.setItem(periodKey, JSON.stringify({ month, range })); } catch { /* private mode: not kept */ }
   }, [periodKey, month, range]);
 
-  // Everyone with a card in view, for the Cardholder filter (not only who has an expense this month).
-  useEffect(() => {
-    if (!viewAll) return undefined;
-    let live = true;
-    api.listCardholders().then((r) => { if (live) setHolders(r.holders); }).catch(() => { /* the filter falls back to who has expenses */ });
-    return () => { live = false; };
-  }, [viewAll]);
-
   const scope = viewAll ? 'all' : 'mine';
   const load = useCallback(async () => {
     if (!month) return;
@@ -93,20 +85,47 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   useEffect(() => { load(); }, [load]);
 
   // Waiting for me: approvers' receipts, and questions asked of anyone (a manager without Approve may be
-  // asked too), so everyone asks once; only an approver is told when it fails.
+  // asked too), so everyone asks once; only an approver is told when it fails. (Read after the month's list, below.)
   const loadWaiting = useCallback(async () => {
     setWaitingError('');
     try { setWaiting((await api.listExpenses('waiting', '')).expenses); } catch (e) {
       if (approver) setWaitingError((e as Error).message || 'Couldn’t load the receipts waiting for you.');
     }
   }, [approver]);
-  useEffect(() => { loadWaiting(); }, [loadWaiting]);
 
   const loadTodo = useCallback(async () => {
     if (!can(user, CARD_RECEIPTS.USE)) return;
     try { setTodo((await api.listExpenses('todo', '')).expenses || []); } catch { /* the month's own list still shows them */ }
   }, [user]);
-  useEffect(() => { loadTodo(); }, [loadTodo]);
+
+  // Everyone with a card in view (the Cardholder filter) and who a receipt can be added for (Add for others).
+  const canAddForOthers = can(user, CARD_RECEIPTS.ADD_FOR_OTHERS);
+  const [addHolders, setAddHolders] = useState<AddableHolder[]>([]);
+
+  // Opening the page (2026-12-11): the month's list is the only thing the person is waiting for, so it goes first and the rest
+  // are read after it, ONE AT A TIME. They used to go out all at once, and each one the server couldn't answer with an
+  // instance it already had started a new one (a Lambda cold start, about 4 s apiece). Read one after another they reuse
+  // the instance that just answered the list. Waiting for me and To do come first (a count on a tab, a card above the list).
+  const [firstListIn, setFirstListIn] = useState(false);
+  useEffect(() => { if (month && !loading) setFirstListIn(true); }, [month, loading]);
+  useEffect(() => {
+    if (!firstListIn) return undefined;
+    let live = true;
+    (async () => {
+      await loadWaiting();
+      if (!live) return;
+      await loadTodo();
+      if (!live) return;
+      if (viewAll) {
+        try { const r = await api.listCardholders(); if (live) setHolders(r.holders); } catch { /* the filter falls back to who has expenses */ }
+      }
+      if (!live) return;
+      if (canAddForOthers) {
+        try { const r = await api.getAddForHolders(); if (live) setAddHolders(r.holders); } catch { /* the form still adds your own */ }
+      }
+    })();
+    return () => { live = false; };
+  }, [firstListIn, loadWaiting, loadTodo, viewAll, canAddForOthers]);
 
   const reload = useCallback(() => { load(); loadWaiting(); loadTodo(); }, [load, loadWaiting, loadTodo]);
 
@@ -215,7 +234,7 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   };
 
   return {
-    me, month, setMonth, range, setRange, expenses, waiting, todo, waitingError, holders, loading: loading || !me, error, viewAll, teamOnly, approver,
+    me, month, setMonth, range, setRange, expenses, waiting, todo, waitingError, holders, addHolders, loading: loading || !me, error, viewAll, teamOnly, approver,
     reload, add, addOne, mergeOne, edit, matchToCharge, nearReceipts: api.nearReceipts, approve, sendBack, ask, withdrawAsk, answer, returnToAccounting, reopen, fillDetails, markNoReceipt, unmarkNoReceipt, voidOne, deleteOne, remind,
     askTargets: api.askTargets, upload: api.uploadReceipt, scan: api.scanReceipt
   };

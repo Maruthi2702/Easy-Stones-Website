@@ -16,6 +16,8 @@ import { callerOf } from './caller.ts';
 import { flushRelay } from './relay.ts';
 import { settlePending } from '../services/pendingWork.ts';
 import { loadAppSecret } from './secrets.ts';
+import { mongoWanted } from './boot.ts';
+import { pingPostgres } from '../db/appDb.ts';
 import { MAX_ANSWER_BYTES, answerSize, capAnswerSize, jsonResult, runHttpApiEvent } from './httpApi.ts';
 import { offloadLargeAnswer } from '../services/largeAnswers.ts';
 import type { HttpApiEvent, HttpApiResult, NodeApp } from './httpApi.ts';
@@ -27,10 +29,25 @@ type Log = Pick<Console, 'log' | 'warn' | 'error'>;
 
 export { isKeptEnv, applySecretEnv, loadAppSecret } from './secrets.ts';
 
+/**
+ * Opens the Postgres connection (the IAM token, TLS, the first query) now, for a Postgres-only function. Cold start used to do it
+ * after server.ts had finished loading — two steps of about 1.5–2 s each, one after the other; started here it runs while server.ts
+ * loads (2026-12-11). The pool is the app's one shared connection (appDb), so the readiness check that follows finds it open.
+ * Never throws: a failure here is met again, and reported, by that check.
+ */
+export function startDatabaseEarly(env: NodeJS.ProcessEnv = process.env, ping: () => Promise<void> = pingPostgres): Promise<void> | null {
+  if (mongoWanted(env) || !String(env.DATABASE_URL ?? '').trim()) return null;
+  return ping().catch(() => { /* databaseReady() tries again and says why */ });
+}
+
 /** server.ts in Lambda mode: the app, and a promise that it's connected to MongoDB. */
-export async function loadServer(): Promise<{ app: NodeApp; ready: () => Promise<unknown> }> {
+export async function loadServer(
+  { importApp = () => import('../../server.ts') as Promise<{ app: unknown; databaseReady: () => Promise<unknown> }>, early = startDatabaseEarly }:
+    { importApp?: () => Promise<{ app: unknown; databaseReady: () => Promise<unknown> }>; early?: () => Promise<void> | null } = {}
+): Promise<{ app: NodeApp; ready: () => Promise<unknown> }> {
   process.env.RUNTIME = 'lambda';
-  const server = await import('../../server.ts');
+  early();
+  const server = await importApp();
   return { app: server.app as unknown as NodeApp, ready: server.databaseReady };
 }
 

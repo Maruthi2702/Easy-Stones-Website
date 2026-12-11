@@ -6,7 +6,8 @@ import express from 'express';
 
 import { countCheckIns, listCheckIns, newestCheckIn, findCheckIn, createCheckIn, saveCheckIn, deleteCheckIn } from '../db/checkins/index.ts';
 import * as staffData from '../db/staff/index.ts';
-import { sendCheckInAlertEmail, sendSelectionSheetEmail } from '../services/emailService.ts';
+import { sendSelectionSheetEmail } from '../services/emailService.ts';
+import { alertAboutCheckIn } from '../services/checkInAlert.ts';
 import { stripPhone, formatPhoneForDisplay, maskPhone } from '../utils/phoneUtils.ts';
 import { letterheadFor } from '../utils/locationForm.ts';
 import { cleanSelections, repEmailSnapshot } from '../utils/selectionSheet.ts';
@@ -373,14 +374,8 @@ export default function createCheckInRouter({ authenticate, requirePermission }:
 
       console.log(`✅ New office check-in ${checkIn._id} at ${checkIn.location} (logged by ${req.user?.displayName || req.user?.username}), phone ${maskPhone(normalizedPhone)}`);
 
-      // Send email alert to staff with priority fallback logic
-      (async () => {
-        try {
-          await sendCheckInAlertEmail(checkIn);
-        } catch (err) {
-          console.error('❌ Check-in email dispatch exception:', (err as Error).message);
-        }
-      })();
+      // The office's alert email goes after the answer (src/services/checkInAlert.ts).
+      void alertAboutCheckIn(checkIn);
 
       emitCheckInUpdate(req, checkIn.location);
       pushCheckIn(checkIn);
@@ -477,13 +472,7 @@ export default function createCheckInRouter({ authenticate, requirePermission }:
 
       console.log(`✅ New self check-in ${checkIn._id} at ${checkIn.location}, phone ${maskPhone(normalizedPhone)}`);
 
-      (async () => {
-        try {
-          await sendCheckInAlertEmail(checkIn);
-        } catch (err) {
-          console.error('❌ Check-in email dispatch exception:', (err as Error).message);
-        }
-      })();
+      void alertAboutCheckIn(checkIn);
 
       emitCheckInUpdate(req, checkIn.location);
       pushCheckIn(checkIn);

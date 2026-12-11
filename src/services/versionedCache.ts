@@ -38,6 +38,8 @@ export function createVersionedCache({
   log?: Log;
 }): VersionedCache {
   const entries = new Map<string, Entry>();
+  /** Loads under way, by list and version: a second request for the same thing waits for the first instead of reading it again. */
+  const loading = new Map<string, Promise<unknown>>();
   let warned = false;
 
   /** Every list's version, read once per request (and on every call outside a request). null = can't tell. */
@@ -60,10 +62,17 @@ export function createVersionedCache({
     const version = versions.get(list) ?? 0;
     const hit = entries.get(key);
     if (hit && hit.version === version && now() - hit.at < maxAgeMs) return hit.data as T;
-    const data = await load();
-    entries.set(key, { data, version, at: now() });
-    return data;
+    // The Route Planner asks for the pins and the rep counts at the same moment: one rebuild serves both.
+    const flight = `${key}@${version}`;
+    const running = loading.get(flight);
+    if (running) return running as Promise<T>;
+    const started = load().then((data) => {
+      entries.set(key, { data, version, at: now() });
+      return data;
+    }).finally(() => { loading.delete(flight); });
+    loading.set(flight, started);
+    return started;
   }
 
-  return { read, clear: () => entries.clear() };
+  return { read, clear: () => { entries.clear(); loading.clear(); } };
 }

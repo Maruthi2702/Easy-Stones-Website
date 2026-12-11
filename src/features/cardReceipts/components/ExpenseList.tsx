@@ -31,7 +31,7 @@ export function Thumb({ e }: { e: Expense }) {
   if (e.receiptUrl) {
     return isPdfUrl(e.receiptUrl)
       ? <span className="ccr-thumb is-pdf" aria-label="PDF receipt">PDF</span>
-      : <img className="ccr-thumb" src={e.receiptUrl} alt="" loading="lazy" />;
+      : <img className="ccr-thumb" src={e.receiptUrl} alt="" loading="lazy" decoding="async" fetchPriority="low" />;
   }
   return <span className={`ccr-thumb ${e.lostReason ? 'is-lost' : 'is-none'}`} aria-label={e.lostReason ? 'Lost receipt' : 'No receipt yet'} />;
 }

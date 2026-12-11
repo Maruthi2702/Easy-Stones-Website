@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Ban, Camera, ChevronLeft, ChevronRight, Clock, CreditCard, Download, FileText, Info, ReceiptText, Trash2, X } from 'lucide-react';
+import { Ban, Camera, ChevronLeft, ChevronRight, Clock, CreditCard, Download, FileArchive, FileText, Info, ReceiptText, Trash2, X } from 'lucide-react';
+import { neighboursOf, neighbourImageUrls, prefetchImages } from './receiptNav';
 import useIsPhone from '../../components/shared/form/useIsPhone';
 import DashboardSearch from '../../components/shared/DashboardSearch';
 import LocationFilter from '../../components/shared/LocationFilter';
@@ -13,7 +14,7 @@ import Pagination from '../../components/shared/Pagination';
 import { usePagination } from '../../components/shared/paginationConfig';
 import { BANK_FILTERS, CARD_RECEIPTS, STATUSES, can, formatMoney, inRange, rangeLabel, holderMayEdit, anyoneMayEdit, managerMayEdit, onBank, monthLabel, shiftMonth, monthOf, usDate } from '../../utils/cardReceipts';
 import { useCardReceipts } from './useCardReceipts';
-import { getAddForHolders, listAllExpenses, listPeriodForExport, loadNoReceiptReasons } from './cardReceiptsApi';
+import { listAllExpenses, listPeriodForExport, loadNoReceiptReasons } from './cardReceiptsApi';
 import { exportFileName, exportPeriodKey, exportScope, type ExportChoice } from '../../utils/cardReceiptsExport';
 import { writeExcel, writePdf } from './exportFiles';
 import { useSavedFilters } from './useSavedFilters';
@@ -31,6 +32,8 @@ import ExpenseForm from './components/ExpenseForm';
 import AddReceiptChoice from './components/AddReceiptChoice';
 import BulkReceiptsForm from './bulk/BulkReceiptsForm';
 import ExportDialog from './components/ExportDialog';
+import AuditDialog from './components/AuditDialog';
+import { mayDownloadAudit } from '../../utils/receiptAudit';
 import PeriodField from './components/PeriodField';
 import CameraCapture from './components/CameraCapture';
 import VoidExpenseForm from './components/VoidExpenseForm';
@@ -40,13 +43,13 @@ import NoReceiptForm from './components/NoReceiptForm';
 import type { RowMenuItem } from '../../components/shared/RowMenu';
 import CardsPanel from './components/CardsPanel';
 import StatementsPanel from './statements/StatementsPanel';
-import type { AddableHolder, Expense, ReceiptsUser } from './types';
+import type { Expense, ReceiptsUser } from './types';
 import './CardReceipts.css';
 
 export type CardReceiptsPageProps = { currentUser: ReceiptsUser | null; sidebarToggle?: ReactNode };
 
 type Tab = 'expenses' | 'waiting' | 'statements' | 'cards';
-type Open = { kind: 'choose' } | { kind: 'export' } | { kind: 'camera' } | { kind: 'several' } | { kind: 'add'; lost?: boolean; files?: File[] } | { kind: 'edit'; expense: Expense; files?: File[]; lost?: boolean } | { kind: 'attach'; expense: Expense } | { kind: 'attach-camera'; expense: Expense } | { kind: 'void'; expense: Expense } | { kind: 'delete'; expense: Expense } | { kind: 'bulk'; mode: 'void' | 'delete'; expenses: Expense[] } | { kind: 'noreceipt'; expenses: Expense[] }
+type Open = { kind: 'choose' } | { kind: 'export' } | { kind: 'audit' } | { kind: 'camera' } | { kind: 'several' } | { kind: 'add'; lost?: boolean; files?: File[] } | { kind: 'edit'; expense: Expense; files?: File[]; lost?: boolean } | { kind: 'attach'; expense: Expense } | { kind: 'attach-camera'; expense: Expense } | { kind: 'void'; expense: Expense } | { kind: 'delete'; expense: Expense } | { kind: 'bulk'; mode: 'void' | 'delete'; expenses: Expense[] } | { kind: 'noreceipt'; expenses: Expense[] }
   | { kind: 'ask'; expense: Expense } | { kind: 'sendback'; expense: Expense } | { kind: 'reopen'; expense: Expense } | { kind: 'remind'; expenses: Expense[] } | null;
 
 /**
@@ -69,6 +72,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   const canUse = can(currentUser, CARD_RECEIPTS.USE);
   const canExport = can(currentUser, CARD_RECEIPTS.EXPORT);
   const canExportAll = can(currentUser, CARD_RECEIPTS.EXPORT_ALL);
+  const canAudit = mayDownloadAudit(currentUser);
   const canCards = can(currentUser, CARD_RECEIPTS.MANAGE_CARDS) || can(currentUser, CARD_RECEIPTS.VIEW_ALL);
   const canStatements = can(currentUser, CARD_RECEIPTS.STATEMENTS);
   const canRemind = can(currentUser, CARD_RECEIPTS.REMIND);
@@ -80,13 +84,8 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   const canEditAny = can(currentUser, CARD_RECEIPTS.EDIT_ANY);
   const canVoidAny = can(currentUser, CARD_RECEIPTS.VOID_ANY);
   const canDelete = can(currentUser, CARD_RECEIPTS.DELETE);
-  const [addHolders, setAddHolders] = useState<AddableHolder[]>([]);
-  useEffect(() => {
-    if (!canAddForOthers) return;
-    let live = true;
-    getAddForHolders().then((r) => { if (live) setAddHolders(r.holders); }).catch(() => { /* the form still adds your own */ });
-    return () => { live = false; };
-  }, [canAddForOthers]);
+  // Who a receipt can be added for: read by the data hook after the month's list (useCardReceipts), not at the same moment.
+  const addHolders = data.addHolders;
   const canAdd = (canUse && Boolean(me?.card)) || (canAddForOthers && addHolders.length > 0);
   // Someone who only runs the Amex check opens on it.
   const [tab, setTab] = useState<Tab>(() => ([CARD_RECEIPTS.USE, CARD_RECEIPTS.VIEW_ALL, CARD_RECEIPTS.APPROVE].some((p) => can(currentUser, p)) || !can(currentUser, CARD_RECEIPTS.STATEMENTS) ? 'expenses' : 'statements'));
@@ -172,6 +171,13 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   const opened = openId ? source.find((e) => e.id === openId) || data.expenses.find((e) => e.id === openId) || data.waiting.find((e) => e.id === openId)
     || data.todo.find((e) => e.id === openId) || null : null;
   const index = opened ? rows.findIndex((e) => e.id === opened.id) : -1;
+  // The arrows in an opened receipt step through the page of the list on screen, in its order (never across pages).
+  const around = opened ? neighboursOf(paged.map((e) => e.id), opened.id) : null;
+  // While one receipt is read, the photos either side of it load, so Next / Previous show theirs at once.
+  const openedId = opened?.id ?? '';
+  useEffect(() => {
+    if (openedId) prefetchImages(neighbourImageUrls(paged, openedId));
+  }, [openedId, paged]);
   // To do (review B1): the cardholder's unfinished receipts from every month, from the server — a charge from last month found
   // by this month's statement has no row on this month's list. Anything already on the list shows there with its own status
   // (Missing receipt, Draft, Sent back), so only the ones that aren't get this extra list (owner, 2026-11-26: no second copy).
@@ -250,9 +256,11 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
     if (!failed.length) setOpen(null);
     return failed;
   };
-  const exportItems = canExport || canExportAll
-    ? [{ key: 'export', label: 'Export…', icon: Download, accent: true, onClick: () => setOpen({ kind: 'export' }) }]
-    : [];
+  const exportItems = [
+    ...(canExport || canExportAll ? [{ key: 'export', label: 'Export…', icon: Download, accent: true, onClick: () => setOpen({ kind: 'export' }) }] : []),
+    // Download receipts for audit (2026-12-09): Accounting and Admins with Export all.
+    ...(canAudit ? [{ key: 'audit', label: 'Download receipts for audit…', icon: FileArchive, onClick: () => setOpen({ kind: 'audit' }) }] : [])
+  ];
 
   // The period on screen: a custom range on the Expenses tab, else the month.
   const periodRange = tab === 'expenses' ? data.range : null;
@@ -525,6 +533,8 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
             setOpenId(saved.id);
           }}
           onClose={() => setOpenId(null)}
+          nav={around ? { position: around.position, total: around.total, onPrev: around.prevId ? () => setOpenId(around.prevId) : undefined, onNext: around.nextId ? () => setOpenId(around.nextId) : undefined } : undefined}
+          navPaused={open !== null}
         />
       ) : null}
 
@@ -579,7 +589,6 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           startLost={Boolean(open.lost)}
           initialFile={open.files?.[0] ?? null}
           initialMore={open.files?.slice(1)}
-          confirmCategory={open.kind === 'edit' && Boolean(open.files?.length)}
           cardLabel={me?.card?.label || ''}
           cards={open.kind === 'edit' && !open.expense.mine ? [] : me?.cards || []}
           holders={canAddForOthers ? addHolders : []}
@@ -608,6 +617,10 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
       {open?.kind === 'export' ? (
         <ExportDialog month={data.month || ''} range={periodRange} canExport={canExport} canExportAll={canExportAll} startBank={filters.bank}
           onExport={runExport} onClose={() => setOpen(null)} />
+      ) : null}
+
+      {open?.kind === 'audit' ? (
+        <AuditDialog today={me?.today || new Date().toISOString().slice(0, 10)} startBank={filters.bank} onClose={() => setOpen(null)} say={say} />
       ) : null}
 
       {open?.kind === 'void' ? (

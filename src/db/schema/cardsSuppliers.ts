@@ -183,6 +183,38 @@ export const receiptDigestStamps = pgTable('receipt_digest_stamps', {
 }, t => [primaryKey({ columns: [t.userId, t.day] })]);
 
 /**
+ * Download receipts for audit (2026-12-09, src/utils/receiptAudit.ts): one row per request. `plan` is fixed when it is
+ * asked for (every file's key and place in the ZIPs, and the index's rows), so the background job only copies; `parts`
+ * says which ZIPs are written (key, size, when). `lease_until` keeps two runners off the same request. Postgres only.
+ */
+export const cardReceiptAudits = pgTable('card_receipt_audits', {
+  id: objectId('id').primaryKey(),
+  requestedBy: objectId('requested_by').notNull(),
+  requestedByName: text('requested_by_name').notNull().default(''),
+  fromDay: day('from_day').notNull(),
+  toDay: day('to_day').notNull(),
+  bank: text('bank').notNull().default(''),
+  includeVoided: boolean('include_voided').notNull().default(false),
+  status: text('status').notNull().default('queued'),
+  plan: jsonb('plan').notNull(),
+  parts: jsonb('parts').notNull(),
+  totalFiles: integer('total_files').notNull().default(0),
+  totalBytes: bigint('total_bytes', { mode: 'number' }).notNull().default(0),
+  doneFiles: integer('done_files').notNull().default(0),
+  attempts: integer('attempts').notNull().default(0),
+  error: text('error').notNull().default(''),
+  leaseUntil: moment('lease_until'),
+  createdAt: moment('created_at').notNull().defaultNow(),
+  updatedAt: moment('updated_at').notNull().defaultNow(),
+  readyAt: moment('ready_at'),
+  expiresAt: moment('expires_at')
+}, t => [
+  index('card_receipt_audits_requested_by_idx').on(t.requestedBy, t.createdAt),
+  index('card_receipt_audits_status_idx').on(t.status),
+  oneOf('card_receipt_audits', 'status', ['queued', 'working', 'ready', 'failed'])
+]);
+
+/**
  * A receipt deleted for good (2026-11-24, "Delete receipts"): the whole expense as it was, with who deleted it and why.
  * No link to card_expenses (the row is gone); an admin can read it back from here. Postgres only.
  */

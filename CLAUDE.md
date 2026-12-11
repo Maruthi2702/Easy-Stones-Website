@@ -1489,7 +1489,9 @@ change to server code (`server.ts`, `src/routes`, `src/services`, `src/db`, `src
 1. Push to `main`; wait for Render to say **Live** (`/api/health` `commit` = the pushed sha).
 2. `LAMBDA_ENV=prod node scripts/lambda-deploy.ts --all` (builds all three bundles first, uploads only if every build is good; or `--module <name>` / `--function jobs|realtime` when only
    one is touched; `--canary 10` first for a risky change, then `--canary-check` (read-only: CLEAN / WAIT / PROBLEM from the logs) before `--promote`; `--rollback` to undo). It needs AWS credentials and
-   `node_modules`; the order it uses is safe (realtime, jobs, then each module).
+   `node_modules`; the order it uses is safe (realtime, jobs, then each module). Each zip goes to the CDK assets bucket first
+   (`lambda-deploy/<function>/`, 8 MB parts retried, deleted after; `LAMBDA_DEPLOY_BUCKET` overrides) and Lambda takes it from
+   there (2026-12-09: the one ~40 MB upload kept dying with `write EPIPE`), so the deployer also needs S3 write / delete there.
 3. Check the AWS side: CloudWatch `AWS/Lambda` errors / throttles per `easy-surfaces-prod-api-<module>` and API
    Gateway 5xx (ApiId `qqfepwjewe`), as after any cutover.
 
@@ -1711,17 +1713,24 @@ models `src/models/CardReceipts.ts` (`CompanyCard`, `ReceiptCategory`, `CardExpe
   ~1,050 charges a month). Not done: a real-receipt test.
 - **Add / Edit receipt looks like Splitwise's bill screen** (owner, 2026-11-20, on
   `feat/receipt-bill-screen`; a deliberate step away from FORM_TEMPLATE's field-by-field
-  layout for this one form): a **Bill details** card (`components/BillCard.tsx`: photo,
-  merchant, total · date, Subtotal, Tax, Tip or "+ Add tip", Total, and the reading's note),
-  then Category (with what that category asks for: customer, attendees, purpose) and a Note.
-  The **pencil** (or "+ Add tip") swaps the same FormModal to **Edit bill details**
-  (`components/BillDetailsEdit.tsx`: merchant, date, total, subtotal, tax, tip; Save goes back,
-  ✕ puts back what was there). A save missing merchant / date / total, or a server answer about
-  them, opens that screen; after a photo, if the reading left merchant or total blank (or reading
-  is off) it opens by itself with the photo large. Total is what was charged to the card;
+  layout for this one form): a **Bill details** card (`components/BillCard.tsx`), then Category (with what that
+  category asks for: customer, attendees, purpose) and a Note. **Since 2026-12-09 the card is option D of the
+  claude.ai artifact "Bill details redesign"** (https://claude.ai/artifact/4f4b621e-28b4-49c8-a44e-ad75602e0fca; the
+  interactive prototype is https://claude.ai/artifact/HGPhDhmTRTHqd2mfozdGdR): a tall photo on the left with
+  "View receipt", and on the right the merchant (a name with a pencil; an empty box when blank), the **Date** (the
+  shared `DatePicker`, never after today), and a **Total** row that opens (it starts open) to the Total with
+  Subtotal / Fees / Tax / Tip. Everything is edited **in place** — there is no separate Edit bill details screen
+  any more (`BillDetailsEdit.tsx` is gone, so are "+ Add tip" and ✕-puts-it-back). The receipt's actions — Replace
+  photo, Add another file, I lost it, and a chip per extra file — are the card's `children`, a row under the
+  details. While a photo uploads or is read the fields are a pulsing skeleton ("Reading your receipt…"). A save
+  missing merchant / date / total, or a server answer about them, shows the error on that field and opens it
+  (`focusRequest` → `goToField`); after a photo, if the reading left merchant or total blank (or reading
+  is off) the merchant box shows and the photo opens large. On a Missing receipt row the date and total are
+  read-only ("come from the bank's statement"). Never opened in a real app with real logins; checked in Chromium
+  with a harness (desktop 900px, phone 390px, dark only). Total is what was charged to the card;
   subtotal / tax / tip are information only and never change it — but since 2026-11-24 (owner's ask) a **warning** says
   when subtotal + tax + tip (a missing tax / tip is 0; nothing is checked without a subtotal) isn't the total, on the bill
-  card, the Edit bill details screen and the opened receipt (`billMismatch` / `typedBillMismatch` in `cardReceipts.ts`,
+  card (short note on the Total row, the full line when it is open) and the opened receipt (`billMismatch` / `typedBillMismatch` in `cardReceipts.ts`,
   tested). It never blocks a save or an approval (a receipt can carry a discount or fee).
   **Fees (2026-11-26, on `feat/receipt-fees`):** a delivery-app receipt (delivery charge + service fee) used to warn every time, so the
   bill has an optional **Fees** amount beside subtotal / tax / tip (`fees_cents`, migration `0040`; MongoDB `feesCents`) and the check is
@@ -1812,7 +1821,7 @@ models `src/models/CardReceipts.ts` (`CompanyCard`, `ReceiptCategory`, `CardExpe
   `scripts/card-receipts-private.ts` moves them (2026-12-09, Render shell: dry run → `--copy` → check → `--delete-public <run>`
   → `--apply`; `--undo <run>` until then; rules `src/db/cardReceipts/privateFiles.ts` + `src/services/receiptPrivateCopy.ts`, tested;
   backups in `cloudinary_to_s3_backups`, collection `card_expenses`; no history line, `updatedAt` kept; disk / foreign links are
-  listed, never fetched). **Not run on live yet.** **Not done:** the Cardholder filter, not the dashboard's People field, narrows the list.
+  listed, never fetched). **Run on live 2026-12-09** (run `private-202612091727-a7bf`: 3 old public files moved and their public copies deleted). **Not done:** the Cardholder filter, not the dashboard's People field, narrows the list.
 - **Hardening of 2026-11-24 (review S5–S8, on `fix/card-receipts-hardening`):** a PDF sent to `/attachments` must start
   with `%PDF-` (`src/utils/receiptPdf.ts`); **setting up a card from the Statements tab** (`POST /statements/cards`, or card
   picks in a preview / import) needs **Manage cards**, not just the Amex check; `/api/card-receipts` parses JSON up to
@@ -2121,6 +2130,34 @@ upload, by "<bank> check", placed in time order, `updatedAt` untouched, safe to 
 The drawer's fixed "<cardholder> added the receipt" Activity line now shows only for a record whose history has no `added` entry
 (every expense has one: a person's upload, or the statement check's "Missing receipt: … charge …" under the uploader's name) —
 it used to name the cardholder on rows the statement upload made, before they had done anything, and doubled every other first line.
+
+## Download receipts for audit: every file of a period in ZIPs (2026-12-09, live: main ea320061, Render and every prod Lambda)
+
+Design and the owner's calls: claude.ai artifact **Card Receipts Export Pop-up** (https://claude.ai/artifact/Kwi3UnW7tYAb7j56F6295p,
+the audit boards). Credit Card Receipts ⋯ → **Download receipts for audit…** (`components/AuditDialog.tsx`, FormModal S): a period
+(Tax year, this quarter, or From–To, at most five years), a Card (Amex and Encore / Amex / Encore) and **Include voided receipts**
+(off by default), a live count ("2,140 receipts · 2,310 files · About 1.1 GB, in 3 ZIPs"), then **Prepare download**. **Only
+Accounting and Admins holding Export all** (`mayDownloadAudit`: `isAccountingSide` + `export_all_card_receipts`), and it holds
+**every** cardholder's receipts in the period, an Admin's own included. Every rule is `src/utils/receiptAudit.ts` (tested): inside
+the ZIP, folders by **bank, then month** (`Amex/2026-11/`, voided ones under `Voided/`), files named
+`2026-11-05 MARU92069 Mayuri Bakery 123.45.jpg` (a payment's other files `(2)`, a name taken twice `[2]`), every ZIP starts with
+**Receipts index.xlsx** (the export's columns + Voided, File, ZIP; a charge with no file is listed with why — lost receipt, fee,
+refund, missing, not in storage; then a **total row per bank** and one for both banks, in cents, voided receipts listed after
+them and not counted — `withBankTotals`, owner 2026-12-09). ZIPs are store-only, at most **500 MB** each (`AUDIT_PART_BYTES`), named
+`receipts-2026-amex-encore-part-1-of-3.zip`. Only the private files (`private/CardReceipts/`) are read; an old public link counts as
+"not in storage". **How it runs:** `POST /api/card-receipts/audits` plans it at once (the list + one S3 listing for sizes) into
+`card_receipt_audits` (migration **0049**, Postgres only, `src/db/cardReceipts/audits.ts`) and starts `startBackground('receipt-audit-zips')`;
+`src/services/receiptAudit.ts` writes each ZIP straight to S3 by multipart upload (`zipWriter.ts`, `s3MultipartSink.ts`) under
+`private/exports/receipt-audits/<id>/`, which the bucket deletes after a day; a run stops starting ZIPs after 10 minutes and the next
+picks up at the next one (a 14-minute lease on the row stops two runners; 4 tries, then failed). Render's timer
+(`startReceiptAuditSweep`, every 2 min) and the jobs Lambda's `receipt-audit-zips` (every 15 min; its schedule is deployed to the prod API stack from aws-infra 78f54aa but
+DISABLED with the other schedules, so for now Render's timer does it)
+pick up what's left. Ready = an email and a push **to the person who asked only**; the pop-up shows progress and, when ready, a
+Download per ZIP (`GET /audits/:id/parts/:n/link`, a 5-minute signed S3 link, only for the asker); a ZIP is gone after 24 h. A
+file it can't read is listed in `Files that could not be read.txt` inside the ZIP. **Receipts are kept 5 years** (owner) — the
+files are never deleted by the app, and (owner's option B) aws-infra's files stack copies every new file under `private/CardReceipts/` into a separate **receipt-archive** bucket by S3 replication (deletes not copied, no version deletable, old versions kept 1827 days; **deployed 2026-12-09** from aws-infra main (1964c98), and the 405 receipts stored before it were copied by Batch Replication job `84510fc1-4373-4a31-8607-136d63bf9ffa`, 405 of 405).
+Migration 0049 was applied on Render 2026-12-09. **Never tried with a real download in a browser, a real ZIP in S3, real mail or a
+real phone push, or the index opened in Excel.**
 
 ## Card receipt reminders as one daily digest (2026-12-01, on `feat/receipt-digest`) — rules and data built, NOTHING SENDS YET
 

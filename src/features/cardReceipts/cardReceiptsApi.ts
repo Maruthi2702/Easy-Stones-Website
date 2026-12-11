@@ -136,3 +136,19 @@ export const remindPreview = (ids: string[]) => call<RemindPreview>('/expenses/r
 export const remindPeople = () => call<{ people: RemindPerson[] }>('/expenses/remind/people');
 /** Who a receipt can be added for, with their cards. */
 export const getAddForHolders = () => call<{ holders: AddableHolder[] }>('/add-for-holders');
+
+// ── Download receipts for audit (2026-12-09; src/utils/receiptAudit.ts) ─────
+export type AuditChoiceBody = { from: string; to: string; bank: '' | 'amex' | 'encore'; includeVoided: boolean };
+export type AuditPreview = { receipts: number; files: number; bytes: number; noFile: number; parts: number };
+export type AuditPartView = { n: number; name: string; files: number; bytes: number; done: boolean };
+export type AuditView = {
+  id: string; from: string; to: string; bank: '' | 'amex' | 'encore'; includeVoided: boolean;
+  status: 'queued' | 'working' | 'ready' | 'failed' | 'expired';
+  parts: AuditPartView[]; totalFiles: number; totalBytes: number; doneFiles: number; error: string;
+  createdAt: string; readyAt: string | null; expiresAt: string | null;
+};
+export const previewAudit = (body: AuditChoiceBody) => call<AuditPreview>('/audits/preview', { method: 'POST', body });
+export const startAuditDownload = (body: AuditChoiceBody) => call<{ audit: AuditView; receipts: number; noFile: number }>('/audits', { method: 'POST', body });
+export const listAudits = () => call<{ audits: AuditView[] }>('/audits');
+export const getAudit = (id: string) => call<{ audit: AuditView }>(`/audits/${id}`);
+export const auditPartLink = (id: string, n: number) => call<{ url: string; name: string }>(`/audits/${id}/parts/${n}/link`);

@@ -34,7 +34,7 @@ describe('the form', () => {
 
   it('adds every file picked, in order, and saves them after the first', async () => {
     const { upload, onSave } = open(saved());
-    expect(text()).toContain('Add another invoice or receipt for this payment');
+    expect(text()).toContain('Add another file');
     fireEvent.change(picker(), { target: { files: [pdf('invoice-b'), pdf('invoice-c')] } });
     await settle();
     expect(upload).toHaveBeenCalledTimes(2);
@@ -61,13 +61,13 @@ describe('the form', () => {
     await settle();
     expect(upload).toHaveBeenCalledTimes(1);
     expect(text()).toContain('1 was left out');
-    expect(screen.queryByRole('button', { name: /Add another invoice/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Add another file/ })).toBeNull();
     expect(text()).toContain('5 files is the most');
   });
 
   it('is not offered on a lost receipt', () => {
     open(saved({ receiptUrl: '', lostReason: 'The printer jammed at the pump' }));
-    expect(screen.queryByRole('button', { name: /Add another invoice/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Add another file/ })).toBeNull();
   });
 });
 
@@ -113,9 +113,8 @@ describe('reading all the files together', () => {
 
   it('never replaces what the person typed', async () => {
     const { onSave } = await open({});
-    fireEvent.click(screen.getByRole('button', { name: 'Edit bill details' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Merchant / }));
     fireEvent.change(document.getElementById('ccr-merchant') as HTMLInputElement, { target: { value: 'Concentra (my label)' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await addFile();
     const body = await send(onSave);
     expect(body).toMatchObject({ merchant: 'Concentra (my label)', total: '307.00' });
@@ -163,7 +162,7 @@ describe('opened with several files from the Upload window', () => {
     await settle();
     expect(upload).toHaveBeenCalledTimes(2);
     // Nothing can be read, so the form asks for the merchant and total.
-    expect(text()).toContain('Edit bill details');
+    expect(document.getElementById('ccr-merchant')).not.toBeNull();
   });
 });
 

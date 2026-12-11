@@ -191,6 +191,7 @@ import { loadFamilies } from './src/services/modaCount.ts';
 import { typedModaFields } from './src/utils/modaTotals.ts';
 import { PlacementConflict } from './src/services/resourcePlacement.ts';
 import { geocodeCustomersInBackground, onCustomersGeocoded, resumePendingGeocoding } from './src/services/customerGeocoding.ts';
+import { startReceiptAuditSweep } from './src/services/receiptAudit.ts';
 import createCustomerBulkDeleteRouter, { backupAndDeleteCustomer } from './src/routes/customerBulkDelete.ts';
 import createGeocodeRouter from './src/routes/geocode.ts';
 import { startAutoSubmitDailyReports } from './src/jobs/autoSubmitDailyReports.ts';
@@ -734,6 +735,9 @@ async function startServer() {
 
       // Map pins a bulk import left pending (the process stopped, or the batch ran past what it could wait for) carry on.
       resumePendingGeocoding();
+
+      // Download receipts for audit: ZIPs a request still waits for (src/services/receiptAudit.ts).
+      startReceiptAuditSweep();
 
       // Keep-Alive Mechanism for Render Free Tier
       const keepAliveInterval = 5 * 60 * 1000;

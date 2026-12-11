@@ -23,6 +23,8 @@ import { presenceTick } from '../realtime/presenceTick.ts';
 import { runItems, runningRunIds } from '../services/spsImportRunner.ts';
 import { geocodePendingCustomers } from '../services/customerGeocoding.ts';
 import { runStartupJob } from '../services/startupJob.ts';
+import { sendCheckInAlertEmail } from '../services/emailService.ts';
+import { sweepAudits } from '../services/receiptAudit.ts';
 
 type PermitSync = ReturnType<typeof createPermitSync>;
 
@@ -112,6 +114,12 @@ export const JOB_SPECS = {
       return r.note;
     }
   },
+  'receipt-audit-zips': {
+    about: 'Credit card receipts: writes the ZIPs of a "Download receipts for audit" request (every request still waiting, a ZIP at a time)',
+    // A backstop: a request is handed to the jobs function the moment it is made; this catches a lost hand-off.
+    schedule: { rate: 'rate(15 minutes)' }, leaseMs: 14 * MIN,
+    run: async ({ now }) => sweepAudits(now)
+  },
   'sps-import-run': {
     about: 'Customers: works an SPS import run in time slices; the sweeper starts the next slice',
     schedule: null, leaseMs: 15 * MIN,
@@ -141,6 +149,16 @@ export const JOB_SPECS = {
     about: 'Customers: map pins for the ones a bulk import left pending, a time slice at a time (the work list is the database, so a slice that runs out of time is simply carried on by the next)',
     schedule: { rate: 'rate(2 minutes)' }, leaseMs: 90_000,
     run: async () => (await geocodePendingCustomers()).note
+  },
+  'checkin-alert': {
+    about: 'Check-In: the office\'s "a visitor checked in" email, one run per check-in (payload runId + checkIn), started by the check-in routes so they answer without waiting for a mail server',
+    schedule: null, leaseMs: 2 * MIN,
+    run: async ({ payload }) => {
+      const checkIn = payload.checkIn as Record<string, unknown> | undefined;
+      if (!checkIn || typeof checkIn !== 'object') throw new Error('checkin-alert needs the check-in in its payload');
+      await sendCheckInAlertEmail(checkIn);
+      return `sent for ${String(checkIn.name ?? '').slice(0, 40)}`;
+    }
   },
   'startup-seeds': {
     about: 'Database migrations (payload migrations=apply) and the start-up seeds Render runs at every start: standard roles, new permission grants, type lists, colours',
@@ -203,6 +221,7 @@ export const SERVER_TIMERS: Record<string, string> = {
   'permitSync.start': 'permits-tick',
   resumeRunningImports: 'sps-import-sweep',
   resumePendingGeocoding: 'customer-geocoding',
+  startReceiptAuditSweep: 'receipt-audit-zips',
   startReferenceSync: '(not needed: Lambda has no MongoDB)',
   announcePresence: 'realtime-tick',
   keepAlive: '(not needed on Lambda)'
