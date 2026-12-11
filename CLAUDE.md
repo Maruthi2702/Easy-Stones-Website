@@ -1863,7 +1863,7 @@ models `src/models/CardReceipts.ts` (`CompanyCard`, `ReceiptCategory`, `CardExpe
   **Mark N as no receipt needed…** for ticked rows (`NoReceiptForm`, one reason and category for all), a "No receipt · reason" tag on the list and
   phone rows, and a card in the opened receipt saying who marked it and why. The Excel gets **No receipt reason** and **Marked no receipt by**
   as its last columns and Receipt says "Not needed". **Not browser-checked.** **Run `npm run pg:migrate -- --apply` on Render for the new
-  migration** (`drizzle/0049_no_receipt.sql` here; **main already has `0049_receipt_audits`, so renumber this one when it merges**) — every expense
+  migration** (`drizzle/0050_no_receipt.sql`; main's `0049_receipt_audits` comes first, and this branch's snapshot `0050_snapshot.json` still chains from `0048`, so regenerate it with `npx drizzle-kit generate` if drizzle-kit complains after the merge) — every expense
   read fails without the `no_receipt` column.
 - **Add several receipts** (2026-11-24, owner's ask — to clear a pile of pending receipts at once; design: claude.ai artifact
   **Add several receipts**, https://claude.ai/artifact/S2vxNjAb6abdokf1qRtDqJ — made after the build, so change one with the other): Add receipt →
