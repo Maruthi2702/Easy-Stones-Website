@@ -41,22 +41,43 @@ describe('BillCard edited in place', () => {
     expect((document.getElementById('ccr-merchant') as HTMLInputElement).value).toBe('Chevron');
   });
 
-  it('opens the total to the subtotal, fees, tax and tip, and closes it again', () => {
-    render(<BillCard {...base} merchant="Chevron" total="44.20" />);
+  it('keeps the total closed once it is read, and opens to the subtotal, fees, tax and tip on a tap', () => {
+    render(<BillCard {...base} merchant="Chevron" total="44.20" subtotal="44.20" />);
+    expect(screen.queryByLabelText('Subtotal')).toBeNull();
+    expect(screen.getByText('$44.20')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Total/ }));
     expect(screen.getByLabelText('Subtotal')).toBeTruthy();
     expect(screen.getByLabelText('Fees')).toBeTruthy();
     expect(screen.getByLabelText('Tax')).toBeTruthy();
     expect(screen.getByLabelText('Tip')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Total/ }));
     expect(screen.queryByLabelText('Subtotal')).toBeNull();
-    expect(screen.getByText('$44.20')).toBeTruthy();
   });
 
-  it('flags parts that do not add up, short when closed and in full when open', () => {
+  it('is open when there is no total yet, so it can be typed', () => {
+    render(<BillCard {...base} />);
+    expect(document.getElementById('ccr-total')).not.toBeNull();
+  });
+
+  it('closes after a reading that found the total, and stays open when it found nothing', () => {
+    const { rerender } = render(<BillCard {...base} reading />);
+    rerender(<BillCard {...base} merchant="Chevron" total="42.11" subtotal="42.11" />);
+    expect(document.getElementById('ccr-total')).toBeNull();
+    rerender(<BillCard {...base} reading />);
+    rerender(<BillCard {...base} merchant="Chevron" />);
+    expect(document.getElementById('ccr-total')).not.toBeNull();
+  });
+
+  it('opens by itself when the parts do not add up, and shows the full line', () => {
     render(<BillCard {...base} merchant="Chevron" total="44.20" subtotal="40.00" tax="6.00" />);
     expect(screen.getByText(/add up to \$46\.00, not the total of \$44\.20/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Total/ }));
     expect(screen.getByText('Parts add up to $46.00. Check the total.')).toBeTruthy();
+  });
+
+  it('opens on a total error', () => {
+    render(<BillCard {...base} merchant="Chevron" total="44.20" errors={{ total: 'Too big' }} />);
+    expect(document.getElementById('ccr-total')).not.toBeNull();
   });
 
   it('shows a field error once one is given', () => {

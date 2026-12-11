@@ -66,11 +66,22 @@ export default function BillCard({
   const values: BillValues = { merchant, date, total, subtotal, fees, tax, tip };
   const busy = uploading || reading;
   const [editMerchant, setEditMerchant] = useState(false);
-  const [totalOpen, setTotalOpen] = useState(true);
+  const mismatch = typedBillMismatch(values);
+  // The Total row starts closed (owner, 2026-12-10: the parts are rarely needed and made the card tall). It is open
+  // only when there is something to type or fix: no total yet, parts that don't add up, or a field error.
+  const [totalOpen, setTotalOpen] = useState(() => !money(total));
   const merchantRef = useRef<HTMLInputElement>(null);
+  const latest = useRef({ total, mismatch });
+  latest.current = { total, mismatch };
 
   // A reading or an upload puts the name back to read-only (or to the empty box when it found nothing).
   useEffect(() => { if (busy) setEditMerchant(false); }, [busy]);
+  // When a reading or upload finishes, the row opens only if the total is still missing or doesn't add up.
+  useEffect(() => { if (!busy) setTotalOpen(!money(latest.current.total) || Boolean(latest.current.mismatch)); }, [busy]);
+  // Something to fix opens it (never closes it, so it can't shut while someone is typing in it).
+  const partsError = Boolean(errors.total || errors.subtotal || errors.fees || errors.tax || errors.tip);
+  const parts = Boolean(mismatch);
+  useEffect(() => { if (partsError || parts) setTotalOpen(true); }, [partsError, parts]);
 
   useEffect(() => {
     if (!focusRequest) return;
@@ -80,7 +91,6 @@ export default function BillCard({
     return () => clearTimeout(t);
   }, [focusRequest]);
 
-  const mismatch = typedBillMismatch(values);
   const totalText = money(total);
   const totalBad = Boolean(errors.total) || Boolean(mismatch);
   const totalNote = errors.total || (mismatch ? `Parts add up to ${formatMoney(mismatch.sum)}. Check the total.` : '');
