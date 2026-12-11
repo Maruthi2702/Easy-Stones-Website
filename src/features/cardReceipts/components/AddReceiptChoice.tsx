@@ -8,7 +8,7 @@ import { MAX_RECEIPT_FILES } from '../../../utils/cardReceipts';
 
 type Props = {
   onCamera: () => void;
-  /** "I lost it" — absent when the choice is for an expense that already exists (Upload receipt): no Lost Receipt row. */
+  /** "I lost it" — opens the form on the lost-receipt reason. Also offered by Upload receipt on an existing expense (2026-12-10). */
   onLost?: () => void;
   /** The window's title; "Add receipt" unless it is attaching a photo to an expense that already exists. */
   title?: string;

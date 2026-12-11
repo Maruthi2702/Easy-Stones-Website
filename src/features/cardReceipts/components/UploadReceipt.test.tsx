@@ -47,12 +47,14 @@ describe('the "No receipt yet" box', () => {
 });
 
 describe('the choice for an existing expense', () => {
-  it('has no Lost Receipt or Add several row and says Upload receipt', () => {
-    render(<AddReceiptChoice title="Upload receipt" onCamera={() => {}} onFiles={() => {}} onClose={() => {}} />);
+  it('says Upload receipt, has no Add several row, and offers Lost Receipt when given a handler', () => {
+    const onLost = vi.fn();
+    render(<AddReceiptChoice title="Upload receipt" onCamera={() => {}} onLost={onLost} onFiles={() => {}} onClose={() => {}} />);
     expect(screen.getByRole('dialog', { name: 'Upload receipt' })).toBeTruthy();
     expect(screen.getByText('Open Camera')).toBeTruthy();
-    expect(screen.queryByText('Lost Receipt')).toBeNull();
     expect(screen.queryByText('Add several')).toBeNull();
+    fireEvent.click(screen.getByText('Lost Receipt'));
+    expect(onLost).toHaveBeenCalled();
   });
 });
 
