@@ -11,6 +11,7 @@ import { cardExpenses, cardExpenseHistory, companyCards, receiptDigestStamps } f
 import { locations } from '../schema/reference.ts';
 import { CardExpense } from '../../models/CardReceipts.ts';
 import { expenseDoc } from './cardDocs.ts';
+import { listCards } from './index.ts';
 import type { Loose } from '../../types/records.ts';
 
 /** A history line a reminder leaves: `{by} {action}: {changes}`. */
@@ -110,10 +111,20 @@ async function mongoMarkReminded(id: string, patch: Record<string, string>, entr
 
 /* ---- Either ---- */
 
+/**
+ * Adds `issuer` ('amex' | 'encore' | 'other') to each receipt from its card, so a reminder can say which bank's charge it is
+ * (accounting's ask, 2026-12-10). A receipt whose card can't be found keeps no `issuer` and its reminder names no bank.
+ */
+async function withIssuers(list: Loose[]): Promise<Loose[]> {
+  if (!list.length) return list;
+  const issuers = new Map((await listCards()).map((c) => [String(c._id ?? c.id), String(c.issuer || 'amex')]));
+  return list.map((e) => ({ ...e, issuer: issuers.get(String(e.cardId)) ?? e.issuer }));
+}
+
 /** Every Missing-receipt row that isn't voided and has a cardholder (the hourly job). */
-export const listMissingForReminders = async (): Promise<Loose[]> => (onPostgres() ? pgListMissing(await appDb()) : mongoListMissing());
+export const listMissingForReminders = async (): Promise<Loose[]> => withIssuers(await (onPostgres() ? pgListMissing(await appDb()) : mongoListMissing()));
 /** Every open receipt the daily digest may mention (see `pgListOpen`). */
-export const listOpenForReminders = async (): Promise<Loose[]> => (onPostgres() ? pgListOpen(await appDb()) : mongoListOpen());
+export const listOpenForReminders = async (): Promise<Loose[]> => withIssuers(await (onPostgres() ? pgListOpen(await appDb()) : mongoListOpen()));
 
 /* ---- The digests already sent (Postgres only, like the statements) ---- */
 
@@ -139,7 +150,7 @@ export async function digestSent(userId: string, day: string, db?: Db): Promise<
 }
 
 /** These receipts (unknown ids are left out). */
-export const listByIds = async (ids: readonly string[]): Promise<Loose[]> => (onPostgres() ? pgListByIds(await appDb(), ids) : mongoListByIds(ids));
+export const listByIds = async (ids: readonly string[]): Promise<Loose[]> => withIssuers(await (onPostgres() ? pgListByIds(await appDb(), ids) : mongoListByIds(ids)));
 /** Merge `patch` into the receipt's `reminders` and add one history line, `updatedAt` untouched. False when `guard` stopped it. */
 export const markReminded = async (id: string, patch: Record<string, string>, entry: ReminderHistoryEntry, guard?: ReminderGuard): Promise<boolean> =>
   (onPostgres() ? pgMarkReminded(await appDb(), id, patch, entry, guard) : mongoMarkReminded(id, patch, entry, guard));

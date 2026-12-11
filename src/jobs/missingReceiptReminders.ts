@@ -3,7 +3,7 @@ import * as staffData from '../db/staff/index.ts';
 import * as reminderData from '../db/cardReceipts/reminders.ts';
 import { areaOn } from '../db/appDb.ts';
 import { readSetting } from '../db/settings/index.ts';
-import { deliverReminders, type ReminderSenders } from '../services/receiptReminders.ts';
+import { deliverReminders, type SharedEmailSenders } from '../services/receiptReminders.ts';
 import {
   AUTOMATIC_BY, STAFF_FIELDS, dueMissingReminders, groupByRecipient, idOf, missingRecipients, nameOfPerson, reminderHistory, staffIndex,
   type Person, type ReminderExpense, type ReminderItem
@@ -13,13 +13,13 @@ import {
  * Missing-receipt reminders (owner, 2026-11-23; rules in src/utils/receiptReminders.ts): every hour, each Missing
  * row 48 h old gets the day-2 reminder and 72 h old the day-3 one, once each. The receipt is stamped **before**
  * anything is sent (a guarded write, so two servers or a crash mid-send never send twice), then each person gets
- * one email and one push listing all their receipts.
+ * each cardholder's receipts go in ONE email to the people the stage names (holder, managers, Accounting…), and each person gets one push.
  */
 export type ReminderJobDeps = {
   listMissing?: () => Promise<ReminderExpense[]>;
   findStaff?: () => Promise<Person[]>;
   markReminded?: typeof reminderData.markReminded;
-  senders?: ReminderSenders;
+  senders?: SharedEmailSenders;
   /** Whether the databases are up; a run before that does nothing. */
   ready?: () => boolean;
 };
@@ -63,7 +63,7 @@ export async function runMissingReceiptReminders(now: Date = new Date(), deps: R
     out.reminded = items.length;
     const batches = groupByRecipient(items);
     out.people = batches.length;
-    const sent = await deliverReminders(batches, staff, { senders: deps.senders });
+    const sent = await deliverReminders(items, staff, { senders: deps.senders });
     out.emails = sent.emails;
     out.pushes = sent.pushes;
     return out;

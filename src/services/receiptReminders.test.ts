@@ -2,11 +2,11 @@
 // { sent, failed }, and "handed over" used to be counted as "reached".
 import { describe, it, expect, vi } from 'vitest';
 import { deliverReminders } from './receiptReminders.ts';
-import { staffIndex, type RecipientBatch } from '../utils/receiptReminders.ts';
+import { staffIndex, type ReminderItem } from '../utils/receiptReminders.ts';
 
 const staff = staffIndex([{ _id: 'u1', displayName: 'Maria Lopez', email: '', role: 'sales_rep', isActive: true }]);
 const item = { expense: { id: 'e1', userId: 'u1', status: 'missing', merchant: 'Shell', cents: 4200, date: '2026-11-20' }, stage: 'day2' as const, email: [], push: ['u1'] };
-const batches: RecipientBatch[] = [{ userId: 'u1', email: [], push: [item] }];
+const batches: ReminderItem[] = [item];
 
 describe('deliverReminders: push', () => {
   it('counts a person reached only when a phone took it', async () => {
@@ -32,22 +32,97 @@ describe('deliverReminders: push', () => {
   });
 });
 
-describe('deliverReminders: the sender is copied', () => {
-  const staffWithEmail = staffIndex([{ _id: 'u1', displayName: 'Maria Lopez', email: 'maria@x.test', role: 'sales_rep', isActive: true }]);
-  const emailBatch: RecipientBatch[] = [{ userId: 'u1', email: [item], push: [] }];
-  it('copies the sender on each email, unless the sender is the recipient', async () => {
-    const sendEmail = vi.fn(async (_o: Record<string, unknown>) => ({ success: true }));
-    await deliverReminders(emailBatch, staffWithEmail, { senderEmail: 'ann@x.test', senders: { sendEmail } });
-    expect(sendEmail.mock.calls[0]![0]).toMatchObject({ to: 'maria@x.test', cc: 'ann@x.test' });
-    sendEmail.mockClear();
-    await deliverReminders(emailBatch, staffWithEmail, { senderEmail: 'MARIA@x.test', senders: { sendEmail } });
-    expect(sendEmail.mock.calls[0]![0]).not.toHaveProperty('cc');
+describe('deliverReminders: one email to everyone at once', () => {
+  const people = staffIndex([
+    { _id: 'u1', displayName: 'Maria Lopez', email: 'maria@x.test', role: 'sales_rep', isActive: true },
+    { _id: 'u2', displayName: 'Dana Whitfield', email: 'dana@x.test', role: 'manager', isActive: true },
+    { _id: 'u3', displayName: 'Ann Count', email: 'ann@x.test', role: 'accounting', isActive: true },
+    { _id: 'u4', displayName: 'Ray Ortiz', email: 'ray@x.test', role: 'sales_rep', isActive: true }
+  ]);
+  const mk = (id: string, userId: string, email: string[], push: string[] = []): ReminderItem =>
+    ({ expense: { id, userId, holderName: userId === 'u1' ? 'Maria Lopez' : 'Ray Ortiz', status: 'missing', merchant: 'Shell', cents: 4200, date: '2026-11-20' }, stage: 'manual', email, push });
+  const ok = () => vi.fn(async (_o: Record<string, unknown>) => ({ success: true }));
+
+  it('sends ONE email: to the cardholder who has to act, the manager and Accounting copied, the sender copied once', async () => {
+    const sendEmail = ok();
+    const r = await deliverReminders([mk('e1', 'u1', ['u1', 'u2', 'u3']), mk('e2', 'u1', ['u1', 'u2', 'u3'])], people, { senderName: 'Karunakar', senderEmail: 'karunakar@x.test', senders: { sendEmail } });
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail.mock.calls[0]![0]).toMatchObject({ to: 'maria@x.test', cc: ['dana@x.test', 'ann@x.test', 'karunakar@x.test'] });
+    expect(String(sendEmail.mock.calls[0]![0].subject)).toBe('Maria Lopez · Pending CC Receipts on 11-20-2026');
+    expect(r).toMatchObject({ emails: 1, copied: true, failed: [] });
   });
-  it('sends no copy when there is no sender (the automatic job) or the sender has no address', async () => {
-    const sendEmail = vi.fn(async (_o: Record<string, unknown>) => ({ success: true }));
-    await deliverReminders(emailBatch, staffWithEmail, { senders: { sendEmail } });
-    await deliverReminders(emailBatch, staffWithEmail, { senderEmail: '  ', senders: { sendEmail } });
-    for (const call of sendEmail.mock.calls) expect(call[0]).not.toHaveProperty('cc');
+  it('receipts waiting for approval go to the approver, with the cardholder copied', async () => {
+    const sendEmail = ok();
+    const waiting = { ...mk('e1', 'u1', ['u1', 'u3']), expense: { id: 'e1', userId: 'u1', holderName: 'Maria Lopez', status: 'waiting', merchant: 'Shell', cents: 4200, date: '2026-11-20' } };
+    await deliverReminders([waiting], people, { senderName: 'Karunakar', link: 'https://x.test/r', senders: { sendEmail } });
+    expect(sendEmail.mock.calls[0]![0]).toMatchObject({ to: 'ann@x.test', cc: 'maria@x.test' });
+    expect(String(sendEmail.mock.calls[0]![0].html)).toContain('Hi Ann,');
+    expect(String(sendEmail.mock.calls[0]![0].html)).toContain('Review receipts');
+  });
+  it('a different cardholder gets their own email, so nobody sees another holder’s receipts', async () => {
+    const sendEmail = ok();
+    const r = await deliverReminders([mk('e1', 'u1', ['u1', 'u2']), mk('e2', 'u4', ['u4', 'u2'])], people, { senders: { sendEmail } });
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+    expect(sendEmail.mock.calls.map((c) => [c[0].to, c[0].cc])).toEqual([['maria@x.test', 'dana@x.test'], ['ray@x.test', 'dana@x.test']]);
+    expect(r.emails).toBe(2);
+  });
+  it('a lone recipient is a plain address, and the sender is not copied on a message to themselves', async () => {
+    const sendEmail = ok();
+    await deliverReminders([mk('e1', 'u1', ['u1'])], people, { senderEmail: 'MARIA@x.test', senders: { sendEmail } });
+    expect(sendEmail.mock.calls[0]![0].to).toBe('maria@x.test');
+    expect(sendEmail.mock.calls[0]![0]).not.toHaveProperty('cc');
+    const again = ok();
+    await deliverReminders([mk('e1', 'u1', ['u1', 'u2'])], people, { senderEmail: 'maria@x.test', senders: { sendEmail: again } });
+    expect(again.mock.calls[0]![0].cc).toBe('dana@x.test'); // only the manager: the sender is already the To
+  });
+  it('copies nobody extra when there is no sender (the automatic job) or the sender has no address', async () => {
+    const sendEmail = ok();
+    const items = [mk('e1', 'u1', ['u1', 'u2'])];
+    const a = await deliverReminders(items, people, { senders: { sendEmail } });
+    await deliverReminders(items, people, { senderEmail: '  ', senders: { sendEmail } });
+    for (const call of sendEmail.mock.calls) expect(call[0].cc).toBe('dana@x.test');
+    expect(a.copied).toBe(false);
+  });
+  it('skips a person with no email address, and says so only if nothing else reached them', async () => {
+    const noAddress = staffIndex([...people.list.map((p) => (p._id === 'u2' ? { ...p, email: '' } : p))]);
+    const sendEmail = ok();
+    const r = await deliverReminders([mk('e1', 'u1', ['u1', 'u2'])], noAddress, { senders: { sendEmail } });
+    expect(sendEmail.mock.calls[0]![0].to).toBe('maria@x.test');
+    expect(sendEmail.mock.calls[0]![0]).not.toHaveProperty('cc');
+    expect(r.failed).toEqual([]);
+  });
+  it('when the shared email is refused, tries each person on their own, copying the sender on the first that goes through', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The shared email (it has a list in Cc) is refused; the single ones go through except Dana's.
+    const sendEmail = vi.fn(async (o: Record<string, unknown>) => ({ success: Array.isArray(o.cc) ? false : o.to !== 'dana@x.test' }));
+    const r = await deliverReminders([mk('e1', 'u1', ['u1', 'u2', 'u3'])], people, { senderEmail: 'karunakar@x.test', senders: { sendEmail } });
+    expect(sendEmail.mock.calls.map((c) => c[0].to)).toEqual(['maria@x.test', 'maria@x.test', 'dana@x.test', 'ann@x.test']);
+    expect(sendEmail.mock.calls[1]![0]).toHaveProperty('cc', 'karunakar@x.test');
+    expect(sendEmail.mock.calls[3]![0]).not.toHaveProperty('cc');
+    expect(r).toMatchObject({ emails: 2, copied: true, failed: ['u2'] });
+    quiet.mockRestore();
+  });
+  it('the email has no logo row and no headline (the subject says it), but the statement notice layout keeps them', async () => {
+    const sendEmail = ok();
+    await deliverReminders([mk('e1', 'u1', ['u1', 'u2'])], people, { senderName: 'Karunakar', senders: { sendEmail } });
+    const html = String(sendEmail.mock.calls[0]![0].html);
+    expect(html).not.toContain('EASY SURFACES');
+    expect(html).not.toContain('<h2');
+    expect(html).toContain('Hi Maria,');
+    expect(html).toContain('Karunakar sent you a reminder.');
+    expect(html).toContain('You have <strong style="font-weight:700;color:#0f172a">CC Receipt</strong> still pending from 11-20-2026.');
+    const { reminderEmailHtml } = await import('./receiptReminders.ts');
+    const words = { subject: '', headline: 'Head', intro: 'i', lines: [], rows: [], total: '', message: '', button: 'Open' };
+    expect(reminderEmailHtml(words, '')).toContain('EASY SURFACES');
+    expect(reminderEmailHtml(words, '')).toContain('Head</h2>');
+  });
+  it('a push still goes to each person on their own', async () => {
+    const sendPush = vi.fn(async () => ({ sent: 1, failed: 0 }));
+    const sendEmail = ok();
+    const r = await deliverReminders([mk('e1', 'u1', ['u1', 'u2'], ['u1', 'u2'])], people, { senders: { sendEmail, sendPush } });
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendPush).toHaveBeenCalledTimes(2);
+    expect(r).toMatchObject({ emails: 1, pushes: 2, failed: [] });
   });
 });
 

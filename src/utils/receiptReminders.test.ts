@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   previewMeta, reachedLabel,
   DAY2_MS, DAY3_MS, HOUR_MS, RECEIPT_REMINDER_MIGRATION, approverIds, cleanRemindBody, defaultGroupsFor, dueMissingReminders,
-  groupByRecipient, missingRecipients, nobodyReason, previewGroups, missingStageOf, pacificDay, remindProblem, reminderEmailWords, reminderHistory,
+  groupByRecipient, groupForEmail, andList, audienceOf, actorsOf, missingRecipients, nobodyReason, previewGroups, missingStageOf, pacificDay, remindProblem, reminderGroupEmailWords, reminderHistory,
   reminderPushWords, resolveGroups, staffIndex, oldestFirst, ageOfDate, type Person, type ReminderExpense
 } from './receiptReminders.ts';
 
@@ -145,6 +145,31 @@ describe('one email and one push per person', () => {
   });
 });
 
+describe('one email per cardholder and the same people', () => {
+  const a = missing({ _id: id(101) }), b = missing({ _id: id(102) }), c = missing({ _id: id(103), userId: P.rep2, holderName: 'Ray Ortiz', location: 'Kent' });
+  it('puts a cardholder’s receipts for the same people in one email, the holder first', () => {
+    const groups = groupForEmail([
+      { expense: a, stage: 'manual', email: [P.mgr, P.rep, P.acct], push: [] },
+      { expense: b, stage: 'manual', email: [P.rep, P.acct, P.mgr], push: [] },
+      { expense: c, stage: 'manual', email: [P.rep2, P.mgr], push: [] }
+    ]);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.to).toEqual([P.rep, P.mgr, P.acct]);
+    expect(groups[0]!.items.map((i) => i.expense)).toEqual([a, b]);
+    expect(groups[1]).toMatchObject({ holderId: P.rep2, to: [P.rep2, P.mgr] });
+  });
+  it('never shows a receipt to people it was not meant for (day 2 is the holder only, day 3 adds the rest)', () => {
+    const groups = groupForEmail([
+      { expense: a, stage: 'day2', email: [P.rep], push: [] },
+      { expense: b, stage: 'day3', email: [P.rep, P.mgr, P.acct], push: [] }
+    ]);
+    expect(groups.map((g) => g.items.map((i) => i.expense))).toEqual([[a], [b]]);
+  });
+  it('leaves out a receipt nobody gets by email', () => {
+    expect(groupForEmail([{ expense: a, stage: 'manual', email: [], push: [P.rep] }])).toEqual([]);
+  });
+});
+
 describe('Send reminder by hand', () => {
   const today = pacificDay(NOW);
   const ACCT = { _id: P.acct, role: 'accounting', permissions: ['send_receipt_reminders'] };
@@ -217,54 +242,135 @@ describe('words', () => {
     expect(reminderHistory({ byName: 'Easy Surfaces', names: ['A', 'B', 'C', 'D', 'E', 'F'], email: true, push: false, stage: 'day3' }).changes)
       .toBe('Missing receipt, day 3 · to A, B, C, D +2 more · email');
   });
-  it('the cardholder is asked to upload; a manager is told who hasn’t', () => {
+  it('speaks to the cardholder and only copies the managers and Accounting (automatic day 2)', () => {
     const item = { expense: missing(), stage: 'day2' as const, email: [], push: [] };
-    const own = reminderEmailWords({ readerId: P.rep, items: [item] });
-    expect(own.subject).toBe('Missing receipt: Shell $61.20');
-    expect(own.headline).toBe('Please upload your receipt');
-    expect(own.lines).toEqual(['11-20-2026 · Shell · $61.20 — Upload the receipt']);
-    const mgr = reminderEmailWords({ readerId: P.mgr, items: [item, { ...item, stage: 'day3' }] });
-    expect(mgr.subject).toBe('Still missing: 2 card receipts');
-    expect(mgr.lines[0]).toBe('11-20-2026 · Shell · $61.20 — Maria Lopez hasn’t uploaded the receipt');
+    const own = reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.rep, P.mgr, P.acct], items: [item], staff, now: NOW });
+    expect(own).toMatchObject({ toIds: [P.rep], ccIds: [P.mgr, P.acct], greeting: 'Hi Maria,', actions: [], button: 'Open Credit Card Receipts' });
+    expect(own.subject).toBe('Maria Lopez · Pending CC Receipts on 11-20-2026');
+    expect(own.headline).toBe('Maria Lopez’s card receipt needs attention');
+    expect(own.intro).toBe('Your CC Receipt from 11-20-2026 has had no receipt for two days. Please upload it in Credit Card Receipts.');
+    expect(own.lines[0]).toMatch(/^Shell · \$61\.20 — 11-20-2026 · \d+ days · No receipt uploaded yet$/);
+  });
+  it('speaks to the managers when the cardholder is left out', () => {
+    const item = { expense: missing(), stage: 'day2' as const, email: [], push: [] };
+    const late = reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.mgr, P.acct], items: [item, { ...item, stage: 'day3' }], staff });
+    expect(late).toMatchObject({ toIds: [P.mgr, P.acct], ccIds: [], greeting: 'Hi Dana and Ann,' });
+    expect(late.subject).toBe('Maria Lopez · Pending CC Receipts on 11-20-2026');
+    expect(late.intro).toBe('Maria Lopez’s 2 CC Receipts from 11-20-2026 are missing a receipt.');
+  });
+  it('a by-hand reminder says who sent it, to the cardholder, with the rest copied', () => {
+    const item = { expense: missing(), stage: 'manual' as const, email: [], push: [] };
+    const w = reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.rep, P.mgr, P.acct], items: [item, item], senderName: 'Karunakar', staff });
+    expect(w.subject).toBe('Maria Lopez · Pending CC Receipts on 11-20-2026');
+    expect(w.greeting).toBe('Hi Maria,');
+    expect(w.intro).toBe('Karunakar sent you a reminder. You have 2 CC Receipts still pending from 11-20-2026. Please upload them in Credit Card Receipts.');
+    expect(w.paras).toEqual(['Karunakar sent you a reminder.', 'You have **2 CC Receipts** still pending from 11-20-2026.', 'Please upload them in Credit Card Receipts.']);
+    expect(andList(['A'])).toBe('A');
+    expect(andList(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'])).toBe('A, B, C, D, E, F and 2 others');
+  });
+  it('receipts waiting for approval speak to the approvers, not the cardholder', () => {
+    const big = { cents: 16270 };
+    const item = { expense: waiting(big), stage: 'manual' as const, email: [], push: [] };
+    const w = reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.acct, P.mgr], items: [item], senderName: 'Karunakar', staff });
+    expect(w).toMatchObject({ toIds: [P.acct, P.mgr], ccIds: [], greeting: 'Hi Ann and Dana,', button: 'Review receipts', actions: [] });
+    expect(w.intro).toBe('Karunakar sent a reminder. Maria Lopez’s CC Receipt from 11-20-2026 is waiting for approval.');
+    expect(w.subject).toBe('Maria Lopez · Pending CC Receipts on 11-20-2026');
+    // Someone who has nothing to approve is only copied.
+    const small = reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.acct, P.mgr], items: [{ ...item, expense: waiting() }], staff });
+    expect(small).toMatchObject({ toIds: [P.acct], ccIds: [P.mgr], greeting: 'Hi Ann,' });
+  });
+  it('the cardholder and an approver together each get a line with their own part', () => {
+    const items = [
+      { expense: missing({ _id: id(101), date: '2026-11-10' }), stage: 'manual' as const, email: [], push: [] },
+      { expense: missing({ _id: id(102), date: '2026-11-12' }), stage: 'manual' as const, email: [], push: [] },
+      { expense: waiting({ _id: id(103), cents: 16270, date: '2026-11-24' }), stage: 'manual' as const, email: [], push: [] }
+    ];
+    const w = reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.rep, P.mgr], items, senderName: 'Karunakar', staff });
+    expect(w.toIds).toEqual([P.rep, P.mgr]);
+    expect(w.greeting).toBe('Hi Maria and Dana,');
+    expect(w.intro).toBe('Karunakar sent a reminder about Maria Lopez’s 3 CC Receipts from 11-10-2026 to 11-24-2026.');
+    expect(w.actions).toEqual([
+      { who: 'Maria', what: 'please upload the 2 with no receipt.' },
+      { who: 'Dana', what: 'please review the receipt waiting for approval.' }
+    ]);
+    expect(w.subject).toBe('Maria Lopez · Pending CC Receipts from 11-10-2026 to 11-24-2026');
+  });
+  it('who has to act: the holder while it is missing, the approvers while it is waiting', () => {
+    expect(actorsOf(missing(), staff)).toEqual([P.rep]);
+    expect(actorsOf(waiting(), staff)).toEqual(expect.arrayContaining([P.acct, P.acct2, P.admin])); // Admins can stand in for Accounting
+    expect(actorsOf(waiting(), staff)).not.toContain(P.rep);
+    expect(actorsOf(missing({ status: 'approved' }), staff)).toEqual([]);
+    const items = [{ expense: missing(), stage: 'manual' as const, email: [], push: [] }];
+    expect(audienceOf([P.rep, P.mgr], items, staff)).toEqual({ toIds: [P.rep], ccIds: [P.mgr] });
+    expect(audienceOf([P.mgr, P.acct], items, staff)).toEqual({ toIds: [P.mgr, P.acct], ccIds: [] });
+  });
+  it('the subject gives the oldest and newest receipt day', () => {
+    const mk = (date: string | null) => ({ expense: missing({ date }), stage: 'manual' as const, email: [], push: [] });
+    const subject = (dates: (string | null)[]) => reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.mgr], items: dates.map(mk), staff }).subject;
+    expect(subject(['2026-11-30', '2026-11-02', '2026-11-15'])).toBe('Maria Lopez · Pending CC Receipts from 11-02-2026 to 11-30-2026');
+    expect(subject(['2026-11-02'])).toBe('Maria Lopez · Pending CC Receipts on 11-02-2026');
+    expect(subject([null, null])).toBe('Maria Lopez · Pending CC Receipts');
+    // The name is left out when only the cardholder gets it.
+    const mkDay = (date: string) => ({ expense: missing({ date }), stage: 'manual' as const, email: [], push: [] });
+    expect(reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.rep], items: [mkDay('2026-11-02'), mkDay('2026-11-30')], staff }).subject).toBe('Pending CC Receipts from 11-02-2026 to 11-30-2026');
   });
   it('email rows carry the amount and a total only for several', () => {
     const item = { expense: missing(), stage: 'day2' as const, email: [], push: [] };
-    const one = reminderEmailWords({ readerId: P.rep, items: [item], now: NOW });
-    expect(one.rows).toEqual([{ title: 'Shell', sub: '11-20-2026 · 3 days · Upload the receipt', amount: '$61.20' }]);
+    const one = reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.mgr], items: [item], now: NOW });
+    expect(one.rows).toEqual([{ title: 'Shell', sub: '11-20-2026 · 3 days', note: 'No receipt uploaded yet', amount: '$61.20' }]);
     expect(one.total).toBe('');
-    expect(reminderEmailWords({ readerId: P.rep, items: [item, item] }).total).toBe('$122.40');
+    expect(reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.mgr], items: [item, item] }).total).toBe('$122.40');
+  });
+
+  it('names the bank in the opening words: split by bank when both are on it, once when it is one bank', () => {
+    const mk = (issuer: string | undefined, merchant: string) => ({ expense: missing({ merchant, date: '2026-11-02', issuer } as never), stage: 'manual' as const, email: [], push: [] });
+    const say = (items: ReturnType<typeof mk>[]) => reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.rep], items, senderName: 'Karunakar', now: NOW }).paras;
+    const both = say([mk('amex', 'A'), mk('amex', 'B'), mk('encore', 'C')]);
+    expect(both).toEqual(['Karunakar sent you a reminder.', 'You have **3 CC Receipts** still pending from 11-02-2026: 2 on Amex and 1 on Encore.', 'Please upload them in Credit Card Receipts.']);
+    expect(say([mk('amex', 'A'), mk('amex', 'B')])![1]).toBe('You have **2 Amex CC Receipts** still pending from 11-02-2026.');
+    expect(say([mk('encore', 'A')])![1]).toBe('You have **Encore CC Receipt** still pending from 11-02-2026.');
+    // An automatic reminder has no sender: the bank is in the sentence, no "sent you a reminder" line.
+    const auto = reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.rep], items: [{ ...mk('amex', 'A'), stage: 'day2' as const }, { ...mk('encore', 'B'), stage: 'day2' as const }], now: NOW }).paras;
+    expect(auto![0]).toBe('Your **2 Amex and Encore CC Receipts** from 11-02-2026 have had no receipt for two days.');
+  });
+
+  it('groups the receipts by bank, each group with its count and total, Amex first and unknown cards last', () => {
+    const mk = (issuer: string | undefined, merchant: string, cents: number) => ({ expense: missing({ merchant, cents, date: '2026-11-02', issuer } as never), stage: 'manual' as const, email: [], push: [] });
+    const w = reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.rep], items: [mk('encore', 'B', 2000), mk('amex', 'A', 1000), mk(undefined, 'C', 500), mk('amex', 'A2', 250)], now: NOW });
+    expect(w.groups!.map((g) => [g.heading, g.amount, g.rows.map((r) => r.title)])).toEqual([
+      ['Amex · 2 receipts', '$12.50', ['A', 'A2']], ['Encore · 1 receipt', '$20.00', ['B']], ['Other cards · 1 receipt', '$5.00', ['C']]
+    ]);
+    // The bank is in the heading, not repeated on each row.
+    expect(w.rows[0]!.sub).toBe('11-02-2026 · 21 days');
+    // No receipt's bank known: no groups at all.
+    expect(reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.rep], items: [mk(undefined, 'X', 100)], now: NOW }).groups).toBeUndefined();
+    const push = reminderPushWords({ readerId: P.rep, items: [mk('encore', 'Costco', 100)] });
+    expect(push.body).toContain('Costco (Encore)');
   });
   it('lists the oldest receipt first, with how many days old each is', () => {
     const mk = (date: string, merchant: string) => ({ expense: missing({ date, merchant }), stage: 'manual' as const, email: [], push: [] });
-    const words = reminderEmailWords({ readerId: P.rep, items: [mk('2026-11-22', 'B'), mk('2026-11-02', 'A'), mk('2026-11-23', 'C')], now: NOW });
+    const words = reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.rep], items: [mk('2026-11-22', 'B'), mk('2026-11-02', 'A'), mk('2026-11-23', 'C')], now: NOW });
     expect(words.rows.map((r) => r.title)).toEqual(['A', 'B', 'C']);
-    expect(words.rows.map((r) => r.sub.split(' · ')[1])).toEqual(['21 days', '1 day', 'Upload the receipt']);
+    expect(words.rows.map((r) => r.sub.split(' · ')[1])).toEqual(['21 days', '1 day', undefined]);
+    expect(words.rows.map((r) => r.note)).toEqual(['No receipt uploaded yet', 'No receipt uploaded yet', 'No receipt uploaded yet']);
     expect(oldestFirst([{ date: null }, { date: '2026-01-02' }, { date: '2026-01-01' }]).map((e) => e.date)).toEqual(['2026-01-01', '2026-01-02', null]);
     expect(ageOfDate('2026-11-22', NOW)).toBe('1 day');
     expect(ageOfDate('2026-11-23', NOW)).toBe('');
     expect(ageOfDate('2026-12-01', NOW)).toBe('');
     expect(ageOfDate(null, NOW)).toBe('');
   });
-  it('a waiting receipt says which approval it needs, for whoever reads it', () => {
-    const need = (reader: string, over: Partial<ReminderExpense> = {}) =>
-      reminderEmailWords({ readerId: reader, staff, now: NOW, items: [{ expense: waiting(over), stage: 'manual' as const, email: [], push: [] }] }).rows[0]!.sub.split(' · ').pop();
-    expect(need(P.acct)).toBe('Needs your Accounting approval');
-    expect(need(P.rep)).toBe('Waiting for Accounting');
-    expect(need(P.mgr)).toBe('Maria Lopez’s receipt is waiting for Accounting');
+  it('a waiting receipt says which approval it is waiting for, the same for everyone', () => {
+    const need = (over: Partial<ReminderExpense> = {}) =>
+      reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.acct, P.mgr], staff, now: NOW, items: [{ expense: waiting(over), stage: 'manual' as const, email: [], push: [] }] }).rows[0]!.note;
+    expect(need()).toBe('Waiting for Accounting');
     const big = { cents: 16270 };
-    expect(need(P.acct, big)).toBe('Needs your Accounting approval');
-    expect(need(P.mgr, big)).toBe('Needs your 2nd approval ($150+)');
-    expect(need(P.admin, big)).toBe('Needs your approval');
-    expect(need(P.rep, big)).toBe('Waiting for Accounting and a manager or Admin');
-    expect(need(P.rep, { ...big, approval: decision(P.acct) })).toBe('Waiting for a manager or Admin ($150+)');
-    expect(need(P.acct, { ...big, statementKind: 'fee' })).toBe('Needs your Accounting approval');
-    expect(need(P.rep, { ...big, statementKind: 'fee' })).toBe('Waiting for Accounting');
+    expect(need(big)).toBe('Waiting for Accounting and a manager or Admin');
+    expect(need({ ...big, approval: decision(P.acct) })).toBe('Waiting for a manager or Admin ($150+)');
     const asked = { ask: { to: P.mgr, toName: 'Dana Whitfield', by: P.acct, byName: 'Ann Count', at: NOW, question: 'Which job?', answer: '', answeredAt: null } };
-    expect(need(P.mgr, asked)).toBe('Needs your answer');
-    expect(need(P.rep, asked)).toBe('Waiting for Dana Whitfield to answer');
+    expect(need(asked)).toBe('Waiting for Dana Whitfield to answer');
     // Without the staff list it keeps the plain wording.
-    expect(reminderEmailWords({ readerId: P.acct, now: NOW, items: [{ expense: waiting(), stage: 'manual' as const, email: [], push: [] }] }).rows[0]!.sub)
-      .toBe('11-20-2026 · 3 days · Maria Lopez’s receipt is waiting for approval');
+    expect(reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.acct], now: NOW, items: [{ expense: waiting(), stage: 'manual' as const, email: [], push: [] }] }).rows[0]!.note)
+      .toBe('Waiting for approval');
   });
   it('says when the sender is the only one in the groups, and names who each group means', () => {
     const solo = staffIndex(STAFF.filter((p) => p._id !== P.acct2));
@@ -276,8 +382,8 @@ describe('words', () => {
   });
   it('a manual reminder carries who sent it and the note', () => {
     const item = { expense: waiting(), stage: 'manual' as const, email: [], push: [] };
-    const words = reminderEmailWords({ readerId: P.acct, items: [item], senderName: 'Dana Whitfield', message: 'Please look today' });
-    expect(words.subject).toBe('Reminder: Shell $61.20');
+    const words = reminderGroupEmailWords({ holderId: P.rep, recipientIds: [P.acct], items: [item], senderName: 'Dana Whitfield', message: 'Please look today' });
+    expect(words.subject).toBe('Maria Lopez · Pending CC Receipts on 11-20-2026');
     expect(words.intro).toMatch(/Dana Whitfield/);
     expect(words.message).toBe('Please look today');
     expect(reminderPushWords({ readerId: P.acct, items: [item], senderName: 'Dana Whitfield' }))

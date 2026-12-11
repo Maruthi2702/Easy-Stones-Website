@@ -57,6 +57,8 @@ export type ReminderExpense = {
   reminders?: Reminders | null; createdAt?: string | Date | null; addedById?: string | null;
   /** A refund / fee / refunded-charge row made from a statement line: Accounting alone approves it. */
   statementKind?: string | null;
+  /** The bank of the card it was charged to ('amex' | 'encore' | 'other'), when known (`withIssuers`). */
+  issuer?: string | null;
 };
 
 export const idOf = (x: { _id?: unknown; id?: unknown } | null | undefined) => String(x?._id ?? x?.id ?? '');
@@ -237,6 +239,27 @@ export function groupByRecipient(items: readonly ReminderItem[]): RecipientBatch
   return [...by.values()];
 }
 
+/**
+ * One email for each cardholder and the same set of people (owner, 2026-12-09: a reminder was going out as a separate email to
+ * the holder and to every manager / Accounting person; it is now ONE email to all of them). A cardholder's receipts that go to
+ * the same people share an email, so nobody sees another cardholder's receipts; the holder is first in the To line.
+ * Receipts that go to nobody by email are left out (push is grouped separately, per person).
+ */
+export type EmailGroup = { holderId: string; to: string[]; items: ReminderItem[] };
+export function groupForEmail(items: readonly ReminderItem[]): EmailGroup[] {
+  const by = new Map<string, EmailGroup>();
+  for (const item of items) {
+    const holderId = String(item.expense.userId ?? '');
+    const people = [...new Set(item.email)];
+    if (!people.length) continue;
+    const key = `${holderId}|${[...people].sort().join(',')}`;
+    const to = [...people.filter((id) => id === holderId), ...people.filter((id) => id !== holderId)];
+    const group = by.get(key) ?? (by.set(key, { holderId, to, items: [] }), by.get(key)!);
+    group.items.push(item);
+  }
+  return [...by.values()];
+}
+
 // ── Send reminder (by hand) ─────────────────────────────────────────────────
 
 export type Sender = Person & { permissions?: readonly string[] | null };
@@ -306,6 +329,8 @@ export function cleanRemindBody(body: unknown): { value: RemindBody | null; prob
 // ── Words ───────────────────────────────────────────────────────────────────
 
 const clip = (s: unknown, n: number) => { const t = String(s ?? '').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+/** The bank's name as staff say it ("Amex", "Encore"); nothing for a kind we don't name. */
+export const bankNameOf = (e: ReminderExpense) => (e.issuer === 'amex' ? 'Amex' : e.issuer === 'encore' ? 'Encore' : '');
 const merchantOf = (e: ReminderExpense) => clip(e.merchant, 60) || 'A charge';
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -391,53 +416,170 @@ export function ageOfDate(date: string | null | undefined, now: Date): string {
   return days >= 1 ? `${days} ${days === 1 ? 'day' : 'days'}` : '';
 }
 
-/** One line per receipt: "10-03-2026 · Shell · $61.20 — Upload the receipt". */
-export function receiptLine(e: ReminderExpense, readerId: string, ctx?: ReaderContext) {
-  const own = String(e.userId ?? '') === readerId;
-  const holder = clip(e.holderName, 40) || 'The cardholder';
-  const head = [e.date ? usDate(String(e.date)) : '', merchantOf(e), formatMoney(Number(e.cents) || 0)].filter(Boolean).join(' · ');
-  const need = needLine(e, own, holder, ctx);
-  return need ? `${head} — ${need}` : head;
+/** One receipt on the email: merchant, `sub` (date and days) and, when there is one, `note` (what it still needs). */
+export type EmailRow = { title: string; sub: string; amount: string; note?: string };
+/** Receipts of one bank, under a heading with their count and total ("Amex · 7 receipts"). */
+export type BankGroup = { heading: string; amount: string; rows: EmailRow[] };
+export type EmailWords = {
+  subject: string; headline: string; intro: string; lines: string[]; rows: EmailRow[]; total: string; message: string; button: string;
+  /** "Hi Sravan," and what each person is asked to do (reminders only; the statement notice has neither). */
+  greeting?: string; actions?: { who: string; what: string }[];
+  /** `intro` as paragraphs, with **bold** marks (reminders only). */
+  paras?: string[];
+  /** The same rows, grouped by the bank of their card (reminders only, owner 2026-12-10); absent when no receipt's bank is known. */
+  groups?: BankGroup[];
+};
+
+/** "A, B and C" (up to 6 names, then "A, B, C, D, E, F and 3 others"). */
+export function andList(names: readonly string[], max = 6): string {
+  if (names.length <= 1) return names[0] ?? '';
+  if (names.length > max) { const rest = names.length - max; return `${names.slice(0, max).join(', ')} and ${rest} other${rest === 1 ? '' : 's'}`; }
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-export type EmailRow = { title: string; sub: string; amount: string };
-export type EmailWords = { subject: string; headline: string; intro: string; lines: string[]; rows: EmailRow[]; total: string; message: string; button: string };
+/** What is still needed on a receipt, worded for everyone on the email (it is under the cardholder's name, never "your"). */
+function sharedNeedLine(e: ReminderExpense, staff?: StaffIndex) {
+  switch (e.status) {
+    case 'missing': return 'No receipt uploaded yet';
+    case 'draft': return 'Not finished yet';
+    case 'sent_back': return 'Sent back for changes';
+    case 'waiting': return needLine(e, true, clip(e.holderName, 40) || 'The cardholder', staff ? { staff, readerId: '' } : undefined);
+    default: return '';
+  }
+}
 
-/** The email one person gets for their receipts in a run (or one Send reminder). */
-export function reminderEmailWords({ readerId, items, senderName = '', message = '', staff, now = new Date() }: {
-  readerId: string; items: readonly ReminderItem[]; senderName?: string; message?: string; staff?: StaffIndex; now?: Date;
-}): EmailWords {
-  const ctx = staff ? { staff, readerId } : undefined;
+/** Oldest and newest receipt day: [] with no dates, one day twice or two different days. */
+const daysOf = (list: readonly ReminderExpense[]) => {
+  const days = list.map((e) => String(e.date ?? '').slice(0, 10)).filter(Boolean).sort();
+  return days.length ? [days[0]!, days[days.length - 1]!] as const : null;
+};
+
+/**
+ * The subject (owner, 2026-12-10): "Pending CC Receipts from 11-02-2026 to 11-24-2026" ("on" one day when they share it, no range
+ * with no dates). When anyone besides the cardholder gets the email the cardholder comes first — "Sravan · Pending CC Receipts …" —
+ * so a manager who gets one email per cardholder can tell them apart.
+ */
+export function pendingSubject(holder: string, list: readonly ReminderExpense[], withName = false): string {
+  const d = daysOf(list);
+  const range = !d ? '' : d[0] === d[1] ? ` on ${usDate(d[0])}` : ` from ${usDate(d[0])} to ${usDate(d[1])}`;
+  return `${withName ? `${holder} · ` : ''}Pending CC Receipts${range}`;
+}
+
+/**
+ * Who has to DO something about a receipt (owner, 2026-12-10): the cardholder while it is missing, a draft or sent back; the people
+ * who still have to approve it (or the one asked a question) while it is waiting. Everyone else on an email is only told.
+ */
+export function actorsOf(e: ReminderExpense, staff?: StaffIndex): string[] {
+  const holder = String(e.userId ?? '');
+  if (e.status === 'missing' || e.status === 'draft' || e.status === 'sent_back') return holder ? [holder] : [];
+  if (e.status === 'waiting' && staff) return approverIds(e, staff);
+  return [];
+}
+
+/**
+ * The people an email speaks to (To) and the people who are only copied (Cc), out of everyone it goes to. To is whoever has to act on
+ * at least one of the receipts; when none of the recipients does (a manager sent a missing receipt with the cardholder left out)
+ * everyone is To, since they are the audience. The sender is never here: they are copied separately.
+ */
+export function audienceOf(recipientIds: readonly string[], items: readonly ReminderItem[], staff?: StaffIndex): { toIds: string[]; ccIds: string[] } {
+  const acts = new Set(items.flatMap((i) => actorsOf(i.expense, staff)));
+  const to = recipientIds.filter((id) => acts.has(id));
+  if (!to.length) return { toIds: [...recipientIds], ccIds: [] };
+  return { toIds: to, ccIds: recipientIds.filter((id) => !acts.has(id)) };
+}
+
+/** "Maria" for "Maria Lopez"; the whole name when two of the people share a first name. */
+function greetingNames(ids: readonly string[], staff?: StaffIndex): string[] {
+  const full = ids.map((id) => nameOfPerson(staff?.byId.get(id))).filter(Boolean);
+  const first = full.map((n) => n.split(/\s+/)[0]!);
+  return new Set(first).size === first.length ? first : full;
+}
+
+export type GroupEmail = EmailWords & { toIds: string[]; ccIds: string[] };
+
+/**
+ * The ONE email a cardholder's receipts go out in, to everyone in `recipientIds` at once (the holder, managers, Accounting, Admins).
+ * It speaks to whoever has to act (`audienceOf`) and only copies the rest: the cardholder is greeted when they have to upload or fix
+ * something; approvers are greeted for receipts waiting on them; with both, each gets a line with their own part. (Owner, 2026-12-10.)
+ */
+export function reminderGroupEmailWords({ holderId, recipientIds, items, senderName = '', message = '', staff, now = new Date() }: {
+  holderId: string; recipientIds: readonly string[]; items: readonly ReminderItem[]; senderName?: string; message?: string; staff?: StaffIndex; now?: Date;
+}): GroupEmail {
   const list = oldestFirst(items.map((i) => i.expense));
   const n = list.length;
+  const one = list[0]!;
+  const holder = clip(one.holderName, 40) || nameOfPerson(staff?.byId.get(holderId)) || 'The cardholder';
+  const { toIds, ccIds } = audienceOf(recipientIds, items, staff);
   const manual = items.every((i) => i.stage === 'manual');
   const late = items.some((i) => i.stage === 'day3');
-  const allOwn = list.every((e) => String(e.userId ?? '') === readerId);
   const allMissing = list.every((e) => e.status === 'missing');
-  const one = list[0]!;
-  const single = `${merchantOf(one)} ${formatMoney(Number(one.cents) || 0)}`;
-  let subject: string, headline: string, intro: string;
-  if (manual) {
-    subject = n === 1 ? `Reminder: ${single}` : `Reminder: ${plural(n, 'card receipt')}`;
-    headline = n === 1 ? 'A card receipt needs you' : `${plural(n, 'card receipt')} need you`;
-    intro = senderName ? `${senderName} sent you a reminder about ${n === 1 ? 'this receipt' : 'these receipts'}.` : 'A reminder about these receipts.';
+  const allWaiting = list.every((e) => e.status === 'waiting');
+  const holderActs = toIds.includes(holderId);
+  const others = toIds.filter((id) => id !== holderId);
+  // Which banks the receipts are on ("Amex", "Amex and Encore"); no bank is claimed for a card we don't know.
+  const banks = ['Amex', 'Encore'].filter((b) => list.some((e) => bankNameOf(e) === b));
+  const bankWords = banks.length ? `${andList(banks)} ` : '';
+  const receipts = n === 1 ? `${bankWords}CC Receipt` : `${n} ${bankWords}CC Receipts`;
+  const perBank = andList(banks.map((b) => `${list.filter((e) => bankNameOf(e) === b).length} on ${b}`));
+  const d = daysOf(list);
+  const range = !d ? '' : d[0] === d[1] ? ` from ${usDate(d[0])}` : ` from ${usDate(d[0])} to ${usDate(d[1])}`;
+  const sent = manual && senderName ? `${senderName} sent a reminder.` : '';
+  const sentAbout = manual && senderName ? `${senderName} sent a reminder about` : 'This is about';
+  const actions: { who: string; what: string }[] = [];
+  // The opening words, a paragraph each; **…** is bold (the count, bank and "CC Receipts" — owner, 2026-12-11).
+  let paras: string[];
+  if (holderActs && !others.length) {
+    const verb = !manual && allMissing ? `${n === 1 ? 'has' : 'have'} had no receipt for ${late ? 'three days' : 'two days'}` : `${n === 1 ? 'is' : 'are'} still pending`;
+    const ask = allMissing ? `Please upload ${n === 1 ? 'it' : 'them'} in Credit Card Receipts.` : 'The list shows what each one needs.';
+    if (manual && allMissing && senderName) {
+      // "You have 10 CC Receipts still pending …: 7 on Amex and 3 on Encore." — the split only when both banks are on it.
+      const have = banks.length > 1 ? `You have **${n} CC Receipts** still pending${range}: ${perBank}.` : `You have **${receipts}** still pending${range}.`;
+      paras = [`${senderName} sent you a reminder.`, have, ask];
+    } else {
+      paras = [sent, `Your **${receipts}**${range} ${verb}.`, ask].filter(Boolean);
+    }
+  } else if (!holderActs) {
+    const state = allWaiting ? 'waiting for approval' : allMissing ? 'missing a receipt' : 'still pending';
+    paras = [sent, `${holder}’s **${receipts}**${range} ${n === 1 ? 'is' : 'are'} ${state}.`].filter(Boolean);
   } else {
-    const word = late ? 'Still missing' : 'Missing receipt';
-    subject = n === 1 ? `${word}: ${single}` : `${word}: ${plural(n, 'card receipt')}`;
-    headline = allOwn
-      ? (n === 1 ? 'Please upload your receipt' : 'Please upload your receipts')
-      : (n === 1 ? 'A card receipt hasn’t been uploaded' : `${plural(n, 'card receipt')} haven’t been uploaded`);
-    intro = allOwn
-      ? `${n === 1 ? 'This charge has' : 'These charges have'} no receipt yet${late ? ' after three days' : ''}. Upload ${n === 1 ? 'it' : 'them'} in Credit Card Receipts.`
-      : `${n === 1 ? 'This company-card charge has' : 'These company-card charges have'} had no receipt for ${late ? 'three days' : 'two days'}.`;
+    paras = [`${sentAbout} ${holder}’s **${receipts}**${range}.`];
+    const count = (id: string) => list.filter((e) => actorsOf(e, staff).includes(id)).length;
+    const mine = list.filter((e) => actorsOf(e, staff).includes(holderId));
+    const first = greetingNames([holderId], staff)[0] ?? holder;
+    actions.push({ who: first, what: mine.every((e) => e.status === 'missing')
+      ? (mine.length === 1 ? 'please upload the receipt that is missing.' : `please upload the ${mine.length} with no receipt.`)
+      : (mine.length === 1 ? 'please fix the one that needs you.' : `please fix the ${mine.length} that need you.`) });
+    // Approvers with the same number of receipts share a line.
+    const byCount = new Map<number, string[]>();
+    for (const id of others) byCount.set(count(id), [...(byCount.get(count(id)) ?? []), id]);
+    for (const [c, ids] of byCount) actions.push({ who: andList(greetingNames(ids, staff)), what: c === 1 ? 'please review the receipt waiting for approval.' : `please review the ${c} waiting for approval.` });
   }
-  if (!allMissing && !manual) intro = 'These receipts need attention.';
-  const rows = list.map((e) => {
-    const need = needLine(e, String(e.userId ?? '') === readerId, clip(e.holderName, 40) || 'The cardholder', ctx);
-    return { title: merchantOf(e), sub: [e.date ? usDate(String(e.date)) : '', ageOfDate(e.date, now), need].filter(Boolean).join(' · '), amount: formatMoney(Number(e.cents) || 0) };
+  const intro = paras.join(' ').replace(/\*\*/g, '');
+  const greeting = `Hi ${andList(greetingNames(toIds, staff))},`;
+  const rowOf = (e: ReminderExpense): EmailRow => ({
+    title: merchantOf(e),
+    sub: [e.date ? usDate(String(e.date)) : '', ageOfDate(e.date, now)].filter(Boolean).join(' · '),
+    note: sharedNeedLine(e, staff),
+    amount: formatMoney(Number(e.cents) || 0)
   });
-  const total = n > 1 ? formatMoney(list.reduce((sum, e) => sum + (Number(e.cents) || 0), 0)) : '';
-  return { subject, headline, intro, lines: list.map((e) => receiptLine(e, readerId, ctx)), rows, total, message: clip(message, MAX_REMIND_MESSAGE), button: 'Open Credit Card Receipts' };
+  const rows = list.map(rowOf);
+  // Grouped by bank (Amex, Encore, then any other card), each with its count and total; oldest first inside a group.
+  const bankOrder = ['Amex', 'Encore', ''];
+  const groups: BankGroup[] = list.some((e) => bankNameOf(e))
+    ? bankOrder.map((bank) => {
+      const inBank = list.filter((e) => bankNameOf(e) === bank);
+      const total = formatMoney(inBank.reduce((sum, e) => sum + (Number(e.cents) || 0), 0));
+      return { heading: `${bank || 'Other cards'} · ${plural(inBank.length, 'receipt')}`, amount: total, rows: inBank.map(rowOf) };
+    }).filter((g) => g.rows.length)
+    : [];
+  return {
+    subject: pendingSubject(holder, list, recipientIds.some((id) => id !== holderId)),
+    headline: n === 1 ? `${holder}’s card receipt needs attention` : `${holder}: ${plural(n, 'card receipt')} need attention`,
+    greeting, intro, paras, actions, lines: rows.map((r) => `${r.title} · ${r.amount} — ${[r.sub, r.note].filter(Boolean).join(' · ')}`), rows, ...(groups.length ? { groups } : {}),
+    total: n > 1 ? formatMoney(list.reduce((sum, e) => sum + (Number(e.cents) || 0), 0)) : '',
+    message: clip(message, MAX_REMIND_MESSAGE), button: !holderActs && allWaiting ? 'Review receipts' : 'Open Credit Card Receipts',
+    toIds, ccIds
+  };
 }
 
 /** The push one person gets: title and body (opens Credit Card Receipts). */
@@ -450,7 +592,7 @@ export function reminderPushWords({ readerId, items, senderName = '', staff }: {
   if (list.length === 1) {
     const e = list[0]!;
     const own = String(e.userId ?? '') === readerId;
-    const what = `${merchantOf(e)} · ${formatMoney(Number(e.cents) || 0)}${e.date ? ` on ${usDate(String(e.date))}` : ''}`;
+    const what = `${merchantOf(e)}${bankNameOf(e) ? ` (${bankNameOf(e)})` : ''} · ${formatMoney(Number(e.cents) || 0)}${e.date ? ` on ${usDate(String(e.date))}` : ''}`;
     const need = needLine(e, own, clip(e.holderName, 40) || 'The cardholder', ctx);
     return { title, body: clip(`${what}${need ? ` — ${need}` : ''}${manual && senderName ? ` (from ${senderName})` : ''}`, 220), path: RECEIPTS_PATH };
   }
