@@ -14,7 +14,7 @@ import Pagination from '../../components/shared/Pagination';
 import { usePagination } from '../../components/shared/paginationConfig';
 import { BANK_FILTERS, CARD_RECEIPTS, STATUSES, can, formatMoney, inRange, rangeLabel, holderMayEdit, anyoneMayEdit, managerMayEdit, onBank, monthLabel, shiftMonth, monthOf, usDate } from '../../utils/cardReceipts';
 import { useCardReceipts } from './useCardReceipts';
-import { getAddForHolders, listAllExpenses, listPeriodForExport } from './cardReceiptsApi';
+import { listAllExpenses, listPeriodForExport } from './cardReceiptsApi';
 import { exportFileName, exportPeriodKey, exportScope, type ExportChoice } from '../../utils/cardReceiptsExport';
 import { writeExcel, writePdf } from './exportFiles';
 import { useSavedFilters } from './useSavedFilters';
@@ -42,7 +42,7 @@ import BulkReasonForm from './components/BulkReasonForm';
 import type { RowMenuItem } from '../../components/shared/RowMenu';
 import CardsPanel from './components/CardsPanel';
 import StatementsPanel from './statements/StatementsPanel';
-import type { AddableHolder, Expense, ReceiptsUser } from './types';
+import type { Expense, ReceiptsUser } from './types';
 import './CardReceipts.css';
 
 export type CardReceiptsPageProps = { currentUser: ReceiptsUser | null; sidebarToggle?: ReactNode };
@@ -82,13 +82,8 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   const canEditAny = can(currentUser, CARD_RECEIPTS.EDIT_ANY);
   const canVoidAny = can(currentUser, CARD_RECEIPTS.VOID_ANY);
   const canDelete = can(currentUser, CARD_RECEIPTS.DELETE);
-  const [addHolders, setAddHolders] = useState<AddableHolder[]>([]);
-  useEffect(() => {
-    if (!canAddForOthers) return;
-    let live = true;
-    getAddForHolders().then((r) => { if (live) setAddHolders(r.holders); }).catch(() => { /* the form still adds your own */ });
-    return () => { live = false; };
-  }, [canAddForOthers]);
+  // Who a receipt can be added for: read by the data hook after the month's list (useCardReceipts), not at the same moment.
+  const addHolders = data.addHolders;
   const canAdd = (canUse && Boolean(me?.card)) || (canAddForOthers && addHolders.length > 0);
   // Someone who only runs the Amex check opens on it.
   const [tab, setTab] = useState<Tab>(() => ([CARD_RECEIPTS.USE, CARD_RECEIPTS.VIEW_ALL, CARD_RECEIPTS.APPROVE].some((p) => can(currentUser, p)) || !can(currentUser, CARD_RECEIPTS.STATEMENTS) ? 'expenses' : 'statements'));
