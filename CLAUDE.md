@@ -2161,6 +2161,12 @@ no cycle on the month picked) or **Put them all on <month>**; the upload row kee
 an upload over two statements is listed under one month's uploads only. `elsewhereOf` compares a stored line with the month it would go on now.
 Rules `cyclesOf` / `defaultMonthFor` / `targetMonthOf` / `cycleCheck` / `cycleNotice` in `src/utils/statementMonth.ts`; route test
 `cardReceiptStatementsCycle.test.ts`. Amex's export has no such column. Not browser-checked.
+**The uploads log follows the month** (2026-12-11, on `feat/statement-month-uploads`; owner: "when month is selected show that months uploads only"):
+the table under the lines (a single row on a phone) lists the selected bank's uploads **on that statement month** (`monthImports` from the server, which
+places an upload with no month by the month its period ends); heading "Amex uploads · November 2026 statement · 6". A **This statement | All months** switch
+in its header shows the whole log (with a Statement column) and goes back to This statement whenever the month or bank changes. A month with no uploads says
+so and offers Show all months — it never fills with other months' rows. An upload that added nothing (the same file again) stays listed, faded, with "No new
+lines". A server that sends no `monthImports` shows everything with no switch. Frontend only. **Needs `feat/statement-month` (0051 + the Lambda) live first** or the month list is empty.
 
 ## Download receipts for audit: every file of a period in ZIPs (2026-12-09, live: main ea320061, Render and every prod Lambda)
 

@@ -83,7 +83,7 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-opt-tick { color: var(--ccr-gold-ink); }
 .ccr-pop-empty { padding: 10px; color: var(--ccr-muted); font-size: 13px; }
 @media (max-width: 639px) { .ccr-pop { max-width: calc(100vw - 32px); } .ccr-dd-btn { height: 40px; } }
-.ccr-st-h { display: flex; align-items: center; gap: 8px; margin: 0; padding: 12px 16px; font-size: 15px; font-weight: 700; border-bottom: 1px solid var(--ccr-line); }
+.ccr-st-h { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 0; padding: 12px 16px; font-size: 15px; font-weight: 700; border-bottom: 1px solid var(--ccr-line); }
 .ccr-st-desc { font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
 .ccr-st-credit { color: var(--ccr-ok); }
 .ccr-st-file { font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
@@ -210,3 +210,13 @@ td.ccr-st-date .ccr-st-before { display: block; width: max-content; margin: 3px 
 /* Inside the upload form (FormModal, outside .ccr): the form's own colours. */
 .ccr-st-sums .ccr-st-match.is-ok { background: transparent; border: 1px solid var(--fm-ok); color: var(--fm-ok); }
 .ccr-st-sums .ccr-st-match.is-off { background: var(--fm-err-bg); border: 1px solid var(--fm-err-bd); color: var(--fm-err); }
+
+/* Uploads log: this statement's uploads or all months (2026-12-11). */
+.ccr-st-scope { display: inline-flex; border: 1px solid var(--ccr-line); border-radius: 10px; padding: 2px; gap: 2px; font-weight: 500; }
+.ccr-st-scope button { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ccr-muted); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.ccr-st-scope button.is-on { background: var(--ccr-line-soft); color: inherit; font-weight: 600; }
+.ccr-st-nouploads { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 14px 16px; color: var(--ccr-muted); font-size: 14px; }
+/* An upload that added nothing (the same file again) stays listed, faded. */
+.ccr-st-uploads tr.is-nochange td, .ccr-st-up-row.is-nochange { opacity: 0.55; }
+.ccr-st-none { white-space: nowrap; font-size: 12px; }
+.ccr-st-up > .ccr-st-scope { margin: 8px 12px 0; }
