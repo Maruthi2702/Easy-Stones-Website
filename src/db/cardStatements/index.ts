@@ -711,16 +711,19 @@ const importView = (i: typeof imports.$inferSelect) => ({
 /** One statement month's lines, the cards no line could be placed on, how many receipts are still missing, and the uploads. */
 export async function statementView(month: string, { missingFrom }: { missingFrom?: string } = {}, db?: Db) {
   const d = db ?? await appDb();
+  const inMonth = inStatementMonth(month);
   const [monthLines, noCard, missingNow, missingUnheld, uploads, monthUploads] = await Promise.all([
     linesWhere(d, inStatementMonth(month), missingFrom),
     d.select({ issuer: lines.issuer, digits: lines.digits, cardMember: lines.cardMember, cents: lines.cents, kind: lines.kind, date: lines.day, cardId: lines.cardId })
       .from(lines).where(isNull(lines.cardId)),
-    d.select({ issuer: lines.issuer, n: sql<number>`count(*)::int`, cents: sql<number>`coalesce(sum(${lines.cents}), 0)::bigint` }).from(lines)
+    d.select({ issuer: lines.issuer, n: sql<number>`count(*)::int`, cents: sql<number>`coalesce(sum(${lines.cents}), 0)::bigint`,
+      mn: sql<number>`(count(*) filter (where ${inMonth}))::int`, mcents: sql<number>`coalesce(sum(${lines.cents}) filter (where ${inMonth}), 0)::bigint` }).from(lines)
       .innerJoin(cardExpenses, eq(cardExpenses.id, lines.expenseId))
       .where(and(eq(cardExpenses.status, 'missing'), isNull(cardExpenses.voidedAt)))
       .groupBy(lines.issuer),
     // Charges on a card nobody holds yet have no Missing row to count, but they are still missing (shown as such).
-    d.select({ issuer: lines.issuer, n: sql<number>`count(*)::int`, cents: sql<number>`coalesce(sum(${lines.cents}), 0)::bigint` }).from(lines)
+    d.select({ issuer: lines.issuer, n: sql<number>`count(*)::int`, cents: sql<number>`coalesce(sum(${lines.cents}), 0)::bigint`,
+      mn: sql<number>`(count(*) filter (where ${inMonth}))::int`, mcents: sql<number>`coalesce(sum(${lines.cents}) filter (where ${inMonth}), 0)::bigint` }).from(lines)
       .innerJoin(companyCards, eq(companyCards.id, lines.cardId))
       .where(and(isNull(companyCards.userId), isNull(lines.expenseId), eq(lines.kind, 'charge'),
         missingFrom ? gte(lines.day, missingFrom)
@@ -732,11 +735,15 @@ export async function statementView(month: string, { missingFrom }: { missingFro
   // Still-missing receipts, in all and by bank (the Statements tab shows one bank at a time).
   const stillMissing = (bank?: string) => [...missingNow, ...missingUnheld].filter(r => !bank || r.issuer === bank)
     .reduce((t, r) => ({ count: t.count + Number(r.n), cents: t.cents + Number(r.cents) }), { count: 0, cents: 0 });
+  // The same, only for the lines on this statement month (2026-12-11: the pill used to count every month and read as this one's).
+  const missingInMonth = (bank?: string) => [...missingNow, ...missingUnheld].filter(r => !bank || r.issuer === bank)
+    .reduce((t, r) => ({ count: t.count + Number(r.mn), cents: t.cents + Number(r.mcents) }), { count: 0, cents: 0 });
   return {
     lines: monthLines,
     unknownCards: unknownCards(noCard.map(l => ({ ...l, kind: l.kind as LineKind }))),
     missingNow: stillMissing(),
     missingByBank: { amex: stillMissing('amex'), encore: stillMissing('encore') },
+    missingMonthByBank: { amex: missingInMonth('amex'), encore: missingInMonth('encore') },
     imports: uploads.map(importView),
     /** The uploads on this statement month, newest first (its period, who uploaded it, and the bank's own totals). */
     monthImports: monthUploads.map(importView),

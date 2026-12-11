@@ -31,6 +31,8 @@ export type StatementUpload = {
 export type StatementsView = {
   lines: StatementLine[]; unknownCards: UnknownCard[]; missingNow: { count: number; cents: number };
   missingByBank: Record<Issuer, { count: number; cents: number }>;
+  /** The same, only for this statement month's lines (an older server sends none). */
+  missingMonthByBank?: Record<Issuer, { count: number; cents: number }>;
   imports: StatementUpload[]; people: StaffPerson[]; missingFrom: string;
   /** The uploads on this statement month, newest first (an older server sends none). */
   monthImports?: StatementUpload[];

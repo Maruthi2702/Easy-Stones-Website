@@ -234,6 +234,11 @@ describe('the Amex check', () => {
     expect(stage['ref-credit']).toEqual({ tone: 'none', label: 'No receipt needed', detail: '' });
     for (const l of res.body.lines) expect(typeof l.branch).toBe('string');
     expect(res.body.missingNow).toEqual({ count: 1, cents: 2500 });
+    // The pill counts this statement month only: all of it is on 2026-11, and a month with no lines of its own has none (the all-months total stays).
+    expect(res.body.missingMonthByBank.amex).toEqual({ count: 1, cents: 2500 });
+    const other = (await request(app).get('/api/card-receipts/statements?month=2026-12')).body;
+    expect(other.missingMonthByBank.amex).toEqual({ count: 0, cents: 0 });
+    expect(other.missingByBank.amex).toEqual({ count: 1, cents: 2500 });
     // 97001 has only the payment and the interest: nothing to set up.
     expect(res.body.unknownCards).toEqual([]);
     expect(res.body.imports).toHaveLength(2);
