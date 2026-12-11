@@ -368,7 +368,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
         {phoneHead ? <div className="ccr-psearch">{searchNode}</div> : null}
 
         {showWaiting || canCards || canStatements ? (
-          <div className="ccr-tabs" role="tablist">
+          <div className={`ccr-tabs${tab === 'statements' && data.month && !isPhone ? ' has-month' : ''}`} role="tablist">
             <button type="button" role="tab" aria-selected={tab === 'expenses'} className={`ccr-tab${tab === 'expenses' ? ' is-on' : ''}`} onClick={() => setTab('expenses')}>
               <ReceiptText size={17} aria-hidden="true" />{data.viewAll ? 'Expenses' : 'My expenses'}
             </button>
@@ -387,6 +387,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
                 <CreditCard size={17} aria-hidden="true" />Cards
               </button>
             ) : null}
+            {tab === 'statements' && data.month && !isPhone ? <span className="ccr-tabs-break" aria-hidden="true" /> : null}
             {tab === 'statements' && data.month && !isPhone ? <PeriodBar month={data.month} today={me?.today || ''} onMonth={data.setMonth} statement={statementPeriod} /> : null}
             {tab === 'statements' && !isPhone ? <span className="ccr-tab-tools" ref={setTabSlot} /> : null}
           </div>

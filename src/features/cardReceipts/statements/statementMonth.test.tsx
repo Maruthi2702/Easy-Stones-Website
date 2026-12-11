@@ -78,6 +78,12 @@ vi.mock('../../../api/stagedUpload', () => ({
 const { default: CardReceiptsPage } = await import('../CardReceiptsPage');
 const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const text = () => document.body.textContent || '';
+/** Upload statement is in the header's round ⋯ menu (2026-12-11). */
+const clickUpload = async () => {
+  fireEvent.click(document.querySelector('.ccr-head .row-menu-btn')!);
+  fireEvent.click([...document.querySelectorAll('[role=menuitem]')].find((i) => i.textContent?.includes('Upload statement'))!);
+  await settle();
+};
 const ACCOUNTING = { _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements', 'export_card_receipts'] };
 
 beforeEach(() => { sent.length = 0; written.length = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
@@ -89,21 +95,24 @@ describe('the Statements tab by statement month', () => {
     await settle();
     expect(document.querySelector('.ccr-month-l')?.textContent).toContain('statement');
     expect(document.querySelector('.ccr-month-l small')?.textContent).toBe('Amex · Oct 30 – Nov 27, 2026');
-    const head = document.querySelector('.ccr-st-head')!;
-    expect(head.textContent).toContain('statement · 4 lines');
-    expect(head.textContent).toContain('Uploaded Nov 28 by Karunakar (3 lines) · again Dec 11 (+1 new)');
-    expect(head.querySelector('.ccr-st-match.is-ok')?.textContent).toBe('Matches Amex’s summary');
-    const tiles = [...head.querySelectorAll('.ccr-st-tile')].map((t) => t.textContent);
-    expect(tiles).toEqual(['Charges · 2$62.40', 'Interest · 1$7.00', 'Refunds & credits · 0$0.00', 'Card payments · 1−$500.00', 'For the P&L (expenses only) · 3$69.40']);
-    // The Oct 28 line posted on this statement: it is listed, tagged.
-    const oct = [...document.querySelectorAll('.ccr-st-lines tbody tr')].find((r) => r.textContent?.includes('10-28-2026'))!;
-    expect(oct.querySelector('.ccr-st-before')?.textContent).toBe('Before Oct 30');
+    const card = document.querySelector('.ccr-stl')!;
+    expect(card.textContent).toContain('Last uploaded Dec 11 by Karunakar');
+    expect(card.querySelector('.ccr-st-match.is-ok')?.textContent).toBe('Matches Amex’s summary');
+    // The ledger (option B): Charges + Interest = Total, then Refunds & credits and Card payments, which are not in the P&L.
+    const rows = [...card.querySelectorAll('.ccr-stl-rows > div')].map((r) => r.textContent);
+    expect(rows).toEqual(['Charges · 2$62.40', '+ Interest · 1$7.00', 'Total · 3$69.40', 'Refunds & credits · 0$0.00', 'Card payments · 1Not in the P&L−$500.00']);
+    // The Oct 28 line posted on this statement: it is listed under one band, not tagged on its row.
+    const band = document.querySelectorAll('.ccr-st-bandrow');
+    expect(band).toHaveLength(1);
+    expect(band[0]!.textContent).toBe('Dated before Oct 30 · billed on this statement');
+    expect(band[0]!.nextElementSibling?.textContent).toContain('10-28-2026');
+    expect(document.querySelector('.ccr-st-before')).toBeNull();
   });
 
   it('downloads the statement for someone with an Export switch', async () => {
     render(<CardReceiptsPage currentUser={ACCOUNTING} />);
     await settle();
-    const btn = [...document.querySelectorAll('.ccr-st-head button')].find((b) => b.textContent?.includes('statement'))!;
+    const btn = document.querySelector('.ccr-stl-dl')!;
     fireEvent.click(btn);
     await settle();
     expect(written).toHaveLength(1);
@@ -114,7 +123,8 @@ describe('the Statements tab by statement month', () => {
   it('offers no download without an Export switch', async () => {
     render(<CardReceiptsPage currentUser={{ ...ACCOUNTING, permissions: ['check_amex_statements'] }} />);
     await settle();
-    expect([...document.querySelectorAll('.ccr-st-head button')]).toHaveLength(0);
+    expect(document.querySelector('.ccr-stl')).toBeTruthy();
+    expect(document.querySelector('.ccr-stl-dl')).toBeNull();
   });
 });
 
@@ -122,8 +132,7 @@ describe('uploading to a statement month', () => {
   it('starts on the file’s month, and won’t upload lines already on another month until the person picks', async () => {
     render(<CardReceiptsPage currentUser={ACCOUNTING} />);
     await settle();
-    fireEvent.click(document.querySelector('.ccr-head .ccr-btn.gold')!);
-    await settle();
+    await clickUpload();
     const input = document.querySelector('input[type=file]') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [new File(['x'], 'activity.xlsx')] } });
     await settle();
@@ -152,8 +161,7 @@ describe('uploading to a statement month', () => {
   const openEncore = async (name: string) => {
     render(<CardReceiptsPage currentUser={ACCOUNTING} />);
     await settle();
-    fireEvent.click(document.querySelector('.ccr-head .ccr-btn.gold')!);
-    await settle();
+    await clickUpload();
     fireEvent.click([...document.querySelectorAll('[role=radio]')].find((b) => b.textContent === 'Encore')!);
     fireEvent.change(document.querySelector('input[type=file]') as HTMLInputElement, { target: { files: [new File(['x'], name)] } });
     await settle();

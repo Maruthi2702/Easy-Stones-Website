@@ -4,7 +4,8 @@
 // tile filters the list. The API is a fake keyed on the URL.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, fireEvent, act, screen, within } from '@testing-library/react';
-import { periodLabel, personOptions, visibleLines } from './statementsView';
+import { bandIndex, ledgerOf, periodLabel, personOptions, visibleLines } from './statementsView';
+import { statementTotals } from '../../../utils/statementMonth';
 import type { StatementLine } from './statementsApi';
 
 const line = (reference: string, o: Partial<StatementLine> = {}): StatementLine => ({
@@ -66,8 +67,8 @@ describe('the Statements tab', () => {
     await settle();
     expect(document.querySelector('.ccr-tab.is-on')?.textContent).toBe('Statements');
     // Amex alone: its upload, its still-missing count, its four lines and its one unset card (no Cards tab to go to, so the box is here).
-    expect(text()).toContain('Last Amex upload 11-08-2026 by Ann Count');
-    expect(text()).toContain('3 receipts still missing · $41.00');
+    expect(text()).toContain('Last uploaded Nov 8 by Ann Count');
+    expect(text()).toContain('3 receipts missing · $41.00');
     expect(text()).toContain('Cards not set up · 1');
     expect(text()).toContain('SRINI MANAM');
     expect(text()).not.toContain('LAMPLIGHTE');
@@ -79,16 +80,18 @@ describe('the Statements tab', () => {
     expect(rowOf('JINYA RAMEN BAR').textContent).toContain('Receipt of 11-05');
     expect(rowOf('JINYA RAMEN BAR').querySelector('.ccr-branch')?.textContent).toBe('Seattle');
     expect(text()).toContain('No receipt needed');
-    // The title's count is the bank's lines; the search and Upload sit in the page header, the dropdowns on the tab row.
+    // The title's count is the bank's lines; the search, the round Filters icon and ⋯ (with Upload statement) sit in the page
+    // header, and only the Bank dropdown is left on the tab row (Cardholder, Status and Category are in Filters).
     expect(document.querySelector('.ccr-hcount')?.textContent).toBe('4');
-    expect(document.querySelector('.ccr-head .ccr-btn.gold')?.textContent).toContain('Upload statement');
-    expect(document.querySelectorAll('.ccr-tab-tools .ccr-dd-btn')).toHaveLength(3);
-    // Status → Waiting for receipt lists only those, and the button says so.
-    const statusBtn = [...document.querySelectorAll('.ccr-dd-btn')].find((b) => b.textContent?.startsWith('Status'))!;
-    fireEvent.click(statusBtn);
-    fireEvent.click([...document.querySelectorAll('.ccr-opt')].find((o) => o.textContent?.includes('Waiting for receipt'))!);
+    expect(document.querySelector('.ccr-head .dsx')).toBeTruthy();
+    expect(document.querySelector('.ccr-head .lf .lf-btn')).toBeTruthy();
+    fireEvent.click(document.querySelector('.ccr-head .row-menu-btn')!);
+    expect([...document.querySelectorAll('[role=menuitem]')].map((i) => i.textContent)).toEqual(['Upload statement']);
+    expect(document.querySelectorAll('.ccr-tab-tools .ccr-dd-btn')).toHaveLength(1);
+    expect(document.querySelector('.ccr-tab-tools .ccr-dd-btn')?.textContent).toContain('Bank');
+    // The missing pill turns the Status filter to the receipts still waiting, and lists only those.
+    fireEvent.click(screen.getByRole('button', { name: /3 receipts missing/ }));
     expect(document.querySelectorAll('.ccr-st-lines tbody tr')).toHaveLength(1);
-    expect(statusBtn.textContent).toContain('Waiting for receipt');
   });
 
   it('keeps Encore apart: its own lines, last upload, missing count and uploads', async () => {
@@ -97,8 +100,8 @@ describe('the Statements tab', () => {
     fireEvent.click([...document.querySelectorAll('.ccr-dd-btn')].find((b) => b.textContent?.startsWith('Bank'))!);
     fireEvent.click([...document.querySelectorAll('.ccr-opt')].find((o) => o.textContent?.startsWith('Encore'))!);
     expect(document.querySelectorAll('.ccr-st-lines tbody tr')).toHaveLength(2);
-    expect(text()).toContain('Last Encore upload 11-20-2026 by Ann Count');
-    expect(text()).toContain('1 receipts still missing · $24.00');
+    expect(text()).toContain('Last uploaded Nov 20 by Ann Count');
+    expect(text()).toContain('1 receipts missing · $24.00');
     expect(text()).toContain('LAMPLIGHTE');
     expect(text()).not.toContain('JINYA RAMEN BAR');
     expect(text()).not.toContain('amex.xlsx');
@@ -209,12 +212,28 @@ describe('the Statements tab on a phone (owner’s design, 2026-11-26)', () => {
 
   it('says what is missing in a card, and Show them filters to those lines', async () => {
     await open();
-    expect(document.querySelector('.ccr-st-split')?.textContent).toContain('3 receipts missing');
+    expect(document.querySelector('.ccr-stl')?.textContent).toContain('3 receipts missing');
     expect(screen.queryByText('ONLINE PAYMENT - THANK YOU')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Show them' }));
+    fireEvent.click(screen.getByRole('button', { name: /3 receipts missing/ }));
     await settle();
     expect(screen.queryByText('ONLINE PAYMENT - THANK YOU')).toBeNull();
     expect(screen.getByText('CHEVRON 0207730')).toBeTruthy();
+  });
+
+  it('opens with the ledger folded, Show ledger opens it, and the choice is remembered', async () => {
+    await open();
+    const card = () => document.querySelector('.ccr-stl.is-phone')!;
+    expect(card().textContent).toContain('Statement total · 4 lines');
+    expect(card().querySelector('.ccr-stl-big')?.textContent).toBe('$74.40');
+    expect(card().querySelector('.ccr-stl-rows')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show ledger' }));
+    expect(card().querySelectorAll('.ccr-stl-rows > div')).toHaveLength(4);
+    expect(window.localStorage.getItem('ccr-statements-ledger')).toBe('open');
+    cleanup();
+    await open();
+    expect(screen.getByRole('button', { name: 'Hide ledger' }).getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide ledger' }));
+    expect(window.localStorage.getItem('ccr-statements-ledger')).toBe('folded');
   });
 
   it('keeps the uploads behind one row', async () => {
@@ -253,6 +272,26 @@ describe('the Statements view rules', () => {
     const m = visibleLines(LINES, { search: '', status: 'missing' });
     expect(m.rows.map((l) => l.reference)).toEqual(['r1']);
     expect(m.counts.matched).toEqual({ count: 1, cents: 5040 });
+  });
+  it('filters by category, counting each choice against the others', () => {
+    const lines = [line('c1', { amexCategory: 'Restaurant-Restaurant' }), line('c2', { amexCategory: 'Merchandise & Supplies-Groceries' }), line('c3', { amexCategory: 'Restaurant-Bar & Café', status: 'matched' })];
+    const v = visibleLines(lines, { search: '', status: 'all', category: 'Restaurant' });
+    expect(v.rows.map((l) => l.reference)).toEqual(['c1', 'c3']);
+    expect(v.categories).toEqual([{ name: 'Merchandise & Supplies', count: 1 }, { name: 'Restaurant', count: 2 }]);
+    expect(visibleLines(lines, { search: '', status: 'matched' }).categories).toEqual([{ name: 'Restaurant', count: 1 }]);
+  });
+  it('lays the ledger out as the bank does: charges + interest = total, credits and payments apart', () => {
+    const t = statementTotals([{ cents: 6240, description: 'A' }, { cents: 700, description: 'Interest Charge on Pay Over Time' }, { cents: -5400, description: 'REFUND' }, { cents: -50000, description: 'ONLINE PAYMENT - THANK YOU' }]);
+    const l = ledgerOf(t);
+    expect(l.total).toEqual({ count: 2, cents: 6940 });
+    expect(l.credits).toEqual({ count: 1, cents: -5400 });
+    expect(l.payments).toEqual({ count: 1, cents: -50000 });
+  });
+  it('puts the “dated before” band at the first line older than the statement', () => {
+    expect(bandIndex(['2026-11-05', '2026-10-30', '2026-10-29', '2026-10-28'], '2026-10-30')).toBe(2);
+    expect(bandIndex(['2026-10-29', '2026-10-28'], '2026-10-30')).toBe(0);
+    expect(bandIndex(['2026-11-05'], '2026-10-30')).toBe(-1);
+    expect(bandIndex(['2026-10-01'], '')).toBe(-1);
   });
   it('offers active people after Leave it for now, saying whose card would be replaced', () => {
     expect(personOptions(VIEW.people).map((o) => o.label)).toEqual(['Leave it for now', 'Maruthi Ponugupati', 'Srini Manam']);

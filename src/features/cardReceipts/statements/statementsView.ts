@@ -1,4 +1,5 @@
 import { statusCounts, type Issuer, type LineStatus } from '../../../utils/amexStatement';
+import type { StatementTotals } from '../../../utils/statementMonth';
 import type { StaffPerson, StatementLine } from './statementsApi';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -39,17 +40,43 @@ export const unsetCardsNote = (count: number, bank: Issuer) => `${count} ${BANK_
 export const holderOfLine = (l: StatementLine) => l.holderName || l.cardMember || '';
 
 /**
- * What the Status and Cardholder filters count (`base`: the search and the other filter applied) and what's
+ * What the Status, Cardholder and Category filters count (`base`: the search and the other filters applied) and what's
  * listed (`rows`: every filter). `counts` are by status over `base` without the status filter.
  */
-export function visibleLines(lines: readonly StatementLine[], { search, status, holder = '' }: { search: string; status: LineStatus | 'all'; holder?: string }) {
+export function visibleLines(lines: readonly StatementLine[], { search, status, holder = '', category = '' }: { search: string; status: LineStatus | 'all'; holder?: string; category?: string }) {
   const q = search.trim().toLowerCase();
   const searched = q ? lines.filter((l) => [l.description, l.cardMember, l.holderName, l.cardLabel, l.digits, l.reference, l.cityState, l.issuer]
     .some((v) => String(v || '').toLowerCase().includes(q))) : [...lines];
-  const base = holder ? searched.filter((l) => holderOfLine(l) === holder) : searched;
+  const inCategory = (l: StatementLine) => !category || categoryParts(l.amexCategory).main === category;
+  const byHolder = holder ? searched.filter((l) => holderOfLine(l) === holder) : searched;
+  const base = category ? byHolder.filter(inCategory) : byHolder;
   const rows = status === 'all' ? base : base.filter((l) => l.status === status);
-  return { base, rows, counts: statusCounts(base), holders: holderCounts(status === 'all' ? searched : searched.filter((l) => l.status === status)) };
+  const forHolders = (status === 'all' ? searched : searched.filter((l) => l.status === status)).filter(inCategory);
+  const forCategories = status === 'all' ? byHolder : byHolder.filter((l) => l.status === status);
+  return { base, rows, counts: statusCounts(base), holders: holderCounts(forHolders), categories: categoryCounts(forCategories), categoryAll: forCategories.length };
 }
+
+/** Each category on the lines as the bank prints it ("Merchandise", "Restaurant"), A–Z, with how many lines it has; blank ones are left out. */
+export function categoryCounts(lines: readonly StatementLine[]) {
+  const by = new Map<string, number>();
+  for (const l of lines) { const c = categoryParts(l.amexCategory).main; if (c) by.set(c, (by.get(c) ?? 0) + 1); }
+  return [...by.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([name, count]) => ({ name, count }));
+}
+
+/**
+ * The statement's ledger, as the bank's own summary page reads (owner's pick, option B of "Statements by statement month",
+ * 2026-12-11): Charges, + Interest, = Total (what the bank's Charges and Interest add up to), then Refunds & credits and
+ * Card payments, which are not in the P&L.
+ */
+export function ledgerOf(t: StatementTotals) {
+  return {
+    charges: t.charges, interest: t.interest, credits: t.credits, payments: t.payments,
+    total: { count: t.charges.count + t.interest.count, cents: t.charges.cents + t.interest.cents }
+  };
+}
+
+/** Where the "Dated before Oct 30" band goes: the index of the first row dated before the statement's first day (-1: none, or no period). */
+export const bandIndex = (days: readonly string[], periodFrom: string) => (periodFrom ? days.findIndex((d) => d < periodFrom) : -1);
 
 /** Each cardholder on the lines, A–Z, with how many lines they have. */
 export function holderCounts(lines: readonly StatementLine[]) {

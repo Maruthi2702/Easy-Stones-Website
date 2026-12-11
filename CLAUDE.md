@@ -2167,6 +2167,17 @@ places an upload with no month by the month its period ends); heading "Amex uplo
 in its header shows the whole log (with a Statement column) and goes back to This statement whenever the month or bank changes. A month with no uploads says
 so and offers Show all months — it never fills with other months' rows. An upload that added nothing (the same file again) stays listed, faded, with "No new
 lines". A server that sends no `monthImports` shows everything with no switch. Frontend only. **Needs `feat/statement-month` (0051 + the Lambda) live first** or the month list is empty.
+**Statements redesign: the ledger, the Expenses header and filters (2026-12-11, on `feat/statements-redesign`; claude.ai artifact **Statements by statement month**,
+boards 7–11, 13, 15, 15a / 15b and 18, https://claude.ai/artifact/M7JCgdnwUYq5UoS6bC9jvy; the owner's comments set every rule).** The statement's figures are **option B,
+the ledger** (`StatementLedger.tsx`, rules `ledgerOf` in `statementsView.ts`, tested): Charges, + Interest, **Total (= charges + interest, what the bank's summary
+calls its total)**, then Refunds & credits and Card payments (muted, "Not in the P&L"). The old tiles and the "For the P&L" tile are gone. Beside it (above it under 760px, a
+container query): "Last uploaded Dec 11 by <who>", the Matches / Doesn't match the bank's summary badge, a red "12 receipts missing · $987.65 ›" pill that turns Status to
+Missing, and Download November statement (Export switches only). **On a phone** the card opens **folded** (Total, match, the missing pill, Show ledger); Show ledger opens the
+rows, the upload line and Download, and the choice is remembered on the device (`ccr-statements-ledger`). The header is Expenses': search, the round Filters icon (Cardholder,
+Status, Category; **Card** as a segmented control on a phone only) and ⋯, whose only item is **Upload statement** at every size; only the **Bank** dropdown stays on the tab row,
+and under 1024px Bank and the month stepper go on a row of their own under the tabs (`.ccr-tabs.has-month`). A line dated before the statement's first day sits under **one
+band** ("Dated before Oct 30 · billed on this statement", `bandIndex`) instead of a chip on every row. Not built from the canvas: a **Statement** filter (it would repeat
+Status). **Checked in Chromium at 1440 / 1100 / 820 / 390, dark and light, with a stubbed API; never opened in the real app with real logins.** Frontend only.
 
 ## Download receipts for audit: every file of a period in ZIPs (2026-12-09, live: main ea320061, Render and every prod Lambda)
 
