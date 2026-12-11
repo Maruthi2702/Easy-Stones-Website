@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   isStatementMonth, defaultStatementMonth, statementMonthLabel, shiftStatementMonth, entryTypeOf, statementTotals, readBankSummary,
-  checkAgainstSummary, elsewhereOf, elsewhereWords, earlyLines, statementExportRows, statementExportFooter, statementFileName
+  checkAgainstSummary, elsewhereOf, elsewhereWords, earlyLines, statementExportRows, statementExportFooter, statementFileName,
+  cyclesOf, defaultMonthFor, targetMonthOf, cycleCheck, cycleNotice, closingDayLabel
 } from './statementMonth.ts';
 
 const l = (cents: number, description = 'SHOP', amexCategory = '') => ({ cents, description, amexCategory });
@@ -74,6 +75,11 @@ describe('lines already on another statement', () => {
     expect(elsewhereWords([{ month: '2026-10', count: 1 }, { month: '2026-11', count: 2 }])).toBe('3 of these lines are on 2 other statements');
   });
 
+  it('compares each line with the month it would go on now, when that is its own', () => {
+    const stored = [{ statementMonth: '2026-10', target: '2026-10' }, { statementMonth: '2026-10', target: '2026-11' }, { statementMonth: '2026-11' }];
+    expect(elsewhereOf(stored, '2026-12')).toEqual([{ month: '2026-10', count: 1 }, { month: '2026-11', count: 1 }]);
+  });
+
   it('names the lines dated before the statement began', () => {
     expect(earlyLines([{ date: '2026-10-29' }, { date: '2026-10-26' }, { date: '2026-11-03' }], '2026-10-30')).toEqual({ count: 2, from: '2026-10-26', to: '2026-10-29' });
     expect(earlyLines([{ date: '2026-10-29' }], null)).toEqual({ count: 0, from: '', to: '' });
@@ -99,5 +105,46 @@ describe('the download', () => {
       { label: '1 row · For the P&L (expenses only, no card payments)', cents: 2488 }
     ]);
     expect(statementFileName('encore', '2026-11')).toBe('encore-statement-2026-11.xlsx');
+  });
+});
+
+describe('Encore’s Statement Cycle', () => {
+  const oct = { cycle: '2026-10-16' }, nov = { cycle: '2026-11-16' }, none = {};
+  it('lists the statements in a file, oldest first; Amex files have none', () => {
+    expect(cyclesOf([nov, oct, nov, none])).toEqual([{ day: '2026-10-16', month: '2026-10', count: 1 }, { day: '2026-11-16', month: '2026-11', count: 2 }]);
+    expect(cyclesOf([none, none])).toEqual([]);
+  });
+
+  it('starts on the statement most lines are on (the later on a tie), else the period’s last day', () => {
+    expect(defaultMonthFor({ from: '2026-10-13', to: '2026-12-02' }, [nov, nov, oct])).toBe('2026-11');
+    expect(defaultMonthFor({ to: '2026-12-02' }, [nov, oct])).toBe('2026-11');
+    expect(defaultMonthFor({ to: '2026-12-02' }, [none])).toBe('2026-12');
+  });
+
+  it('a line goes on its own statement only when asked to and the file says', () => {
+    expect(targetMonthOf(oct, '2026-11', true)).toBe('2026-10');
+    expect(targetMonthOf(oct, '2026-11', false)).toBe('2026-11');
+    expect(targetMonthOf(none, '2026-11', true)).toBe('2026-11');
+  });
+
+  it('counts the lines that would land on another month than their own statement', () => {
+    expect(cycleCheck([nov, nov, none], '2026-11')).toMatchObject({ mismatch: 0, unknown: 1 });
+    expect(cycleCheck([nov, nov], '2026-12')).toMatchObject({ mismatch: 2 });
+    expect(cycleCheck([oct, nov], '2026-11')).toMatchObject({ mismatch: 1 });
+    expect(cycleCheck([oct, nov], '2026-11', true)).toMatchObject({ mismatch: 0 });
+    expect(cycleCheck([none], '2026-11')).toBeNull();
+  });
+
+  it('says it quietly when it agrees, warns with the month to use when not, and lists several', () => {
+    expect(closingDayLabel('2026-11-16')).toBe('Nov 16, 2026');
+    expect(cycleNotice(cycleCheck([nov, nov], '2026-11'), '2026-11')).toEqual({ tone: 'ok', text: 'Encore puts these lines on the statement closing Nov 16, 2026.' });
+    expect(cycleNotice(cycleCheck([nov], '2026-12'), '2026-12')).toEqual({
+      tone: 'warn', useMonth: '2026-11', text: 'Encore puts these lines on the statement closing Nov 16, 2026, which is November 2026, not December 2026.'
+    });
+    expect(cycleNotice(cycleCheck([oct, nov, nov, none], '2026-11', true), '2026-11')).toEqual({
+      tone: 'several', months: ['2026-10', '2026-11'],
+      text: 'This file holds 2 Encore statements, closing Oct 16, 2026 (1 line), Nov 16, 2026 (2 lines). 1 line doesn’t say and goes on the month picked.'
+    });
+    expect(cycleNotice(null, '2026-11')).toBeNull();
   });
 });

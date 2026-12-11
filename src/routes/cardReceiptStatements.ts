@@ -13,7 +13,7 @@ import { runWorkbookParse } from '../utils/runWorkbookParse.ts';
 import { CARD_RECEIPTS, isMonth, suggestCardLabel } from '../utils/cardReceipts.ts';
 import { missingFromFor, suggestHolder, issuerLabel, type Issuer } from '../utils/amexStatement.ts';
 import {
-  isStatementMonth, isElsewhereChoice, defaultStatementMonth, statementTotals, checkAgainstSummary, earlyLines, statementMonthLabel
+  isStatementMonth, isElsewhereChoice, defaultMonthFor, cyclesOf, cycleCheck, statementTotals, checkAgainstSummary, earlyLines, statementMonthLabel
 } from '../utils/statementMonth.ts';
 import type { Loose } from '../types/records.ts';
 import { track } from '../services/pendingWork.ts';
@@ -30,7 +30,8 @@ import { adoptStaged } from '../services/stagedUploads.ts';
  *                          one bank's statement month, each line with its receipt's details, for the
  *                          download (needs Export or Export all as well)
  *   POST /preview          multipart `file` (+ `cards`, JSON [{ digits, userId }], `statementMonth` YYYY-MM,
- *                          `elsewhere` move|keep): what an upload would do — nothing is kept
+ *                          `elsewhere` move|keep, `byCycle` 1|0 — each line on its own bank statement when the file says,
+ *                          Encore's Statement Cycle; unsaid = yes when the file spans several): what an upload would do — nothing is kept
  *   POST /import           the same, kept: new lines added, known ones refreshed, every line put on the
  *                          statement month, cards set up, charges matched, Missing receipt rows made.
  *                          409 `month_conflict` when lines are on another month and `elsewhere` isn't said
@@ -169,10 +170,13 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
       }
       const monthAsked = String(req.body?.statementMonth ?? '').trim();
       if (monthAsked && !isStatementMonth(monthAsked)) return res.status(400).json({ message: 'Pick the statement month.' });
-      const statementMonth = monthAsked || defaultStatementMonth(read.period);
+      const defaultMonth = defaultMonthFor(read.period, read.lines);
+      const statementMonth = monthAsked || defaultMonth;
       if (!statementMonth) return res.status(400).json({ message: 'Pick the statement month.' });
       const elsewhereRaw = String(req.body?.elsewhere ?? '');
       const elsewhere = isElsewhereChoice(elsewhereRaw) ? elsewhereRaw : undefined;
+      const byCycleRaw = String(req.body?.byCycle ?? '');
+      const byCycle = byCycleRaw === '1' || byCycleRaw === 'true' ? true : byCycleRaw === '0' || byCycleRaw === 'false' ? false : cyclesOf(read.lines).length > 1;
       try {
         const by = actorOf(req);
         const picks = picksOf(req.body?.cards);
@@ -180,7 +184,7 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
         const [result, people] = await Promise.all([
           statements.importStatement({
             lines: read.lines, fileName: String(req.file.originalname || ''), period: read.period, by, issuer,
-            statementMonth, elsewhere, bankSummary: read.summary ?? null,
+            statementMonth, elsewhere, byCycle, bankSummary: read.summary ?? null,
             preview, beforeCheck: picks.length ? setUpCards(picks, by.name, canManageCards(req), issuer) : undefined
           }),
           peopleList()
@@ -191,7 +195,10 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
           ...shown,
           period: read.period,
           // The statement month (src/utils/statementMonth.ts): the one the file starts on, what it adds up to, and the bank's own totals.
-          defaultMonth: defaultStatementMonth(read.period),
+          defaultMonth,
+          // Encore says which bank statement each line is on: those statements, and how many lines would land on another month.
+          cycle: cycleCheck(read.lines, statementMonth, byCycle),
+          byCycle: byCycle && cyclesOf(read.lines).length > 0,
           totals,
           summaryCheck: checkAgainstSummary(totals, read.summary ?? null),
           early: earlyLines(read.lines, read.period?.from),
@@ -207,7 +214,7 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
         if (err instanceof statements.StatementMonthConflict) {
           return res.status(409).json({
             code: 'month_conflict', elsewhere: err.elsewhere,
-            message: `Some of these lines are already on ${err.elsewhere.length === 1 ? `the ${statementMonthLabel(err.elsewhere[0]!.month)} statement` : 'other statements'}. Choose whether to move them to ${statementMonthLabel(statementMonth)}.`
+            message: `Some of these lines are already on ${err.elsewhere.length === 1 ? `the ${statementMonthLabel(err.elsewhere[0]!.month)} statement` : 'other statements'}. Choose whether to move them to ${byCycle && cyclesOf(read.lines).length > 1 ? 'the statement the bank puts them on' : statementMonthLabel(statementMonth)}.`
           });
         }
         // A preview that met a real upload mid-write (lock_timeout): nothing is wrong, look again in a moment.

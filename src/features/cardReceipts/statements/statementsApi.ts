@@ -4,7 +4,7 @@ import { authFetch } from '../../../api/authFetch';
 import type { ErrorBody } from '../../../types/api';
 import type { Issuer, LineKind, LineStatus } from '../../../utils/amexStatement';
 import type { LineStage } from '../../../utils/statementStage';
-import type { BankSummary, ElsewhereChoice, StatementExportLine, StatementTotals, SummaryCheck } from '../../../utils/statementMonth';
+import type { BankSummary, CycleCheck, ElsewhereChoice, StatementExportLine, StatementTotals, SummaryCheck } from '../../../utils/statementMonth';
 
 /** The Amex check's calls to /api/card-receipts/statements (src/routes/cardReceiptStatements.ts). */
 
@@ -42,9 +42,11 @@ export type UploadResult = {
   /** The statement month every line goes on, the one the file starts on, and lines already on another month (2026-12-11). */
   statementMonth: string; defaultMonth: string; elsewhere: { month: string; count: number }[];
   totals: StatementTotals; summaryCheck: SummaryCheck | null; early: { count: number; from: string; to: string };
+  /** Encore's own statements in the file (its Statement Cycle) and whether each line goes on its own; null for Amex. */
+  cycle?: CycleCheck | null; byCycle?: boolean;
 };
 /** What an upload is told besides its file: the statement month and, for lines already on another, what to do with them. */
-export type UploadChoice = { statementMonth?: string; elsewhere?: ElsewhereChoice | '' };
+export type UploadChoice = { statementMonth?: string; elsewhere?: ElsewhereChoice | ''; byCycle?: boolean | null };
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
@@ -69,7 +71,8 @@ const form = (file: File, picks: Record<string, string>, replace: string[] = [],
   // A big file goes straight to S3 and the request names it (src/api/stagedUpload.ts); a small one is the form it always was.
   return fileBody(file, 'statement', {
     issuer, ...(cards.length ? { cards: JSON.stringify(cards) } : {}),
-    ...(choice.statementMonth ? { statementMonth: choice.statementMonth } : {}), ...(choice.elsewhere ? { elsewhere: choice.elsewhere } : {})
+    ...(choice.statementMonth ? { statementMonth: choice.statementMonth } : {}), ...(choice.elsewhere ? { elsewhere: choice.elsewhere } : {}),
+    ...(choice.byCycle != null ? { byCycle: choice.byCycle ? '1' : '0' } : {})
   });
 };
 export const previewUpload = async (file: File, picks: Record<string, string>, replace: string[] = [], issuer: Issuer = 'amex', choice: UploadChoice = {}) =>

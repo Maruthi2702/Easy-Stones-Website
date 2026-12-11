@@ -20,6 +20,79 @@ export const isStatementMonth = (v: unknown): v is string => typeof v === 'strin
 export const defaultStatementMonth = (period: { from?: string | null; to?: string | null } | null | undefined) =>
   (period?.to && isStatementMonth(period.to.slice(0, 7)) ? period.to.slice(0, 7) : '');
 
+/**
+ * The bank's own statements in a file (Encore's "Statement Cycle", 2026-12-11): each closing day, its month and how many lines
+ * are on it, oldest first. Empty for a file that doesn't say (Amex).
+ */
+export function cyclesOf(lines: readonly { cycle?: string }[]): { day: string; month: string; count: number }[] {
+  const by = new Map<string, number>();
+  for (const l of lines) if (l.cycle) by.set(l.cycle, (by.get(l.cycle) ?? 0) + 1);
+  return [...by.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([day, count]) => ({ day, month: day.slice(0, 7), count }));
+}
+
+/**
+ * The month an upload starts on: the bank's own statement when the file says (the cycle most of its lines are on, the later one
+ * on a tie), else the month of the period's last day.
+ */
+export function defaultMonthFor(period: { from?: string | null; to?: string | null } | null | undefined, lines: readonly { cycle?: string }[] = []) {
+  const months = new Map<string, number>();
+  for (const c of cyclesOf(lines)) months.set(c.month, (months.get(c.month) ?? 0) + c.count);
+  const best = [...months.entries()].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0];
+  return best ? best[0] : defaultStatementMonth(period);
+}
+
+/** The month a line is stored on: its own statement's when `byCycle` and the file says, else the month picked. */
+export const targetMonthOf = (l: { cycle?: string }, month: string, byCycle = false) => (byCycle && l.cycle ? l.cycle.slice(0, 7) : month);
+
+export type CycleCheck = {
+  cycles: { day: string; month: string; count: number }[];
+  /** Lines whose own statement is on another month than the one they'd be stored on. */
+  mismatch: number;
+  /** Lines the file gives no statement for. */
+  unknown: number;
+};
+/**
+ * The bank's statements against the month picked (null when the file names none): which statements the lines are on, and how
+ * many would be stored on a month other than their own statement's.
+ */
+export function cycleCheck(lines: readonly { cycle?: string }[], month: string, byCycle = false): CycleCheck | null {
+  const cycles = cyclesOf(lines);
+  if (!cycles.length) return null;
+  return {
+    cycles,
+    mismatch: lines.filter((l) => l.cycle && l.cycle.slice(0, 7) !== targetMonthOf(l, month, byCycle)).length,
+    unknown: lines.filter((l) => !l.cycle).length
+  };
+}
+
+/** '2026-11-16' → 'Nov 16, 2026'. */
+export const closingDayLabel = (day: string) =>
+  (/^\d{4}-\d{2}-\d{2}$/.test(day) ? `${MONTHS[Number(day.slice(5, 7)) - 1]!.slice(0, 3)} ${Number(day.slice(8, 10))}, ${day.slice(0, 4)}` : day);
+
+export type CycleNotice =
+  | { tone: 'ok'; text: string }
+  | { tone: 'warn'; text: string; useMonth: string }
+  | { tone: 'several'; text: string; months: string[] };
+/**
+ * What the upload form says about the bank's own statements (2026-12-11): one statement that is the month picked → a quiet line;
+ * one statement on another month → a warning with that month to switch to (never a block: the person may know better); several
+ * statements → the list, and the form offers each line on its own statement or all on the month picked.
+ */
+export function cycleNotice(check: CycleCheck | null | undefined, month: string, bank = 'Encore'): CycleNotice | null {
+  if (!check || !check.cycles.length) return null;
+  const unsaid = check.unknown ? ` ${check.unknown.toLocaleString()} ${check.unknown === 1 ? 'line doesn’t say and goes' : 'lines don’t say and go'} on the month picked.` : '';
+  if (check.cycles.length > 1) {
+    const list = check.cycles.map((c) => `${closingDayLabel(c.day)} (${c.count.toLocaleString()} ${c.count === 1 ? 'line' : 'lines'})`).join(', ');
+    return { tone: 'several', text: `This file holds ${check.cycles.length} ${bank} statements, closing ${list}.${unsaid}`, months: [...new Set(check.cycles.map((c) => c.month))] };
+  }
+  const only = check.cycles[0]!;
+  if (only.month === month) return { tone: 'ok', text: `${bank} puts these lines on the statement closing ${closingDayLabel(only.day)}.${unsaid}` };
+  return {
+    tone: 'warn', useMonth: only.month,
+    text: `${bank} puts these lines on the statement closing ${closingDayLabel(only.day)}, which is ${statementMonthLabel(only.month)}, not ${statementMonthLabel(month)}.${unsaid}`
+  };
+}
+
 /** '2026-11' → 'November 2026'. */
 export const statementMonthLabel = (month: string) =>
   (isStatementMonth(month) ? `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}` : month);
@@ -123,10 +196,13 @@ export function checkAgainstSummary(totals: StatementTotals, summary: BankSummar
 
 // ── Lines already on another statement ──────────────────────────────────────
 
-/** How many of an upload's lines are already stored on another statement month, by month (oldest first). */
-export function elsewhereOf(stored: readonly { statementMonth: string | null }[], month: string): { month: string; count: number }[] {
+/**
+ * How many of an upload's lines are already stored on another statement month than the one they'd go on now (`target`, else
+ * `month`), by month (oldest first).
+ */
+export function elsewhereOf(stored: readonly { statementMonth: string | null; target?: string }[], month: string): { month: string; count: number }[] {
   const by = new Map<string, number>();
-  for (const s of stored) if (s.statementMonth && s.statementMonth !== month) by.set(s.statementMonth, (by.get(s.statementMonth) ?? 0) + 1);
+  for (const s of stored) if (s.statementMonth && s.statementMonth !== (s.target ?? month)) by.set(s.statementMonth, (by.get(s.statementMonth) ?? 0) + 1);
   return [...by.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([m, count]) => ({ month: m, count }));
 }
 

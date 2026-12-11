@@ -21,6 +21,17 @@ describe('reading an Encore export', () => {
     expect(read.period).toEqual({ from: '2026-10-14', to: '2026-10-14' });
   });
 
+  it('reads the statement each row is on (Statement Cycle: text or an Excel day number), and none when it is blank', () => {
+    const at = (cycle: string | number) => { const r: unknown[] = row({ merchant: 'CAFE ONE', amount: 5, ref: `C${String(cycle)}` }); r[19] = cycle; return r; };
+    const read = readEncoreActivity([HEADER, at('11/16/26'), at(46342), at('')]);
+    expect(read.problems).toEqual([]);
+    expect(read.lines.map((l) => l.cycle)).toEqual(['2026-11-16', '2026-11-16', undefined]);
+    // An export without the column still reads.
+    const noCycle = readEncoreActivity([HEADER.filter((h) => h !== 'Statement Cycle'), row({ merchant: 'CAFE ONE', amount: 5, ref: 'X' }).filter((_, i) => i !== 19)]);
+    expect(noCycle.problems).toEqual([]);
+    expect(noCycle.lines[0]!.cycle).toBeUndefined();
+  });
+
   it('accepts Excel day numbers and two-digit-year text for the day', () => {
     expect(encoreDay(46309)).toBe('2026-10-14');
     expect(encoreDay('10/14/26')).toBe('2026-10-14');

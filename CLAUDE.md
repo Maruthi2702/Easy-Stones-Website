@@ -2152,6 +2152,15 @@ Lines (Statement, the card log's columns, Entry type, Category, Status, … , Re
 --apply` on Render for 0051 before this reaches `main`** (every statement read selects the column), then the script, and redeploy the Lambdas.
 The 0050 snapshot was re-chained to 0049 on this branch so drizzle-kit could generate 0051. **Never opened in a real browser** (jsdom tests only):
 check the upload's month field and conflict box, the statement card at 390px, dark and light, and a downloaded file in Excel.
+**Encore's Statement Cycle (2026-12-11, on `feat/encore-cycle`):** Encore's export says which statement each row is on (column "Statement
+Cycle", the statement's closing day, text or an Excel day number; read as `AmexLine.cycle`, optional — an export without it reads as before).
+The month field then **starts on that statement's month** (`defaultMonthFor`: the cycle most lines are on), a quiet line says "Encore puts these
+lines on the statement closing Nov 16, 2026", and picking another month **warns with Use <month>, never blocks** (`cycleNotice`). A file over
+**several** statements offers **Put each line on its own statement** (the default: `byCycle`, each line stored on its cycle's month — lines with
+no cycle on the month picked) or **Put them all on <month>**; the upload row keeps the month picked plus `cycles` / `byCycle` in its `summary`, so
+an upload over two statements is listed under one month's uploads only. `elsewhereOf` compares a stored line with the month it would go on now.
+Rules `cyclesOf` / `defaultMonthFor` / `targetMonthOf` / `cycleCheck` / `cycleNotice` in `src/utils/statementMonth.ts`; route test
+`cardReceiptStatementsCycle.test.ts`. Amex's export has no such column. Not browser-checked.
 
 ## Download receipts for audit: every file of a period in ZIPs (2026-12-09, live: main ea320061, Render and every prod Lambda)
 

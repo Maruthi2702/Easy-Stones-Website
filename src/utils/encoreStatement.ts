@@ -25,7 +25,9 @@ export const ENCORE_KEY_PREFIX = 'ENC-';
 const COLUMNS = {
   posted: 'posted', occurred: 'occurred', merchant: 'merchant name', city: 'merchant city', state: 'merchant state', zip: 'merchant zip code',
   country: 'merchant country', holder: 'originating account name', card: 'originating account number', mcc: 'mcc description',
-  billed: 'billed amount', kind: 'debit credit', reference: 'reference number'
+  billed: 'billed amount', kind: 'debit credit', reference: 'reference number',
+  /** The closing day of the Encore statement the row is on (optional: an older export may not have it). */
+  cycle: 'statement cycle'
 } as const;
 const REQUIRED = ['occurred', 'merchant', 'card', 'billed', 'kind', 'reference'] as const;
 
@@ -103,7 +105,8 @@ export function readEncoreActivity(rows: readonly (readonly unknown[])[]): AmexR
       extended: '', appearsAs: '', address: '',
       cityState: [city, state].filter(Boolean).join(', ').slice(0, 120),
       zip: cell(at(r, 'zip')).slice(0, 20), country: cell(at(r, 'country')).slice(0, 60),
-      amexCategory: cell(at(r, 'mcc')).slice(0, 120)
+      amexCategory: cell(at(r, 'mcc')).slice(0, 120),
+      ...(encoreDay(at(r, 'cycle')) ? { cycle: encoreDay(at(r, 'cycle')) } : {})
     });
   });
   if (!lines.length && !problems.length) problems.push('The file has no transactions under its header row.');

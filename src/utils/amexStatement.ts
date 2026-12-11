@@ -52,6 +52,11 @@ export type AmexLine = {
   zip: string;
   country: string;
   amexCategory: string;
+  /**
+   * The closing day of the bank statement the line is on, when the file says (Encore's "Statement Cycle" column, 2026-12-11;
+   * src/utils/statementMonth.ts). Amex's activity export has no such column.
+   */
+  cycle?: string;
 };
 
 export type AmexRead = {
