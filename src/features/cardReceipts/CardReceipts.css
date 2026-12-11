@@ -242,6 +242,12 @@ td.ccr-amt.is-big { color: var(--ccr-gold-ink); }
 .ccr-receipt-zoom { position: absolute; right: 8px; bottom: 8px; max-width: calc(100% - 16px); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 999px; background: rgba(17, 17, 19, 0.82); color: #fff; font-size: 13px; font-weight: 600; pointer-events: none; transition: background 0.15s; }
 .ccr-receipt-img:hover .ccr-receipt-zoom { background: rgba(17, 17, 19, 0.95); }
 @media (hover: none) { .ccr-receipt-zoom { min-height: 36px; } }
+.ccr-receipt-img.is-loading, .ccr-receipt-img.is-failed { min-width: min(260px, 100%); min-height: 300px; background: linear-gradient(100deg, var(--ccr-paper) 30%, rgba(128, 128, 128, 0.14) 50%, var(--ccr-paper) 70%) 0 0 / 220% 100%; }
+.ccr-receipt-img.is-loading { animation: ccr-photo-shimmer 1.3s linear infinite; }
+.ccr-receipt-img.is-loading img, .ccr-receipt-img.is-failed img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.ccr-photo-note { position: absolute; inset: 0 0 48px; display: grid; place-items: center; padding: 16px; text-align: center; font-size: 13px; color: var(--fm-label); }
+@keyframes ccr-photo-shimmer { to { background-position: -220% 0; } }
+@media (prefers-reduced-motion: reduce) { .ccr-receipt-img.is-loading { animation: none; } }
 .ccr-receipt img { display: block; width: auto; max-width: 100%; height: auto; max-height: 370px; }
 .ccr-receipt-full { display: flex; align-items: center; min-height: 44px; color: var(--ccr-gold-ink); font-size: 14px; font-weight: 600; text-decoration: underline; }
 .ccr-lost { display: grid; gap: 6px; padding: 14px; border-radius: 12px; border: 1.5px dashed var(--ccr-line); }

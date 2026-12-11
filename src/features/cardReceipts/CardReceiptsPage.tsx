@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Ban, Camera, ChevronLeft, ChevronRight, Clock, CreditCard, Download, FileArchive, FileText, Info, ReceiptText, Trash2, X } from 'lucide-react';
-import { neighboursOf } from './receiptNav';
+import { neighboursOf, neighbourImageUrls, prefetchImages } from './receiptNav';
 import useIsPhone from '../../components/shared/form/useIsPhone';
 import DashboardSearch from '../../components/shared/DashboardSearch';
 import LocationFilter from '../../components/shared/LocationFilter';
@@ -174,6 +174,11 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   const index = opened ? rows.findIndex((e) => e.id === opened.id) : -1;
   // The arrows in an opened receipt step through the page of the list on screen, in its order (never across pages).
   const around = opened ? neighboursOf(paged.map((e) => e.id), opened.id) : null;
+  // While one receipt is read, the photos either side of it load, so Next / Previous show theirs at once.
+  const openedId = opened?.id ?? '';
+  useEffect(() => {
+    if (openedId) prefetchImages(neighbourImageUrls(paged, openedId));
+  }, [openedId, paged]);
   // To do (review B1): the cardholder's unfinished receipts from every month, from the server — a charge from last month found
   // by this month's statement has no row on this month's list. Anything already on the list shows there with its own status
   // (Missing receipt, Draft, Sent back), so only the ones that aren't get this extra list (owner, 2026-11-26: no second copy).

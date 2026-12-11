@@ -20,6 +20,34 @@ const draw = (e: Expense, extra: Partial<React.ComponentProps<typeof ExpenseDraw
 
 afterEach(cleanup);
 
+describe('ExpenseDrawer receipt photo', () => {
+  const withPhoto = (url = '/api/card-receipts/files/a.jpg') => missingRow({ receiptUrl: url, status: 'waiting' });
+  it('holds a grey box in the photo\'s place until it has loaded, then shows it', () => {
+    draw(withPhoto());
+    const button = document.querySelector('.ccr-receipt-img') as HTMLElement;
+    expect(button.className).toContain('is-loading');
+    const img = document.querySelector('.ccr-receipt-img img') as HTMLImageElement;
+    expect(img.getAttribute('fetchpriority')).toBe('high');
+    fireEvent.load(img);
+    expect(button.className).not.toContain('is-loading');
+  });
+  it('says so when the photo cannot be loaded', () => {
+    draw(withPhoto());
+    fireEvent.error(document.querySelector('.ccr-receipt-img img') as HTMLImageElement);
+    expect(document.querySelector('.ccr-receipt-img')?.className).toContain('is-failed');
+    expect(screen.getByText(/Couldn.t load the photo/)).toBeTruthy();
+  });
+  it('starts the next receipt on the grey box again, not on the last one\'s photo', () => {
+    const { rerender } = draw(withPhoto('/api/card-receipts/files/a.jpg'));
+    fireEvent.load(document.querySelector('.ccr-receipt-img img') as HTMLImageElement);
+    expect(document.querySelector('.ccr-receipt-img')?.className).not.toContain('is-loading');
+    rerender(<ExpenseDrawer expense={{ ...withPhoto('/api/card-receipts/files/b.jpg'), id: 'f' }} categories={categories} canEdit={false} canVoid={false} onEdit={vi.fn()} onVoid={vi.fn()}
+      onApprove={vi.fn()} onAnswer={vi.fn()} onSendBack={vi.fn()} onReturn={vi.fn()} onAsk={vi.fn()} onWithdrawAsk={vi.fn()} onReopen={vi.fn()} onRemind={vi.fn()}
+      onFillDetails={vi.fn()} onClose={vi.fn()} />);
+    expect(document.querySelector('.ccr-receipt-img')?.className).toContain('is-loading');
+  });
+});
+
 describe('ExpenseDrawer activity', () => {
   it('a row the statement check made says who made it once, and never that the cardholder added a receipt', () => {
     draw(missingRow());

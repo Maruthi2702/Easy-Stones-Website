@@ -19,6 +19,32 @@ export function neighboursOf(ids: readonly string[], id: string): Neighbours | n
   return { position: at + 1, total: ids.length, prevId: at > 0 ? ids[at - 1] : null, nextId: at < ids.length - 1 ? ids[at + 1] : null };
 }
 
+/**
+ * The pictures of the receipts either side of `id`, to fetch while the open one is read (2026-12-10: the next receipt's photo
+ * used to start loading only after Next was pressed). PDFs are drawn by pdf.js and receipts with no file have nothing to fetch.
+ */
+export function neighbourImageUrls(items: readonly { id: string; receiptUrl?: string | null }[], id: string): string[] {
+  const at = items.findIndex((x) => x.id === id);
+  if (at < 0) return [];
+  return [items[at + 1], items[at - 1]]
+    .map((x) => (x?.receiptUrl ?? '').trim())
+    .filter((u) => u && !/\.pdf($|\?)/i.test(u));
+}
+
+const fetched = new Set<string>();
+/** Starts loading each picture once, quietly (the open receipt's own picture and the list's rows come first). */
+export function prefetchImages(urls: readonly string[]) {
+  if (typeof Image === 'undefined') return;
+  for (const url of urls) {
+    if (fetched.has(url)) continue;
+    fetched.add(url);
+    const img = new Image();
+    img.setAttribute('fetchpriority', 'low');
+    img.decoding = 'async';
+    img.src = url;
+  }
+}
+
 type KeyLike = {
   key: string;
   ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; shiftKey?: boolean;

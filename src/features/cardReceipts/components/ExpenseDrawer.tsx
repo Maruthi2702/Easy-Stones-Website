@@ -137,6 +137,10 @@ export default function ExpenseDrawer({
 
   const isPhone = useIsPhone();
   const topRef = useRef<HTMLSpanElement>(null);
+  // The receipt's photo: a grey box the right shape stands in until it has loaded (or failed), so the window doesn't look empty.
+  const [photoAnswer, setPhotoAnswer] = useState<{ url: string; state: 'ready' | 'failed' } | null>(null);
+  const photo: 'loading' | 'ready' | 'failed' = photoAnswer && photoAnswer.url === e.receiptUrl ? photoAnswer.state : 'loading';
+  const setPhoto = (state: 'ready' | 'failed') => setPhotoAnswer({ url: e.receiptUrl || '', state });
   useEffect(() => {
     setComment(''); setAnswer(''); setError(''); setViewing(false);
     // The next receipt starts at its top, not where the last one was scrolled to.
@@ -286,11 +290,14 @@ export default function ExpenseDrawer({
         <div className="ccr-view-top">
           {e.receiptUrl ? (
             <figure className="ccr-receipt">
-              <button type="button" className={`ccr-receipt-img${isPdfUrl(e.receiptUrl) ? ' is-pdf' : ''}`} onClick={() => setViewing(true)}
+              <button type="button" className={`ccr-receipt-img${isPdfUrl(e.receiptUrl) ? ' is-pdf' : ''}${!isPdfUrl(e.receiptUrl) && photo !== 'ready' ? ` is-${photo}` : ''}`} onClick={() => setViewing(true)}
                 aria-label={isPdfUrl(e.receiptUrl) ? `View the PDF receipt from ${e.merchant}` : `View the receipt from ${e.merchant} full size`}>
                 {isPdfUrl(e.receiptUrl)
                   ? <span className="ccr-pdf-tile"><FileText size={44} aria-hidden="true" /><b>PDF receipt</b></span>
-                  : <img src={e.receiptUrl} alt="" />}
+                  : <img key={e.receiptUrl} src={e.receiptUrl} alt="" fetchPriority="high"
+                      ref={(img) => { if (img?.complete && img.naturalWidth) setPhoto('ready'); }}
+                      onLoad={() => setPhoto('ready')} onError={() => setPhoto('failed')} />}
+                {!isPdfUrl(e.receiptUrl) && photo === 'failed' ? <span className="ccr-photo-note">Couldn’t load the photo · click to try the full size</span> : null}
                 <span className="ccr-receipt-zoom"><Maximize2 size={14} aria-hidden="true" />{files.length > 1 ? `View all ${files.length} files` : isPdfUrl(e.receiptUrl) ? 'View PDF' : 'View full size'}</span>
               </button>
             </figure>

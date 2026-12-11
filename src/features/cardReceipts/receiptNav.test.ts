@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { neighboursOf, stepFor } from './receiptNav';
+import { neighboursOf, neighbourImageUrls, stepFor } from './receiptNav';
 
 describe('neighboursOf', () => {
   const ids = ['a', 'b', 'c', 'd'];
@@ -42,5 +42,23 @@ describe('stepFor', () => {
     expect(press('j', { shiftKey: true })).toBe(0);
     expect(press('ArrowDown', { defaultPrevented: true })).toBe(0);
     expect(press('j', { isComposing: true })).toBe(0);
+  });
+});
+
+describe('neighbourImageUrls', () => {
+  const list = [
+    { id: 'a', receiptUrl: '/api/card-receipts/files/a.jpg' },
+    { id: 'b', receiptUrl: '/api/card-receipts/files/b.jpg' },
+    { id: 'c', receiptUrl: '/api/card-receipts/files/c.pdf' },
+    { id: 'd', receiptUrl: '' },
+    { id: 'e', receiptUrl: '/api/card-receipts/files/e.jpg' }
+  ];
+  it('gives the next and previous photos, leaving out PDFs and receipts with no file', () => {
+    expect(neighbourImageUrls(list, 'b')).toEqual(['/api/card-receipts/files/a.jpg']);
+    expect(neighbourImageUrls(list, 'd')).toEqual(['/api/card-receipts/files/e.jpg']);
+    expect(neighbourImageUrls(list, 'a')).toEqual(['/api/card-receipts/files/b.jpg']);
+  });
+  it('gives nothing for an id that is not on the list', () => {
+    expect(neighbourImageUrls(list, 'zzz')).toEqual([]);
   });
 });

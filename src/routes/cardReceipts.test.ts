@@ -1017,7 +1017,8 @@ describe('private receipt files', () => {
     put(ids.rep);
     const res = await as(REP).get(`/files/${PRIV}`).expect(200);
     expect(res.headers['content-type']).toMatch(/image\/webp/);
-    expect(res.headers['cache-control']).toMatch(/private/);
+    expect(res.headers['cache-control']).toBe('private, max-age=3600');
+    expect(res.headers.vary).toMatch(/Cookie/i);
     await as(MANAGER).get(`/files/${PRIV}`).expect(404);
     await as(NOBODY).get(`/files/${PRIV}`).expect(403);
     await as(REP).get('/files/../secret.webp').expect(404);

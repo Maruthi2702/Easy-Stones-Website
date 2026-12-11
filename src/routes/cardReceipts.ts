@@ -1261,24 +1261,34 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     return false;
   };
 
+  // A receipt's file never changes once stored (a new file gets a new random name), so the browser may keep it for an hour: stepping
+  // back to a receipt, or to one fetched ahead by the previous / next arrows, costs nothing. Private, so no shared cache holds it;
+  // an hour (not a year) because a browser keeps a copy after sign-out and after someone loses access.
+  const RECEIPT_FILE_CACHE = 'private, max-age=3600';
+
   // A private receipt's file. Anyone else (and any name that isn't a receipt's) gets the same 404.
   router.get('/files/:name', opener, validateScalarRequest, async (req: Request, res: Response) => {
     const { name } = scalarParams(req);
     try {
       const store = fileStore();
       if (!isPrivateReceiptName(name) || !store) return res.status(404).json({ message: 'Receipt not found.' });
-      const file = await store.get(`${PRIVATE_RECEIPT_KEY_PREFIX}${name}`);
-      if (!file) return res.status(404).json({ message: 'Receipt not found.' });
+      // The file and the receipts holding it are read at the same time (2026-12-10: they used to run one after the other, so
+      // opening a receipt waited for the whole S3 download before the first database read began). Nothing is sent until the
+      // access check has passed, so asking for both at once reveals nothing.
       // Every receipt that holds this file (review 2026-11-30: only the newest used to be asked, so a file reused later locked out
       // the first holder). Opens for whoever may see any one of them.
-      const holding = await db.expensesByReceipt(`${PRIVATE_RECEIPT_ROUTE}${name}`);
+      const [file, holding] = await Promise.all([
+        store.get(`${PRIVATE_RECEIPT_KEY_PREFIX}${name}`),
+        db.expensesByReceipt(`${PRIVATE_RECEIPT_ROUTE}${name}`)
+      ]);
+      if (!file) return res.status(404).json({ message: 'Receipt not found.' });
       // Not on an expense yet: only the person who uploaded it (the form is still open).
       let allowed = holding.length === 0 && file.metadata.uploader === userIdOf(req);
       for (const e of holding) { if (await mayViewReceipt(req, e)) { allowed = true; break; } }
       if (!allowed) return res.status(404).json({ message: 'Receipt not found.' });
       const type = /^(image\/(webp|jpeg|png|gif)|application\/pdf)$/.test(file.contentType) ? file.contentType : 'application/octet-stream';
       res.set({
-        'Content-Type': type, 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff',
+        'Content-Type': type, 'Cache-Control': RECEIPT_FILE_CACHE, 'Vary': 'Cookie', 'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox", 'Content-Disposition': 'inline'
       });
       res.send(file.body);
