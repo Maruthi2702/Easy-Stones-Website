@@ -140,7 +140,9 @@ export default function ExpenseDrawer({
   // The receipt's photo: a grey box the right shape stands in until it has loaded (or failed), so the window doesn't look empty.
   const [photoAnswer, setPhotoAnswer] = useState<{ url: string; state: 'ready' | 'failed' } | null>(null);
   const photo: 'loading' | 'ready' | 'failed' = photoAnswer && photoAnswer.url === e.receiptUrl ? photoAnswer.state : 'loading';
-  const setPhoto = (state: 'ready' | 'failed') => setPhotoAnswer({ url: e.receiptUrl || '', state });
+  // Saying the same thing again must not change the state (an already-loaded photo reports 'ready' on every render; a new object each time
+  // was an endless re-render loop, React error #185, 2026-12-10).
+  const setPhoto = (state: 'ready' | 'failed') => setPhotoAnswer((was) => (was && was.url === (e.receiptUrl || '') && was.state === state ? was : { url: e.receiptUrl || '', state }));
   useEffect(() => {
     setComment(''); setAnswer(''); setError(''); setViewing(false);
     // The next receipt starts at its top, not where the last one was scrolled to.

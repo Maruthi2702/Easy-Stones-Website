@@ -21,6 +21,15 @@ const draw = (e: Expense, extra: Partial<React.ComponentProps<typeof ExpenseDraw
 afterEach(cleanup);
 
 describe('ExpenseDrawer receipt photo', () => {
+  it('does not loop when the browser already has the photo (an already-complete image)', () => {
+    const complete = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+    const width = vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(800);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    draw(missingRow({ receiptUrl: '/api/card-receipts/files/a.jpg', status: 'waiting' }));
+    expect(document.querySelector('.ccr-receipt-img')?.className).not.toContain('is-loading');
+    expect(errors).not.toHaveBeenCalled();
+    complete.mockRestore(); width.mockRestore(); errors.mockRestore();
+  });
   const withPhoto = (url = '/api/card-receipts/files/a.jpg') => missingRow({ receiptUrl: url, status: 'waiting' });
   it('holds a grey box in the photo\'s place until it has loaded, then shows it', () => {
     draw(withPhoto());
