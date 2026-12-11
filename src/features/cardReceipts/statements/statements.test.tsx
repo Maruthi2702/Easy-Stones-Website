@@ -39,11 +39,13 @@ const VIEW = {
   missingFrom: '2026-11-01'
 };
 const posted: { url: string; body: unknown }[] = [];
+/** Extra fields the fake server adds to the Statements answer (a test's own `monthImports`). */
+let extra: Record<string, unknown> = {};
 const ok = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 const answer = (url: string, init?: RequestInit) => {
   const u = String(url);
   if (init?.method === 'POST') { posted.push({ url: u, body: JSON.parse(String(init.body || '{}')) }); return ok({ check: { linked: 0, created: 1, retired: 0, cardsFound: 1 } }); }
-  if (/\/statements\?month=/.test(u)) return ok(VIEW);
+  if (/\/statements\?month=/.test(u)) return ok({ ...VIEW, ...extra });
   if (/\/card-receipts\/cards$/.test(u)) return ok({ cards: [], people: [] });
   if (/\/me$/.test(u)) return ok({ user: { id: 'a1', name: 'Ann Count', location: 'Seattle' }, card: null, categories: [], approverRoles: [], today: '2026-11-20' });
   if (/\/expenses/.test(u)) return ok({ expenses: [] });
@@ -55,7 +57,7 @@ const { default: CardReceiptsPage } = await import('../CardReceiptsPage');
 const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const text = () => document.body.textContent || '';
 
-beforeEach(() => { posted.length = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
+beforeEach(() => { extra = {}; posted.length = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
 afterEach(cleanup);
 
 describe('the Statements tab', () => {
@@ -135,6 +137,52 @@ describe('the Statements tab', () => {
   });
 });
 
+describe('the uploads log follows the statement month (2026-12-11)', () => {
+  const up = (id: string, o: Record<string, unknown>) => ({ id, issuer: 'amex' as const, fileName: `${id}.xlsx`, periodFrom: '2026-10-30', periodTo: '2026-11-27', lines: 971, added: 0, chargesCents: 20687965, byName: 'Krish', at: '2026-12-11T17:00:00Z', statementMonth: '2026-11', ...o });
+  const SEEN = [
+    up('nov-a', { added: 82, at: '2026-11-28T17:00:00Z' }), up('nov-b', { added: 0 }),
+    up('dec-a', { periodFrom: '2026-11-28', periodTo: '2026-12-29', statementMonth: '2026-12', added: 292, at: '2026-12-08T17:00:00Z' })
+  ];
+  const openIt = async () => {
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+    await settle();
+  };
+  const files = () => [...document.querySelectorAll('table.ccr-st-uploads tbody tr')].map((r) => r.querySelector('.ccr-st-file')?.textContent);
+
+  it('lists only the month on screen, a repeat that added nothing faded, and All months shows the whole log', async () => {
+    extra = { imports: [...SEEN, ...VIEW.imports], monthImports: [SEEN[1], SEEN[0]] };
+    await openIt();
+    expect(files()).toEqual(['nov-b.xlsx', 'nov-a.xlsx']);
+    expect(document.querySelector('.ccr-st-uh')?.textContent).toContain('Amex uploads · ');
+    expect(document.querySelector('.ccr-st-uh')?.textContent).toContain('statement · 2');
+    const rows = [...document.querySelectorAll('table.ccr-st-uploads tbody tr')];
+    expect(rows[0]!.className).toBe('is-nochange');
+    expect(rows[0]!.textContent).toContain('No new lines');
+    expect(rows[1]!.className).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'All months' }));
+    expect(files()).toEqual(['nov-a.xlsx', 'nov-b.xlsx', 'dec-a.xlsx', 'amex.xlsx']);
+    expect(document.querySelector('.ccr-st-uh')?.textContent).toContain('all months · 4');
+    fireEvent.click(screen.getByRole('button', { name: 'This statement' }));
+    expect(files()).toEqual(['nov-b.xlsx', 'nov-a.xlsx']);
+  });
+
+  it('says so when the month has no uploads, and offers all months instead of other months’ rows', async () => {
+    extra = { imports: SEEN, monthImports: [] };
+    await openIt();
+    expect(files()).toEqual([]);
+    expect(text()).toContain('No Amex uploads for the');
+    fireEvent.click(screen.getByRole('button', { name: 'Show all months' }));
+    expect(files()).toHaveLength(3);
+  });
+
+  it('an older server that sends no month list still shows the whole log, with no switch', async () => {
+    extra = { imports: SEEN };
+    await openIt();
+    expect(files()).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: 'All months' })).toBeNull();
+  });
+});
+
 describe('the Statements tab on a phone (owner’s design, 2026-11-26)', () => {
   const phone = (on: boolean) => {
     window.matchMedia = ((q: string) => ({ matches: on, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
@@ -176,6 +224,19 @@ describe('the Statements tab on a phone (owner’s design, 2026-11-26)', () => {
     expect(details.querySelector('summary')?.textContent).toContain('Amex uploads · 1');
     expect(details.textContent).toContain('Ann Count');
     expect(document.querySelector('table.ccr-st-uploads')).toBeNull();
+  });
+
+  it('lists the month’s uploads in the one row, repeats that added nothing faded, All months one tap away', async () => {
+    const mk = (id: string, o: Record<string, unknown>) => ({ ...VIEW.imports[0]!, id, ...o });
+    extra = { imports: [mk('a', { added: 0 }), mk('b', { added: 5, byName: 'Bo' }), mk('c', { byName: 'Cy', statementMonth: '2026-12' })], monthImports: [mk('a', { added: 0 }), mk('b', { added: 5, byName: 'Bo' })] };
+    await open();
+    const details = document.querySelector('details.ccr-st-up') as HTMLDetailsElement;
+    expect(details.querySelector('summary')?.textContent).toContain('statement · 2');
+    expect(details.querySelectorAll('.ccr-st-up-row')).toHaveLength(2);
+    expect(details.querySelectorAll('.ccr-st-up-row.is-nochange')).toHaveLength(1);
+    expect(details.textContent).not.toContain('Cy');
+    fireEvent.click(within(details).getByRole('button', { name: 'All months' }));
+    expect(details.querySelectorAll('.ccr-st-up-row')).toHaveLength(3);
   });
 });
 

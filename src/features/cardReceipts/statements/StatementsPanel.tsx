@@ -97,7 +97,7 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   useEffect(() => () => onCount?.(null), [onCount]);
   const paged = rows.slice((pager.currentPage - 1) * pager.rowsPerPage, pager.currentPage * pager.rowsPerPage);
   const last = view?.imports.find((i) => i.issuer === bank);
-  const bankImports = useMemo(() => linesOfBank(view?.imports || [], bank), [view?.imports, bank]);
+  const allImports = useMemo(() => linesOfBank(view?.imports || [], bank), [view?.imports, bank]);
   const unsetOf = (b: Issuer) => (view?.unknownCards || []).filter((c) => c.issuer === b);
   const unset = unsetOf(bank);
   const missing = view?.missingByBank?.[bank];
@@ -105,6 +105,11 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
 
   // The statement month (2026-12-11, src/utils/statementMonth.ts): its uploads, its period, what it adds up to and the bank's own summary.
   const monthUploads = useMemo(() => linesOfBank(view?.monthImports || [], bank), [view?.monthImports, bank]);
+  // The uploads log follows the month on screen (2026-12-11); "All months" is the whole log. An older server sends no month list, so it shows everything.
+  const [uploadScope, setUploadScope] = useState<'month' | 'all'>('month');
+  useEffect(() => { setUploadScope('month'); }, [month, bank]);
+  const monthScoped = Boolean(view?.monthImports) && uploadScope === 'month';
+  const bankImports = monthScoped ? monthUploads : allImports;
   const period = useMemo(() => statementPeriodOf(monthUploads), [monthUploads]);
   const totals = useMemo(() => statementTotals(bankLines), [bankLines]);
   const bankSummary: BankSummary | null = monthUploads.find((u) => u.summary?.bank)?.summary?.bank ?? null;
@@ -212,6 +217,19 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
     )
   ) : null;
 
+  const uploadsHeading = `${name} uploads${view?.monthImports ? ` · ${monthScoped ? `${statementMonthLabel(month)} statement` : 'all months'}` : ''} · ${bankImports.length.toLocaleString()}`;
+  const scopeSwitch = view?.monthImports ? (
+    <div className="ccr-st-scope" role="group" aria-label="Which uploads">
+      <button type="button" className={monthScoped ? 'is-on' : ''} aria-pressed={monthScoped} onClick={() => setUploadScope('month')}>This statement</button>
+      <button type="button" className={monthScoped ? '' : 'is-on'} aria-pressed={!monthScoped} onClick={() => setUploadScope('all')}>All months</button>
+    </div>
+  ) : null;
+  const noUploads = (
+    <div className="ccr-st-nouploads">
+      <span>No {name} uploads for the {statementMonthLabel(month)} statement.</span>
+      <button type="button" className="ccr-btn" onClick={() => setUploadScope('all')}>Show all months</button>
+    </div>
+  );
   const uploadsLine = monthUploads.length ? uploadsWords(monthUploads) : '';
   const summaryPill = summaryCheck ? (
     <span className={`ccr-st-match${summaryCheck.matches ? ' is-ok' : ' is-off'}`}
@@ -296,41 +314,45 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
       <Pagination currentPage={pager.currentPage} totalPages={Math.max(1, Math.ceil(rows.length / pager.rowsPerPage))}
         onPageChange={pager.setCurrentPage} rowsPerPage={pager.rowsPerPage} onRowsPerPageChange={pager.setRowsPerPage} totalCount={rows.length} />
 
-      {bankImports.length && isPhone ? (
+      {(allImports.length || bankImports.length) && isPhone ? (
         <details className="ccr-st-up">
-          <summary><History size={17} aria-hidden="true" /><span>{name} uploads · {bankImports.length}</span></summary>
+          <summary><History size={17} aria-hidden="true" /><span>{uploadsHeading}</span></summary>
+          {scopeSwitch}
           <div className="ccr-st-up-list">
-            {bankImports.map((i) => (
-              <div key={i.id} className="ccr-st-up-row">
+            {bankImports.length ? bankImports.map((i) => (
+              <div key={i.id} className={`ccr-st-up-row${i.added ? '' : ' is-nochange'}`}>
                 <b>{usDate(String(i.at).slice(0, 10))} · {i.byName}</b>
-                <span>{periodLabel(i.periodFrom, i.periodTo)} · {i.lines.toLocaleString()} lines, {i.added.toLocaleString()} new · {formatMoney(i.chargesCents)}</span>
+                <span>{periodLabel(i.periodFrom, i.periodTo)} · {i.lines.toLocaleString()} lines, {i.added ? `${i.added.toLocaleString()} new` : 'no new lines'} · {formatMoney(i.chargesCents)}</span>
               </div>
-            ))}
+            )) : noUploads}
           </div>
         </details>
       ) : null}
 
-      {bankImports.length && !isPhone ? (
+      {(allImports.length || bankImports.length) && !isPhone ? (
         <div className="ccr-box">
-          <h2 className="ccr-st-h">{name} uploads</h2>
-          <div className="ccr-table-wrap">
-            <table className="ccr-table ccr-st-uploads">
-              <thead><tr><th>Uploaded</th><th>Period</th><th className="ccr-col-wide">File</th><th className="ccr-num">Lines</th><th className="ccr-num">New</th><th className="ccr-num">Charges</th><th>By</th></tr></thead>
-              <tbody>
-                {bankImports.map((i) => (
-                  <tr key={i.id}>
-                    <td>{usDate(String(i.at).slice(0, 10))}</td>
-                    <td>{periodLabel(i.periodFrom, i.periodTo)}</td>
-                    <td className="ccr-col-wide ccr-st-file">{i.fileName}</td>
-                    <td className="ccr-num">{i.lines.toLocaleString()}</td>
-                    <td className="ccr-num">{i.added.toLocaleString()}</td>
-                    <td className="ccr-num">{formatMoney(i.chargesCents)}</td>
-                    <td>{i.byName}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <h2 className="ccr-st-h ccr-st-uh"><span>{uploadsHeading}</span>{scopeSwitch}</h2>
+          {bankImports.length ? (
+            <div className="ccr-table-wrap">
+              <table className="ccr-table ccr-st-uploads">
+                <thead><tr><th>Uploaded</th><th>Period</th>{monthScoped ? null : <th>Statement</th>}<th className="ccr-col-wide">File</th><th className="ccr-num">Lines</th><th className="ccr-num">New</th><th className="ccr-num">Charges</th><th>By</th></tr></thead>
+                <tbody>
+                  {bankImports.map((i) => (
+                    <tr key={i.id} className={i.added ? '' : 'is-nochange'}>
+                      <td>{usDate(String(i.at).slice(0, 10))}</td>
+                      <td>{periodLabel(i.periodFrom, i.periodTo)}</td>
+                      {monthScoped ? null : <td>{i.statementMonth ? statementMonthLabel(i.statementMonth) : ''}</td>}
+                      <td className="ccr-col-wide ccr-st-file">{i.fileName}</td>
+                      <td className="ccr-num">{i.lines.toLocaleString()}</td>
+                      <td className="ccr-num">{i.added ? i.added.toLocaleString() : <span className="ccr-st-none">No new lines</span>}</td>
+                      <td className="ccr-num">{formatMoney(i.chargesCents)}</td>
+                      <td>{i.byName}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : noUploads}
         </div>
       ) : null}
 
