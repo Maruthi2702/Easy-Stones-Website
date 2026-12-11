@@ -276,7 +276,7 @@ td.ccr-amt.is-big { color: var(--ccr-gold-ink); }
 .ccr-band-segs i.done { background: var(--ccr-ok); }
 .ccr-band-segs i.now { background: var(--ccr-wait); }
 .ccr-ttl2 { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
-.ccr-ttl2-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ccr-ttl2-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ccr-sum .is-total.is-big dd { color: var(--ccr-gold-ink, inherit); }
 .ccr-rows, .ccr-sum { margin: 0; display: grid; }
 .ccr-row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--ccr-line); font-size: 14px; }
@@ -305,9 +305,21 @@ td.ccr-amt.is-big { color: var(--ccr-gold-ink); }
   .ccr-band { padding: 8px 10px; }
   .ccr-band-segs { width: 100%; order: 3; }
   .ccr-ttl2-pre { display: none; }
+  /* A long merchant name takes two lines, then "…" (the arrows' design, 2026-12-10). */
+  .ccr-ttl2-name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
+  .ccr-navstrip { margin: 0 -16px 12px; padding: 0 20px; }
 }
 /* The ⋯ beside the ✕, and its menu. */
 .ccr-more { position: relative; }
+/* Previous / next receipt (2026-12-10): a pill beside the ⋯ on a computer or tablet, a full-width strip under the title on a phone. */
+.ccr-nav { display: flex; align-items: center; flex: none; border: 1px solid var(--fm-bd); border-radius: 999px; background: var(--fm-card, transparent); padding: 0 2px; }
+.ccr-nav-btn { width: 36px; height: 36px; border: 0; background: transparent; color: var(--fm-tx); display: grid; place-items: center; padding: 0; border-radius: 50%; cursor: pointer; }
+.ccr-nav-btn:hover:not(:disabled) { background: var(--fm-hover); }
+.ccr-nav-btn:disabled, .ccr-navstrip-btn:disabled { opacity: 0.4; cursor: default; }
+.ccr-nav-pos { font-size: 13px; font-weight: 600; color: var(--ccr-muted); padding: 0 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ccr-navstrip { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; padding: 0 4px; background: var(--fm-card, #fff); border-bottom: 1px solid var(--ccr-line); }
+.ccr-navstrip-btn { min-height: 48px; border: 0; background: transparent; color: var(--fm-tx); font: inherit; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 4px; padding: 0 6px; cursor: pointer; }
+.ccr-navstrip-btn.is-next { justify-content: flex-end; }
 .ccr-more-btn { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--fm-bd); background: var(--fm-card, transparent); color: var(--fm-tx); display: grid; place-items: center; cursor: pointer; padding: 0; }
 .ccr-more-btn:hover, .ccr-more-btn[aria-expanded="true"] { background: var(--fm-hover); }
 .ccr-more-menu { position: absolute; top: 46px; right: 0; z-index: 5; width: 220px; box-sizing: border-box; padding: 6px; border-radius: 10px; border: 1px solid var(--fm-bd); background: var(--fm-card, #fff); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25); display: grid; gap: 2px; }

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Ban, Bell, CornerUpLeft, FileText, HelpCircle, Maximize2, MessageSquareOff, MoreHorizontal, Pencil, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, Ban, Bell, ChevronLeft, ChevronRight, CornerUpLeft, FileText, HelpCircle, Maximize2, MessageSquareOff, MoreHorizontal, Pencil, RotateCcw, Trash2, Upload } from 'lucide-react';
 import FormModal from '../../../components/shared/form/FormModal';
+import useIsPhone from '../../../components/shared/form/useIsPhone';
+import { stepFor } from '../receiptNav';
 import { FormSection, FormField } from '../../../components/shared/form/FormControls';
 import { billMismatch, billMismatchLine, formatMoney, isBigReceipt, receiptFilesOf, usDate, fieldsOf } from '../../../utils/cardReceipts';
 import WarnLines from './WarnLines';
@@ -50,6 +52,10 @@ export type ExpenseDrawerProps = {
   /** "This is my receipt": the charge is answered by that receipt. */
   onUseReceipt?: (receiptId: string) => Promise<unknown>;
   onClose: () => void;
+  /** Where this receipt sits among the ones on the list behind it (the arrows, ↑ ↓ / J K). Absent = no arrows. */
+  nav?: { position: number; total: number; onPrev?: () => void; onNext?: () => void };
+  /** Something is open on top (Send back, Ask, Void…): the keys leave the receipts alone. */
+  navPaused?: boolean;
 };
 
 const when = (at: string) => new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -112,7 +118,7 @@ function MoreMenu({ children }: { children: React.ReactNode }) {
  */
 export default function ExpenseDrawer({
   expense: e, categories, today = '', canEdit, canVoid, canDelete = false, canRemind = false,
-  onEdit, onUploadReceipt, onVoid, onDelete, onApprove, onAnswer, onSendBack, onReturn, onAsk, onWithdrawAsk, onReopen, onRemind, onFillDetails, nearReceipts, onUseReceipt, onClose
+  onEdit, onUploadReceipt, onVoid, onDelete, onApprove, onAnswer, onSendBack, onReturn, onAsk, onWithdrawAsk, onReopen, onRemind, onFillDetails, nearReceipts, onUseReceipt, onClose, nav, navPaused = false
 }: ExpenseDrawerProps) {
   const [comment, setComment] = useState('');
   const [answer, setAnswer] = useState('');
@@ -129,7 +135,29 @@ export default function ExpenseDrawer({
   const hasAddedLine = e.history.some((h) => h.action === 'added');
   const reminded = reminderLine(e.reminders, today);
 
-  useEffect(() => { setComment(''); setAnswer(''); setError(''); setViewing(false); }, [e.id]);
+  const isPhone = useIsPhone();
+  const topRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    setComment(''); setAnswer(''); setError(''); setViewing(false);
+    // The next receipt starts at its top, not where the last one was scrolled to.
+    const body = topRef.current?.closest('.fm-body');
+    if (body) body.scrollTop = 0;
+  }, [e.id]);
+
+  // ↓ / J next, ↑ / K previous (never while typing, saving, viewing full size, or with a pop-up or the ⋯ menu open).
+  const navRef = useRef({ nav, paused: navPaused || Boolean(busy) || viewing });
+  navRef.current = { nav, paused: navPaused || Boolean(busy) || viewing };
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      const { nav: n, paused } = navRef.current;
+      if (!n || paused || document.querySelector('.ccr-more-menu')) return;
+      const step = stepFor(ev);
+      const go = step === 1 ? n.onNext : step === -1 ? n.onPrev : undefined;
+      if (step && go) { ev.preventDefault(); go(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 
   const run = async (kind: typeof busy, fn: () => Promise<unknown>) => {
     setBusy(kind);
@@ -207,6 +235,14 @@ export default function ExpenseDrawer({
     ) : null
   ].filter(Boolean);
   const more = items.length ? <MoreMenu>{items}</MoreMenu> : null;
+  const locked = Boolean(busy);
+  const arrows = nav && nav.total > 1 ? (
+    <div className="ccr-nav" role="group" aria-label="Receipts">
+      <button type="button" className="ccr-nav-btn" aria-label="Previous receipt" title="Previous receipt  ↑ or K" disabled={!nav.onPrev || locked} onClick={nav.onPrev}><ChevronLeft size={18} aria-hidden="true" /></button>
+      <span className="ccr-nav-pos" aria-live="polite">{nav.position} of {nav.total}</span>
+      <button type="button" className="ccr-nav-btn" aria-label="Next receipt" title="Next receipt  ↓ or J" disabled={!nav.onNext || locked} onClick={nav.onNext}><ChevronRight size={18} aria-hidden="true" /></button>
+    </div>
+  ) : null;
 
   const ask = e.ask;
   const bigView = viewing && Boolean(e.receiptUrl);
@@ -215,7 +251,7 @@ export default function ExpenseDrawer({
 
   return (
     <FormModal
-      title={<span className="ccr-ttl2"><span className="ccr-ttl2-name"><span className="ccr-ttl2-pre">Receipt · </span>{e.merchant}</span></span>}
+      title={<span className="ccr-ttl2"><span className="ccr-ttl2-name" title={e.merchant}><span className="ccr-ttl2-pre">Receipt · </span>{e.merchant}</span></span>}
       size={bigView ? 'l' : 'm'}
       onClose={bigView ? () => setViewing(false) : onClose}
       onSubmit={() => { if (!bigView && main && !main.disabled && !busy) main.run(); }}
@@ -225,9 +261,17 @@ export default function ExpenseDrawer({
       submitDisabled={Boolean(main?.disabled) || (Boolean(busy) && busy !== main?.kind)}
       hideSubmit={!main}
       hideFooter={bigView}
-      headerActions={bigView ? null : more}
+      headerActions={bigView ? null : <>{isPhone ? null : arrows}{more}</>}
     >
       {bigView && e.receiptUrl ? <ReceiptPreview url={e.receiptUrl} files={files} variant="viewer" onClose={() => setViewing(false)} /> : <>
+      <span ref={topRef} aria-hidden="true" />
+      {isPhone && arrows && nav ? (
+        <div className="ccr-navstrip" role="group" aria-label="Receipts">
+          <button type="button" className="ccr-navstrip-btn" disabled={!nav.onPrev || locked} onClick={nav.onPrev}><ChevronLeft size={22} aria-hidden="true" />Previous</button>
+          <span className="ccr-nav-pos" aria-live="polite">{nav.position} of {nav.total}</span>
+          <button type="button" className="ccr-navstrip-btn is-next" disabled={!nav.onNext || locked} onClick={nav.onNext}>Next<ChevronRight size={22} aria-hidden="true" /></button>
+        </div>
+      ) : null}
       {error ? <div className="ccr-form-error" role="alert">{error}</div> : null}
       {e.voided ? <div className="ccr-note is-error">Voided by {e.voided.by || 'someone'}: {e.voided.reason}</div> : null}
       {ask ? (
