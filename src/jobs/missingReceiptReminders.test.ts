@@ -24,8 +24,11 @@ const STAFF: Person[] = [
 const CREATED = new Date('2026-11-20T18:00:00Z');
 const at = (hours: number) => new Date(CREATED.getTime() + hours * HOUR_MS);
 
+/** Every address an email went to (one email now goes to several people at once). */
+const sentTo = (list: { to: string | string[]; cc?: string | string[] }[]) => list.flatMap((e) => [e.to, e.cc ?? []].flat());
+
 function fakes(rows: ReminderExpense[]) {
-  const emails: { to: string; subject: string }[] = [];
+  const emails: { to: string | string[]; cc?: string | string[]; subject: string }[] = [];
   const pushes: { ids: string[]; title: string }[] = [];
   const history: ReminderHistoryEntry[] = [];
   return {
@@ -43,7 +46,7 @@ function fakes(rows: ReminderExpense[]) {
         return true;
       },
       senders: {
-        sendEmail: async (o: { to: string; subject: string }) => { emails.push(o); return { success: true }; },
+        sendEmail: async (o: { to: string | string[]; cc?: string | string[]; subject: string }) => { emails.push(o); return { success: true }; },
         sendPush: async (ids: string[], m: { title: string }) => { pushes.push({ ids, title: m.title }); return { sent: ids.length }; }
       }
     }
@@ -57,7 +60,9 @@ describe('the hourly job, fake time', () => {
     expect((await runMissingReceiptReminders(at(47), f.deps)).reminded).toBe(0);
     const day2 = await runMissingReceiptReminders(at(48), f.deps);
     expect(day2).toMatchObject({ due: 1, reminded: 1, day2: 1, day3: 0, people: 2 });
-    expect(f.emails.map((e) => e.to).sort()).toEqual(['dana@x.test', 'maria@x.test']);
+    expect(f.emails).toHaveLength(1); // ONE email: to the holder, the manager copied
+    expect(f.emails[0]!.to).toBe('maria@x.test');
+    expect(f.emails[0]!.cc).toBe('dana@x.test');
     expect(f.pushes).toEqual([{ ids: [P.rep], title: 'Missing receipt' }]);
     expect(f.history[0]!.changes).toBe('Missing receipt, day 2 · to Maria Lopez, Dana Whitfield · email + phone');
     // The next hours: nothing again until 72 h.
@@ -66,9 +71,12 @@ describe('the hourly job, fake time', () => {
     f.emails.length = 0; f.pushes.length = 0;
     const day3 = await runMissingReceiptReminders(at(72), f.deps);
     expect(day3).toMatchObject({ reminded: 1, day2: 0, day3: 1, people: 4 });
-    expect(f.emails.map((e) => e.to).sort()).toEqual(['ada@x.test', 'ann@x.test', 'dana@x.test', 'maria@x.test']);
+    expect(f.emails).toHaveLength(1);
+    expect(sentTo(f.emails).sort()).toEqual(['ada@x.test', 'ann@x.test', 'dana@x.test', 'maria@x.test']);
     expect(f.pushes).toHaveLength(4);
-    expect(f.emails[0]!.subject).toBe('Still missing: Shell $61.20');
+    expect(f.emails[0]!.subject).toBe('Maria Lopez · Pending CC Receipts on 11-20-2026');
+    expect(f.emails[0]!.to).toBe('maria@x.test');
+    expect(f.emails[0]!.cc).toEqual(['dana@x.test', 'ann@x.test', 'ada@x.test']);
     f.emails.length = 0;
     expect((await runMissingReceiptReminders(at(200), f.deps)).reminded).toBe(0);
     expect(f.emails).toHaveLength(0);
@@ -86,7 +94,8 @@ describe('the hourly job, fake time', () => {
     const run = await runMissingReceiptReminders(at(0), lost);
     expect(run).toMatchObject({ due: 2, reminded: 1, day2: 0, day3: 1 });
     expect(rows[0]!.reminders).toEqual({ missing2At: at(0).toISOString(), missing3At: at(0).toISOString() });
-    expect(f.emails.filter((e) => e.to === 'maria@x.test')).toHaveLength(1);
+    expect(f.emails).toHaveLength(1);
+    expect(sentTo(f.emails)).toContain('maria@x.test');
   });
 
   it('does nothing while the database is not ready', async () => {
@@ -125,7 +134,7 @@ describe('on Postgres', () => {
 
   it('stamps, adds one history line and leaves updated_at alone; never twice', async () => {
     const emails: string[] = [];
-    const deps = { ready: () => true, findStaff: async () => STAFF, senders: { sendEmail: async (o: { to: string }) => { emails.push(o.to); return { success: true }; }, sendPush: async () => ({ sent: 1 }) } };
+    const deps = { ready: () => true, findStaff: async () => STAFF, senders: { sendEmail: async (o: { to: string | string[]; cc?: string | string[] }) => { emails.push(...[o.to, o.cc ?? []].flat()); return { success: true }; }, sendPush: async () => ({ sent: 1 }) } };
     expect(await runMissingReceiptReminders(at(48), deps)).toMatchObject({ due: 1, reminded: 1, day2: 1 });
     expect(await runMissingReceiptReminders(at(49), deps)).toMatchObject({ due: 0, reminded: 0 });
     const [row] = await db.select().from(schema.cardExpenses).where(eq(schema.cardExpenses.id, EXP));

@@ -4,7 +4,7 @@ import * as staffData from '../db/staff/index.ts';
 import { readSetting, writeSetting } from '../db/settings/index.ts';
 import * as reminderData from '../db/cardReceipts/reminders.ts';
 import { teamOfRequest } from '../services/teamDirectory.ts';
-import { deliverReminders, phoneSetOf, siteBase, type ReminderSenders } from '../services/receiptReminders.ts';
+import { deliverReminders, phoneSetOf, siteBase, type SharedEmailSenders } from '../services/receiptReminders.ts';
 import { CARD_RECEIPTS } from '../utils/cardReceipts.ts';
 import { isAccountingSide } from '../utils/receiptApproval.ts';
 import { displayNameOf } from '../utils/salesReps.ts';
@@ -22,7 +22,7 @@ import {
  *     → { sent: { people, receipts }, skipped: [{ id, merchant, reason }], noPhone: string[], noEmail: string[] }
  *
  * Switch `send_receipt_reminders`. Each reminded receipt is stamped (once per Pacific day) and gets one history line
- * before anything is sent; then each person gets one email and one push for all their receipts, in the background.
+ * before anything is sent; then each cardholder's receipts go out in ONE email to everyone picked (the sender copied once) and each person gets one push.
  */
 type ReqUser = Sender & { id?: string; _id?: string };
 const userOf = (req: Request) => ((req as Request & { user?: ReqUser }).user || {}) as ReqUser;
@@ -30,7 +30,7 @@ const userIdOf = (req: Request) => String(userOf(req).id || userOf(req)._id || '
 
 export default function createCardReceiptRemindersRouter({ authenticate, senders = {}, now = () => new Date() }: {
   authenticate: RequestHandler;
-  senders?: ReminderSenders;
+  senders?: SharedEmailSenders;
   now?: () => Date;
 }) {
   const router = express.Router();
@@ -119,8 +119,8 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
       const noPhone = body.push ? everyone.filter((pid) => !hasPhone(pid)).map(nameOf) : [];
       // Send before answering, so what we say happened did: a receipt nobody got a message about is not "reminded".
       const senderEmail = String(staff.byId.get(me)?.email ?? (sender as { email?: string }).email ?? '').trim();
-      const delivery = await deliverReminders(batches, staff, { senderName, senderEmail, message: body.message, link: base ? `${base}${RECEIPTS_PATH}` : '', senders })
-        .catch((err) => { console.error('Receipt reminders failed:', (err as Error)?.message || err); return { emails: 0, pushes: 0, failed: everyone }; });
+      const delivery = await deliverReminders(items, staff, { senderName, senderEmail, message: body.message, link: base ? `${base}${RECEIPTS_PATH}` : '', senders })
+        .catch((err) => { console.error('Receipt reminders failed:', (err as Error)?.message || err); return { emails: 0, pushes: 0, copied: false, failed: everyone }; });
       const failed = new Set(delivery.failed);
       let done = 0;
       for (const item of items) {
@@ -139,7 +139,7 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
         id: b.userId, name: nameOf(b.userId), label: reachedLabel(staff.byId.get(b.userId), holders.has(b.userId)),
         email: b.email.length > 0 && hasEmail(b.userId), phone: b.push.length > 0 && hasPhone(b.userId)
       })) : [];
-      res.json({ sent: { people: done ? reachedBatches.length : 0, receipts: done }, skipped, noPhone, noEmail, noContact: [...noContact], reached, copied: Boolean(senderEmail) && body.email && done > 0 && delivery.emails > 0 });
+      res.json({ sent: { people: done ? reachedBatches.length : 0, receipts: done }, skipped, noPhone, noEmail, noContact: [...noContact], reached, copied: done > 0 && delivery.copied });
     } catch (error) {
       console.error('[card-receipts] remind failed:', error);
       res.status(500).json({ message: 'Could not send the reminders.' });

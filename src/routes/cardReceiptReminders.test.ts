@@ -11,10 +11,11 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 const { default: createRemindersRouter } = await import('./cardReceiptReminders.ts');
 const { CardExpense } = await import('../models/CardReceipts.ts');
 const { default: User } = await import('../models/User.ts');
+const { CompanyCard } = await import('../models/CardReceipts.ts');
 
 let mongo!: MongoMemoryServer;
 let app!: import('express').Express;
-const emails: { to: string; subject: string; html: string; cc?: string }[] = [];
+const emails: { to: string | string[]; subject: string; html: string; cc?: string | string[] }[] = [];
 const pushes: { ids: string[]; title: string; body: string }[] = [];
 let failEmail = false;
 const flush = () => new Promise((r) => setTimeout(r, 20));
@@ -53,7 +54,7 @@ afterAll(async () => {
 const exp = { waiting: oid(), missing: oid(), missing2: oid(), approved: oid(), voided: oid(), kent: oid(), remindedToday: oid() };
 beforeEach(async () => {
   emails.length = 0; pushes.length = 0; failEmail = false;
-  await Promise.all([CardExpense, User].map((M) => (M as Loose).collection.deleteMany({})));
+  await Promise.all([CardExpense, User, CompanyCard].map((M) => (M as Loose).collection.deleteMany({})));
   const u = (id: string, f: Loose) => ({ _id: new mongoose.Types.ObjectId(id), password: 'x'.repeat(10), isActive: true, ...f });
   await User.collection.insertMany([
     u(P.rep, { username: 'maria', displayName: 'Maria Lopez', role: 'sales_rep', location: 'Seattle', assignedLocations: ['Seattle'], email: 'maria@x.test' }),
@@ -82,6 +83,18 @@ const as = (user: Loose) => ({
 const body = (ids: string[], over: Loose = {}) => ({ ids, to: { holder: true }, email: true, push: true, ...over });
 
 describe('POST /expenses/remind', () => {
+  it('says which bank each charge is on, from its card', async () => {
+    const cardId = oid();
+    await (CompanyCard as Loose).collection.insertOne({ _id: new mongoose.Types.ObjectId(cardId), userId: P.rep, label: 'MARU9206', issuer: 'encore', lastDigits: '9206', active: true });
+    await CardExpense.collection.updateOne({ _id: new mongoose.Types.ObjectId(exp.missing) }, { $set: { cardId } });
+    await as(ACCT).remind(body([exp.missing, exp.missing2], { push: false })).expect(200);
+    await flush();
+    expect(emails).toHaveLength(1);
+    const html = emails[0]!.html;
+    expect(html).toContain('Encore · 1 receipt');
+    expect(html).toContain('Other cards · 1 receipt'); // Chevron has no card: no bank is claimed
+  });
+
   it('needs the switch', async () => {
     await as(NOSWITCH).remind(body([exp.missing])).expect(403);
     await as({}).remind(body([exp.missing])).expect(403);
@@ -92,7 +105,7 @@ describe('POST /expenses/remind', () => {
     expect(Object.keys(res.body.problems)).toEqual(expect.arrayContaining(['ids', 'to', 'how']));
   });
 
-  it('sends one email and one push per person for all their receipts, and skips with reasons', async () => {
+  it('sends one email to everyone and one push per person for all their receipts, and skips with reasons', async () => {
     const ids = [exp.missing, exp.missing2, exp.approved, exp.voided, exp.remindedToday, oid()];
     const res = await as(ACCT).remind(body(ids, { message: 'Please upload these today' })).expect(200);
     expect(res.body.sent).toEqual({ people: 1, receipts: 2 });
@@ -108,8 +121,10 @@ describe('POST /expenses/remind', () => {
     expect(emails).toHaveLength(1);
     expect(emails[0]!.to).toBe('maria@x.test');
     expect(emails[0]!.cc).toBe('ann@x.test');
-    expect(emails[0]!.subject).toBe('Reminder: 2 card receipts');
-    expect(emails[0]!.html).toContain('Ann Count sent you a reminder');
+    expect(emails[0]!.subject).toBe('Pending CC Receipts on 11-18-2026');
+    expect(emails[0]!.html).toContain('Hi Maria,');
+    expect(emails[0]!.html).toContain('Ann Count sent you a reminder.');
+    expect(emails[0]!.html).toContain('<strong style="font-weight:700;color:#0f172a">2 CC Receipts</strong> still pending from 11-18-2026.');
     expect(emails[0]!.html).toContain('Please upload these today');
     expect(pushes).toEqual([{ ids: [P.rep], title: 'Receipt reminder', body: '2 charges need a receipt (from Ann Count)' }]);
   });
@@ -140,7 +155,10 @@ describe('POST /expenses/remind', () => {
     expect(res.body.sent).toEqual({ people: 2, receipts: 1 });
     expect(res.body.reached.map((r: Loose) => r.id).sort()).toEqual([P.rep, P.admin].sort());
     await flush();
-    expect(emails.map((m) => m.to).sort()).toEqual(['ada@x.test', 'maria@x.test']);
+    expect(emails).toHaveLength(1); // one email to both, not one each: the Admin has to approve it, the cardholder is copied
+    expect(emails[0]!.to).toBe('ada@x.test');
+    expect(emails[0]!.cc).toEqual(['maria@x.test', 'ann@x.test']);
+    expect(emails[0]!.subject).toBe('Maria Lopez · Pending CC Receipts on 11-18-2026');
   });
 
   it('sends to only the people added when no group is ticked', async () => {
