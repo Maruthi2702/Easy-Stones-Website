@@ -31,7 +31,7 @@ type Props = BillValues & {
   reading?: boolean;
   /** What the reading filled in ("Check them"). Not shown while it is still reading. */
   note: string;
-  /** 'check': what was read off the receipt, shown in red so it gets looked at. */
+  /** 'check': what was read off the receipt, in the normal text colour (not red) so it gets looked at. */
   noteTone?: 'check';
   viewingLarge: boolean;
   /** Checks that don't stop a save: the same photo twice, files that look like different payments. */
