@@ -2,13 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileSpreadsheet } from 'lucide-react';
 import FormModal from '../../../components/shared/form/FormModal';
 import { FormSection, FormField, FormSearchPicker } from '../../../components/shared/form/FormControls';
+import { MonthPicker } from '../../../components/shared/calendar/Calendar';
 import { formatMoney, usDate } from '../../../utils/cardReceipts';
+import { statementMonthLabel, elsewhereWords, type ElsewhereChoice } from '../../../utils/statementMonth';
 import * as api from './statementsApi';
-import { periodLabel, personOptions } from './statementsView';
+import { periodLabel, personOptions, shortDayRange } from './statementsView';
 import type { UploadResult } from './statementsApi';
 import type { Issuer } from '../../../utils/amexStatement';
 
-type Problem = Error & { problems?: string[]; more?: number; digits?: string };
+type Problem = Error & { problems?: string[]; more?: number; digits?: string; code?: string };
+/** "November" from '2026-11' (the button: "Upload to November"). */
+const monthWord = (m: string) => statementMonthLabel(m).split(' ')[0] || m;
 
 const BANKS: { key: Issuer; label: string; file: string; hint: string }[] = [
   { key: 'amex', label: 'Amex', file: 'Amex activity export', hint: 'Amex → Statements & Activity → Download → Excel, with “Include all additional transaction details”' },
@@ -20,6 +24,11 @@ const BANKS: { key: Issuer; label: string; file: string; hint: string }[] = [
  * would match, the Missing receipt rows it would make, the cards it can't place. A card can be
  * set up right here by picking its holder (the preview runs again with the pick). Upload and
  * check keeps it.
+ *
+ * Since 2026-12-11 it also names the **statement month** every line of the file goes on (claude.ai artifact "Statements by statement
+ * month", https://claude.ai/artifact/M7JCgdnwUYq5UoS6bC9jvy; src/utils/statementMonth.ts): it starts on the month of the file's last
+ * day, shows what the file adds up to against the bank's own summary, and — when some lines are already on another month — asks
+ * whether to use that month, move them, or leave them there before it will upload.
  */
 export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex' }: { onDone: (r: UploadResult) => void; onClose: () => void; initialIssuer?: Issuer }) {
   const fileInput = useRef<HTMLInputElement>(null);
@@ -32,6 +41,10 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
   const [problem, setProblem] = useState<Problem | null>(null);
   /** A card pick the server refused (its holder already has a card…): the pick is dropped, the reason stays. */
   const [cardNotes, setCardNotes] = useState<Record<string, string>>({});
+  /** The statement month the person picked ('' = the one the file starts on). */
+  const [monthPick, setMonthPick] = useState('');
+  /** What to do with lines already on another statement month ('' = not said yet). */
+  const [elsewhere, setElsewhere] = useState<ElsewhereChoice | ''>('');
   const asked = useRef(0);
 
   // Every change of file or pick checks again; only the newest answer counts.
@@ -40,7 +53,7 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
     const n = ++asked.current;
     setReading(true);
     setProblem(null);
-    api.previewUpload(file, picks, Object.keys(picks), issuer)
+    api.previewUpload(file, picks, Object.keys(picks), issuer, { statementMonth: monthPick })
       .then((r) => {
         if (n !== asked.current) return;
         setPreview(r);
@@ -62,7 +75,7 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
         setProblem(e);
       })
       .finally(() => { if (n === asked.current) setReading(false); });
-  }, [file, picks, issuer]);
+  }, [file, picks, issuer, monthPick]);
 
   const bank = BANKS.find((b) => b.key === issuer)!;
   const people = useMemo(() => personOptions(preview?.people || [], issuer), [preview?.people, issuer]);
@@ -70,6 +83,11 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
   const nameOf = (id: string) => preview?.people.find((p) => p.id === id)?.name || '';
   const c = preview?.counts;
   const picked = Object.values(picks).filter(Boolean).length;
+  const month = monthPick || preview?.statementMonth || '';
+  const away = preview?.elsewhere || [];
+  const awayCount = away.reduce((n, x) => n + x.count, 0);
+  const pickMonth = (m: string) => { setMonthPick(m); setElsewhere(''); };
+  const newFile = (f: File | null) => { setFile(f); setPicks({}); setCardNotes({}); setPreview(null); setMonthPick(''); setElsewhere(''); };
 
   return (
     <FormModal
@@ -85,18 +103,18 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
         setSaving(true);
         setProblem(null);
         // Only the cards the person just agreed to replace are sent as replacements (review B8): a card that gained a holder meanwhile is refused, not swapped silently.
-        try { onDone(await api.importUpload(file, picks, replacing.map((r) => r.digits), issuer)); } catch (e) {
+        try { onDone(await api.importUpload(file, picks, replacing.map((r) => r.digits), issuer, { statementMonth: month, elsewhere })); } catch (e) {
           const err = e as Problem;
           if (err.digits) { setCardNotes((cur) => ({ ...cur, [err.digits!]: err.message })); setPicks((p) => ({ ...p, [err.digits!]: '' })); } else setProblem(err);
           setSaving(false);
         }
       }}
-      submitLabel="Upload and check"
+      submitLabel={month ? `Upload to ${monthWord(month)}` : 'Upload and check'}
       savingLabel="Checking…"
       saving={saving}
-      submitDisabled={!preview || reading}
+      submitDisabled={!preview || reading || !month || (away.length > 0 && !elsewhere)}
       dirtyCount={file ? 1 : 0}
-      footerNote={file ? 'Nothing is kept until you upload.' : ''}
+      footerNote={away.length && !elsewhere ? 'Pick one before uploading.' : file ? 'Nothing is kept until you upload.' : ''}
     >
       {problem ? (
         <div className="ccr-form-error" role="alert">
@@ -111,9 +129,13 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
           <div className="ccr-seg" role="radiogroup" aria-label="Bank" id="ccr-st-bank">
             {BANKS.map((b) => (
               <button key={b.key} type="button" role="radio" aria-checked={issuer === b.key} className={issuer === b.key ? 'is-on' : ''} disabled={saving}
-                onClick={() => { if (b.key !== issuer) { setIssuer(b.key); setFile(null); setPicks({}); setCardNotes({}); setPreview(null); setProblem(null); } }}>{b.label}</button>
+                onClick={() => { if (b.key !== issuer) { setIssuer(b.key); newFile(null); setProblem(null); } }}>{b.label}</button>
             ))}
           </div>
+        </FormField>
+        <FormField name="statementMonth" id="ccr-st-month" label="Statement month" required>
+          <MonthPicker id="ccr-st-month" value={month} onChange={(m) => { if (m) pickMonth(m); }} disabled={saving}
+            placeholder={file ? 'Reading the file…' : 'From the file’s last day'} sheetTitle="Statement month" />
         </FormField>
         <FormField name="file" id="ccr-st-file" label={bank.file} required>
           <button id="ccr-st-file" type="button" className="ccr-st-drop" onClick={() => fileInput.current?.click()} disabled={saving}>
@@ -122,17 +144,41 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
             <span>{bank.hint}</span>
           </button>
           <input ref={fileInput} type="file" accept=".xlsx,.xls" hidden aria-label={`${bank.label} file`}
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) { setFile(f); setPicks({}); setCardNotes({}); setPreview(null); } e.target.value = ''; }} />
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) newFile(f); e.target.value = ''; }} />
         </FormField>
       </FormSection>
 
+      {preview && away.length ? (
+        <div className="ccr-st-conflict" role="group" aria-label="Lines on another statement">
+          <b>{elsewhereWords(away)}</b>
+          <span>A charge is on one {bank.label} statement only.{away.length === 1 && awayCount === preview.lines ? ` Its last day says ${statementMonthLabel(preview.defaultMonth || month)}.` : ''}</span>
+          <div className="ccr-st-conflict-acts">
+            {away.length === 1 ? (
+              <button type="button" className="ccr-btn" onClick={() => pickMonth(away[0]!.month)}>Use {statementMonthLabel(away[0]!.month)}</button>
+            ) : null}
+            <button type="button" className={`ccr-btn${elsewhere === 'move' ? ' is-on' : ''}`} aria-pressed={elsewhere === 'move'} onClick={() => setElsewhere('move')}>
+              Move {awayCount === preview.lines ? `all ${awayCount.toLocaleString()}` : `the ${awayCount.toLocaleString()}`} {awayCount === 1 ? 'line' : 'lines'} to {monthWord(month)}
+            </button>
+            {awayCount < preview.lines ? (
+              <button type="button" className={`ccr-btn${elsewhere === 'keep' ? ' is-on' : ''}`} aria-pressed={elsewhere === 'keep'} onClick={() => setElsewhere('keep')}>
+                Leave them where they are
+              </button>
+            ) : null}
+          </div>
+          <small>{elsewhere === 'move' ? `Moving takes them off ${away.length === 1 ? `${monthWord(away[0]!.month)}’s statement` : 'those statements'} and ${away.length === 1 ? 'its' : 'their'} download.`
+            : elsewhere === 'keep' ? `Only the other ${(preview.lines - awayCount).toLocaleString()} go on ${monthWord(month)}.` : 'Pick one before uploading.'}</small>
+        </div>
+      ) : null}
+
       {preview && c ? (
-        <FormSection title={periodLabel(preview.period?.from, preview.period?.to) || 'What the file holds'}>
+        <FormSection title={month ? `${statementMonthLabel(month)} statement` : 'What the file holds'}>
           <p className="ccr-st-lead">
+            <span className="ccr-st-period">{bank.label}{preview.period ? ` · ${periodLabel(preview.period.from, preview.period.to)}` : ''}</span>
             <b>{preview.lines.toLocaleString()}</b> lines · {preview.added.toLocaleString()} new
-            {preview.known ? <>, {preview.known.toLocaleString()} uploaded before (kept, not added again)</> : null}
-            {' '}· {formatMoney(preview.chargesCents)} in charges
+            {preview.known ? <>, {preview.known.toLocaleString()} uploaded before</> : null}
+            {preview.early?.count ? <> · {preview.early.count.toLocaleString()} dated {shortDayRange(preview.early.from, preview.early.to)} stay on this statement ({bank.label} posted them in this period)</> : null}
           </p>
+          {preview.totals ? <StatementSums preview={preview} bank={bank.label} /> : null}
           <ul className="ccr-st-outcomes">
             <li><span className="ccr-dot is-ok" aria-hidden="true" /><b>{c.matched.count.toLocaleString()}</b> have their receipt uploaded</li>
             <li><span className="ccr-dot is-miss" aria-hidden="true" /><b>{c.missing.count.toLocaleString()}</b> become Missing receipt for their cardholder · {formatMoney(c.missing.cents)}</li>
@@ -140,6 +186,9 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
               <li><span className="ccr-dot is-draft" aria-hidden="true" /><b>{c.before_start.count.toLocaleString()}</b> are before {usDate(preview.missingFrom)}: listed, no receipt asked for</li>
             ) : null}
             <li><span className="ccr-dot is-draft" aria-hidden="true" /><b>{c.no_receipt.count.toLocaleString()}</b> need no receipt (payments, credits, refunds, interest, fees)</li>
+            {c.refunded?.count || c.awaiting?.count ? (
+              <li><span className="ccr-dot is-wait" aria-hidden="true" /><b>{((c.refunded?.count || 0) + (c.awaiting?.count || 0)).toLocaleString()}</b> refunded or waiting for Accounting</li>
+            ) : null}
             {c.unassigned?.count ? (
               <li><span className="ccr-dot is-back" aria-hidden="true" /><b>{c.unassigned.count.toLocaleString()}</b> are on cards with no login yet: shown as Missing receipt until the card is assigned</li>
             ) : null}
@@ -166,5 +215,41 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
         </FormSection>
       ) : null}
     </FormModal>
+  );
+}
+
+/**
+ * What the file adds up to (2026-12-11): against the bank's own summary when the file has one (Amex's Transaction Summary), else
+ * the file's own totals; then the P&L figure, every line but card payments (owner: "For the P&L (expenses only)").
+ */
+function StatementSums({ preview, bank }: { preview: UploadResult; bank: string }) {
+  const t = preview.totals;
+  const check = preview.summaryCheck;
+  return (
+    <div className="ccr-st-sums">
+      {check ? (
+        <div className={`ccr-st-match${check.matches ? ' is-ok' : ' is-off'}`}>{check.matches ? `Matches ${bank}’s summary` : `Doesn’t match ${bank}’s summary`}</div>
+      ) : null}
+      <table className="ccr-st-sum">
+        <thead>
+          <tr><th scope="col">{check ? `Against ${bank}’s summary` : 'In the file'}</th><th scope="col" className="ccr-num">The lines</th>{check ? <><th scope="col" className="ccr-num">{bank} says</th><th scope="col"><span className="ccr-sr">Same</span></th></> : null}</tr>
+        </thead>
+        <tbody>
+          {check ? check.rows.map((r) => (
+            <tr key={r.key}><th scope="row">{r.label}</th><td className="ccr-num">{formatMoney(r.lines)}</td><td className="ccr-num">{formatMoney(r.bank)}</td><td className={r.ok ? 'is-ok' : 'is-off'}>{r.ok ? '✓' : '✗'}</td></tr>
+          )) : (
+            <>
+              <tr><th scope="row">Charges · {t.charges.count.toLocaleString()}</th><td className="ccr-num">{formatMoney(t.charges.cents)}</td></tr>
+              {t.interest.count ? <tr><th scope="row">Interest · {t.interest.count.toLocaleString()}</th><td className="ccr-num">{formatMoney(t.interest.cents)}</td></tr> : null}
+              <tr><th scope="row">Refunds &amp; credits · {t.credits.count.toLocaleString()}</th><td className="ccr-num">{formatMoney(t.credits.cents)}</td></tr>
+              <tr><th scope="row">Card payments · {t.payments.count.toLocaleString()}</th><td className="ccr-num">{formatMoney(t.payments.cents)}</td></tr>
+            </>
+          )}
+        </tbody>
+        <tfoot>
+          <tr><th scope="row">For the P&amp;L (no card payments) · {t.pnl.count.toLocaleString()} lines</th><td className="ccr-num"><b>{formatMoney(t.pnl.cents)}</b></td>{check ? <><td /><td /></> : null}</tr>
+        </tfoot>
+      </table>
+    </div>
   );
 }

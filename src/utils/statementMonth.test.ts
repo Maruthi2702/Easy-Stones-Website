@@ -1,0 +1,103 @@
+import { describe, it, expect } from 'vitest';
+import {
+  isStatementMonth, defaultStatementMonth, statementMonthLabel, shiftStatementMonth, entryTypeOf, statementTotals, readBankSummary,
+  checkAgainstSummary, elsewhereOf, elsewhereWords, earlyLines, statementExportRows, statementExportFooter, statementFileName
+} from './statementMonth.ts';
+
+const l = (cents: number, description = 'SHOP', amexCategory = '') => ({ cents, description, amexCategory });
+
+describe('statement months', () => {
+  it('reads and names a month, and starts on the month of the file’s last day', () => {
+    expect(isStatementMonth('2026-11')).toBe(true);
+    expect(isStatementMonth('2026-13')).toBe(false);
+    expect(isStatementMonth('2026-1')).toBe(false);
+    expect(defaultStatementMonth({ from: '2026-10-30', to: '2026-11-27' })).toBe('2026-11');
+    expect(defaultStatementMonth({ from: '2026-10-14', to: '2026-11-14' })).toBe('2026-11');
+    expect(defaultStatementMonth(null)).toBe('');
+    expect(statementMonthLabel('2026-11')).toBe('November 2026');
+    expect(shiftStatementMonth('2026-12', 1)).toBe('2027-01');
+    expect(shiftStatementMonth('2026-01', -1)).toBe('2025-12');
+  });
+});
+
+describe('what a statement adds up to', () => {
+  it('keeps interest apart from charges, and card payments out of the P&L', () => {
+    const list = [l(1000), l(2767, 'Interest Charge on Pay Over Time Purchases'), l(-500, 'SPRING CREEK'), l(-30000, 'ONLINE PAYMENT - THANK YOU'),
+      l(1599, 'CONTABO* PAYMENT')];
+    expect(list.map(entryTypeOf)).toEqual(['charge', 'interest', 'credit', 'payment', 'charge']);
+    const t = statementTotals(list);
+    expect(t.charges).toEqual({ count: 2, cents: 2599 });
+    expect(t.interest).toEqual({ count: 1, cents: 2767 });
+    expect(t.credits).toEqual({ count: 1, cents: -500 });
+    expect(t.payments).toEqual({ count: 1, cents: -30000 });
+    expect(t.total).toEqual({ count: 5, cents: 2599 + 2767 - 500 - 30000 });
+    expect(t.pnl).toEqual({ count: 4, cents: 2599 + 2767 - 500 });
+  });
+});
+
+describe('Amex’s own summary', () => {
+  const sheet = [
+    ['Transaction Summary', 'Business Platinum Card® / Oct 30, 2026 to Nov 27, 2026'], [], ['SUMMARY'],
+    ['', 'Pay in Full', 'Pay Over Time', 'Total'],
+    ['Previous Balance', 82613.34, 150000, 232613.34],
+    ['Payments & Credits', '', '', -232820.78],
+    ['Charges', 56444.45, 147667.23, 204111.68],
+    ['Interest Charges', '', '', 2767.97],
+    ['Statement Balance', '', '', 206672.21],
+    [], ['ACTIVITY BY CARD'], ['Card Member', 'Payments & Credits', 'Charges', 'Total'], ['SREEKANTH MANAM', -232341.97, 51382.98, -180958.99]
+  ];
+  it('reads the totals from the Total column', () => {
+    expect(readBankSummary(sheet)).toEqual({ charges: 20411168, interest: 276797, paymentsCredits: -23282078 });
+    expect(readBankSummary([['Nothing here']])).toBeNull();
+  });
+
+  it('matches when the money in and out agree, row by row', () => {
+    const totals = { charges: { count: 955, cents: 20411168 }, interest: { count: 1, cents: 276797 }, credits: { count: 11, cents: -90381 },
+      payments: { count: 4, cents: -23191697 }, total: { count: 971, cents: -2594113 }, pnl: { count: 967, cents: 20597584 } };
+    const check = checkAgainstSummary(totals, readBankSummary(sheet));
+    expect(check).toMatchObject({ matches: true });
+    expect(check!.rows.every((r) => r.ok)).toBe(true);
+    // An interest line read as a charge still matches overall (the money is the same), the rows say where.
+    const moved = checkAgainstSummary({ ...totals, charges: { count: 956, cents: 20411168 + 276797 }, interest: { count: 0, cents: 0 } }, readBankSummary(sheet));
+    expect(moved).toMatchObject({ matches: true });
+    expect(moved!.rows.map((r) => r.ok)).toEqual([false, false, true]);
+    expect(checkAgainstSummary({ ...totals, credits: { count: 10, cents: -90000 } }, readBankSummary(sheet))).toMatchObject({ matches: false });
+    expect(checkAgainstSummary(totals, null)).toBeNull();
+  });
+});
+
+describe('lines already on another statement', () => {
+  it('counts them by month, never the month picked or a line with none', () => {
+    const stored = [{ statementMonth: '2026-11' }, { statementMonth: '2026-11' }, { statementMonth: '2026-12' }, { statementMonth: null }, { statementMonth: '2026-10' }];
+    expect(elsewhereOf(stored, '2026-12')).toEqual([{ month: '2026-10', count: 1 }, { month: '2026-11', count: 2 }]);
+    expect(elsewhereWords([{ month: '2026-11', count: 967 }])).toBe('967 of these lines are on the November 2026 statement');
+    expect(elsewhereWords([{ month: '2026-10', count: 1 }, { month: '2026-11', count: 2 }])).toBe('3 of these lines are on 2 other statements');
+  });
+
+  it('names the lines dated before the statement began', () => {
+    expect(earlyLines([{ date: '2026-10-29' }, { date: '2026-10-26' }, { date: '2026-11-03' }], '2026-10-30')).toEqual({ count: 2, from: '2026-10-26', to: '2026-10-29' });
+    expect(earlyLines([{ date: '2026-10-29' }], null)).toEqual({ count: 0, from: '', to: '' });
+  });
+});
+
+describe('the download', () => {
+  const base = { reference: 'R1', issuer: 'amex', statementMonth: '2026-11', date: '2026-10-29', description: 'Amazon marketplace', cardMember: 'VINAY NALLURI',
+    digits: '93141', cents: 2488, amexCategory: 'Merchandise-Retail', cardLabel: 'VINA93141', holderName: 'Vinay Kumar Nalluri', location: 'Seattle',
+    statusLabel: 'Approved', category: 'Office supplies', subcategory: '', customerName: '', note: '', receipt: 'Yes', approvedBy: 'Karunakar',
+    approvedOn: '2026-11-03', receiptLink: '/api/card-receipts/files/x.jpg' };
+  it('starts with the statement and the card log’s columns, marks payments, ends with the bank’s Reference', () => {
+    const [charge, payment] = statementExportRows([base, { ...base, reference: 'R2', description: 'ONLINE PAYMENT - THANK YOU', cents: -7191697, category: '', statusLabel: 'No receipt needed' }]);
+    expect(Object.keys(charge!).slice(0, 9)).toEqual(['Statement', 'Transaction Date', 'C C Holder Name', 'Credit Card Number', 'Description', 'Spent Amount', 'Entry type', 'Category', 'Status']);
+    expect(Object.keys(charge!).at(-1)).toBe('Reference');
+    expect(charge).toMatchObject({ Statement: '2026-11', 'Transaction Date': '10-29-2026', 'C C Holder Name': 'VINAY KUMAR NALLURI', 'Spent Amount': 24.88, 'Entry type': 'Charge', Bank: 'Amex' });
+    expect(payment).toMatchObject({ 'Entry type': 'Payment', Category: 'Not in the P&L', Status: '' });
+  });
+  it('closes with the statement’s total and the P&L figure', () => {
+    const totals = statementTotals([base, { ...base, description: 'ONLINE PAYMENT - THANK YOU', cents: -1000 }]);
+    expect(statementExportFooter(totals)).toEqual([
+      { label: '2 rows · Total, as the bank\'s statement', cents: 1488 },
+      { label: '1 row · For the P&L (expenses only, no card payments)', cents: 2488 }
+    ]);
+    expect(statementFileName('encore', '2026-11')).toBe('encore-statement-2026-11.xlsx');
+  });
+});

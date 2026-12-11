@@ -40,6 +40,12 @@ export const cardStatementLines = pgTable('card_statement_lines', {
   cardId: text('card_id'),
   /** The expense that answers this charge (card_expenses.id): an upload, or the Missing receipt row made for it. */
   expenseId: text('expense_id'),
+  /**
+   * The bank statement this line is on, 'YYYY-MM' (2026-12-11, owner: accounting does the P&L by bank statement, so the
+   * Statements tab and its download list a statement's lines whatever their own day). Set by the upload from the month the
+   * person picked; null for a line uploaded before (read by its day until scripts/card-statement-months.ts fills it).
+   */
+  statementMonth: text('statement_month'),
   firstImportId: text('first_import_id').notNull(),
   lastImportId: text('last_import_id').notNull(),
   createdAt: moment('created_at').notNull().defaultNow(),
@@ -48,6 +54,7 @@ export const cardStatementLines = pgTable('card_statement_lines', {
   index('card_statement_lines_day_idx').on(t.day),
   index('card_statement_lines_digits_idx').on(t.digits),
   index('card_statement_lines_card_idx').on(t.cardId, t.day),
+  index('card_statement_lines_month_idx').on(t.issuer, t.statementMonth),
   uniqueIndex('card_statement_lines_expense_key').on(t.expenseId).where(sql`expense_id is not null`),
   oneOf('card_statement_lines', 'kind', CARD_STATEMENT_LINE_KINDS),
   oneOf('card_statement_lines', 'issuer', CARD_STATEMENT_ISSUERS)
@@ -60,6 +67,8 @@ export const cardStatementImports = pgTable('card_statement_imports', {
   fileName: text('file_name').notNull().default(''),
   periodFrom: day('period_from'),
   periodTo: day('period_to'),
+  /** The statement month the person picked for this upload ('YYYY-MM'; null before 2026-12-11). */
+  statementMonth: text('statement_month'),
   lines: integer('lines').notNull(),
   /** Lines this file was the first to bring. */
   added: integer('added').notNull(),

@@ -1,0 +1,215 @@
+/**
+ * Credit Card Receipts → Statements, by **statement month** (2026-12-11, owner; claude.ai artifact "Statements by statement
+ * month", https://claude.ai/artifact/M7JCgdnwUYq5UoS6bC9jvy). Accounting does the P&L by bank statement: Amex's Oct 30 – Nov 27
+ * statement and Encore's Oct 14 – Nov 14 one are both **November**, with every line the file holds — a line Amex dated Oct 26
+ * that posted in that period is November's too. So an upload names its statement month (it starts on the month of the
+ * file's last day), every line of the file is stored with it, and the Statements tab and its download list a statement
+ * month's lines whatever their own day. Expenses and every other tab keep going by the receipt's own day.
+ *
+ * Shared by the server (src/db/cardStatements/, src/routes/cardReceiptStatements.ts) and the screen
+ * (src/features/cardReceipts/statements/). Nothing here reads a database.
+ */
+import { isPaymentLine } from './amexStatement.ts';
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** 'YYYY-MM' with a real month. */
+export const isStatementMonth = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+
+/** The month an upload starts on: the month of the period's last day (owner, 2026-12-11), '' with no period. */
+export const defaultStatementMonth = (period: { from?: string | null; to?: string | null } | null | undefined) =>
+  (period?.to && isStatementMonth(period.to.slice(0, 7)) ? period.to.slice(0, 7) : '');
+
+/** '2026-11' → 'November 2026'. */
+export const statementMonthLabel = (month: string) =>
+  (isStatementMonth(month) ? `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}` : month);
+
+/** '2026-11' → '2026-12' (by = 1) / '2026-10' (by = -1). */
+export function shiftStatementMonth(month: string, by: number) {
+  const y = Number(month.slice(0, 4)), m = Number(month.slice(5, 7)) - 1 + by;
+  const d = new Date(Date.UTC(y, m, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+// ── What a statement adds up to ─────────────────────────────────────────────
+
+type TotalLine = { cents: number; description: string; amexCategory?: string };
+export type Tally = { count: number; cents: number };
+
+/** Interest the bank charged ("Interest Charge on Pay Over Time"): Amex's summary keeps it apart from Charges. */
+export const isInterestLine = (l: TotalLine) => l.cents > 0 && /\binterest\b/i.test(`${l.description} ${l.amexCategory ?? ''}`);
+/** A card payment: money paid to the bank, not spending, so never in the P&L. Only a credit can be one. */
+export const isCardPayment = (l: TotalLine) => l.cents <= 0 && isPaymentLine(l.description);
+
+/** The kind of row a line is in the statement's download and tiles. */
+export type EntryType = 'charge' | 'interest' | 'credit' | 'payment';
+export const entryTypeOf = (l: TotalLine): EntryType =>
+  (l.cents > 0 ? (isInterestLine(l) ? 'interest' : 'charge') : isCardPayment(l) ? 'payment' : 'credit');
+export const ENTRY_TYPE_LABELS: Record<EntryType, string> = { charge: 'Charge', interest: 'Interest', credit: 'Refund / credit', payment: 'Payment' };
+
+export type StatementTotals = {
+  charges: Tally; interest: Tally; credits: Tally; payments: Tally;
+  /** Every line: what the bank's statement adds up to. */
+  total: Tally;
+  /** Every line but card payments: what goes in the P&L (owner, 2026-12-11, "For the P&L (expenses only)"). */
+  pnl: Tally;
+};
+
+export function statementTotals(list: readonly TotalLine[]): StatementTotals {
+  const t = (): Tally => ({ count: 0, cents: 0 });
+  const out: StatementTotals = { charges: t(), interest: t(), credits: t(), payments: t(), total: t(), pnl: t() };
+  const add = (x: Tally, cents: number) => { x.count += 1; x.cents += cents; };
+  for (const l of list) {
+    const type = entryTypeOf(l);
+    add(type === 'charge' ? out.charges : type === 'interest' ? out.interest : type === 'credit' ? out.credits : out.payments, l.cents);
+    add(out.total, l.cents);
+    if (type !== 'payment') add(out.pnl, l.cents);
+  }
+  return out;
+}
+
+// ── Amex's own summary ──────────────────────────────────────────────────────
+
+/** Amex's "Transaction Summary" sheet, in cents ("Payments & Credits" negative, as Amex prints it). */
+export type BankSummary = { charges: number; interest: number; paymentsCredits: number };
+
+const cell = (v: unknown) => (v == null ? '' : String(v)).trim();
+const money = (v: unknown): number | null => {
+  if (typeof v === 'number') return Number.isFinite(v) ? Math.round(v * 100) : null;
+  let t = cell(v).replace(/[$,\s]/g, '');
+  let sign = 1;
+  if (/^\(.*\)$/.test(t)) { sign = -1; t = t.slice(1, -1); }
+  return /^-?\d+(\.\d{1,2})?$/.test(t) ? sign * Math.round(Number(t) * 100) : null;
+};
+
+/**
+ * Reads the totals of Amex's "Transaction Summary" sheet (rows of cells): its SUMMARY block's Charges, Interest Charges
+ * and Payments & Credits, each from the Total column (else the row's last amount). Null when the sheet doesn't have them —
+ * an export without the summary is uploaded as before, just without the check against it.
+ */
+export function readBankSummary(rows: readonly (readonly unknown[])[]): BankSummary | null {
+  const headerAt = rows.findIndex((r) => (r || []).some((v) => /^total$/i.test(cell(v))));
+  const totalCol = headerAt >= 0 ? rows[headerAt]!.findIndex((v) => /^total$/i.test(cell(v))) : -1;
+  const valueOf = (label: RegExp) => {
+    // The first row with the label below the header (the per-card block further down repeats some words as column names).
+    const row = rows.slice(Math.max(headerAt, 0)).find((r) => label.test(cell(r?.[0])));
+    if (!row) return null;
+    if (totalCol >= 0) { const v = money(row[totalCol]); if (v != null) return v; }
+    for (let i = row.length - 1; i > 0; i -= 1) { const v = money(row[i]); if (v != null) return v; }
+    return null;
+  };
+  const charges = valueOf(/^charges$/i), interest = valueOf(/^interest charges?$/i), paymentsCredits = valueOf(/^payments\s*&\s*credits$/i);
+  if (charges == null || paymentsCredits == null) return null;
+  return { charges, interest: interest ?? 0, paymentsCredits };
+}
+
+export type SummaryRow = { key: 'charges' | 'interest' | 'paymentsCredits'; label: string; lines: number; bank: number; ok: boolean };
+export type SummaryCheck = { rows: SummaryRow[]; matches: boolean };
+
+/**
+ * The file's lines against the bank's own summary: Charges, Interest, Payments & credits. `matches` when the money
+ * in and out both agree (so a line read as interest that Amex counts as a charge doesn't say "doesn't match").
+ */
+export function checkAgainstSummary(totals: StatementTotals, summary: BankSummary | null): SummaryCheck | null {
+  if (!summary) return null;
+  const rows: SummaryRow[] = [
+    { key: 'charges', label: 'Charges', lines: totals.charges.cents, bank: summary.charges, ok: false },
+    { key: 'interest', label: 'Interest', lines: totals.interest.cents, bank: summary.interest, ok: false },
+    { key: 'paymentsCredits', label: 'Payments & credits', lines: totals.credits.cents + totals.payments.cents, bank: summary.paymentsCredits, ok: false }
+  ].map((r) => ({ ...r, ok: r.lines === r.bank })) as SummaryRow[];
+  const moneyIn = totals.charges.cents + totals.interest.cents === summary.charges + summary.interest;
+  return { rows, matches: moneyIn && rows[2]!.ok };
+}
+
+// ── Lines already on another statement ──────────────────────────────────────
+
+/** How many of an upload's lines are already stored on another statement month, by month (oldest first). */
+export function elsewhereOf(stored: readonly { statementMonth: string | null }[], month: string): { month: string; count: number }[] {
+  const by = new Map<string, number>();
+  for (const s of stored) if (s.statementMonth && s.statementMonth !== month) by.set(s.statementMonth, (by.get(s.statementMonth) ?? 0) + 1);
+  return [...by.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([m, count]) => ({ month: m, count }));
+}
+
+/**
+ * What to do with lines already on another month (`elsewhere`): `move` puts them on this upload's month, `keep` leaves
+ * them where they are. A charge is on one statement only, so an upload with any such line must say which.
+ */
+export type ElsewhereChoice = 'move' | 'keep';
+export const isElsewhereChoice = (v: unknown): v is ElsewhereChoice => v === 'move' || v === 'keep';
+
+/** "967 of these lines are on the November 2026 statement" / "… on 2 other statements". */
+export function elsewhereWords(list: readonly { month: string; count: number }[]) {
+  const n = list.reduce((s, x) => s + x.count, 0);
+  const lines = `${n.toLocaleString()} of these ${n === 1 ? 'line is' : 'lines are'}`;
+  return list.length === 1 ? `${lines} on the ${statementMonthLabel(list[0]!.month)} statement` : `${lines} on ${list.length} other statements`;
+}
+
+/** Lines dated before the statement's first day ("50 dated Oct 26 – 29 stay on this statement"). */
+export function earlyLines(list: readonly { date: string }[], periodFrom: string | null | undefined) {
+  if (!periodFrom) return { count: 0, from: '', to: '' };
+  const early = list.map((l) => l.date).filter((d) => d < periodFrom).sort();
+  return { count: early.length, from: early[0] ?? '', to: early.at(-1) ?? '' };
+}
+
+// ── The statement's download ───────────────────────────────────────────────
+
+const usDate = (day: string) => (/^\d{4}-\d{2}-\d{2}$/.test(day) ? `${day.slice(5, 7)}-${day.slice(8, 10)}-${day.slice(0, 4)}` : day);
+
+/** One line of a statement month with the receipt that answers it (if any), as `GET /statements/export` sends it. */
+export type StatementExportLine = {
+  reference: string; issuer: string; statementMonth: string; date: string; description: string; cardMember: string; digits: string;
+  cents: number; amexCategory: string; cardLabel: string; holderName: string; location: string; statusLabel: string;
+  category: string; subcategory: string; customerName: string; note: string;
+  receipt: string; approvedBy: string; approvedOn: string; receiptLink: string;
+};
+
+/**
+ * The download's rows (canvas board "Download"): one per line of the statement, card payments included and marked
+ * Payment, so the column adds up to the bank's statement. The first columns are the card log accounting keeps (as the
+ * Expenses Excel), then what the receipt says, then the bank's Reference so every row can be found on the statement.
+ */
+export function statementExportRows(list: readonly StatementExportLine[]) {
+  return list.map((l) => {
+    const type = entryTypeOf(l);
+    return {
+      Statement: l.statementMonth,
+      'Transaction Date': usDate(l.date),
+      'C C Holder Name': (l.holderName || l.cardMember || '').toUpperCase(),
+      'Credit Card Number': l.cardLabel || (l.digits ? `…${l.digits}` : ''),
+      Description: (l.description || '').toUpperCase(),
+      'Spent Amount': l.cents / 100,
+      'Entry type': ENTRY_TYPE_LABELS[type],
+      Category: type === 'payment' ? 'Not in the P&L' : l.category,
+      Status: type === 'payment' ? '' : l.statusLabel,
+      Location: (l.location || '').toUpperCase(),
+      Bank: l.issuer === 'encore' ? 'Encore' : 'Amex',
+      'Sub-category': l.subcategory,
+      Customer: l.customerName,
+      Note: l.note,
+      Receipt: l.receipt,
+      'Approved by': l.approvedBy,
+      'Approved on': l.approvedOn,
+      'Receipt link': l.receiptLink,
+      'Bank category': l.amexCategory,
+      Reference: l.reference
+    };
+  });
+}
+
+/** The download's columns, in order (an empty statement still gets its header row). */
+export const STATEMENT_EXPORT_HEADER = Object.keys(statementExportRows([{
+  reference: '', issuer: 'amex', statementMonth: '', date: '', description: '', cardMember: '', digits: '', cents: 0, amexCategory: '', cardLabel: '',
+  holderName: '', location: '', statusLabel: '', category: '', subcategory: '', customerName: '', note: '', receipt: '', approvedBy: '', approvedOn: '', receiptLink: ''
+}])[0]!);
+
+/** The download's last rows: what the statement adds up to, and the P&L figure without card payments. */
+export function statementExportFooter(totals: StatementTotals) {
+  const rows = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'row' : 'rows'}`;
+  return [
+    { label: `${rows(totals.total.count)} · Total, as the bank's statement`, cents: totals.total.cents },
+    { label: `${rows(totals.pnl.count)} · For the P&L (expenses only, no card payments)`, cents: totals.pnl.cents }
+  ];
+}
+
+/** "amex-statement-2026-11.xlsx" */
+export const statementFileName = (issuer: string, month: string) => `${issuer === 'encore' ? 'encore' : 'amex'}-statement-${month}.xlsx`;

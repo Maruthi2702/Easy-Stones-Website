@@ -21,6 +21,8 @@
  *     ignored: staff don't attach receipts in the Amex app.
  */
 
+import type { BankSummary } from './statementMonth.ts';
+
 /**
  * The first day a charge with no upload becomes a Missing receipt row, **per bank** (owner, 2026-11-20 for the start;
  * 2026-11-25: Amex moved from 2026-11-01 to 2026-10-26, and Encore starts 2026-10-13 (it was 2026-10-14 for a few hours).
@@ -59,6 +61,8 @@ export type AmexRead = {
   /** The period the export says it covers, else its first and last days. */
   period: { from: string; to: string } | null;
   skippedRows: number;
+  /** The bank's own totals (Amex's "Transaction Summary" sheet, src/utils/statementMonth.ts), when the file has them. */
+  summary?: BankSummary | null;
 };
 
 const COLUMNS = {

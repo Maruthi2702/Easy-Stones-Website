@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Upload } from 'lucide-react';
+import { Download, Upload } from 'lucide-react';
+import RowMenu from '../../../components/shared/RowMenu';
 import DashboardSearch from '../../../components/shared/DashboardSearch';
 import Pagination from '../../../components/shared/Pagination';
 import { usePagination } from '../../../components/shared/paginationConfig';
@@ -9,16 +10,18 @@ import { History } from 'lucide-react';
 import { groupByDay } from '../phoneList';
 import { LINE_STATUSES, lineStatusLabel, type Issuer, type LineStatus } from '../../../utils/amexStatement';
 import type { LineStage } from '../../../utils/statementStage';
+import { checkAgainstSummary, statementMonthLabel, statementTotals, type BankSummary } from '../../../utils/statementMonth';
+import { writeStatementExcel } from './statementExcel';
 import * as api from './statementsApi';
 import {
-  BANK_KEYS, BANK_NAMES, branchClass, categoryParts, holderOfLine, linesOfBank, periodLabel, statusWord, unsetCardsNote, visibleLines
+  BANK_KEYS, BANK_NAMES, branchClass, categoryParts, holderOfLine, linesOfBank, periodLabel, shortDay, statementPeriodOf, statusWord, unsetCardsNote, visibleLines
 } from './statementsView';
 import AmexUploadForm from './AmexUploadForm';
 import UnknownCards from './UnknownCards';
 import FilterMenu from '../components/FilterMenu';
 import LocationFilter from '../../../components/shared/LocationFilter';
 import { FormPicker, FormSearchPicker, SegmentedToggle } from '../../../components/shared/form/FormControls';
-import type { StatementLine, StatementsView, UploadResult } from './statementsApi';
+import type { StatementLine, StatementUpload, StatementsView, UploadResult } from './statementsApi';
 import './Statements.css';
 
 /** The Status filter's dot by status (the same colours as the row and the Status column). */
@@ -40,7 +43,7 @@ const stageOf = (l: StatementLine): LineStage => l.stage ?? { tone: DOT[l.status
  * spacing. Rows carry no colour (every row is a statement line); the Status column says where the
  * receipt is in its approvals (statementStage.ts). Amex and Encore stay apart (one bank at a time, no "All").
  */
-export default function StatementsPanel({ month, today = '', isPhone, canCards, onOpenCards, onSaved, headSlot = null, tabSlot = null, onCount }: {
+export default function StatementsPanel({ month, today = '', isPhone, canCards, canExport = false, onOpenCards, onSaved, headSlot = null, tabSlot = null, onCount, onPeriod }: {
   month: string; /** The branch's today, for the phone's day headings. */ today?: string; isPhone: boolean; canCards: boolean; onOpenCards: () => void; onSaved: (text: string) => void;
   /** The page header's tools box: the search and Upload statement go there (desktop). */
   headSlot?: HTMLElement | null;
@@ -48,6 +51,10 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   tabSlot?: HTMLElement | null;
   /** How many lines the bank on screen has, for the count beside the page title. */
   onCount?: (n: number | null) => void;
+  /** May download the statement (Export or Export all, 2026-12-11). */
+  canExport?: boolean;
+  /** The statement's period on screen ("Amex · Oct 30 – Nov 27, 2026"), for the month bar above the tabs. */
+  onPeriod?: (text: string) => void;
 }) {
   const [view, setView] = useState<StatementsView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -95,6 +102,30 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   const unset = unsetOf(bank);
   const missing = view?.missingByBank?.[bank];
   const name = BANK_NAMES[bank];
+
+  // The statement month (2026-12-11, src/utils/statementMonth.ts): its uploads, its period, what it adds up to and the bank's own summary.
+  const monthUploads = useMemo(() => linesOfBank(view?.monthImports || [], bank), [view?.monthImports, bank]);
+  const period = useMemo(() => statementPeriodOf(monthUploads), [monthUploads]);
+  const totals = useMemo(() => statementTotals(bankLines), [bankLines]);
+  const bankSummary: BankSummary | null = monthUploads.find((u) => u.summary?.bank)?.summary?.bank ?? null;
+  const summaryCheck = bankLines.length ? checkAgainstSummary(totals, bankSummary) : null;
+  const periodText = period ? `${name} · ${periodLabel(period.from, period.to)}` : '';
+  useEffect(() => { onPeriod?.(periodText); }, [onPeriod, periodText]);
+  useEffect(() => () => onPeriod?.(''), [onPeriod]);
+  const [downloading, setDownloading] = useState(false);
+  const download = async () => {
+    setDownloading(true);
+    try {
+      const r = await api.loadStatementExport(month, bank);
+      await writeStatementExcel(r.lines, month, bank, bankSummary);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setDownloading(false);
+    }
+  };
+  const monthName = statementMonthLabel(month).split(' ')[0];
+  const downloadLabel = downloading ? 'Preparing…' : `Download ${monthName} statement`;
 
   const uploaded = (r: UploadResult) => {
     setUploading(false);
@@ -152,6 +183,10 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
       </div>
     </LocationFilter>
   );
+  // Phone: the round ⋯ holds the statement's download (canvas board "Statements on a phone").
+  const phoneMore = canExport && bankLines.length ? (
+    <div className="ccr-more-sq"><RowMenu label="More" items={[{ key: 'download', label: downloadLabel, icon: Download, accent: true, onClick: () => { if (!downloading) void download(); } }]} /></div>
+  ) : null;
   const searchBox = (
     <DashboardSearch value={search} onChange={setSearch} label={`Search ${name} lines`} placeholder="Search merchant, cardholder, card"
       count={search ? `${base.length} of ${bankLines.length}` : null} />
@@ -177,10 +212,35 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
     )
   ) : null;
 
+  const uploadsLine = monthUploads.length ? uploadsWords(monthUploads) : '';
+  const summaryPill = summaryCheck ? (
+    <span className={`ccr-st-match${summaryCheck.matches ? ' is-ok' : ' is-off'}`}
+      title={summaryCheck.rows.map((r) => `${r.label}: the lines ${formatMoney(r.lines)}, ${name} says ${formatMoney(r.bank)}`).join('\n')}>
+      {summaryCheck.matches ? `Matches ${name}’s summary` : `Doesn’t match ${name}’s summary`}
+    </span>
+  ) : null;
+  // Desktop: the statement's own card — which statement, its uploads, the summary check, the download, and what it adds up to.
+  const statementHead = bankLines.length ? (
+    <div className="ccr-st-head">
+      <div className="ccr-st-head-top">
+        <div className="ccr-st-head-t">
+          <b>{name} · {statementMonthLabel(month)} statement · {bankLines.length.toLocaleString()} {bankLines.length === 1 ? 'line' : 'lines'}</b>
+          {uploadsLine ? <span>{uploadsLine}</span> : null}
+        </div>
+        <div className="ccr-st-head-acts">
+          {summaryPill}
+          {canExport && !isPhone ? <button type="button" className="ccr-btn" onClick={download} disabled={downloading}><Download size={16} aria-hidden="true" /> {downloadLabel}</button> : null}
+        </div>
+      </div>
+      <Totals totals={totals} compact={isPhone} />
+    </div>
+  ) : null;
+
   const lastLine = (
     <div className="ccr-st-meta">
-      <span>{last ? `Last ${name} upload ${usDate(String(last.at).slice(0, 10))}${last.byName ? ` by ${last.byName}` : ''}` : `No ${name} statement uploaded yet`}</span>
-      {last ? <span>{periodLabel(last.periodFrom, last.periodTo)} · {last.lines.toLocaleString()} lines, {last.added.toLocaleString()} new</span> : null}
+      {/* With a statement on screen its card names its uploads; the bank's last upload is shown only when this month has none. */}
+      {uploadsLine ? null : <span>{last ? `Last ${name} upload ${usDate(String(last.at).slice(0, 10))}${last.byName ? ` by ${last.byName}` : ''}` : `No ${name} statement uploaded yet`}</span>}
+      {last && !uploadsLine ? <span>{periodLabel(last.periodFrom, last.periodTo)} · {last.lines.toLocaleString()} lines, {last.added.toLocaleString()} new</span> : null}
       {missing ? (missing.count
         ? <span className="is-miss">{missing.count.toLocaleString()} receipts still missing · {formatMoney(missing.cents)}</span>
         : <span>No receipts missing</span>) : null}
@@ -190,10 +250,12 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   // Phone: the same facts as a card, with "Show them" turning the Status filter to the receipts still missing.
   const phoneMeta = (
     <div className="ccr-st-pmeta">
-      <div className="ccr-st-meta">
-        <span>{last ? `Last upload ${usDate(String(last.at).slice(0, 10))}${last.byName ? ` by ${last.byName}` : ''}` : `No ${name} statement uploaded yet`}</span>
-        {last ? <span>{periodLabel(last.periodFrom, last.periodTo)} · {last.lines.toLocaleString()} lines, {last.added.toLocaleString()} new</span> : null}
-      </div>
+      {uploadsLine ? null : (
+        <div className="ccr-st-meta">
+          <span>{last ? `Last upload ${usDate(String(last.at).slice(0, 10))}${last.byName ? ` by ${last.byName}` : ''}` : `No ${name} statement uploaded yet`}</span>
+          {last ? <span>{periodLabel(last.periodFrom, last.periodTo)} · {last.lines.toLocaleString()} lines, {last.added.toLocaleString()} new</span> : null}
+        </div>
+      )}
       {missing ? (
         <div className="ccr-st-split">
           <span className={missing.count ? 'is-miss' : ''}><b>{missing.count ? `${missing.count.toLocaleString()} receipts missing` : 'No receipts missing'}</b>{missing.count ? <small>{formatMoney(missing.cents)} on {name} this month</small> : null}</span>
@@ -214,19 +276,20 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
         <>
           {searchBox}
           {isPhone ? null : <div className="ccr-st-bar">{filters}<span className="ccr-st-bar-end">{uploadButton}</span></div>}
-          {isPhone ? (uploadUp ? createPortal(<>{phoneFilter}{uploadButton}</>, headSlot!) : <div className="ccr-st-bar">{phoneFilter}{uploadButton}</div>) : null}
+          {isPhone ? (uploadUp ? createPortal(<>{phoneFilter}{phoneMore}{uploadButton}</>, headSlot!) : <div className="ccr-st-bar">{phoneFilter}{phoneMore}{uploadButton}</div>) : null}
         </>
       )}
 
+      {statementHead}
       {isPhone ? phoneMeta : lastLine}
       {error ? <div className="ccr-note is-error" role="alert">{error}</div> : null}
       {notice}
 
       <div className={`ccr-box${loading ? ' is-loading' : ''}${isPhone && rows.length ? ' is-flat' : ''}`} aria-busy={loading}>
-        {rows.length ? <Lines rows={paged} isPhone={isPhone} today={today} /> : (
+        {rows.length ? <Lines rows={paged} isPhone={isPhone} today={today} periodFrom={period?.from || ''} /> : (
           <div className="ccr-empty">
             {loading ? <span>Loading…</span> : base.length || holder ? <><h3>Nothing matches</h3><span>Clear the search or the filters.</span></>
-              : <><h3>No {name} lines for {monthLabel(month)}</h3><span>Upload {bank === 'encore' ? 'Encore’s transactions export' : 'Amex’s activity export'} to check it against the receipts.</span></>}
+              : <><h3>No {name} lines on the {monthLabel(month)} statement</h3><span>Upload {bank === 'encore' ? 'Encore’s transactions export' : 'Amex’s activity export'} for it to check it against the receipts.</span></>}
           </div>
         )}
       </div>
@@ -287,7 +350,9 @@ function Stage({ stage }: { stage: LineStage }) {
 }
 
 /** Date · Cardholder & card · Merchant · Category · Amount · Status (owner's order, 2026-11-24). */
-function Lines({ rows, isPhone, today }: { rows: StatementLine[]; isPhone: boolean; today: string }) {
+function Lines({ rows, isPhone, today, periodFrom }: { rows: StatementLine[]; isPhone: boolean; today: string;
+  /** The statement's first day: a line dated before it is tagged "Before Oct 30" (Amex posted it in this period, 2026-12-11). */ periodFrom: string }) {
+  const before = (day: string) => (periodFrom && day < periodFrom ? <span className="ccr-st-before">Before {shortDay(periodFrom)}</span> : null);
   const card = (l: StatementLine) => l.cardLabel || (l.digits ? `…${l.digits}` : 'no card');
   const amountClass = (l: StatementLine) => `ccr-amt${l.cents < 0 ? ' ccr-st-credit' : ''}`;
   if (isPhone) {
@@ -297,7 +362,7 @@ function Lines({ rows, isPhone, today }: { rows: StatementLine[]; isPhone: boole
       <div className="ccr-pdays">
         {groupByDay(rows, today).map((g) => (
           <section key={g.day} className="ccr-pday" aria-label={g.heading}>
-            <h2 className="ccr-day"><span>{g.heading}</span><span className="ccr-day-total">{formatMoney(g.cents)}</span></h2>
+            <h2 className="ccr-day"><span>{g.heading}{before(g.day)}</span><span className="ccr-day-total">{formatMoney(g.cents)}</span></h2>
             <div className="ccr-pbox">
               {g.rows.map((l) => {
                 const stage = stageOf(l);
@@ -335,7 +400,7 @@ function Lines({ rows, isPhone, today }: { rows: StatementLine[]; isPhone: boole
             const cat = categoryParts(l.amexCategory);
             return (
               <tr key={l.reference}>
-                <td className="ccr-st-date">{usDate(l.date)}</td>
+                <td className="ccr-st-date">{usDate(l.date)}{before(l.date)}</td>
                 <td>
                   <div className="ccr-st-who"><span className="ccr-av" aria-hidden="true">{(who[0] || '?').toUpperCase()}</span><span className="ccr-st-name">{who || 'No cardholder'}</span></div>
                   <div className="ccr-st-card">{l.branch ? <span className={`ccr-branch ${branchClass(l.branch)}`}>{l.branch}</span> : null}<span>{card(l)}</span></div>
@@ -349,6 +414,34 @@ function Lines({ rows, isPhone, today }: { rows: StatementLine[]; isPhone: boole
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** "Uploaded Nov 28 by Karunakar (967 lines) · again Dec 11 (+4 new)": the statement's first upload, then the later ones. */
+function uploadsWords(uploads: readonly StatementUpload[]) {
+  const oldest = [...uploads].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const day = (u: StatementUpload) => shortDay(String(u.at).slice(0, 10));
+  const [first, ...rest] = oldest;
+  if (!first) return '';
+  const later = rest.map((u) => `${day(u)}${u.added ? ` (+${u.added.toLocaleString()} new)` : ''}`);
+  return `Uploaded ${day(first)}${first.byName ? ` by ${first.byName}` : ''} (${first.lines.toLocaleString()} lines)${later.length ? ` · again ${later.join(', ')}` : ''}`;
+}
+
+/** What the statement month adds up to: Charges · Interest · Refunds & credits · Card payments · For the P&L (owner's option 1, 2026-12-11). */
+function Totals({ totals: t, compact }: { totals: ReturnType<typeof statementTotals>; compact: boolean }) {
+  const tile = (label: string, x: { count: number; cents: number }, cls = '') => (
+    <div className={`ccr-st-tile${cls}`}><span>{label} · {x.count.toLocaleString()}</span><b>{formatMoney(x.cents)}</b></div>
+  );
+  const pnl = tile(`For the P&L${compact ? '' : ' (expenses only)'}`, t.pnl, ' is-pnl');
+  return (
+    <div className="ccr-st-tiles">
+      {compact ? pnl : null}
+      {tile('Charges', t.charges)}
+      {t.interest.count ? tile('Interest', t.interest) : null}
+      {tile('Refunds & credits', t.credits)}
+      {tile('Card payments', t.payments)}
+      {compact ? null : pnl}
     </div>
   );
 }

@@ -152,3 +152,55 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-seg button + button { border-left: 1px solid var(--ccr-line); }
 .ccr-seg button.is-on { background: var(--ccr-hover); color: var(--ccr-text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--ccr-gold, #d9b45a); }
 .ccr-seg button:disabled { opacity: 0.6; cursor: default; }
+
+/* Statements by statement month (2026-12-11; claude.ai artifact "Statements by statement month") */
+.ccr-st-head { display: grid; gap: 12px; padding: 14px 16px; border: 1px solid var(--ccr-line); border-radius: 14px; background: var(--ccr-surface); }
+.ccr-st-head-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ccr-st-head-t { display: grid; gap: 2px; min-width: 0; }
+.ccr-st-head-t b { font-size: 15px; }
+.ccr-st-head-t span { font-size: 13px; color: var(--ccr-muted); }
+.ccr-st-head-acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ccr-st-head-acts .ccr-btn { display: inline-flex; align-items: center; gap: 6px; }
+.ccr-st-match { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.ccr-st-match::before { content: '✓'; }
+.ccr-st-match.is-ok { background: var(--ccr-ok-bg, rgba(22, 163, 74, 0.16)); color: var(--ccr-ok, #15803d); }
+.ccr-st-match.is-off { background: var(--ccr-miss-bg, rgba(248, 113, 113, 0.14)); color: var(--ccr-miss, #b91c1c); }
+.ccr-st-match.is-off::before { content: '!'; }
+.ccr-st-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.ccr-st-tile { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--ccr-head); border: 1px solid var(--ccr-line-soft); }
+.ccr-st-tile span { font-size: 12.5px; color: var(--ccr-muted); }
+.ccr-st-tile b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.ccr-st-tile.is-pnl { background: var(--ccr-gold-tint); border-color: var(--ccr-gold-bd); }
+.ccr-st-tile.is-pnl span { color: var(--ccr-gold-ink); font-weight: 600; }
+.ccr-st-before { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 99px; background: var(--ccr-info-bg, rgba(96, 165, 250, 0.12)); color: var(--ccr-info, #1d4ed8); font-size: 11.5px; font-weight: 600; white-space: nowrap; vertical-align: middle; }
+td.ccr-st-date .ccr-st-before { display: block; width: max-content; margin: 3px 0 0; }
+.ccr-month.is-statement > .ccr-month-l { display: grid; justify-items: center; min-width: 170px; text-align: center; line-height: 1.2; }
+.ccr-month-l small { font-size: 12px; font-weight: 500; color: var(--ccr-muted); }
+.ccr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* The upload form's statement month: lines already on another month, and the sums */
+.ccr-st-conflict { display: grid; gap: 6px; margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; background: var(--fm-err-bg); border: 1px solid var(--fm-err-bd); color: var(--fm-label); font-size: 13.5px; }
+.ccr-st-conflict small { font-size: 12.5px; color: var(--fm-mut); }
+.ccr-st-conflict-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.ccr-st-conflict-acts .ccr-btn.is-on { border-color: var(--fm-gold); background: var(--fm-gold-soft); color: var(--fm-tx); }
+.ccr-st-period { display: block; font-size: 13px; color: var(--fm-mut); margin-bottom: 2px; }
+.ccr-st-sums { display: grid; gap: 8px; margin: 4px 0 6px; }
+.ccr-st-sums .ccr-st-match { justify-self: start; }
+.ccr-st-sum { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.ccr-st-sum th, .ccr-st-sum td { padding: 7px 8px; border-bottom: 1px solid var(--fm-bd); text-align: left; font-weight: 500; }
+.ccr-st-sum thead th { font-size: 12px; color: var(--fm-mut); font-weight: 600; }
+.ccr-st-sum .ccr-num { text-align: right; font-variant-numeric: tabular-nums; }
+.ccr-st-sum tfoot th, .ccr-st-sum tfoot td { border-bottom: 0; border-top: 1px solid var(--fm-bd2, var(--fm-bd)); font-weight: 600; }
+.ccr-st-sum td.is-ok { color: var(--fm-ok); width: 24px; }
+.ccr-st-sum td.is-off { color: var(--fm-err); width: 24px; font-weight: 700; }
+
+@media (max-width: 639px) {
+  .ccr-st-head { padding: 12px; }
+  .ccr-st-head-t b { font-size: 14px; }
+  .ccr-st-tiles { grid-template-columns: 1fr 1fr; }
+  .ccr-st-tile.is-pnl { grid-column: 1 / -1; }
+  .ccr-month.is-statement > .ccr-month-l { min-width: 0; flex: 1; }
+}
+/* Inside the upload form (FormModal, outside .ccr): the form's own colours. */
+.ccr-st-sums .ccr-st-match.is-ok { background: transparent; border: 1px solid var(--fm-ok); color: var(--fm-ok); }
+.ccr-st-sums .ccr-st-match.is-off { background: var(--fm-err-bg); border: 1px solid var(--fm-err-bd); color: var(--fm-err); }

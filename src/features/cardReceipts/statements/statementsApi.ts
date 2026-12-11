@@ -4,6 +4,7 @@ import { authFetch } from '../../../api/authFetch';
 import type { ErrorBody } from '../../../types/api';
 import type { Issuer, LineKind, LineStatus } from '../../../utils/amexStatement';
 import type { LineStage } from '../../../utils/statementStage';
+import type { BankSummary, ElsewhereChoice, StatementExportLine, StatementTotals, SummaryCheck } from '../../../utils/statementMonth';
 
 /** The Amex check's calls to /api/card-receipts/statements (src/routes/cardReceiptStatements.ts). */
 
@@ -21,18 +22,29 @@ export type StaffPerson = { id: string; name: string; role: string; location: st
 export type StatementUpload = {
   id: string; issuer: Issuer; fileName: string; periodFrom: string | null; periodTo: string | null; lines: number; added: number;
   chargesCents: number; byName: string; at: string;
+  /** The statement month it was uploaded on (null before 2026-12-11). */
+  statementMonth?: string | null;
+  /** What the check found, and (since 2026-12-11) what the file added up to and the bank's own totals. */
+  summary?: { totals?: StatementTotals; bank?: BankSummary | null } | null;
 };
 export type StatementsView = {
   lines: StatementLine[]; unknownCards: UnknownCard[]; missingNow: { count: number; cents: number };
   missingByBank: Record<Issuer, { count: number; cents: number }>;
   imports: StatementUpload[]; people: StaffPerson[]; missingFrom: string;
+  /** The uploads on this statement month, newest first (an older server sends none). */
+  monthImports?: StatementUpload[];
 };
 export type CheckResult = { linked: number; created: number; retired: number; cardsFound: number };
 export type UploadResult = {
   preview: boolean; lines: number; added: number; known: number; charges: number; chargesCents: number;
   counts: Record<LineStatus, { count: number; cents: number }>; unknownCards: UnknownCard[]; people: StaffPerson[];
   check: CheckResult; period: { from: string; to: string } | null; missingFrom: string;
+  /** The statement month every line goes on, the one the file starts on, and lines already on another month (2026-12-11). */
+  statementMonth: string; defaultMonth: string; elsewhere: { month: string; count: number }[];
+  totals: StatementTotals; summaryCheck: SummaryCheck | null; early: { count: number; from: string; to: string };
 };
+/** What an upload is told besides its file: the statement month and, for lines already on another, what to do with them. */
+export type UploadChoice = { statementMonth?: string; elsewhere?: ElsewhereChoice | '' };
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
@@ -41,10 +53,10 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw Object.assign(new Error('Couldn’t reach the server. Check your connection and try again.'), { status: 0 });
   }
-  const data: ErrorBody & { problems?: string[]; more?: number; digits?: string } = await res.json().catch(() => ({}));
+  const data: ErrorBody & { problems?: string[]; more?: number; digits?: string; code?: string; elsewhere?: { month: string; count: number }[] } = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw Object.assign(new Error(data.message || data.error || `Something went wrong (${res.status}).`), {
-      status: res.status, problems: data.problems || [], more: data.more || 0, digits: data.digits || ''
+      status: res.status, problems: data.problems || [], more: data.more || 0, digits: data.digits || '', code: data.code || '', elsewhere: data.elsewhere || []
     });
   }
   return data as T;
@@ -52,12 +64,20 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const loadStatements = (month: string) => call<StatementsView>(`?month=${encodeURIComponent(month)}`);
 
-const form = (file: File, picks: Record<string, string>, replace: string[] = [], issuer: Issuer = 'amex') => {
+const form = (file: File, picks: Record<string, string>, replace: string[] = [], issuer: Issuer = 'amex', choice: UploadChoice = {}) => {
   const cards = Object.entries(picks).filter(([, userId]) => userId).map(([digits, userId]) => ({ digits, userId, replace: replace.includes(digits) }));
   // A big file goes straight to S3 and the request names it (src/api/stagedUpload.ts); a small one is the form it always was.
-  return fileBody(file, 'statement', { issuer, ...(cards.length ? { cards: JSON.stringify(cards) } : {}) });
+  return fileBody(file, 'statement', {
+    issuer, ...(cards.length ? { cards: JSON.stringify(cards) } : {}),
+    ...(choice.statementMonth ? { statementMonth: choice.statementMonth } : {}), ...(choice.elsewhere ? { elsewhere: choice.elsewhere } : {})
+  });
 };
-export const previewUpload = async (file: File, picks: Record<string, string>, replace: string[] = [], issuer: Issuer = 'amex') => call<UploadResult>('/preview', { method: 'POST', body: await form(file, picks, replace, issuer) });
-export const importUpload = async (file: File, picks: Record<string, string>, replace: string[] = [], issuer: Issuer = 'amex') => call<UploadResult>('/import', { method: 'POST', body: await form(file, picks, replace, issuer) });
+export const previewUpload = async (file: File, picks: Record<string, string>, replace: string[] = [], issuer: Issuer = 'amex', choice: UploadChoice = {}) =>
+  call<UploadResult>('/preview', { method: 'POST', body: await form(file, picks, replace, issuer, choice) });
+export const importUpload = async (file: File, picks: Record<string, string>, replace: string[] = [], issuer: Issuer = 'amex', choice: UploadChoice = {}) =>
+  call<UploadResult>('/import', { method: 'POST', body: await form(file, picks, replace, issuer, choice) });
+/** One bank's statement month, each line with its receipt's details, for the download (needs an Export switch). */
+export const loadStatementExport = (month: string, bank: Issuer) =>
+  call<{ month: string; issuer: Issuer; lines: StatementExportLine[] }>(`/export?month=${encodeURIComponent(month)}&bank=${bank}`);
 export const setUpCard = (digits: string, userId: string, replace = false, issuer: Issuer = 'amex') =>
   call<{ check: CheckResult }>('/cards', { method: 'POST', body: JSON.stringify({ digits, userId, replace, issuer }) });

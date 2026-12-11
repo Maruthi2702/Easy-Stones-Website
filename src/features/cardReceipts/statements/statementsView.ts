@@ -2,14 +2,28 @@ import { statusCounts, type Issuer, type LineStatus } from '../../../utils/amexS
 import type { StaffPerson, StatementLine } from './statementsApi';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const short = (day: string) => `${MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8, 10))}`;
+export const shortDay = (day: string) => `${MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8, 10))}`;
 
 /** "Sep 29 – Oct 29, 2026", "Nov 1–7, 2026", "Dec 28, 2026 – Jan 3, 2027". */
 export function periodLabel(from: string | null | undefined, to: string | null | undefined) {
   if (!from || !to) return '';
-  if (from.slice(0, 4) !== to.slice(0, 4)) return `${short(from)}, ${from.slice(0, 4)} – ${short(to)}, ${to.slice(0, 4)}`;
-  if (from.slice(0, 7) === to.slice(0, 7)) return `${short(from)}–${Number(to.slice(8, 10))}, ${to.slice(0, 4)}`;
-  return `${short(from)} – ${short(to)}, ${to.slice(0, 4)}`;
+  if (from.slice(0, 4) !== to.slice(0, 4)) return `${shortDay(from)}, ${from.slice(0, 4)} – ${shortDay(to)}, ${to.slice(0, 4)}`;
+  if (from.slice(0, 7) === to.slice(0, 7)) return `${shortDay(from)}–${Number(to.slice(8, 10))}, ${to.slice(0, 4)}`;
+  return `${shortDay(from)} – ${shortDay(to)}, ${to.slice(0, 4)}`;
+}
+
+/** "Oct 26 – 29", "Oct 26", "Oct 30 – Nov 2" (no year: the statement's own line says it). */
+export function shortDayRange(from: string, to: string) {
+  if (!from) return '';
+  if (!to || to === from) return shortDay(from);
+  return from.slice(0, 7) === to.slice(0, 7) ? `${shortDay(from)} – ${Number(to.slice(8, 10))}` : `${shortDay(from)} – ${shortDay(to)}`;
+}
+
+/** A statement's period from its uploads: the earliest first day and the latest last day (null with none). */
+export function statementPeriodOf(uploads: readonly { periodFrom: string | null; periodTo: string | null }[]) {
+  const from = uploads.map((u) => u.periodFrom).filter((d): d is string => Boolean(d)).sort()[0];
+  const to = uploads.map((u) => u.periodTo).filter((d): d is string => Boolean(d)).sort().at(-1);
+  return from && to ? { from, to } : null;
 }
 
 export const BANK_NAMES: Record<Issuer, string> = { amex: 'Amex', encore: 'Encore' };

@@ -358,6 +358,13 @@
       "when": 1797002226670,
       "tag": "0050_no_receipt",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1797005564838,
+      "tag": "0051_statement_month",
+      "breakpoints": true
     }
   ]
 }

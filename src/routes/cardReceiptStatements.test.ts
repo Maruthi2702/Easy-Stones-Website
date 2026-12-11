@@ -224,7 +224,8 @@ describe('the Amex check', () => {
     const res = await request(app).get('/api/card-receipts/statements?month=2026-11');
     expect(res.status).toBe(200);
     const status = Object.fromEntries(res.body.lines.map((l: { reference: string; status: string }) => [l.reference, l.status]));
-    expect(status).toEqual({ 'ref-matched': 'matched', 'ref-missing': 'matched', 'ref-nocard': 'missing', 'ref-credit': 'no_receipt', 'ref-fee': 'no_receipt' });
+    // Every line of the file is on its statement month (2026-12-11), the Oct 20 one too: it posted on this statement.
+    expect(status).toEqual({ 'ref-matched': 'matched', 'ref-missing': 'matched', 'ref-nocard': 'missing', 'ref-credit': 'no_receipt', 'ref-fee': 'no_receipt', 'ref-old': 'before_start' });
     expect(res.body.lines.find((l: { reference: string }) => l.reference === 'ref-nocard')).toMatchObject({ cardLabel: 'SRIN93018', holderName: 'Srini Manam' });
     // The Status column (statementStage.ts) comes with every line: a missing one counts its days, a matched one its approvals.
     const stage = Object.fromEntries(res.body.lines.map((l: { reference: string; stage: { tone: string; label: string } }) => [l.reference, l.stage]));
@@ -236,8 +237,10 @@ describe('the Amex check', () => {
     // 97001 has only the payment and the interest: nothing to set up.
     expect(res.body.unknownCards).toEqual([]);
     expect(res.body.imports).toHaveLength(2);
+    expect(res.body.monthImports).toHaveLength(2);
+    expect(res.body.monthImports[0]).toMatchObject({ statementMonth: '2026-11', periodFrom: '2026-11-01', periodTo: '2026-11-10' });
     const october = await request(app).get('/api/card-receipts/statements?month=2026-10');
-    expect(october.body.lines).toEqual([expect.objectContaining({ reference: 'ref-old', status: 'before_start' })]);
+    expect(october.body.lines).toEqual([]);
   });
 
   it('a later upload swaps a Missing receipt row for an upload saved since', async () => {
@@ -270,8 +273,8 @@ describe('approving a month from before the check started', () => {
     const [line] = await db.select().from(cardStatementLines).where(eq(cardStatementLines.reference, 'ref-old'));
     expect(line!.expenseId).toBe(row!.id);
 
-    const october = await request(app).get('/api/card-receipts/statements?month=2026-10');
-    expect(october.body.lines).toEqual([expect.objectContaining({ reference: 'ref-old', status: 'matched' })]);
+    const november = await request(app).get('/api/card-receipts/statements?month=2026-11');
+    expect(november.body.lines).toEqual(expect.arrayContaining([expect.objectContaining({ reference: 'ref-old', status: 'matched' })]));
     expect(await approveMonthWithoutReceipts('2026-10', by, {}, db)).toMatchObject({ toAdd: 0, added: 0 });
   });
 

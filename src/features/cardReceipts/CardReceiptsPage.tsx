@@ -66,6 +66,8 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   const [headSlot, setHeadSlot] = useState<HTMLDivElement | null>(null);
   const [tabSlot, setTabSlot] = useState<HTMLSpanElement | null>(null);
   const [statementCount, setStatementCount] = useState<number | null>(null);
+  /** The statement's period on screen ("Oct 30 – Nov 27"), from the Statements panel, for the month bar. */
+  const [statementPeriod, setStatementPeriod] = useState('');
   const [cardsSummary, setCardsSummary] = useState<{ total: number; active: number; unassigned: number } | null>(null);
   const data = useCardReceipts(currentUser);
   const { me } = data;
@@ -385,12 +387,12 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
                 <CreditCard size={17} aria-hidden="true" />Cards
               </button>
             ) : null}
-            {tab === 'statements' && data.month && !isPhone ? <PeriodBar month={data.month} today={me?.today || ''} onMonth={data.setMonth} /> : null}
+            {tab === 'statements' && data.month && !isPhone ? <PeriodBar month={data.month} today={me?.today || ''} onMonth={data.setMonth} statement={statementPeriod} /> : null}
             {tab === 'statements' && !isPhone ? <span className="ccr-tab-tools" ref={setTabSlot} /> : null}
           </div>
         ) : null}
         {/* Phone: the Statements month is its own row under the tabs, so the tabs can scroll sideways. */}
-        {isPhone && tab === 'statements' && data.month ? <PeriodBar month={data.month} today={me?.today || ''} onMonth={data.setMonth} /> : null}
+        {isPhone && tab === 'statements' && data.month ? <PeriodBar month={data.month} today={me?.today || ''} onMonth={data.setMonth} statement={statementPeriod} /> : null}
         {/* Phone: the period (or what's waiting) as a quiet line under the tabs. */}
         {phoneHead && phoneSub ? <div className="ccr-fbar"><span className="ccr-ttl-sub">{phoneSub}</span></div> : null}
 
@@ -407,7 +409,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
             user={currentUser} headSlot={headSlot} onSummary={setCardsSummary} />
         ) : tab === 'statements' ? (
           data.month ? <StatementsPanel month={data.month} today={me?.today || ''} isPhone={isPhone} canCards={canCards} onOpenCards={() => setTab('cards')}
-            headSlot={headSlot} tabSlot={tabSlot} onCount={setStatementCount}
+            headSlot={headSlot} tabSlot={tabSlot} onCount={setStatementCount} onPeriod={setStatementPeriod} canExport={canExport || canExportAll}
             onSaved={(text) => { say(text); data.reload(); }} /> : null
         ) : (
           <>
@@ -671,17 +673,21 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
 }
 
 /** The Statements tab's month, on its tab row. (The Expenses tab's period is a field in its Filters panel: components/PeriodField.tsx.) */
-function PeriodBar({ month, today, onMonth }: { month: string; today: string; onMonth: (m: string) => void }) {
-  return <div className="ccr-month"><MonthStepper month={month} today={today} onMonth={onMonth} /></div>;
+/**
+ * The Statements tab's month: a **statement** month since 2026-12-11 (src/utils/statementMonth.ts) — "‹ November 2026 statement ›"
+ * with the statement's period under it ("Amex · Oct 30 – Nov 27") once an upload names one.
+ */
+function PeriodBar({ month, today, onMonth, statement }: { month: string; today: string; onMonth: (m: string) => void; statement?: string }) {
+  return <div className="ccr-month is-statement"><MonthStepper month={month} today={today} onMonth={onMonth} label={`${monthLabel(month)} statement`} sub={statement} /></div>;
 }
 
 /** ‹ October 2026 › — no month after this one. */
-function MonthStepper({ month, today, onMonth }: { month: string; today: string; onMonth: (m: string) => void }) {
+function MonthStepper({ month, today, onMonth, label, sub }: { month: string; today: string; onMonth: (m: string) => void; label?: string; sub?: string }) {
   const latest = today ? monthOf(today) : month;
   return (
     <>
       <button type="button" className="ccr-round is-small" aria-label="Previous month" onClick={() => onMonth(shiftMonth(month, -1))}><ChevronLeft size={16} /></button>
-      <span>{monthLabel(month)}</span>
+      {label ? <span className="ccr-month-l"><b>{label}</b>{sub ? <small>{sub}</small> : null}</span> : <span>{monthLabel(month)}</span>}
       <button type="button" className="ccr-round is-small" aria-label="Next month" disabled={month >= latest} onClick={() => onMonth(shiftMonth(month, 1))}><ChevronRight size={16} /></button>
     </>
   );

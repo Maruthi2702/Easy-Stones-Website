@@ -2131,6 +2131,28 @@ The drawer's fixed "<cardholder> added the receipt" Activity line now shows only
 (every expense has one: a person's upload, or the statement check's "Missing receipt: … charge …" under the uploader's name) —
 it used to name the cardholder on rows the statement upload made, before they had done anything, and doubled every other first line.
 
+**Statements go by statement month** (2026-12-11, on `feat/statement-month`; claude.ai artifact **Statements by statement month**,
+https://claude.ai/artifact/M7JCgdnwUYq5UoS6bC9jvy; owner: accounting does the P&L by bank statement). **Only the Statements tab changed — Expenses
+and every other tab still go by the receipt's own day.** Upload statement asks for a **Statement month** (the shared `MonthPicker`), which starts on the
+month of the file's last day (Amex Oct 30 – Nov 27 → November, Encore Oct 14 – Nov 14 → November); **every line of the file is stored on it**
+(`card_statement_lines.statement_month`, `card_statement_imports.statement_month`, migration **0051**), whatever its own day, so the 50 lines Amex
+dated Oct 26 – 29 in the November file are November's ("Before Oct 30" tag on the row / day heading). A line already on another month is moved only
+when the person says so: the preview lists them (`elsewhere`), and the upload asks **Use <that month>** / **Move all N lines to <picked month>** /
+**Leave them where they are** (`elsewhere: move | keep`); without a choice `POST /import` answers 409 `month_conflict` and changes nothing. The
+preview also shows what the file adds up to against **Amex's own "Transaction Summary" sheet** (`readBankSummary`, read in the parse worker;
+Charges / Interest / Payments & credits; `matches` when money in and out agree; Encore's export has no summary), kept on the upload's `summary`
+(`totals`, `bank`). The tab: "‹ November 2026 statement ›" with the period under it, a card with the uploads ("Uploaded Nov 28 by … · again Dec 11
+(+4 new)"), **Matches Amex's summary**, and tiles Charges · Interest · Refunds & credits · Card payments · **For the P&L (expenses only)** = every line
+but card payments (owner's option 1: both totals kept, card payments are rows marked Payment). **Download <month> statement** (needs Export or
+Export all beside the Amex check; phone: in the ⋯) is `GET /api/card-receipts/statements/export?month=&bank=` → `writeStatementExcel`: sheet
+Lines (Statement, the card log's columns, Entry type, Category, Status, … , Reference; two total rows) and sheet Summary. Every rule is
+`src/utils/statementMonth.ts` (tested); data `statementView` / `statementExport` in `src/db/cardStatements/` (tested on PGlite,
+`cardReceiptStatementsMonth.test.ts`). A line with no month yet is shown by its day until `scripts/card-statement-months.ts` (dry run, then
+`--apply`; `src/db/cardStatements/statementMonths.ts`, tested) puts each on the month of the **last upload that held it**. **Run `npm run pg:migrate --
+--apply` on Render for 0051 before this reaches `main`** (every statement read selects the column), then the script, and redeploy the Lambdas.
+The 0050 snapshot was re-chained to 0049 on this branch so drizzle-kit could generate 0051. **Never opened in a real browser** (jsdom tests only):
+check the upload's month field and conflict box, the statement card at 390px, dark and light, and a downloaded file in Excel.
+
 ## Download receipts for audit: every file of a period in ZIPs (2026-12-09, live: main ea320061, Render and every prod Lambda)
 
 Design and the owner's calls: claude.ai artifact **Card Receipts Export Pop-up** (https://claude.ai/artifact/Kwi3UnW7tYAb7j56F6295p,

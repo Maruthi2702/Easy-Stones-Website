@@ -1,0 +1,142 @@
+// @vitest-environment jsdom
+// Statements by statement month (2026-12-11; src/utils/statementMonth.ts): the tab names the statement, adds it up (P&L without
+// card payments), says whether it matches Amex's summary, tags lines dated before the statement began and downloads it; the upload
+// names its statement month and won't upload lines already on another month until the person picks. The API is a fake.
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { render, cleanup, fireEvent, act } from '@testing-library/react';
+import type { StatementLine } from './statementsApi';
+
+const written: unknown[][] = [];
+vi.mock('./statementExcel', () => ({ writeStatementExcel: async (...args: unknown[]) => { written.push(args); } }));
+
+const line = (reference: string, o: Partial<StatementLine> = {}): StatementLine => ({
+  reference, issuer: 'amex', date: '2026-11-05', description: 'CHEVRON 0207730', cardMember: 'MARUTHI PONUGUPATI', digits: '92069', cents: 1200, kind: 'charge',
+  amexCategory: 'Transportation-Fuel', cityState: 'SEATTLE WA', cardId: 'c1', cardLabel: 'MARU92069', holderId: 'u1', holderName: 'Maruthi Ponugupati',
+  expenseId: 'e1', expenseStatus: 'missing', status: 'missing', ...o
+});
+const LINES = [
+  line('r1', { date: '2026-10-28' }),
+  line('r2', { description: 'JINYA RAMEN BAR', cents: 5040 }),
+  line('r3', { description: 'ONLINE PAYMENT - THANK YOU', cents: -50000, kind: 'credit', status: 'no_receipt', expenseId: null, expenseStatus: null }),
+  line('r4', { description: 'Interest Charge on Pay Over Time Purchases', cents: 700, kind: 'fee', status: 'no_receipt', expenseId: null, expenseStatus: null })
+];
+const upload = (o: Record<string, unknown>) => ({ id: 'i1', issuer: 'amex' as const, fileName: 'activity.xlsx', periodFrom: '2026-10-30', periodTo: '2026-11-27',
+  statementMonth: '2026-11', lines: 3, added: 3, chargesCents: 6940, byName: 'Karunakar', at: '2026-11-28T17:00:00Z', ...o });
+const VIEW = {
+  lines: LINES, unknownCards: [], missingNow: { count: 0, cents: 0 }, missingByBank: { amex: { count: 0, cents: 0 }, encore: { count: 0, cents: 0 } },
+  imports: [], people: [], missingFrom: '2026-10-26',
+  monthImports: [
+    upload({ id: 'i2', lines: 4, added: 1, at: '2026-12-11T17:00:00Z', summary: { bank: { charges: 6240, interest: 700, paymentsCredits: -50000 } } }),
+    upload({})
+  ]
+};
+const PREVIEW = {
+  preview: true, lines: 4, added: 0, known: 4, charges: 2, chargesCents: 6940,
+  counts: Object.fromEntries(['missing', 'matched', 'awaiting', 'no_card', 'unassigned', 'before_start', 'no_receipt', 'refunded', 'dismissed'].map((k) => [k, { count: 0, cents: 0 }])),
+  unknownCards: [], people: [], check: { linked: 0, created: 0, retired: 0, cardsFound: 0 }, period: { from: '2026-11-28', to: '2026-12-27' }, missingFrom: '2026-10-26',
+  defaultMonth: '2026-12', elsewhere: [{ month: '2026-11', count: 4 }],
+  totals: { charges: { count: 2, cents: 6240 }, interest: { count: 1, cents: 700 }, credits: { count: 0, cents: 0 }, payments: { count: 1, cents: -50000 },
+    total: { count: 4, cents: -43060 }, pnl: { count: 3, cents: 6940 } },
+  summaryCheck: null, early: { count: 0, from: '', to: '' }
+};
+const sent: { url: string; fields: Record<string, string> }[] = [];
+const ok = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+const answer = (url: string, init?: RequestInit) => {
+  const u = String(url);
+  if (init?.method === 'POST' && init.body instanceof FormData) {
+    const fields = Object.fromEntries([...init.body.entries()].filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+    sent.push({ url: u, fields });
+    const month = fields.statementMonth || PREVIEW.defaultMonth;
+    // Lines already on November are "elsewhere" for any other month.
+    return ok({ ...PREVIEW, preview: /preview$/.test(u), statementMonth: month, elsewhere: month === '2026-11' ? [] : PREVIEW.elsewhere });
+  }
+  if (/\/statements\/export/.test(u)) return ok({ month: '2026-11', issuer: 'amex', lines: [] });
+  if (/\/statements\?month=/.test(u)) return ok(VIEW);
+  if (/\/me$/.test(u)) return ok({ user: { id: 'a1', name: 'Ann Count', location: 'Seattle' }, card: null, categories: [], approverRoles: [], today: '2026-12-11' });
+  if (/\/expenses/.test(u)) return ok({ expenses: [] });
+  return ok({});
+};
+vi.mock('../../../api/authFetch', () => ({ authFetch: (u: string, init?: RequestInit) => answer(u, init), resetSessionExpiredGuard() {} }));
+vi.mock('../../../api/stagedUpload', () => ({
+  fileBody: async (file: File, _p: string, fields: Record<string, string | undefined>) => {
+    const f = new FormData();
+    for (const [k, v] of Object.entries(fields)) if (v !== undefined) f.append(k, v);
+    f.append('file', file);
+    return f;
+  }
+}));
+
+const { default: CardReceiptsPage } = await import('../CardReceiptsPage');
+const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
+const text = () => document.body.textContent || '';
+const ACCOUNTING = { _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements', 'export_card_receipts'] };
+
+beforeEach(() => { sent.length = 0; written.length = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
+afterEach(cleanup);
+
+describe('the Statements tab by statement month', () => {
+  it('names the statement and its period, adds it up without card payments, and checks it against Amex’s summary', async () => {
+    render(<CardReceiptsPage currentUser={ACCOUNTING} />);
+    await settle();
+    expect(document.querySelector('.ccr-month-l')?.textContent).toContain('statement');
+    expect(document.querySelector('.ccr-month-l small')?.textContent).toBe('Amex · Oct 30 – Nov 27, 2026');
+    const head = document.querySelector('.ccr-st-head')!;
+    expect(head.textContent).toContain('statement · 4 lines');
+    expect(head.textContent).toContain('Uploaded Nov 28 by Karunakar (3 lines) · again Dec 11 (+1 new)');
+    expect(head.querySelector('.ccr-st-match.is-ok')?.textContent).toBe('Matches Amex’s summary');
+    const tiles = [...head.querySelectorAll('.ccr-st-tile')].map((t) => t.textContent);
+    expect(tiles).toEqual(['Charges · 2$62.40', 'Interest · 1$7.00', 'Refunds & credits · 0$0.00', 'Card payments · 1−$500.00', 'For the P&L (expenses only) · 3$69.40']);
+    // The Oct 28 line posted on this statement: it is listed, tagged.
+    const oct = [...document.querySelectorAll('.ccr-st-lines tbody tr')].find((r) => r.textContent?.includes('10-28-2026'))!;
+    expect(oct.querySelector('.ccr-st-before')?.textContent).toBe('Before Oct 30');
+  });
+
+  it('downloads the statement for someone with an Export switch', async () => {
+    render(<CardReceiptsPage currentUser={ACCOUNTING} />);
+    await settle();
+    const btn = [...document.querySelectorAll('.ccr-st-head button')].find((b) => b.textContent?.includes('statement'))!;
+    fireEvent.click(btn);
+    await settle();
+    expect(written).toHaveLength(1);
+    expect(written[0]![2]).toBe('amex');
+    expect(written[0]![3]).toEqual({ charges: 6240, interest: 700, paymentsCredits: -50000 });
+  });
+
+  it('offers no download without an Export switch', async () => {
+    render(<CardReceiptsPage currentUser={{ ...ACCOUNTING, permissions: ['check_amex_statements'] }} />);
+    await settle();
+    expect([...document.querySelectorAll('.ccr-st-head button')]).toHaveLength(0);
+  });
+});
+
+describe('uploading to a statement month', () => {
+  it('starts on the file’s month, and won’t upload lines already on another month until the person picks', async () => {
+    render(<CardReceiptsPage currentUser={ACCOUNTING} />);
+    await settle();
+    fireEvent.click(document.querySelector('.ccr-head .ccr-btn.gold')!);
+    await settle();
+    const input = document.querySelector('input[type=file]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['x'], 'activity.xlsx')] } });
+    await settle();
+    expect(sent[0]!.fields.statementMonth).toBeUndefined();
+    expect(text()).toContain('December 2026 statement');
+    expect(text()).toContain('4 of these lines are on the November 2026 statement');
+    const submit = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Upload to December') as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    // "Move all 4 lines to December" lets it go, and the upload says so.
+    fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Move all 4 lines to December')!);
+    expect(submit.disabled).toBe(false);
+    // "Use November 2026" switches the month instead, and the warning goes.
+    fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Use November 2026')!);
+    await settle();
+    expect(sent.at(-1)!.fields.statementMonth).toBe('2026-11');
+    expect(text()).not.toContain('of these lines are on');
+    const toNovember = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Upload to November') as HTMLButtonElement;
+    expect(toNovember.disabled).toBe(false);
+    fireEvent.click(toNovember);
+    await settle();
+    const imported = sent.find((s) => /\/import$/.test(s.url))!;
+    expect(imported.fields).toMatchObject({ statementMonth: '2026-11', issuer: 'amex' });
+    expect(imported.fields.elsewhere).toBeUndefined();
+  });
+});
