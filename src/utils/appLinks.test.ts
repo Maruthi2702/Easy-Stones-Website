@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appSiteAssociation, pathForLink, IOS_TEAM_ID, IOS_BUNDLE_ID } from './appLinks.ts';
+import { appSiteAssociation, linkAction, pathForLink, IOS_TEAM_ID, IOS_BUNDLE_ID } from './appLinks.ts';
 
 const HOST = ['easystones.onrender.com'];
 
@@ -28,5 +28,15 @@ describe('universal links', () => {
     expect(pathForLink('http://easystones.onrender.com/sales', HOST)).toBeNull();
     expect(pathForLink('https://easystones.onrender.com/salesforce', HOST)).toBeNull();
     expect(pathForLink('not a url', HOST)).toBeNull();
+  });
+});
+
+describe('what a tapped link does in the app', () => {
+  it('a receipt reminder\'s button goes to Sales and asks for its tab', () => {
+    expect(linkAction('https://easystones.onrender.com/sales?tab=card_receipts', HOST)).toEqual({ path: '/sales?tab=card_receipts', tab: 'card_receipts' });
+  });
+  it('a link with no tab has an empty one, and a foreign link nothing at all', () => {
+    expect(linkAction('https://easystones.onrender.com/set-password?token=abc', HOST)).toEqual({ path: '/set-password?token=abc', tab: '' });
+    expect(linkAction('https://evil.example/sales?tab=card_receipts', HOST)).toBeNull();
   });
 });

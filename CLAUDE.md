@@ -778,7 +778,7 @@ run on a real phone yet** — test a full day on an iPhone. **Consent is recorde
 `CONSENT_VERSION` — bump it in `utils/locationTracking.ts` when the wording changes): Allow calls
 `POST /api/location-tracking/consent`, the server refuses a person's points (403 code `consent`) until the row
 exists, `/status` says `consented`, and Team Location shows "Hasn't agreed to share location yet". The record is
-never deleted with the points. Not built: universal links and push (need the Apple
+never deleted with the points. **Universal links (built since 2026-11-19, fixed 2026-12-10):** `src/utils/appLinks.ts` lists the paths the app owns (served to Apple at `/.well-known/apple-app-site-association`, declared in `mobile/app.json`); `NativeLinks.tsx` goes to a tapped link whether it arrives while the app runs or is the link that launched it (`getLaunchUrl`, once per launch), and asks an open Sales page for its `?tab=` (`requestSalesTab`) — so a receipt reminder's button opens Credit Card Receipts in the app. Gmail / Outlook on iPhone may open it in their own browser instead; Android has no link file or intent filter yet. Never tried on a real iPhone. Not built: push (needs the Apple
 developer account).
 
 **Locate now — outside the window, only when an admin asks (2026-11-20, on `feat/locate-on-request`).** The owner
