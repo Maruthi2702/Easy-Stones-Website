@@ -2201,8 +2201,14 @@ until picked, kept for the browser session (`sessionStorage`), and a calendar mo
   tiles, "Why N?" reasons with Show in Statements →, the sum), **Waiting for me** a slim one line, **Expenses none** (owner: "no need of
   stats in expenses" — the pager's own totals are all it has). "Not on a statement yet" is worked from the list on screen.
 - Choosing a real statement also moves the Statements tab to that month and bank (and ‹ › there moves the pick); the Statements tab's
-  Bank menu moves the pick's bank. **Not built (phase 2):** Export… following the pick (it still exports the calendar month of that
-  name) and a Statement month column in the Excel. **Never opened in a real browser or with real logins** — check the calendar's two
+  Bank menu moves the pick's bank.
+- **Phase 2 — Export follows the pick** (same day): with a statement picked, Export…'s period is that statement and its Card is that
+  bank (locked until "All months"; `exportBank` / `statementPeriodText` / `exportPeriodKey` in `src/utils/cardReceiptsExport.ts`, tested), file
+  `card-receipts-statement-2026-11-amex.xlsx` / `…-not-on-a-statement-encore.xlsx`, the PDF line "November 2026 statement · Amex".
+  `GET /expenses/export?statementMonth=&bank=` needs the Export switch **and** `check_amex_statements` (403 / 400 / 503 like the list).
+  The Excel's last column is **Statement month** ("November 2026"; blank = no line answers it): `exportRows` adds it only when the server
+  sent `statementMonth`, which it does **only for a login with the Amex check** (every export of theirs, not just a statement's), so nobody
+  else's file changes. A failed lookup leaves the column out rather than blank. The audit ZIP's index has no such column. **Never opened in a real browser or with real logins** — check the calendar's two
   footer buttons, the list at phone width (the Filters sheet), and Accounting's real November Amex numbers against the strip.
 
 ## Download receipts for audit: every file of a period in ZIPs (2026-12-09, live: main ea320061, Render and every prod Lambda)

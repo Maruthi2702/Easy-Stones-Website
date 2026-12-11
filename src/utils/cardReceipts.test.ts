@@ -360,3 +360,16 @@ describe('billMismatch', () => {
     expect(typedBillMismatch({ total: '', subtotal: '38.20', tax: '', tip: '' })).toBeNull();
   });
 });
+
+describe('the export’s Statement month column (2026-12-11)', () => {
+  const base = { date: '2026-10-27', location: 'Seattle', holderName: 'A', cardLabel: 'A1', merchant: 'Chevron', cents: 4000, category: 'gas', status: 'approved' };
+  it('is added, last, only when the server asked for it', () => {
+    expect(Object.keys(exportRows([base], [])[0]!)).not.toContain('Statement month');
+    const [row] = exportRows([{ ...base, statementMonth: '2026-11' }], []);
+    expect(row!['Statement month']).toBe('November 2026');
+    expect(Object.keys(row!).at(-1)).toBe('Statement month');
+  });
+  it('is blank for a receipt no statement line answers', () => {
+    expect(exportRows([{ ...base, statementMonth: '' }], [])[0]!['Statement month']).toBe('');
+  });
+});

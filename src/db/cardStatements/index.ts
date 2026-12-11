@@ -611,6 +611,23 @@ export async function linkedExpenseIds(ids: readonly string[], db?: Db): Promise
   return found;
 }
 
+/**
+ * The statement month each expense is on (2026-12-11, the export's "Statement month" column): its linked line's month, else that
+ * line's own month. An expense no line answers is simply not in the map.
+ */
+export async function statementMonthOfExpenses(ids: readonly string[], db?: Db): Promise<Map<string, string>> {
+  const clean = [...new Set(ids.map((i) => String(i ?? '').toLowerCase()).filter(Boolean))];
+  const found = new Map<string, string>();
+  if (!clean.length) return found;
+  const d = db ?? await appDb();
+  const month = sql<string>`coalesce(${lines.statementMonth}, to_char(${lines.day}, 'YYYY-MM'))`;
+  for (let i = 0; i < clean.length; i += 2000) {
+    const rows = await d.select({ id: lines.expenseId, month }).from(lines).where(inArray(lines.expenseId, clean.slice(i, i + 2000)));
+    for (const r of rows) if (r.id) found.set(String(r.id).toLowerCase(), r.month);
+  }
+  return found;
+}
+
 /** The Amex charge an expense answers, if any. */
 export async function linkedLine(expenseId: string, db?: Db): Promise<string | null> {
   const d = db ?? await appDb();

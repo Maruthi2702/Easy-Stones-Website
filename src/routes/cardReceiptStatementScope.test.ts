@@ -39,6 +39,8 @@ const { cardExpenses, companyCards } = await import('../db/schema/cardsSuppliers
 const { roles, users, locations } = await import('../db/schema/reference.ts');
 
 const ACCOUNTING = { id: ACCT, displayName: 'Ann Count', role: 'accounting', location: 'Seattle', permissions: ['use_card_receipts', 'view_all_card_receipts', 'approve_card_receipts', 'check_amex_statements'] };
+const EXPORTER = { ...ACCOUNTING, permissions: [...ACCOUNTING.permissions, 'export_card_receipts'] };
+const EXPORT_NO_STATEMENTS = { ...EXPORTER, permissions: EXPORTER.permissions.filter((p) => p !== 'check_amex_statements') };
 const NO_STATEMENTS = { ...ACCOUNTING, permissions: ['use_card_receipts', 'view_all_card_receipts', 'approve_card_receipts'] };
 let who: Record<string, unknown> = ACCOUNTING;
 
@@ -173,6 +175,45 @@ describe('the statements to pick', () => {
   it('needs the Amex check', async () => {
     who = NO_STATEMENTS;
     expect((await request(app).get('/api/card-receipts/statements/months?bank=amex')).status).toBe(403);
+    who = ACCOUNTING;
+  });
+});
+
+describe('Export follows the statement', () => {
+  const get = (q: string) => request(app).get(`/api/card-receipts/expenses/export?${q}`);
+  const ids = (body: { expenses?: { id: string }[] }) => (body.expenses ?? []).map((e) => e.id).sort();
+  it('exports what the statement answers, with a Statement month column', async () => {
+    who = EXPORTER;
+    const res = await get('statementMonth=2026-11&bank=amex');
+    expect(res.status).toBe(200);
+    expect(ids(res.body)).toEqual([R.nov05, R.oct27].sort());
+    expect(res.body.expenses.map((e: { statementMonth: string }) => e.statementMonth)).toEqual(['2026-11', '2026-11']);
+  });
+  it('“not on a statement yet” has a blank Statement month', async () => {
+    who = EXPORTER;
+    const res = await get('statementMonth=none&bank=amex');
+    expect(ids(res.body)).toEqual([R.unmatched]);
+    expect(res.body.expenses[0].statementMonth).toBe('');
+  });
+  it('a month export carries the column for someone who may use statements', async () => {
+    who = EXPORTER;
+    const res = await get('month=2026-11&bank=amex');
+    expect(res.status).toBe(200);
+    const byId = Object.fromEntries(res.body.expenses.map((e: { id: string; statementMonth: string }) => [e.id, e.statementMonth]));
+    expect(byId[R.nov05]).toBe('2026-11');
+    expect(byId[R.unmatched]).toBe('');
+  });
+  it('is refused without the Amex check, and nobody else’s file gets the column', async () => {
+    who = EXPORT_NO_STATEMENTS;
+    expect((await get('statementMonth=2026-11&bank=amex')).status).toBe(403);
+    const month = await get('month=2026-11');
+    expect(month.status).toBe(200);
+    expect(month.body.expenses.every((e: Record<string, unknown>) => !('statementMonth' in e))).toBe(true);
+  });
+  it('needs a bank and a real month with a statement', async () => {
+    who = EXPORTER;
+    expect((await get('statementMonth=2026-11')).status).toBe(400);
+    expect((await get('statementMonth=2026-13&bank=amex')).status).toBe(400);
     who = ACCOUNTING;
   });
 });

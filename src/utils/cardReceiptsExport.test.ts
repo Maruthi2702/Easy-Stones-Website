@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  allMonthsAllowed, exportFileName, exportPeriodKey, exportScope, pdfAllowed, showMonths, startingChoice, thisMonthAllowed
+  allMonthsAllowed, exportFileName, exportBank, statementPeriodText, statementOptionLabel, exportPeriodKey, exportScope, pdfAllowed, showMonths, startingChoice, thisMonthAllowed
 } from './cardReceiptsExport';
 
 const both = { canExport: true, canExportAll: true };
@@ -56,5 +56,29 @@ describe('the Export pop-up rules', () => {
   it('says what the PDF covers', () => {
     expect(exportScope({ bank: '', months: 'month', format: 'pdf' }, 'November 2026')).toBe('November 2026 · Amex and Encore');
     expect(exportScope({ bank: 'encore', months: 'month', format: 'pdf' }, 'November 2026')).toBe('November 2026 · Encore');
+  });
+
+  describe('following a statement picked in Period (2026-12-11)', () => {
+    const nov = { issuer: 'amex', month: '2026-11' } as const;
+    const none = { issuer: 'encore', month: 'none' } as const;
+    it('names the file after the statement, ahead of the month and range', () => {
+      expect(exportPeriodKey('2026-11', null, nov)).toBe('statement-2026-11');
+      expect(exportPeriodKey('2026-11', { from: '2026-10-27', to: '2026-11-27' }, nov)).toBe('statement-2026-11');
+      expect(exportPeriodKey('2026-11', null, none)).toBe('not-on-a-statement');
+      expect(exportFileName({ bank: 'amex', months: 'month', format: 'xlsx' }, exportPeriodKey('2026-11', null, nov))).toBe('card-receipts-statement-2026-11-amex.xlsx');
+    });
+    it('says it in words, for the pop-up and the PDF', () => {
+      expect(statementPeriodText(nov)).toBe('November 2026 statement');
+      expect(statementPeriodText(none)).toBe('Not on a statement yet');
+      expect(statementOptionLabel(nov)).toBe('Amex, November 2026 statement');
+      expect(statementOptionLabel(none)).toBe('Encore, not on a statement yet');
+      expect(exportScope({ bank: 'amex', months: 'month', format: 'pdf' }, statementPeriodText(nov))).toBe('November 2026 statement · Amex');
+    });
+    it('exports the statement’s own bank, unless it is All months', () => {
+      expect(exportBank({ bank: '', months: 'month', format: 'xlsx' }, nov)).toBe('amex');
+      expect(exportBank({ bank: 'encore', months: 'month', format: 'xlsx' }, nov)).toBe('amex');
+      expect(exportBank({ bank: 'encore', months: 'all', format: 'xlsx' }, nov)).toBe('encore');
+      expect(exportBank({ bank: 'encore', months: 'month', format: 'xlsx' }, null)).toBe('encore');
+    });
   });
 });

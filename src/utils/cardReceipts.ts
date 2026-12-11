@@ -676,7 +676,13 @@ export type ExportExpense = {
   statementKind?: string;
   /** Accounting's "No receipt needed" decision (src/utils/noReceipt.ts). */
   noReceipt?: { label?: string; detail?: string; byName?: string } | null;
+  /** The statement month ('YYYY-MM') the receipt's bank statement line is on; '' = no line answers it; undefined = not asked (no column). */
+  statementMonth?: string;
 };
+
+const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** '2026-11' → 'November 2026' (the export's Statement month; the same words the Statements tab uses). */
+const statementMonthWords = (ym: string) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(ym) ? `${FULL_MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}` : ym);
 
 /**
  * The export's rows. The first six columns are the card log accounting
@@ -712,7 +718,9 @@ export function exportRows(list: readonly ExportExpense[], categories: readonly 
     'More receipt links': (e.moreReceipts || []).join('\n'),
     // Accounting's "No receipt needed": the reason (and what was said), then who marked it — the last columns, so the sheets accounting keeps don't move.
     'No receipt reason': e.noReceipt ? (e.noReceipt.detail ? `${e.noReceipt.label}: ${e.noReceipt.detail}` : String(e.noReceipt.label || '')) : '',
-    'Marked no receipt by': e.noReceipt?.byName || ''
+    'Marked no receipt by': e.noReceipt?.byName || '',
+    // Only for a login that may use statements (the server sends it to nobody else), so no one else's file changes (2026-12-11).
+    ...(e.statementMonth !== undefined ? { 'Statement month': e.statementMonth ? statementMonthWords(e.statementMonth) : '' } : {})
   }));
 }
 

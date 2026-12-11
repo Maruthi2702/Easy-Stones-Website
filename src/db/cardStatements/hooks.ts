@@ -3,7 +3,7 @@
  * Both do nothing while Credit Card Receipts is on MongoDB (the check is Postgres only).
  */
 import { areaOn } from '../appDb.ts';
-import { claimUpload, linkedExpenseIds, linkedLine, recheck, amexNamesByDigits, nearReceiptsFor, matchReceiptToCharge, NearMatchError, type NearMatchList } from './index.ts';
+import { claimUpload, linkedExpenseIds, statementMonthOfExpenses, linkedLine, recheck, amexNamesByDigits, nearReceiptsFor, matchReceiptToCharge, NearMatchError, type NearMatchList } from './index.ts';
 
 export { NearMatchError };
 
@@ -84,6 +84,17 @@ export async function statementMatches(ids: readonly string[]): Promise<Set<stri
     return await linkedExpenseIds(ids);
   } catch (error) {
     console.error('[card-statements] reading which expenses are on a statement failed:', error);
+    return null;
+  }
+}
+
+/** The statement month of each expense a line answers (the export's column); null off Postgres or when the lookup failed. Never fails the export. */
+export async function statementMonthsOf(ids: readonly string[]): Promise<Map<string, string> | null> {
+  if (!on()) return null;
+  try {
+    return await statementMonthOfExpenses(ids);
+  } catch (error) {
+    console.error('[card-statements] reading the statement months failed:', error);
     return null;
   }
 }

@@ -1,4 +1,6 @@
 import { BANK_FILTERS } from './cardReceipts.ts';
+import { statementMonthLabel } from './statementMonth.ts';
+import { NOT_ON_STATEMENT, bankName, type StatementScope } from './statementScope.ts';
 
 /**
  * What the Credit Card Receipts "Export…" pop-up offers and names (2026-11-23;
@@ -40,7 +42,18 @@ export const showMonths = (perms: ExportPermissions) => perms.canExportAll;
  * The period the page is on, as the file name and the server's query know it: a custom From–To when there is one
  * (2026-12-04, owner: Export follows the range on screen), else the month. '2026-10-27_2026-11-27' · '2026-11'.
  */
-export const exportPeriodKey = (month: string, range?: { from: string; to: string } | null) => (range ? `${range.from}_${range.to}` : month);
+export const exportPeriodKey = (month: string, range?: { from: string; to: string } | null, statement?: StatementScope | null) =>
+  statement ? (statement.month === NOT_ON_STATEMENT ? 'not-on-a-statement' : `statement-${statement.month}`) : range ? `${range.from}_${range.to}` : month;
+
+/**
+ * A statement picked in Period (2026-12-11, phase 2 of "Statement month"): Export… follows it — the period is that bank's statement, and
+ * the card is that bank (one bank at a time), whatever the Card filter says. "November 2026 statement" · "Not on a statement yet".
+ */
+export const statementPeriodText = (s: StatementScope) => (s.month === NOT_ON_STATEMENT ? 'Not on a statement yet' : `${statementMonthLabel(s.month)} statement`);
+/** The bank a file is for: the picked statement's own when it is the period exported, else the pop-up's Card. */
+export const exportBank = (choice: ExportChoice, statement?: StatementScope | null) => (statement && choice.months === 'month' ? statement.issuer : choice.bank);
+/** "Amex, November 2026 statement" for the pop-up's Period list. */
+export const statementOptionLabel = (s: StatementScope) => `${bankName(s.issuer)}, ${s.month === NOT_ON_STATEMENT ? 'not on a statement yet' : statementPeriodText(s)}`;
 
 /** card-receipts-2026-11-amex.pdf · card-receipts-2026-10-27_2026-11-27.xlsx · card-receipts-all.xlsx */
 export const exportFileName = (choice: ExportChoice, period: string) =>

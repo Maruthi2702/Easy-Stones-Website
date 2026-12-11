@@ -64,6 +64,8 @@ export type Expense = {
   mine: boolean;
   /** A line on a bank statement answers it (true), none does yet (false), or that isn't known (null / missing). */
   onStatement?: boolean | null;
+  /** Export only, for a login that may use statements: the statement month ('YYYY-MM') its line is on, '' when none answers it. */
+  statementMonth?: string;
   /** Added on the cardholder's behalf: who typed it (empty otherwise). They can't approve it. */
   addedByName?: string; addedById?: string;
   /** actions.approve != null || actions.answer. */ canDecide: boolean;
