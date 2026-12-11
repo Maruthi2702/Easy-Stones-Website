@@ -26,7 +26,13 @@ export type WaitingReason = 'asked' | 'accounting' | 'second';
 export type ExpenseActions = {
   approve: 'accounting' | 'second' | null; sendBack: boolean; ask: boolean; withdrawAsk: boolean;
   answer: boolean; reopen: boolean; fillDetails: boolean;
+  /** "No receipt needed" — Accounting's decision (the `mark_no_receipt` switch): mark it, or take the mark back before anyone approves. */
+  markNoReceipt?: boolean; unmarkNoReceipt?: boolean;
 };
+/** Accounting's "No receipt needed" decision on an expense (src/utils/noReceipt.ts). */
+export type NoReceiptMark = { reason: string; label: string; detail: string; by: string; byName: string; at: string | null };
+/** A reason on the editable list (Admin → Receipt Categories → No-receipt reasons). */
+export type NoReceiptReasonItem = { id: string; name: string; label: string; order: number; active: boolean; needsDetail: boolean };
 /** Reminders sent about it: the automatic day-2 / day-3 ones, and the last one sent by hand. */
 export type Reminders = { missing2At?: string | null; missing3At?: string | null; lastDay?: string | null; lastAt?: string | null; lastByName?: string | null };
 
@@ -42,6 +48,8 @@ export type Expense = {
   moreReceipts?: string[];
   /** '' for a receipt; refund / fee / refunded_charge for a row made from a bank statement line (no receipt needed). */
   statementKind?: string;
+  /** Accounting marked it "No receipt needed" (no file is asked); null / missing otherwise. */
+  noReceipt?: NoReceiptMark | null;
   /** The Accounting approval. */ approval: Decision | null;
   /** The second approval ($150 and up). */ secondApproval?: Decision | null;
   ask?: Ask | null;

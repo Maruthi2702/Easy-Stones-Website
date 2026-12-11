@@ -58,11 +58,13 @@ async function noteStatementMatch(c: Conn, expenseId: string, entry: { at: Date;
  * with nothing on it yet (no receipt, no lost-receipt reason, no approval) — db/cardReceipts/types.ts's isChargePlaceholder.
  */
 const placeholderSql = () => or(eq(cardExpenses.status, 'missing'), and(eq(cardExpenses.status, 'waiting'), eq(cardExpenses.receiptUrl, ''), eq(cardExpenses.lostReason, ''),
-  isNull(cardExpenses.approvedById), sql`(${cardExpenses.secondApproval} is null or ${cardExpenses.secondApproval} = 'null'::jsonb)`));
-type PlaceholderFields = { status: string | null; receiptUrl: string | null; lostReason: string | null; approvedById: string | null; secondApproval: unknown; voidedAt?: Date | null };
+  isNull(cardExpenses.approvedById), sql`(${cardExpenses.secondApproval} is null or ${cardExpenses.secondApproval} = 'null'::jsonb)`,
+  // Accounting's "No receipt needed" (2026-12-11) is a decision about the charge, not a stand-in a later upload replaces.
+  sql`(${cardExpenses.noReceipt} is null or ${cardExpenses.noReceipt} = 'null'::jsonb)`));
+type PlaceholderFields = { status: string | null; receiptUrl: string | null; lostReason: string | null; approvedById: string | null; secondApproval: unknown; noReceipt?: unknown; voidedAt?: Date | null };
 const isPlaceholder = (e: PlaceholderFields) => !e.voidedAt && (e.status === 'missing'
-  || (e.status === 'waiting' && !e.receiptUrl && !e.lostReason && !e.approvedById && (e.secondApproval == null)));
-const placeholderCols = { receiptUrl: cardExpenses.receiptUrl, lostReason: cardExpenses.lostReason, approvedById: cardExpenses.approvedById, secondApproval: cardExpenses.secondApproval };
+  || (e.status === 'waiting' && !e.receiptUrl && !e.lostReason && !e.approvedById && (e.secondApproval == null) && (e.noReceipt == null)));
+const placeholderCols = { receiptUrl: cardExpenses.receiptUrl, lostReason: cardExpenses.lostReason, approvedById: cardExpenses.approvedById, secondApproval: cardExpenses.secondApproval, noReceipt: cardExpenses.noReceipt };
 
 /** Thrown to roll a preview back; carries what the check would have done. */
 class Preview extends Error {
@@ -497,7 +499,7 @@ export async function nearReceiptsFor(placeholderId: string, db?: Db): Promise<N
     charge: { reference: charge.reference, issuer: charge.issuer as Issuer, date: charge.day, cents: charge.cents, description: charge.description },
     receipts: nearMatches({ date: charge.day, cents: charge.cents }, open).map(r => ({
       id: r.id, date: r.date, cents: r.cents, merchant: r.merchant, status: r.status ?? '', cardLabel: r.cardLabel ?? '',
-      hasReceipt: Boolean(r.receiptUrl || r.lostReason)
+      hasReceipt: Boolean(r.receiptUrl || r.lostReason || r.noReceipt)
     }))
   };
 }

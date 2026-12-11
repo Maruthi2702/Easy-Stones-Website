@@ -83,7 +83,7 @@ export default function PhoneRows({ rows, today, categories, showHolder, selecti
                   <span className="ccr-pr-main">
                     {showHolder ? <span className="ccr-pr-l1"><b>{e.holderName}</b>{e.cardLabel ? <span className="ccr-pr-id">{e.cardLabel}</span> : null}</span> : null}
                     <span className={`ccr-pr-m${showHolder ? '' : ' is-first'}`}>
-                      {e.merchant}{e.statementKind ? <span className="ccr-tag" style={{ marginLeft: 8 }}>{statementKindLabel(e.statementKind)}</span> : null}
+                      {e.merchant}{e.statementKind ? <span className="ccr-tag" style={{ marginLeft: 8 }}>{statementKindLabel(e.statementKind)}</span> : null}{e.noReceipt ? <span className="ccr-tag" style={{ marginLeft: 8 }}>No receipt</span> : null}
                     </span>
                     <span className="ccr-pr-l3">
                       {e.category ? <span className="ccr-tag">{categoryText(categories, e)}</span> : null}

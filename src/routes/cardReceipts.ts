@@ -11,10 +11,12 @@ import { customerById } from '../db/customers/index.ts';
 import { StaleExpenseError, RepeatExpenseError, EXPENSE_LIST_CAP, EXPENSE_EXPORT_CAP, isChargePlaceholder } from '../db/cardReceipts/types.ts';
 import {
   type ApprovalState, type ApprovalViewer, type Slot, askOpen, slotFor, approverAs, fullyApproved, canSendBack, canAsk, canWithdrawAsk, sendBackText,
-  canAnswer, canReopen, canFillDetails, mayBeAsked, slotForAnswer, waitingReason, approvalChips, secondNeeded, approveProblem,
+  canAnswer, canReopen, canFillDetails, canMarkNoReceipt, mayBeAsked, slotForAnswer, waitingReason, approvalChips, secondNeeded, approveProblem, CATEGORY_BEFORE_APPROVING,
   isAccountingSide, isBranchManagerOf, isManagerRole, isAdminRole, holderKindOf, mayViewHolderReceipts
 } from '../utils/receiptApproval.ts';
 import { newId } from '../db/ids.ts';
+import { listReasons, addReason, changeReason, reorderReasons } from '../db/noReceiptReasons/index.ts';
+import { MAX_NO_RECEIPT_REASONS, cleanReason, noReceiptProblems, markOf, markableState, mayUnmark, statusAfterUnmark, markHistoryText, type NoReceiptReason } from '../utils/noReceipt.ts';
 import { isBatchMarker, batchNote, type BatchMarker } from '../utils/receiptBatch.ts';
 import rateLimit from 'express-rate-limit';
 import { PostgresRateLimitStore } from '../services/rateLimitStore.ts';
@@ -163,14 +165,17 @@ const askView = (a: Loose | null | undefined) => (a && typeof a === 'object'
 const stateOf = (e: Loose, holderRole: string): ApprovalState => ({
   userId: String(e.userId ?? ''), holderRole, location: e.location || '', cents: Number(e.cents) || 0, status: String(e.status || ''),
   voided: e.voidedAt || null, approval: decisionView(e.approval), secondApproval: decisionView(e.secondApproval), ask: askView(e.ask),
-  addedById: e.addedById ? String(e.addedById) : null, statementKind: e.statementKind ? String(e.statementKind) : ''
+  addedById: e.addedById ? String(e.addedById) : null, statementKind: e.statementKind ? String(e.statementKind) : '', marked: Boolean(markOf(e.noReceipt))
 });
 
 const expenseView = (e: Loose, viewer: ApprovalViewer, holderRole = '', issuer = 'amex', onStatement: boolean | null = null) => {
   const s = stateOf(e, holderRole);
   const actions = {
     approve: slotFor(viewer, s), sendBack: canSendBack(viewer, s), ask: canAsk(viewer, s), withdrawAsk: canWithdrawAsk(viewer, s),
-    answer: canAnswer(viewer, s), reopen: canReopen(viewer, s), fillDetails: canFillDetails(viewer, s)
+    answer: canAnswer(viewer, s), reopen: canReopen(viewer, s), fillDetails: canFillDetails(viewer, s),
+    /** "No receipt needed" (the switch): mark it, or take the mark back while nobody has approved it. */
+    markNoReceipt: canMarkNoReceipt(viewer, s) && markableState({ ...e, voided: e.voidedAt }),
+    unmarkNoReceipt: canMarkNoReceipt(viewer, s) && mayUnmark({ ...e, voided: e.voidedAt })
   };
   return {
     id: String(e._id), userId: e.userId, holderName: e.holderName, holderRole, cardId: e.cardId, cardLabel: e.cardLabel, issuer: issuer || 'amex', location: e.location,
@@ -179,6 +184,8 @@ const expenseView = (e: Loose, viewer: ApprovalViewer, holderRole = '', issuer =
     purpose: e.purpose || '', note: e.note || '', recurring: Boolean(e.recurring), receiptUrl: e.receiptUrl || '', moreReceipts: storedReceiptFiles(e.moreReceipts).map((f) => f.url), lostReason: e.lostReason || '',
     /** '' for a receipt; refund / fee / refunded_charge for a row made from a bank statement line (src/utils/statementRows.ts). */
     statementKind: e.statementKind || '',
+    /** Accounting's "No receipt needed" decision, or null — only people who may see receipts get it (every viewer of the receipt may read why). */
+    noReceipt: markOf(e.noReceipt),
     status: e.status, approval: s.approval ?? null, secondApproval: s.secondApproval ?? null, ask: s.ask ?? null, sentBack: decisionView(e.sentBack, false),
     /** On a bank statement's line (true), not on one yet (false) or not known (null) — the Expenses list's green / amber rows. */
     onStatement,
@@ -866,7 +873,9 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       const sentForApproval = status === 'waiting' && expense.status !== 'waiting';
       // An edit takes back every approval already given: the receipt starts its approvals again (an open question stays).
       const clearsApprovals = !keepsState && Boolean(expense.approval || expense.secondApproval) && changes.length > 0;
-      const saved = await db.changeExpense(id, { ...value, ...(file.hash !== null ? { receiptHash: file.hash } : {}), moreReceipts: more.files, ...(newCard ? { cardId: String(newCard._id), cardLabel: newCard.label } : {}), month: monthOf(value.date), status, ...(clearsApprovals ? { approval: null, secondApproval: null } : {}) },
+      const saved = await db.changeExpense(id, { ...value, ...(file.hash !== null ? { receiptHash: file.hash } : {}), moreReceipts: more.files, ...(newCard ? { cardId: String(newCard._id), cardLabel: newCard.label } : {}), month: monthOf(value.date), status, ...(clearsApprovals ? { approval: null, secondApproval: null } : {}),
+        // A file (or a lost-receipt reason) now answers a charge Accounting had marked no receipt needed: the mark is no longer true.
+        ...((value.receiptUrl || value.lostReason) && markOf(expense.noReceipt) ? { noReceipt: null } : {}) },
         { at: new Date(), by, action: 'edited', expectedUpdatedAt: expense.updatedAt as Date, keepsMatch: true, changes: [changes.join(', '), onBehalf ? `on behalf of ${String(expense.holderName || '').split(' ')[0] || 'the cardholder'}` : '', note, clearsApprovals ? 'approvals cleared' : '', sentForApproval ? 'sent for approval' : ''].filter(Boolean).join(' · ') });
       if (!saved) return res.status(404).json({ message: 'Expense not found.' });
       // A corrected day or total may now answer a charge that has a Missing receipt row: look again (no-op if it's already linked).
@@ -979,7 +988,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       return res.status(403).json({ message: gaveOne ? 'You already gave one approval. The other must come from someone else.' : 'This receipt isn’t yours to approve.' });
     }
     const problem = approveProblem({ ...s, lostReason: expense.lostReason || '', receiptUrl: expense.receiptUrl || '', category: expense.category || '' }, comment);
-    if (problem) return res.status(400).json({ message: problem, problems: holderKindOf(s.holderRole) === 'admin' ? { category: problem } : { comment: problem } });
+    if (problem) return res.status(400).json({ message: problem, problems: problem === CATEGORY_BEFORE_APPROVING ? { category: problem } : { comment: problem } });
     // Review 2026-11-30: what its category asks for (customer, note, type) is checked again now — a category edited, hidden or
     // replaced since it was sent can ask for more than the receipt has. A statement row or an Admin's charge needs none of it.
     if (!mayStayIncomplete(expense)) {
@@ -1086,6 +1095,8 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       return;
     }
     const slot = slotForAnswer(viewer, s);
+    // An answer that approves needs the category like any approval; without one the person can Return to Accounting instead.
+    if (slot && !expense.category) return res.status(400).json({ message: `${CATEGORY_BEFORE_APPROVING} Or return it to Accounting.`, problems: { category: CATEGORY_BEFORE_APPROVING } });
     const answered = { ...s.ask!, answer, answeredAt: now };
     const as = slot ? approverAs(slot, viewer) : null;
     const second = slot ? { by: viewer.id, byName: actor(req), at: now, comment: answer, as } : null;
@@ -1113,34 +1124,142 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     if (saved) pushReceiptReopened(saved, reason); // the cardholder is told, with the reason
   }));
 
-  // An Admin's own receipt (their statement charge waits for Accounting): Accounting picks the category, type, customer and note.
+  /**
+   * What Accounting fills in on a receipt that has no file (the details form, "No receipt needed"): the category, type, customer
+   * and note from the request, checked like an Add receipt would; the receipt's own fields stay as they are. `refuse` is the
+   * answer to send when it can't be done; `need` is what the category still asks for (no receipt is asked here).
+   */
+  const fillFromRequest = async (expense: Loose, body: Loose) => {
+    if (trimmed(body.note).length > 500) return { refuse: { message: 'Some fields need attention.', problems: { note: 'Keep the note under 500 characters' } } };
+    const categories = await categoriesForSave();
+    const allowed = categories.filter((c) => c.active || c.name === expense.category);
+    const before = cleanOf(expense);
+    const { value, problems, missing } = cleanExpense({
+      date: before.date, merchant: before.merchant, total: centsText(before.cents), subtotal: centsText(before.subtotalCents), fees: centsText(before.feesCents), tax: centsText(before.taxCents),
+      tip: centsText(before.tipCents), receiptUrl: before.receiptUrl, moreReceipts: before.moreReceipts, lostReason: before.lostReason, attendees: before.attendees, purpose: before.purpose,
+      recurring: before.recurring, category: body.category, subcategory: body.subcategory, customerId: body.customerId, customerName: '', note: body.note
+    }, { today: todayOf(), categories: allowed, currentSubcategory: expense.subcategory || '', currentLostReason: expense.lostReason || '', refund: before.cents < 0 });
+    if (!value) return { refuse: { message: 'Some fields need attention.', problems } };
+    if (value.customerId && value.customerId !== before.customerId) {
+      const noCustomer = await customerProblem(value);
+      if (noCustomer) return { refuse: { message: 'Some fields need attention.', problems: { customer: noCustomer } } };
+    } else if (value.customerId) {
+      value.customerName = before.customerName;
+    }
+    const filled = { category: value.category, subcategory: value.subcategory, customerId: value.customerId, customerName: value.customerName, note: value.note };
+    const { receipt: _asksForAFile, ...need } = missing as Record<string, string>;
+    return { before, filled, need };
+  };
+
+  // An Admin's own receipt, a statement row or a receipt marked no receipt needed: Accounting picks the category, type, customer and note.
   router.put('/expenses/:id/details', authenticate, anyOf(CARD_RECEIPTS.APPROVE), validateScalarRequest, guarded('details', 'Could not save the details.', async (req, res) => {
     const body = req.body || {};
     const got = await loadForDecision(req, res);
     if (!got) return;
     const { expense, s, viewer } = got;
-    if (!canFillDetails(viewer, s)) return refuse(res, got, 'Only an Admin’s own receipt is filled in by Accounting or another Admin.');
-    if (trimmed(body.note).length > 500) return res.status(400).json({ message: 'Some fields need attention.', problems: { note: 'Keep the note under 500 characters' } });
-    const categories = await categoriesForSave();
-    const allowed = categories.filter((c) => c.active || c.name === expense.category);
-    // The receipt's own fields stay as they are: only what Accounting fills in comes from the request.
-    const before = cleanOf(expense);
-    const { value, problems } = cleanExpense({
-      date: before.date, merchant: before.merchant, total: centsText(before.cents), subtotal: centsText(before.subtotalCents), fees: centsText(before.feesCents), tax: centsText(before.taxCents),
-      tip: centsText(before.tipCents), receiptUrl: before.receiptUrl, moreReceipts: before.moreReceipts, lostReason: before.lostReason, attendees: before.attendees, purpose: before.purpose,
-      recurring: before.recurring, category: body.category, subcategory: body.subcategory, customerId: body.customerId, customerName: '', note: body.note
-    }, { today: todayOf(), categories: allowed, currentSubcategory: expense.subcategory || '', currentLostReason: expense.lostReason || '', refund: before.cents < 0 });
-    if (!value) return res.status(400).json({ message: 'Some fields need attention.', problems });
-    if (value.customerId && value.customerId !== before.customerId) {
-      const noCustomer = await customerProblem(value);
-      if (noCustomer) return res.status(400).json({ message: 'Some fields need attention.', problems: { customer: noCustomer } });
-    } else if (value.customerId) {
-      value.customerName = before.customerName;
-    }
-    const filled = { category: value.category, subcategory: value.subcategory, customerId: value.customerId, customerName: value.customerName, note: value.note };
+    if (!canFillDetails(viewer, s)) return refuse(res, got, 'Only an Admin’s own receipt, a bank statement row or one marked no receipt needed is filled in by Accounting or an Admin.');
+    const done = await fillFromRequest(expense, body);
+    if ('refuse' in done) return res.status(400).json(done.refuse);
+    const { before, filled } = done;
     const changes = changeSummary(before, { ...before, ...filled });
     if (!changes.length) return res.json({ expense: await viewOf(expense, viewer), unchanged: true });
     await saveDecision(req, res, expense, filled, 'edited', `${changes.join(', ')} · filled in by ${actor(req)}`);
+  }));
+
+  // ── "No receipt needed" (src/utils/noReceipt.ts; the switch `mark_no_receipt`) ─────────────────────────────────
+
+  const reasonView = (r: { id: string; name: string; label: string; order: number; active: boolean; needsDetail: boolean }) => r;
+  const asReasons = (list: Awaited<ReturnType<typeof listReasons>>): NoReceiptReason[] => list.map((r) => ({ name: r.name, label: r.label, active: r.active, needsDetail: r.needsDetail }));
+
+  router.get('/no-receipt-reasons', authenticate, anyOf(CARD_RECEIPTS.MARK_NO_RECEIPT, ...categoryOpeners), async (_req: Request, res: Response) => {
+    try {
+      res.json({ reasons: (await listReasons()).map(reasonView) });
+    } catch (error) {
+      console.error('[card-receipts] reasons failed:', error);
+      res.status(500).json({ message: 'Could not load the reasons.' });
+    }
+  });
+
+  router.post('/no-receipt-reasons', authenticate, anyOf(CARD_RECEIPTS.CATEGORY_ADD), async (req: Request, res: Response) => {
+    try {
+      const list = await listReasons();
+      const { value, problems } = cleanReason(req.body || {}, list.map((r) => ({ _id: r.id, label: r.label })));
+      if (!value) return res.status(400).json({ message: 'Some fields need attention.', problems });
+      if (list.length >= MAX_NO_RECEIPT_REASONS) return res.status(400).json({ message: 'That is as many reasons as the list holds. Hide one you no longer use.' });
+      res.status(201).json({ reason: reasonView(await addReason({ ...value, updatedBy: actor(req) })) });
+    } catch (error) {
+      console.error('[card-receipts] add reason failed:', error);
+      res.status(500).json({ message: 'Could not add the reason.' });
+    }
+  });
+
+  router.patch('/no-receipt-reasons/reorder', authenticate, anyOf(CARD_RECEIPTS.CATEGORY_REORDER), async (req: Request, res: Response) => {
+    const ids: unknown = req.body?.ids;
+    try {
+      const known = (await listReasons()).map((r) => r.id).sort();
+      if (!Array.isArray(ids) || [...new Set(ids.map(String))].sort().join() !== known.join()) return res.status(400).json({ message: 'Send the whole list in its new order.' });
+      await reorderReasons(ids.map(String));
+      res.json({ reasons: (await listReasons()).map(reasonView) });
+    } catch (error) {
+      console.error('[card-receipts] reorder reasons failed:', error);
+      res.status(500).json({ message: 'Could not save the order.' });
+    }
+  });
+
+  router.put('/no-receipt-reasons/:id', authenticate, anyOf(CARD_RECEIPTS.CATEGORY_EDIT), validateScalarRequest, async (req: Request, res: Response) => {
+    const { id } = scalarParams(req);
+    try {
+      const list = await listReasons();
+      const found = list.find((r) => r.id === id);
+      if (!found) return res.status(404).json({ message: 'Reason not found.' });
+      // A hide / show toggle sends only `active`: the name and the detail rule stay.
+      const body = { label: found.label, needsDetail: found.needsDetail, ...(req.body || {}) };
+      const { value, problems } = cleanReason(body, list.map((r) => ({ _id: r.id, label: r.label })), id);
+      if (!value) return res.status(400).json({ message: 'Some fields need attention.', problems });
+      const reason = await changeReason(id, { ...value, ...(typeof req.body?.active === 'boolean' ? { active: req.body.active } : {}), updatedBy: actor(req) });
+      if (!reason) return res.status(404).json({ message: 'Reason not found.' });
+      res.json({ reason: reasonView(reason) });
+    } catch (error) {
+      console.error('[card-receipts] edit reason failed:', error);
+      res.status(500).json({ message: 'Could not save the reason.' });
+    }
+  });
+
+  /**
+   * Mark a charge "No receipt needed": a reason from the list (and its detail when it asks), the category the receipt would
+   * have asked for, and it goes to Waiting with any earlier approvals cleared. It is then approved like any receipt, by the
+   * person who marked it too (owner, 2026-12-11). The mark is kept with who and when, and a history line says it.
+   */
+  router.post('/expenses/:id/no-receipt', authenticate, anyOf(CARD_RECEIPTS.MARK_NO_RECEIPT), validateScalarRequest, guarded('no receipt', 'Could not mark it.', async (req, res) => {
+    const body = req.body || {};
+    const got = await loadForDecision(req, res);
+    if (!got) return;
+    const { expense, s, viewer } = got;
+    if (!canMarkNoReceipt(viewer, s)) return res.status(403).json({ message: String(viewer.id) === String(s.userId) ? OWN : 'This receipt isn’t yours to mark.' });
+    if (!markableState(expense)) {
+      return res.status(409).json({ message: 'It can’t be marked now: it already has a file or a lost-receipt reason, is marked, approved or voided, or comes from the bank statement.' });
+    }
+    const reasons = await listReasons();
+    const { problems, reason, detail } = noReceiptProblems(body, asReasons(reasons));
+    const done = await fillFromRequest(expense, body);
+    if ('refuse' in done) Object.assign(problems, (done.refuse as { problems?: Record<string, string> }).problems ?? {});
+    else Object.assign(problems, done.need);
+    if (Object.keys(problems).length || !reason || 'refuse' in done) return res.status(400).json({ message: 'Some fields need attention.', problems });
+    const mark = { reason: reason.name, label: reason.label, detail, by: viewer.id, byName: actor(req), at: new Date() };
+    // Any earlier approval was of something else (a receipt that wasn't there); it starts again, and the cardholder's old questions don't.
+    const set = { ...done.filled, noReceipt: mark, status: 'waiting', approval: null, secondApproval: null, sentBack: null };
+    await saveDecision(req, res, expense, set, 'edited', markHistoryText(mark));
+  }));
+
+  /** Take the mark back ("Require a receipt again"): while nobody has approved it, it needs its receipt once more. */
+  router.post('/expenses/:id/no-receipt/undo', authenticate, anyOf(CARD_RECEIPTS.MARK_NO_RECEIPT), validateScalarRequest, guarded('no receipt undo', 'Could not take it back.', async (req, res) => {
+    const got = await loadForDecision(req, res);
+    if (!got) return;
+    const { expense, s, viewer } = got;
+    if (!canMarkNoReceipt(viewer, s)) return res.status(403).json({ message: String(viewer.id) === String(s.userId) ? OWN : 'This receipt isn’t yours to change.' });
+    if (!mayUnmark({ ...expense, voided: expense.voidedAt })) return res.status(409).json({ message: 'It isn’t marked, or it has been approved. Reopen it first.' });
+    const status = statusAfterUnmark(expense as never);
+    await saveDecision(req, res, expense, { noReceipt: null, status, approval: null, secondApproval: null }, 'edited', 'A receipt is needed again');
   }));
 
   /** Whether the caller may see this expense's receipt: the same people who may see the expense. */

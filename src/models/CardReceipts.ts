@@ -100,6 +100,8 @@ const cardExpenseSchema = new mongoose.Schema({
   /** The other files for the same payment, after `receiptUrl`: [{ url, hash }]. */
   moreReceipts: { type: mongoose.Schema.Types.Mixed, default: () => [] },
   lostReason: { type: String, default: '' },
+  /** Accounting's "No receipt needed": { reason, label, detail, by, byName, at } (src/utils/noReceipt.ts). */
+  noReceipt: { type: mongoose.Schema.Types.Mixed, default: null },
   status: { type: String, enum: ['missing', 'draft', 'waiting', 'sent_back', 'approved'], required: true },
   /** The Accounting approval (src/utils/receiptApproval.ts). */
   approval: { type: decisionSchema, default: null },

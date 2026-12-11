@@ -56,8 +56,7 @@ export type ApproveButton = { label: string; /** true = the tap approves; false 
 
 /**
  * The main button on a row in Waiting for me, from what the server says the viewer may do. One tap approves only
- * when nothing more is asked for — no comment (a lost receipt), no category to fill in first (an Admin's own
- * receipt) — which is the drawer's own rule (`approveProblem` with an empty comment). Otherwise the button opens the
+ * when nothing more is asked for — no comment (a lost receipt), no category to pick first — which is the drawer's own rule (`approveProblem` with an empty comment). Otherwise the button opens the
  * receipt, where those are asked. Null: nothing to decide here.
  */
 export function approveButton(e: Expense): ApproveButton | null {

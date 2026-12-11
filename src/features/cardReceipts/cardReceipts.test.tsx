@@ -84,6 +84,7 @@ const answer = (url: string, init?: RequestInit) => {
   if (/\/expenses\/remind\/people$/.test(u)) return ok({ people: [{ id: 'Ray Ortiz', name: 'Ray Ortiz', role: 'sales_rep', branch: 'Kent', email: true, phone: true }, { id: 'Ann Count', name: 'Ann Count', role: 'accounting', branch: '', email: true, phone: false }, { id: 'Nobody Here', name: 'Nobody Here', role: 'manager', branch: 'Kent', email: false, phone: false }] });
   if (/\/me$/.test(u)) return ok({ user: { id: 'u1', name: 'Maruthi Ponugupati', location: 'Seattle' }, card: fake.card ? { _id: 'c1', userId: 'u1', label: 'MARU92069', issuer: 'amex', lastDigits: '92069', active: true } : null, categories: CATEGORIES, role: 'accounting', today: '2026-10-20' });
   if (/\/categories$/.test(u)) return ok({ categories: CATEGORIES });
+  if (/\/no-receipt-reasons$/.test(u)) return ok({ reasons: [{ id: 'r1', name: 'recurring_subscription', label: 'Recurring subscription', order: 0, active: true, needsDetail: false }] });
   if (/scope=waiting/.test(u)) return ok({ expenses: fake.waiting });
   if (/scope=todo/.test(u)) return ok({ expenses: fake.todo ?? EXPENSES.filter((e) => e.mine && ['missing', 'draft', 'sent_back'].includes(String(e.status))) });
   if (/\/near-receipts$/.test(u)) return ok(fake.near);

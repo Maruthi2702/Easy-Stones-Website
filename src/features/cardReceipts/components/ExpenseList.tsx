@@ -47,6 +47,7 @@ const toneTitle = (e: Expense) => (rowTone(e) ? (e.status === 'missing' ? 'On th
 const Tags = ({ e }: { e: Expense }) => (
   <>
     {e.lostReason ? <span className="ccr-tag">Lost receipt</span> : null}
+    {e.noReceipt ? <span className="ccr-tag" title={e.noReceipt.detail ? `${e.noReceipt.label}: ${e.noReceipt.detail}` : e.noReceipt.label}>No receipt · {e.noReceipt.label}</span> : null}
     {e.recurring ? <span className="ccr-tag">Recurring</span> : null}
     {askIsOpen(e) ? <span className="ccr-tag is-ask">Asked {firstName(e.ask!.toName)}{askAgeText(e.ask!.at) ? ` · ${askAgeText(e.ask!.at)}` : ''}</span> : null}
   </>

@@ -7,6 +7,7 @@ import RowMenu from '../../../components/shared/RowMenu';
 import type { RowMenuItem } from '../../../components/shared/RowMenu';
 import { CARD_RECEIPTS, NO_FIELDS, can, cleanCategory, type CategoryFields } from '../../../utils/cardReceipts';
 import * as api from '../cardReceiptsApi';
+import NoReceiptReasonsSection from './NoReceiptReasonsSection';
 import type { Category, ReceiptsUser, Subcategory } from '../types';
 import '../CardReceipts.css';
 
@@ -255,6 +256,7 @@ export default function ReceiptCategoriesPage({ currentUser, sidebarToggle = nul
         </div>
         <p className="ccr-sub" style={{ margin: 0 }}>A hidden category can’t be picked for new receipts but stays on the ones that have it.</p>
       </div>
+      <NoReceiptReasonsSection currentUser={currentUser} />
 
       {open?.kind === 'add' || open?.kind === 'edit' ? (
         <CategoryForm category={open.kind === 'edit' ? open.category : null} all={list} onClose={() => setOpen(null)}

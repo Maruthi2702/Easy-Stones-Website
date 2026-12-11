@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, ChevronRight, FileX, Layers, Upload } from 'lucide-react';
+import { Camera, ChevronRight, FileX, Layers, ReceiptText, Upload } from 'lucide-react';
 import FormModal from '../../../components/shared/form/FormModal';
 import BottomDrawer from './BottomDrawer';
 import useIsPhone from '../../../components/shared/form/useIsPhone';
@@ -14,6 +14,8 @@ type Props = {
   title?: string;
   /** Add several receipts at once (Accounting and Admins); absent = no such option. */
   onSeveral?: () => void;
+  /** "No receipt needed" (Accounting's decision, the `mark_no_receipt` switch, 2026-12-11); absent = nobody else sees the option. */
+  onNoReceipt?: () => void;
   /**
    * One or more photos / files were chosen, dropped or pasted (2026-11-30: several are for the same payment — the first is
    * the receipt, the rest go with it). Each has been checked for type and size; at most `MAX_RECEIPT_FILES`.
@@ -34,7 +36,7 @@ type Props = {
  * Desktop also takes a dropped or pasted file. A wrong file type is refused here, in the
  * window, before anything uploads.
  */
-export default function AddReceiptChoice({ onCamera, onLost, title = 'Add receipt', onSeveral, onFiles, onClose }: Props) {
+export default function AddReceiptChoice({ onCamera, onLost, title = 'Add receipt', onSeveral, onNoReceipt, onFiles, onClose }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState('');
   const [over, setOver] = useState(false);
@@ -103,9 +105,20 @@ export default function AddReceiptChoice({ onCamera, onLost, title = 'Add receip
             </>
           ) : null}
 
-          {onSeveral ? (
+          {onNoReceipt ? (
             <>
               <div className="ccr-choice-label">For accounting</div>
+              <button type="button" className="ccr-choice-row" onClick={onNoReceipt}>
+                <span className="ccr-choice-icon"><ReceiptText size={22} aria-hidden="true" /></span>
+                <span className="ccr-choice-text"><b>No receipt needed</b><small>A recurring or automatic charge</small></span>
+                <ChevronRight size={20} className="ccr-choice-chev" aria-hidden="true" />
+              </button>
+            </>
+          ) : null}
+
+          {onSeveral ? (
+            <>
+              {onNoReceipt ? null : <div className="ccr-choice-label">For accounting</div>}
               <button type="button" className="ccr-choice-row" onClick={onSeveral}>
                 <span className="ccr-choice-icon"><Layers size={22} aria-hidden="true" /></span>
                 <span className="ccr-choice-text"><b>Add several</b><small>A pile of receipts for one cardholder</small></span>
@@ -136,6 +149,13 @@ export default function AddReceiptChoice({ onCamera, onLost, title = 'Add receip
           <button type="button" className="ccr-choice-opt" onClick={onLost}>
             <span className="ccr-choice-icon"><FileX size={22} aria-hidden="true" /></span>
             <span className="ccr-choice-text"><b>Lost Receipt</b><small>No receipt: say why and enter the details</small></span>
+          </button>
+        ) : null}
+
+        {onNoReceipt ? (
+          <button type="button" className="ccr-choice-opt" onClick={onNoReceipt}>
+            <span className="ccr-choice-icon"><ReceiptText size={22} aria-hidden="true" /></span>
+            <span className="ccr-choice-text"><b>No receipt needed</b><small>Accounting’s decision for a recurring or automatic charge: pick why, no file is asked</small></span>
           </button>
         ) : null}
 

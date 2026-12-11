@@ -103,3 +103,20 @@ describe('picking several files (2026-11-30)', () => {
     expect(screen.getByRole('alert').textContent).toContain('up to 5 files');
   });
 });
+
+describe('No receipt needed in the upload window (Accounting\'s switch)', () => {
+  it('is offered only when the page passes the handler, on a computer and on a phone', () => {
+    for (const on of [false, true]) {
+      phone(on);
+      const p = props();
+      const { unmount } = render(<AddReceiptChoice {...p} />);
+      expect(screen.queryByRole('button', { name: /No receipt needed/ })).toBeNull();
+      unmount();
+      const onNoReceipt = vi.fn();
+      render(<AddReceiptChoice {...p} onNoReceipt={onNoReceipt} />);
+      fireEvent.click(screen.getByRole('button', { name: /No receipt needed/ }));
+      expect(onNoReceipt).toHaveBeenCalledTimes(1);
+      cleanup();
+    }
+  });
+});

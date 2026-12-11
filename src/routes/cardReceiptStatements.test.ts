@@ -535,3 +535,36 @@ describe('a person removes a Missing receipt row (2026-11-25)', () => {
     who = ACCOUNTANT;
   });
 });
+
+describe('a charge marked No receipt needed (2026-12-11)', () => {
+  const MARKER = { ...ACCOUNTANT, permissions: ['check_amex_statements', 'approve_card_receipts', 'mark_no_receipt'] };
+
+  it('is a decision, not a stand-in: waiting for approval, and a later upload leaves it alone', async () => {
+    who = ACCOUNTANT;
+    const file = [line('11/17/2026', 'MONTHLY HOSTING', 22, 'ref-hosting', '-93018', 'SRINI MANAM')];
+    expect((await post('import', file)).body.check).toMatchObject({ created: 1 });
+    const [linked] = await db.select().from(cardStatementLines).where(eq(cardStatementLines.reference, 'ref-hosting'));
+    const id = linked!.expenseId!;
+    who = MARKER;
+    const marked = await request(app).post(`/api/card-receipts/expenses/${id}/no-receipt`).send({ reason: 'recurring_subscription', detail: '', category: 'fuel' });
+    expect(marked.status).toBe(200);
+    expect(marked.body.expense).toMatchObject({ status: 'waiting', category: 'fuel', receiptUrl: '', noReceipt: { reason: 'recurring_subscription', byName: 'Ann Count' } });
+    // The stored row carries it, and it is no longer a charge placeholder.
+    const [stored] = await db.select().from(cardExpenses).where(eq(cardExpenses.id, id));
+    expect(stored).toMatchObject({ status: 'waiting', noReceipt: expect.objectContaining({ reason: 'recurring_subscription', label: 'Recurring subscription' }) });
+    // Uploading the statement again (or a newer one) changes nothing about it and makes no second row for the charge.
+    who = ACCOUNTANT;
+    const again = await post('import', file);
+    expect(again.body.check).toMatchObject({ created: 0, linked: 0, retired: 0 });
+    const [after] = await db.select().from(cardExpenses).where(eq(cardExpenses.id, id));
+    expect(after).toMatchObject({ status: 'waiting', receiptUrl: '' });
+    expect(after!.noReceipt).toEqual(stored!.noReceipt);
+    expect((await db.select().from(cardStatementLines).where(eq(cardStatementLines.reference, 'ref-hosting')))[0]!.expenseId).toBe(id);
+    // Accounting approves it like any receipt.
+    who = MARKER;
+    const approved = await request(app).post(`/api/card-receipts/expenses/${id}/approve`).send({});
+    expect(approved.status).toBe(200);
+    expect(approved.body.expense.status).toBe('approved');
+    who = ACCOUNTANT;
+  });
+});

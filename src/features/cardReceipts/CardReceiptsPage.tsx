@@ -13,7 +13,7 @@ import Pagination from '../../components/shared/Pagination';
 import { usePagination } from '../../components/shared/paginationConfig';
 import { BANK_FILTERS, CARD_RECEIPTS, STATUSES, can, formatMoney, inRange, rangeLabel, holderMayEdit, anyoneMayEdit, managerMayEdit, onBank, monthLabel, shiftMonth, monthOf, usDate } from '../../utils/cardReceipts';
 import { useCardReceipts } from './useCardReceipts';
-import { getAddForHolders, listAllExpenses, listPeriodForExport } from './cardReceiptsApi';
+import { getAddForHolders, listAllExpenses, listPeriodForExport, loadNoReceiptReasons } from './cardReceiptsApi';
 import { exportFileName, exportPeriodKey, exportScope, type ExportChoice } from '../../utils/cardReceiptsExport';
 import { writeExcel, writePdf } from './exportFiles';
 import { useSavedFilters } from './useSavedFilters';
@@ -36,6 +36,7 @@ import CameraCapture from './components/CameraCapture';
 import VoidExpenseForm from './components/VoidExpenseForm';
 import DeleteExpenseForm from './components/DeleteExpenseForm';
 import BulkReasonForm from './components/BulkReasonForm';
+import NoReceiptForm from './components/NoReceiptForm';
 import type { RowMenuItem } from '../../components/shared/RowMenu';
 import CardsPanel from './components/CardsPanel';
 import StatementsPanel from './statements/StatementsPanel';
@@ -45,7 +46,7 @@ import './CardReceipts.css';
 export type CardReceiptsPageProps = { currentUser: ReceiptsUser | null; sidebarToggle?: ReactNode };
 
 type Tab = 'expenses' | 'waiting' | 'statements' | 'cards';
-type Open = { kind: 'choose' } | { kind: 'export' } | { kind: 'camera' } | { kind: 'several' } | { kind: 'add'; lost?: boolean; files?: File[] } | { kind: 'edit'; expense: Expense; files?: File[]; lost?: boolean } | { kind: 'attach'; expense: Expense } | { kind: 'attach-camera'; expense: Expense } | { kind: 'void'; expense: Expense } | { kind: 'delete'; expense: Expense } | { kind: 'bulk'; mode: 'void' | 'delete'; expenses: Expense[] }
+type Open = { kind: 'choose' } | { kind: 'export' } | { kind: 'camera' } | { kind: 'several' } | { kind: 'add'; lost?: boolean; files?: File[] } | { kind: 'edit'; expense: Expense; files?: File[]; lost?: boolean } | { kind: 'attach'; expense: Expense } | { kind: 'attach-camera'; expense: Expense } | { kind: 'void'; expense: Expense } | { kind: 'delete'; expense: Expense } | { kind: 'bulk'; mode: 'void' | 'delete'; expenses: Expense[] } | { kind: 'noreceipt'; expenses: Expense[] }
   | { kind: 'ask'; expense: Expense } | { kind: 'sendback'; expense: Expense } | { kind: 'reopen'; expense: Expense } | { kind: 'remind'; expenses: Expense[] } | null;
 
 /**
@@ -71,6 +72,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   const canCards = can(currentUser, CARD_RECEIPTS.MANAGE_CARDS) || can(currentUser, CARD_RECEIPTS.VIEW_ALL);
   const canStatements = can(currentUser, CARD_RECEIPTS.STATEMENTS);
   const canRemind = can(currentUser, CARD_RECEIPTS.REMIND);
+  const canMark = can(currentUser, CARD_RECEIPTS.MARK_NO_RECEIPT);
   const canAddForOthers = can(currentUser, CARD_RECEIPTS.ADD_FOR_OTHERS);
   // Add several needs its own switch as well as adding for others.
   const canAddSeveral = canAddForOthers && can(currentUser, CARD_RECEIPTS.ADD_SEVERAL);
@@ -138,7 +140,9 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   // reads "Removed" on Statements and the check makes no new row.
   const bulkVoidable = (e: Expense) => canVoidAny && !e.voided;
   const deletable = (e: Expense) => canDelete;
-  const selectable = (e: Expense) => (canRemind && remindable(e)) || bulkVoidable(e) || deletable(e);
+  // "No receipt needed" (Accounting's switch): the server says per receipt whether it may be marked.
+  const markable = (e: Expense) => canMark && Boolean(e.actions?.markNoReceipt);
+  const selectable = (e: Expense) => (canRemind && remindable(e)) || bulkVoidable(e) || deletable(e) || markable(e);
   const remindRows = tab === 'expenses' || tab === 'waiting' ? rows.filter(selectable) : [];
   const ticked = remindRows.filter((e) => selected.has(e.id));
   const remindTicked = canRemind ? ticked.filter(remindable) : [];
@@ -220,14 +224,17 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   // A row's ⋯ (desktop): Void and Delete for the receipts those switches reach, or the holder's own void rule.
   const voidableRow = (e: Expense) => (e.status !== 'missing' && e.mine && canUse && holderMayEdit(e) && !e.canDecide) || bulkVoidable(e);
   const rowActions = (e: Expense): RowMenuItem[] => [
+    ...(markable(e) ? [{ key: 'noreceipt', label: 'No receipt needed…', icon: ReceiptText, onClick: () => setOpen({ kind: 'noreceipt', expenses: [e] }) }] : []),
     ...(voidableRow(e) ? [{ key: 'void', label: 'Void receipt', icon: Ban, danger: true, onClick: () => setOpen({ kind: 'void', expense: e }) }] : []),
     ...(deletable(e) ? [{ key: 'delete', label: 'Delete receipt…', icon: Trash2, danger: true, onClick: () => setOpen({ kind: 'delete', expense: e }) }] : [])
   ];
-  const showRowActions = canVoidAny || canDelete || rows.some((e) => voidableRow(e));
+  const showRowActions = canVoidAny || canDelete || canMark || rows.some((e) => voidableRow(e));
   // Ticked receipts, in the header ⋯ under Export…
   const tickedVoid = ticked.filter(bulkVoidable);
   const tickedDelete = ticked.filter(deletable);
+  const tickedMark = ticked.filter(markable);
   const bulkItems: RowMenuItem[] = [
+    ...(tickedMark.length ? [{ key: 'noreceipt-sel', label: `Mark ${tickedMark.length} as no receipt needed…`, icon: ReceiptText, onClick: () => setOpen({ kind: 'noreceipt', expenses: tickedMark }) }] : []),
     ...(tickedVoid.length ? [{ key: 'void-sel', label: `Void ${tickedVoid.length} selected…`, icon: Ban, danger: true, onClick: () => setOpen({ kind: 'bulk', mode: 'void', expenses: tickedVoid }) }] : []),
     ...(tickedDelete.length ? [{ key: 'delete-sel', label: `Delete ${tickedDelete.length} selected…`, icon: Trash2, danger: true, onClick: () => setOpen({ kind: 'bulk', mode: 'delete', expenses: tickedDelete }) }] : [])
   ];
@@ -507,6 +514,8 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           onReopen={() => setOpen({ kind: 'reopen', expense: opened })}
           onRemind={() => setOpen({ kind: 'remind', expenses: [opened] })}
           onFillDetails={async (body) => { await data.fillDetails(opened, body); say('Details saved'); }}
+          onMarkNoReceipt={canMark ? () => setOpen({ kind: 'noreceipt', expenses: [opened] }) : undefined}
+          onUnmarkNoReceipt={canMark ? async () => { await data.unmarkNoReceipt(opened); say('A receipt is needed again'); } : undefined}
           nearReceipts={data.nearReceipts}
           onUseReceipt={async (receiptId) => {
             const saved = await data.matchToCharge(opened, receiptId);
@@ -535,6 +544,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           onClose={() => setOpen(null)}
           onCamera={() => setOpen({ kind: 'attach-camera', expense: open.expense })}
           onLost={() => setOpen({ kind: 'edit', expense: open.expense, lost: true })}
+          onNoReceipt={markable(open.expense) ? () => setOpen({ kind: 'noreceipt', expenses: [open.expense] }) : undefined}
           onFiles={(files) => setOpen({ kind: 'edit', expense: open.expense, files })}
         />
       ) : null}
@@ -628,6 +638,14 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
       {open?.kind === 'delete' ? (
         <DeleteExpenseForm expense={open.expense} onClose={() => setOpen(null)}
           onDelete={async (reason) => { await data.deleteOne(open.expense, reason); setOpen(null); setOpenId(null); say('Receipt deleted'); }} />
+      ) : null}
+
+      {open?.kind === 'noreceipt' ? (
+        <NoReceiptForm expenses={open.expenses} categories={categories} loadReasons={loadNoReceiptReasons} onMark={data.markNoReceipt}
+          onClose={(marked) => {
+            if (marked) { say(`${marked} marked no receipt needed`); if (open.expenses.length > 1) clearSelection(); }
+            setOpen(null);
+          }} />
       ) : null}
 
       {open?.kind === 'bulk' ? (

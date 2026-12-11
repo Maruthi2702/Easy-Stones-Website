@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Ban, Bell, CornerUpLeft, FileText, HelpCircle, Maximize2, MessageSquareOff, MoreHorizontal, Pencil, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, Ban, Bell, CornerUpLeft, FileText, HelpCircle, Maximize2, MessageSquareOff, MoreHorizontal, Pencil, ReceiptText, RotateCcw, Trash2, Undo2, Upload } from 'lucide-react';
 import FormModal from '../../../components/shared/form/FormModal';
 import { FormSection, FormField } from '../../../components/shared/form/FormControls';
 import { billMismatch, billMismatchLine, formatMoney, isBigReceipt, receiptFilesOf, usDate, fieldsOf } from '../../../utils/cardReceipts';
@@ -45,6 +45,10 @@ export type ExpenseDrawerProps = {
   /** Opens "Send reminder…" for this receipt. */
   onRemind: () => void;
   onFillDetails: (body: DetailsBody) => Promise<unknown>;
+  /** Opens "No receipt needed" (Accounting's decision; shown only when the server says the viewer may: `actions.markNoReceipt`). */
+  onMarkNoReceipt?: () => void;
+  /** "Require a receipt again": takes the mark back while nobody has approved it. */
+  onUnmarkNoReceipt?: () => Promise<unknown>;
   /** A Missing receipt row's close receipts (review B2); with onUseReceipt, offered to its holder. */
   nearReceipts?: (missingId: string) => Promise<NearList>;
   /** "This is my receipt": the charge is answered by that receipt. */
@@ -112,11 +116,11 @@ function MoreMenu({ children }: { children: React.ReactNode }) {
  */
 export default function ExpenseDrawer({
   expense: e, categories, today = '', canEdit, canVoid, canDelete = false, canRemind = false,
-  onEdit, onUploadReceipt, onVoid, onDelete, onApprove, onAnswer, onSendBack, onReturn, onAsk, onWithdrawAsk, onReopen, onRemind, onFillDetails, nearReceipts, onUseReceipt, onClose
+  onEdit, onUploadReceipt, onVoid, onDelete, onApprove, onAnswer, onSendBack, onReturn, onAsk, onWithdrawAsk, onReopen, onRemind, onFillDetails, onMarkNoReceipt, onUnmarkNoReceipt, nearReceipts, onUseReceipt, onClose
 }: ExpenseDrawerProps) {
   const [comment, setComment] = useState('');
   const [answer, setAnswer] = useState('');
-  const [busy, setBusy] = useState<'' | 'approve' | 'answer' | 'return' | 'withdraw'>('');
+  const [busy, setBusy] = useState<'' | 'approve' | 'answer' | 'return' | 'withdraw' | 'unmark'>('');
   const [error, setError] = useState('');
   // "View full size": the big, zoomable receipt takes this same window's place until Back (or ✕ / Esc).
   const [viewing, setViewing] = useState(false);
@@ -142,7 +146,7 @@ export default function ExpenseDrawer({
     userId: e.userId, holderRole: e.holderRole, location: e.location, cents: e.cents, status: e.status, voided: e.voided,
     approval: e.approval, secondApproval: e.secondApproval, ask: e.ask, lostReason: e.lostReason, receiptUrl: e.receiptUrl, category: e.category
   }, comment) : '';
-  const needsCategory = Boolean(act.approve && adminsOwn && !e.category);
+  const needsCategory = Boolean((act.approve || act.answer) && !e.category);
   const needsComment = Boolean(act.approve && e.lostReason && !e.receiptUrl && !adminsOwn);
   const answerLen = answer.trim().length;
   // A Missing receipt row is a charge on the Amex statement: it gets its receipt (or a lost reason), never voided.
@@ -150,7 +154,7 @@ export default function ExpenseDrawer({
   const showRemind = canRemind && remindable(e);
 
   const main = act.answer
-    ? { label: 'Answer & approve', saving: 'Approving…', disabled: answerLen < ANSWER_MIN || answerLen > ANSWER_MAX, kind: 'answer' as const, run: () => run('answer', () => onAnswer(answer.trim())) }
+    ? { label: 'Answer & approve', saving: 'Approving…', disabled: answerLen < ANSWER_MIN || answerLen > ANSWER_MAX || needsCategory, kind: 'answer' as const, run: () => run('answer', () => onAnswer(answer.trim())) }
     : act.approve
       ? { label: 'Approve receipt', saving: 'Approving…', disabled: Boolean(problem), kind: 'approve' as const, run: () => run('approve', () => onApprove(comment.trim())) }
       : canEdit ? { label: editLabel, saving: '', disabled: false, kind: '' as const, run: onEdit } : null;
@@ -188,6 +192,16 @@ export default function ExpenseDrawer({
     act.reopen ? (
       <button key="reopen" type="button" role="menuitem" className="ccr-more-item" disabled={Boolean(busy)} onClick={onReopen}>
         <RotateCcw size={18} aria-hidden="true" />Reopen…
+      </button>
+    ) : null,
+    act.markNoReceipt && onMarkNoReceipt ? (
+      <button key="noreceipt" type="button" role="menuitem" className="ccr-more-item" disabled={Boolean(busy)} onClick={onMarkNoReceipt}>
+        <ReceiptText size={18} aria-hidden="true" />No receipt needed…
+      </button>
+    ) : null,
+    act.unmarkNoReceipt && onUnmarkNoReceipt ? (
+      <button key="unmark" type="button" role="menuitem" className="ccr-more-item" disabled={Boolean(busy)} onClick={() => run('unmark', onUnmarkNoReceipt)}>
+        <Undo2 size={18} aria-hidden="true" />{busy === 'unmark' ? 'Saving…' : 'Require a receipt again'}
       </button>
     ) : null,
     showRemind ? (
@@ -236,7 +250,7 @@ export default function ExpenseDrawer({
           {ask.answeredAt ? <p><b>{ask.toName} {ask.declined ? 'returned it without approving:' : 'answered:'}</b> {ask.answer}</p> : null}
         </div>
       ) : null}
-      {needsCategory ? <div className="ccr-note is-warn"><AlertTriangle size={16} aria-hidden="true" /><span>Pick a category first — fill it in below, then approve.</span></div> : null}
+      {needsCategory ? <div className="ccr-note is-warn"><AlertTriangle size={16} aria-hidden="true" /><span>{act.fillDetails ? 'Pick a category first — fill it in below, then approve.' : 'Pick a category first — Edit receipt (⋯) sets it, then approve.'}</span></div> : null}
 
       <FormSection>
         <div className="ccr-view-top">
@@ -256,13 +270,26 @@ export default function ExpenseDrawer({
               <span className="ccr-sub">{e.mine ? 'Your reason' : `${e.holderName.split(' ')[0]}’s reason`}</span>
               <p>“{e.lostReason}”</p>
             </div>
+          ) : e.noReceipt ? (
+            <div className="ccr-lost ccr-nr">
+              <span className="ccr-lost-k"><ReceiptText size={16} aria-hidden="true" /> No receipt needed</span>
+              <span className="ccr-sub">{e.noReceipt.byName ? `Marked by ${e.noReceipt.byName}` : 'Marked by Accounting'}{e.noReceipt.at ? ` · ${when(e.noReceipt.at)}` : ''}</span>
+              <p>{e.noReceipt.label}{e.noReceipt.detail ? `: ${e.noReceipt.detail}` : ''}</p>
+            </div>
           ) : (
             onUploadReceipt && canEdit && !e.voided ? (
               <button type="button" className="ccr-lost ccr-lost-upload" onClick={onUploadReceipt}>
                 <span className="ccr-lost-k"><Upload size={16} aria-hidden="true" /> Upload receipt</span>
                 <span className="ccr-sub">No receipt yet. Take a photo or pick a file.</span>
               </button>
-            ) : <div className="ccr-lost"><span className="ccr-lost-k">No receipt yet</span></div>
+            ) : (
+              <div className="ccr-lost">
+                <span className="ccr-lost-k">No receipt yet</span>
+                {act.markNoReceipt && onMarkNoReceipt ? (
+                  <button type="button" className="fm-btn fm-btn-small" onClick={onMarkNoReceipt}><ReceiptText size={16} aria-hidden="true" /> No receipt needed…</button>
+                ) : null}
+              </div>
+            )
           )}
           <div className="ccr-view-fields">
             <dl className="ccr-rows">

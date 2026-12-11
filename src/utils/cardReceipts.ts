@@ -56,6 +56,11 @@ export const CARD_RECEIPTS = Object.freeze({
   VOID_ANY: 'void_any_card_receipt',
   /** Delete a receipt for good (a copy is kept, with who and why). Admins hold it; nobody else until an admin ticks it. */
   DELETE: 'delete_card_receipts',
+  /**
+   * Mark a charge "No receipt needed" (2026-12-11, src/utils/noReceipt.ts): a recurring subscription, an auto-pay. Hidden from
+   * everyone without it. Admins hold it; nobody else until an admin ticks it (Accounting).
+   */
+  MARK_NO_RECEIPT: 'mark_no_receipt',
   /** Upload Amex's activity export and see every charge matched to a receipt (src/utils/amexStatement.ts). */
   STATEMENTS: 'check_amex_statements',
   CATEGORY_ADD: 'add_receipt_categories',
@@ -669,6 +674,8 @@ export type ExportExpense = {
   voided?: unknown;
   /** refund / fee / refunded_charge for a row made from a bank statement line (src/utils/statementRows.ts). */
   statementKind?: string;
+  /** Accounting's "No receipt needed" decision (src/utils/noReceipt.ts). */
+  noReceipt?: { label?: string; detail?: string; byName?: string } | null;
 };
 
 /**
@@ -692,7 +699,7 @@ export function exportRows(list: readonly ExportExpense[], categories: readonly 
     Attendees: (e.attendees || []).join(', '),
     'Business purpose': e.purpose || '',
     Note: e.note || '',
-    Receipt: e.receiptUrl ? 'Yes' : e.lostReason ? `Lost: ${e.lostReason}` : 'No',
+    Receipt: e.receiptUrl ? 'Yes' : e.lostReason ? `Lost: ${e.lostReason}` : e.noReceipt ? 'Not needed' : 'No',
     Recurring: e.recurring ? 'Yes' : '',
     Status: statusOf(e.status)?.label || e.status,
     // 'Refund' / 'Fee' / 'Refunded charge' for a row made from the bank statement, blank for a receipt (2026-11-25).
@@ -702,7 +709,10 @@ export function exportRows(list: readonly ExportExpense[], categories: readonly 
     'Approver comment': e.approval?.comment || '',
     'Receipt link': e.receiptUrl || '',
     // The payment's other files, one per line (after the columns accounting already uses).
-    'More receipt links': (e.moreReceipts || []).join('\n')
+    'More receipt links': (e.moreReceipts || []).join('\n'),
+    // Accounting's "No receipt needed": the reason (and what was said), then who marked it — the last columns, so the sheets accounting keeps don't move.
+    'No receipt reason': e.noReceipt ? (e.noReceipt.detail ? `${e.noReceipt.label}: ${e.noReceipt.detail}` : String(e.noReceipt.label || '')) : '',
+    'Marked no receipt by': e.noReceipt?.byName || ''
   }));
 }
 

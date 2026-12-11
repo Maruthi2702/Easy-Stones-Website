@@ -253,8 +253,16 @@ describe('more than one file for one payment (2026-11-30)', () => {
     const [out] = exportRows([row], []);
     expect(out!['Receipt link']).toBe(file(1));
     expect(out!['More receipt links']).toBe(`${file(2)}\n${file(3)}`);
-    expect(Object.keys(out!).at(-1)).toBe('More receipt links');
+    expect(Object.keys(out!).at(-3)).toBe('More receipt links');
     expect(exportRows([{ ...row, moreReceipts: undefined }], [])[0]!['More receipt links']).toBe('');
+  });
+  it('says why no receipt was needed, in the last two columns', () => {
+    const row = { date: '2026-10-07', location: 'Seattle', holderName: 'A', cardLabel: 'A1', merchant: 'Adobe', cents: 5999, category: 'fuel', status: 'approved' };
+    const plain = exportRows([row], [])[0]!;
+    expect([plain['No receipt reason'], plain['Marked no receipt by'], plain.Receipt]).toEqual(['', '', 'No']);
+    const [marked] = exportRows([{ ...row, noReceipt: { label: 'Other', detail: 'Gate opener rent', byName: 'Ann Count' } }], []);
+    expect(marked).toMatchObject({ Receipt: 'Not needed', 'No receipt reason': 'Other: Gate opener rent', 'Marked no receipt by': 'Ann Count' });
+    expect(Object.keys(marked!).slice(-2)).toEqual(['No receipt reason', 'Marked no receipt by']);
   });
 });
 

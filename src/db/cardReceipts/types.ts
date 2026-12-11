@@ -47,9 +47,9 @@ export const TODO_STATUSES = ['missing', 'draft', 'sent_back'] as const;
  * A statement charge's stand-in row an upload may still replace: a Missing receipt row, or an Admin's own
  * charge that waits for Accounting with nothing on it yet (no receipt, no lost-receipt reason, no approval).
  */
-export const isChargePlaceholder = (e: { status?: unknown; receiptUrl?: unknown; lostReason?: unknown; approval?: unknown; secondApproval?: unknown; voidedAt?: unknown }) =>
+export const isChargePlaceholder = (e: { status?: unknown; receiptUrl?: unknown; lostReason?: unknown; approval?: unknown; secondApproval?: unknown; noReceipt?: unknown; voidedAt?: unknown }) =>
   !e.voidedAt && (e.status === 'missing'
-    || (e.status === 'waiting' && !e.receiptUrl && !e.lostReason && !e.approval && !e.secondApproval));
+    || (e.status === 'waiting' && !e.receiptUrl && !e.lostReason && !e.approval && !e.secondApproval && !e.noReceipt));
 
 /** What the Expenses list asks for: a month (the caller's, or everyone's), or what is waiting for approval. */
 export type ExpenseFilter =

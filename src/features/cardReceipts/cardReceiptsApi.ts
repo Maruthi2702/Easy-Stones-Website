@@ -5,7 +5,7 @@ import { queryEntries, type ErrorBody, type Query } from '../../types/api';
 import type { ExpenseInput } from '../../utils/cardReceipts';
 import type { ReceiptScan } from '../../utils/receiptScan';
 import type { PhotoDuplicate } from '../../utils/receiptFile';
-import type { AskTarget, Card, Category, Expense, Me, Person, RemindBody, AddableHolder, RemindPerson, RemindPreview, RemindResult } from './types';
+import type { AskTarget, Card, Category, Expense, Me, Person, RemindBody, AddableHolder, NoReceiptReasonItem, RemindPerson, RemindPreview, RemindResult } from './types';
 
 /**
  * Credit Card Receipts' calls to /api/card-receipts (src/routes/cardReceipts.ts).
@@ -86,6 +86,17 @@ export const reopenExpense = (id: string, reason: string, seen?: string) => writ
 /** Accounting fills in an Admin's own receipt: category, type, customer and note. */
 export type DetailsBody = { category: string; subcategory: string; customerId: string; note: string };
 export const fillExpenseDetails = (id: string, body: DetailsBody, seen?: string) => write(`/expenses/${id}/details`, body, seen, 'PUT');
+/** "No receipt needed": the reason (a name from the list), what was said for it, and the category fields the receipt would have asked for. */
+export type NoReceiptBody = DetailsBody & { reason: string; detail: string };
+export const markNoReceipt = (id: string, body: NoReceiptBody, seen?: string) => write(`/expenses/${id}/no-receipt`, body, seen);
+/** "Require a receipt again": while nobody has approved it. */
+export const unmarkNoReceipt = (id: string, seen?: string) => write(`/expenses/${id}/no-receipt/undo`, {}, seen);
+export const noReceiptReasons = () => call<{ reasons: NoReceiptReasonItem[] }>('/no-receipt-reasons');
+/** The list the form picks from (a stable function, so the form loads it once). */
+export const loadNoReceiptReasons = () => noReceiptReasons().then((r) => r.reasons);
+export const addNoReceiptReason = (body: { label: string; needsDetail: boolean }) => call<{ reason: NoReceiptReasonItem }>('/no-receipt-reasons', { method: 'POST', body });
+export const changeNoReceiptReason = (id: string, body: { label?: string; needsDetail?: boolean; active?: boolean }) => call<{ reason: NoReceiptReasonItem }>(`/no-receipt-reasons/${id}`, { method: 'PUT', body });
+export const reorderNoReceiptReasons = (ids: string[]) => call<{ reasons: NoReceiptReasonItem[] }>('/no-receipt-reasons/reorder', { method: 'PATCH', body: { ids } });
 export const askTargets = (id: string) => call<{ people: AskTarget[] }>(`/expenses/${id}/ask-targets`);
 /** The hourly Missing-receipt reminders' switch (Manage cards). */
 export const getAutoReminders = () => call<{ on: boolean }>('/auto-reminders');

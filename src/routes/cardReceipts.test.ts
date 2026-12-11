@@ -19,6 +19,24 @@ vi.mock('../db/cardStatements/hooks.ts', async (orig) => ({
   amexChargeOf: async (id: string) => (matched.has(id) ? { reference: 'R1' } : null)
 }));
 
+// The "No receipt needed" reasons are a Postgres list; here an in-memory one with the same functions.
+const reasonStore = vi.hoisted(() => ({ rows: [] as { id: string; name: string; label: string; order: number; active: boolean; needsDetail: boolean }[], n: 0 }));
+vi.mock('../db/noReceiptReasons/index.ts', async () => {
+  const { STARTING_NO_RECEIPT_REASONS, reasonKey } = await import('../utils/noReceipt.ts');
+  const copy = () => reasonStore.rows.map((r) => ({ ...r })).sort((a, b) => a.order - b.order);
+  const listReasons = async () => {
+    if (!reasonStore.rows.length) STARTING_NO_RECEIPT_REASONS.forEach((r, i) => reasonStore.rows.push({ id: `0000000000000000000000${String(10 + i)}`, name: reasonKey(r.label), label: r.label, order: i, active: true, needsDetail: r.needsDetail }));
+    return copy();
+  };
+  return {
+    listReasons,
+    addReason: async (input: { label: string; needsDetail: boolean }) => { const list = await listReasons(); const row = { id: `00000000000000000000009${list.length}`, name: reasonKey(input.label), label: input.label, order: list.length, active: true, needsDetail: input.needsDetail }; reasonStore.rows.push(row); return { ...row }; },
+    changeReason: async (id: string, p: { label: string; needsDetail: boolean; active?: boolean }) => { const r = reasonStore.rows.find((x) => x.id === id); if (!r) return null; Object.assign(r, { label: p.label, needsDetail: p.needsDetail, ...(typeof p.active === 'boolean' ? { active: p.active } : {}) }); return { ...r }; },
+    reorderReasons: async (ids: string[]) => { ids.forEach((id, i) => { const r = reasonStore.rows.find((x) => x.id === id); if (r) r.order = i; }); },
+    reasonsByIds: async () => []
+  };
+});
+
 // A customer a receipt names must exist (cardReceipts route): this one does.
 const CUSTOMER = '0123456789abcdef01234567';
 vi.mock('../db/customers/index.ts', async (orig) => ({
@@ -1335,5 +1353,98 @@ describe('review fixes, 2026-11-30', () => {
     const res = await as(EXPORTER).get('/expenses/export?month=2026-10').expect(200);
     expect(res.body.expenses).toHaveLength(1);
     expect(res.body.truncated).toBeUndefined();
+  });
+});
+
+
+describe('No receipt needed (Accounting\'s decision, the mark_no_receipt switch)', () => {
+  const MARKER = { ...ACCOUNTING, permissions: [...ACCOUNTING.permissions, 'mark_no_receipt'] };
+  const q = (u: Loose) => as(u);
+  const charge = async (over: Loose = {}) => {
+    const card = await CompanyCard.findOne({ userId: ids.rep }).lean();
+    const row = await CardExpense.create({ userId: ids.rep, holderName: 'Maruthi Ponugupati', cardId: String(card!._id), cardLabel: 'MARU92069', location: 'Seattle', date: '2026-11-03', month: '2026-11',
+      merchant: 'ADOBE SYSTEMS', cents: 5999, status: 'missing', history: [{ at: new Date(), by: 'Amex check', action: 'added', changes: 'Missing receipt: Amex charge R1 (statement day 11-03-2026)' }], ...over });
+    return String(row._id);
+  };
+  const body = (over: Loose = {}) => ({ reason: 'recurring_subscription', detail: '', category: 'fuel', ...over });
+  beforeEach(() => { reasonStore.rows.length = 0; });
+
+  it('is for people holding the switch only, and never for the cardholder', async () => {
+    const id = await charge();
+    await q(ACCOUNTING).post(`/expenses/${id}/no-receipt`, body()).expect(403);
+    await q(REP).post(`/expenses/${id}/no-receipt`, body()).expect(403);
+    // Someone with the switch who is the cardholder doesn't decide their own.
+    await q({ ...REP, permissions: [USE, 'mark_no_receipt'] }).post(`/expenses/${id}/no-receipt`, body()).expect(403);
+    // The list tells each viewer whether they may.
+    const seen = (u: Loose) => q(u).get('/expenses?scope=all&month=2026-11').then((r) => r.body.expenses?.find((e: Loose) => e.id === id)?.actions);
+    expect((await seen(MARKER))?.markNoReceipt).toBe(true);
+    expect((await seen(ACCOUNTING))?.markNoReceipt).toBe(false);
+  });
+
+  it('marks a Missing receipt row: waiting, with the reason, the category and a history line', async () => {
+    const id = await charge();
+    const res = await q(MARKER).post(`/expenses/${id}/no-receipt`, body()).expect(200);
+    expect(res.body.expense).toMatchObject({ status: 'waiting', category: 'fuel', receiptUrl: '', noReceipt: { reason: 'recurring_subscription', label: 'Recurring subscription', byName: 'Ann Count' } });
+    expect(res.body.expense.history.at(-1).changes).toMatch(/Marked no receipt needed · Recurring subscription/);
+    // Nothing asks for a file any more, and a second mark is refused.
+    await q(MARKER).post(`/expenses/${id}/no-receipt`, body()).expect(409);
+  });
+
+  it('asks for a reason from the list, details when the reason asks, and the category', async () => {
+    const id = await charge();
+    expect((await q(MARKER).post(`/expenses/${id}/no-receipt`, body({ reason: 'nope' })).expect(400)).body.problems.reason).toBeTruthy();
+    expect((await q(MARKER).post(`/expenses/${id}/no-receipt`, body({ reason: 'other' })).expect(400)).body.problems.detail).toMatch(/at least 5/);
+    expect((await q(MARKER).post(`/expenses/${id}/no-receipt`, body({ category: '' })).expect(400)).body.problems.category).toBeTruthy();
+    // A category that asks for a customer asks for it here too.
+    expect((await q(MARKER).post(`/expenses/${id}/no-receipt`, body({ category: 'customer_lunch' })).expect(400)).body.problems.customer).toBeTruthy();
+    const ok = await q(MARKER).post(`/expenses/${id}/no-receipt`, body({ reason: 'other', detail: 'Gate opener rent' })).expect(200);
+    expect(ok.body.expense.noReceipt).toMatchObject({ reason: 'other', detail: 'Gate opener rent' });
+  });
+
+  it('is approved like any receipt, by the person who marked it too; $150 and up still needs the second', async () => {
+    const id = await charge();
+    await q(MARKER).post(`/expenses/${id}/no-receipt`, body()).expect(200);
+    expect((await q(MARKER).post(`/expenses/${id}/approve`).expect(200)).body.expense.status).toBe('approved');
+    const big = await charge({ cents: 40000 });
+    await q(MARKER).post(`/expenses/${big}/no-receipt`, body()).expect(200);
+    const first = await q(MARKER).post(`/expenses/${big}/approve`).expect(200);
+    expect(first.body.expense.status).toBe('waiting');
+    expect((await q(DIRECTOR).post(`/expenses/${big}/approve`).expect(200)).body.expense.status).toBe('approved');
+  });
+
+  it('cannot be marked once it has a file; a waiting row with an earlier approval is marked and its approvals start again', async () => {
+    const withFile = receipt();
+    await as(REP).post('/expenses', withFile).expect(201);
+    await q(MARKER).post(`/expenses/${withFile.id}/no-receipt`, body()).expect(409);
+    const id = await charge({ status: 'waiting', approval: { by: ids.acct, byName: 'Ann Count', at: new Date(), comment: '' } });
+    await q(MARKER).post(`/expenses/${id}/no-receipt`, body()).expect(200);
+  });
+
+  it('takes the mark back while nobody has approved it; a charge from the statement is Missing again', async () => {
+    const id = await charge();
+    await q(MARKER).post(`/expenses/${id}/no-receipt`, body()).expect(200);
+    const back = await q(MARKER).post(`/expenses/${id}/no-receipt/undo`).expect(200);
+    expect(back.body.expense).toMatchObject({ status: 'missing', noReceipt: null });
+    await q(MARKER).post(`/expenses/${id}/no-receipt/undo`).expect(409);
+    await q(MARKER).post(`/expenses/${id}/no-receipt`, body()).expect(200);
+    await q(MARKER).post(`/expenses/${id}/approve`).expect(200);
+    await q(MARKER).post(`/expenses/${id}/no-receipt/undo`).expect(409);
+  });
+
+  it('keeps the reasons list editable: add, rename, hide (hidden ones are refused), reorder', async () => {
+    const list = (await q(MARKER).get('/no-receipt-reasons').expect(200)).body.reasons;
+    expect(list.map((r: Loose) => r.label)).toEqual(['Recurring subscription', 'Auto-pay / bank draft', 'Bank or card fee', 'Other']);
+    await q(REP).get('/no-receipt-reasons').expect(403);
+    await q(MARKER).post('/no-receipt-reasons', { label: 'Gate opener rent' }).expect(201);
+    await q(MARKER).post('/no-receipt-reasons', { label: 'gate opener rent' }).expect(400);
+    const renamed = await q(MARKER).put(`/no-receipt-reasons/${list[0].id}`, { label: 'Monthly subscription' }).expect(200);
+    expect(renamed.body.reason).toMatchObject({ name: 'recurring_subscription', label: 'Monthly subscription' });
+    await q(MARKER).put(`/no-receipt-reasons/${list[1].id}`, { active: false }).expect(200);
+    const id = await charge();
+    expect((await q(MARKER).post(`/expenses/${id}/no-receipt`, body({ reason: 'auto_pay_bank_draft' })).expect(400)).body.problems.reason).toBeTruthy();
+    const now = (await q(MARKER).get('/no-receipt-reasons').expect(200)).body.reasons;
+    const reordered = await q(MARKER).patch('/no-receipt-reasons/reorder', { ids: [...now].reverse().map((r: Loose) => r.id) }).expect(200);
+    expect(reordered.body.reasons[0].label).toBe('Gate opener rent');
+    await q(MARKER).patch('/no-receipt-reasons/reorder', { ids: [now[0].id] }).expect(400);
   });
 });

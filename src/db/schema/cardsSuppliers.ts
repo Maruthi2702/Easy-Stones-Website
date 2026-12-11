@@ -58,6 +58,20 @@ export const receiptCategories = pgTable('receipt_categories', {
   updatedAt: moment('updated_at').notNull().defaultNow()
 }, () => [idFormat('receipt_categories')]);
 
+/** The reasons Accounting picks for "No receipt needed" (2026-12-11): an editable list, Postgres only. `name` is stored and never changes. */
+export const noReceiptReasons = pgTable('no_receipt_reasons', {
+  id: objectId('id').primaryKey(),
+  name: text('name').notNull().unique('no_receipt_reasons_name_key'),
+  label: text('label').notNull(),
+  order: integer('order').notNull().default(0),
+  active: boolean('active').notNull().default(true),
+  /** Marking with this reason must say more in a note (e.g. "Other"). */
+  needsDetail: boolean('needs_detail').notNull().default(false),
+  updatedBy: text('updated_by').notNull().default(''),
+  createdAt: moment('created_at').notNull().defaultNow(),
+  updatedAt: moment('updated_at').notNull().defaultNow()
+}, () => [idFormat('no_receipt_reasons')]);
+
 export const CARD_EXPENSE_STATUSES = ['missing', 'draft', 'waiting', 'sent_back', 'approved'] as const;
 
 /** One card expense: the uploaded receipt is the expense (CLAUDE.md, Credit Card Receipts). */
@@ -103,6 +117,11 @@ export const cardExpenses = pgTable('card_expenses', {
    */
   statementKind: text('statement_kind').notNull().default(''),
   lostReason: text('lost_reason').notNull().default(''),
+  /**
+   * Accounting's "No receipt needed" decision (2026-12-11, src/utils/noReceipt.ts): { reason (the list's name), label, detail,
+   * by, byName, at } or null. A row with it is not a charge placeholder: a later upload does not replace it.
+   */
+  noReceipt: jsonb('no_receipt'),
   status: text('status').notNull(),
   approvedById: text('approved_by_id'),
   approvedByName: text('approved_by_name'),

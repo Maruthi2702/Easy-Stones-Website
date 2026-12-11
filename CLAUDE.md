@@ -1842,6 +1842,29 @@ models `src/models/CardReceipts.ts` (`CompanyCard`, `ReceiptCategory`, `CardExpe
   receipts, in the header ⋯ under Export… ("Void 3 selected…" / "Delete 3 selected…", `BulkReasonForm`: one reason, each goes through
   the single route, a refused one is listed and the rest still go). Phone cards have no row ⋯ — a tap opens the receipt, whose ⋯ has them.
   Not built: reading a deleted receipt back in the app (an admin reads the table), restoring one.
+- **No receipt needed** (2026-12-11, on `feat/lambda-api-hardening`, owner's ask: Accounting marks recurring / automatic charges and **nobody else sees
+  the option**). Rules `src/utils/noReceipt.ts` (tested), who may `canMarkNoReceipt` in `receiptApproval.ts`. Switch `mark_no_receipt`
+  (Users & Roles → Credit Card Receipts → Receipts; Admins hold it, nobody else until ticked); the server checks it on every route and
+  sends `actions.markNoReceipt` / `unmarkNoReceipt` per viewer, which is all the screens read. **It is Accounting's decision, not the
+  cardholder's excuse** (that is a lost receipt, which makes the approver comment). `POST /expenses/:id/no-receipt` takes a **reason** from
+  the list, its **detail** when the reason asks, and the **category** fields the receipt would have asked for (the same pickers as the details
+  form; a category that asks for a customer is one receipt at a time). It works on Missing / Draft / Sent back, and on Waiting with nothing
+  attached; never on an approved or voided one, one with a file or lost reason, a bank-statement row or the cardholder's own (nor the person
+  who added it, unless Accounting / Admin). It sets status **Waiting**, stores `card_expenses.no_receipt` (`{ reason, label, detail, by, byName,
+  at }`), clears earlier approvals and writes a history line. **Approval is the ordinary one: the person who marked it may give the Accounting
+  approval too** (owner's answer; the $150+ second approval still applies). `POST /expenses/:id/no-receipt/undo` ("Require a receipt again")
+  works until anyone approves; a charge the statement made goes back to Missing, anything else to a draft. A file or lost reason added later
+  by an edit clears the mark. A marked row is **not a charge placeholder** (`isChargePlaceholder`, `placeholderSql` in `db/cardStatements`), so an upload
+  or a statement re-check never replaces it. **No automatic rules** ("always for this merchant" was declined: nobody knows how cardholders
+  use these charges yet). **The reasons are an editable list** — `no_receipt_reasons` (Postgres only, `src/db/noReceiptReasons/`, seeded once with
+  Recurring subscription / Auto-pay / bank draft / Bank or card fee / Other), managed in Admin → Receipt Categories → **No-receipt reasons**
+  with the categories' add / edit / reorder switches; never deleted, only hidden, because a mark keeps the reason's name and label with it.
+  Screens: a fourth row in the **Upload receipt** window (`AddReceiptChoice` `onNoReceipt`), ⋯ items in the opened receipt and on each row,
+  **Mark N as no receipt needed…** for ticked rows (`NoReceiptForm`, one reason and category for all), a "No receipt · reason" tag on the list and
+  phone rows, and a card in the opened receipt saying who marked it and why. The Excel gets **No receipt reason** and **Marked no receipt by**
+  as its last columns and Receipt says "Not needed". **Not browser-checked.** **Run `npm run pg:migrate -- --apply` on Render for the new
+  migration** (`drizzle/0049_no_receipt.sql` here; **main already has `0049_receipt_audits`, so renumber this one when it merges**) — every expense
+  read fails without the `no_receipt` column.
 - **Add several receipts** (2026-11-24, owner's ask — to clear a pile of pending receipts at once; design: claude.ai artifact
   **Add several receipts**, https://claude.ai/artifact/S2vxNjAb6abdokf1qRtDqJ — made after the build, so change one with the other): Add receipt →
   **Add several**, only with the switch `add_several_card_receipts` **and** `add_receipts_for_others` (Users & Roles →
@@ -1980,7 +2003,7 @@ check (`src/db/cardStatements/index.ts`, rules `src/utils/statementRows.ts`, tes
 **refunded charge** (a charge a later credit returned; it used to lose its Missing row, now its row becomes this one, so the charge and
 its refund net to zero as in the report). **Card payments** (`isPaymentLine`: "AUTO PAYMENT DEDUCTION", "ONLINE PAYMENT - THANK YOU") get
 no row. Each is **Waiting for Accounting** (owner's pick), no receipt asked, no reminder, no second approval at any amount
-(`secondNeeded` ignores a `statementKind`); an Admin-held one needs no category either. They sit in `card_expenses.statement_kind`
+(`secondNeeded` ignores a `statementKind`). **Every receipt needs a category to be approved, these rows too** (owner, 2026-12-11: `approveProblem` → `CATEGORY_BEFORE_APPROVING`, also on the Answer & approve route; a statement row needs nothing else); Accounting / an Admin picks it in the opened receipt's details form (`canFillDetails` now covers any statement row, not only an Admin's own). They sit in `card_expenses.statement_kind`
 (`'' | refund | fee | refunded_charge`, migration 0038; cardDocs / cardsSuppliersRows carry it, expenseView sends it), show a Refund / Fee /
 Refunded charge tag in the Expenses list, and the Excel has an **Entry type** column. A statement row never answers a charge as a receipt
 (the check's candidates require `statement_kind = ''`). A row a person voided or deleted isn't made again (`isDismissed`); a card with no

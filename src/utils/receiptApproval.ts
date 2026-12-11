@@ -89,6 +89,8 @@ export type ApprovalState = {
   addedById?: string | null;
   /** A row made from a bank statement line (refund / fee / refunded charge, 2026-11-25): Accounting alone approves it. */
   statementKind?: string | null;
+  /** Accounting marked it "No receipt needed" (src/utils/noReceipt.ts). */
+  marked?: boolean;
 };
 
 export type ApprovalViewer = {
@@ -174,6 +176,15 @@ export const fullyApproved = (s: ApprovalState) =>
 const accountingActor = (viewer: ApprovalViewer | null | undefined, s: ApprovalState) =>
   Boolean(viewer && approver(viewer) && isAccountingSide(viewer.role) && !isHolder(viewer, s));
 
+/**
+ * "No receipt needed" (2026-12-11): anyone holding the switch, on a receipt that isn't theirs (the cardholder, or whoever added
+ * it who isn't Accounting / an Admin, never decides their own). Whether the receipt is in a state to be marked is
+ * `markableState` in noReceipt.ts. The mark leaves it Waiting; the usual Accounting approval (and the $150 second one) follows,
+ * and the person who marked it may give it too (owner, 2026-12-11).
+ */
+export const canMarkNoReceipt = (viewer: ApprovalViewer | null | undefined, s: ApprovalState) =>
+  Boolean(viewer && can(viewer, CARD_RECEIPTS.MARK_NO_RECEIPT) && !s.voided && !isHolder(viewer, s));
+
 export const canSendBack = (viewer: ApprovalViewer | null | undefined, s: ApprovalState) => accountingActor(viewer, s) && live(s);
 export const canAsk = (viewer: ApprovalViewer | null | undefined, s: ApprovalState) => accountingActor(viewer, s) && live(s) && !askOpen(s);
 export const canWithdrawAsk = (viewer: ApprovalViewer | null | undefined, s: ApprovalState) => accountingActor(viewer, s) && live(s) && askOpen(s);
@@ -182,9 +193,9 @@ export const canAnswer = (viewer: ApprovalViewer | null | undefined, s: Approval
   Boolean(viewer && approver(viewer) && live(s) && askOpen(s) && String(s.ask!.to) === String(viewer.id) && !isHolder(viewer, s));
 export const canReopen = (viewer: ApprovalViewer | null | undefined, s: ApprovalState) =>
   accountingActor(viewer, s) && s.status === 'approved' && !s.voided;
-/** An Admin's own receipt: Accounting (or another Admin) picks its category, type, customer and note. */
+/** An Admin's own receipt, a statement row (refund, fee) nobody uploaded, or one marked no receipt needed: Accounting (or an Admin) picks its category, type, customer and note. */
 export const canFillDetails = (viewer: ApprovalViewer | null | undefined, s: ApprovalState) =>
-  accountingActor(viewer, s) && live(s) && holderKindOf(s.holderRole) === 'admin';
+  accountingActor(viewer, s) && live(s) && (holderKindOf(s.holderRole) === 'admin' || Boolean(s.statementKind) || Boolean(s.marked));
 
 /**
  * Who a question may go to: for a staff member's receipt their branch's manager / director or an Admin; for
@@ -235,12 +246,16 @@ export function approvalChips(s: ApprovalState): { key: Slot; label: string; by:
   return chips;
 }
 
-/** Approving needs a comment for a lost receipt; an Admin's own receipt needs its category instead of a receipt. */
+/** What stops an approval when the receipt has no category (owner, 2026-12-11: every row needs one, a statement refund or fee too). */
+export const CATEGORY_BEFORE_APPROVING = 'Pick a category before approving.';
+
+/** Approving needs a category on every receipt, and a comment for a lost receipt (an Admin's own receipt needs no receipt or comment). */
 export function approveProblem(s: ApprovalState & { lostReason?: string; receiptUrl?: string; category?: string }, comment: string) {
   if (s.voided) return 'This expense was voided.';
   if (s.status !== 'waiting') return s.status === 'approved' ? 'It’s already approved.' : 'It isn’t waiting for approval.';
   if (askOpen(s)) return 'A question about this receipt is still open.';
-  if (holderKindOf(s.holderRole) === 'admin') return s.category || s.statementKind ? '' : 'Pick a category before approving.';
+  if (!s.category) return CATEGORY_BEFORE_APPROVING;
+  if (holderKindOf(s.holderRole) === 'admin') return '';
   if (s.lostReason && !s.receiptUrl && !comment.trim()) return 'A lost receipt needs your comment to approve it.';
   return '';
 }

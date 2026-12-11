@@ -199,8 +199,19 @@ describe('send back, reopen, an Admin’s receipt', () => {
     expect(approveProblem(s, '')).toMatch(/category/);
     expect(approveProblem({ ...s, category: 'fuel' }, '')).toBe('');
   });
+  it('every receipt needs a category to be approved, a statement refund or fee too', () => {
+    const refund = { ...exp(), receiptUrl: '', category: '', statementKind: 'refund' };
+    expect(approveProblem(refund, '')).toMatch(/category/);
+    expect(approveProblem({ ...exp(), category: '' }, '')).toMatch(/category/);
+    expect(approveProblem({ ...refund, category: 'fuel' }, '')).toBe('');
+  });
+  it('Accounting fills in a statement row (refund, fee) of any cardholder, not an ordinary receipt', () => {
+    const refund = { ...exp(), receiptUrl: '', category: '', statementKind: 'refund' };
+    expect(canFillDetails(acct, refund)).toBe(true);
+    expect(canFillDetails(acct, exp())).toBe(false);
+  });
   it('a lost receipt still needs the approver’s comment', () => {
-    const s = { ...exp(), lostReason: 'Lost it', receiptUrl: '' };
+    const s = { ...exp(), category: 'fuel', lostReason: 'Lost it', receiptUrl: '' };
     expect(approveProblem(s, '')).toMatch(/comment/);
     expect(approveProblem(s, 'ok')).toBe('');
   });
