@@ -34,6 +34,8 @@ import { displayNameOf } from '../utils/salesReps.ts';
 import { ALL_PEOPLE } from '../utils/teamScope.ts';
 import { afterReceiptSaved, afterCardSaved, amexChargeOf, amexNameLookup, nearReceiptsOf, matchByHand, statementMatches, NearMatchError } from '../db/cardStatements/hooks.ts';
 import { missingFromFor } from '../utils/amexStatement.ts';
+import { parseScope } from '../utils/statementScope.ts';
+import { areaOn } from '../db/appDb.ts';
 import {
   CARD_RECEIPTS, PAGE_PERMISSIONS, STARTING_CATEGORIES, startingSubcategories, categoryKey, cleanCategory, cleanCard, cleanExpense,
   statusAfterSave, statusAfterAnyEdit, mayStayIncomplete, INCOMPLETE_MESSAGE, anyoneMayEdit, deleteReasonProblem, missingFor, missingLine, holderMayEdit, managerMayEdit, changeSummary, possibleRepeat, centsText,
@@ -592,21 +594,32 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
   });
 
   router.get('/expenses', opener, validateScalarRequest, async (req: Request, res: Response) => {
-    const { scope = '', month = '', from = '', to = '' } = scalarQuery(req) as { scope?: string; month?: string; from?: string; to?: string };
+    const { scope = '', month = '', from = '', to = '', statementMonth = '', bank = '' } = scalarQuery(req) as { scope?: string; month?: string; from?: string; to?: string; statementMonth?: string; bank?: string };
     const me = userIdOf(req);
     try {
       const viewer = approvalViewerOf(req);
+      // A statement month (2026-12-11, src/utils/statementScope.ts): the receipts one bank's statement answers, whatever their own day.
+      // Accounting and Admin only (the Amex check switch), and only where statements are kept (Postgres).
+      const picked = parseScope(statementMonth, bank);
+      if (picked.problem) return res.status(400).json({ message: picked.problem });
+      const statement = picked.scope;
+      if (statement && scope !== 'todo') {
+        if (!has(req, CARD_RECEIPTS.STATEMENTS)) return res.status(403).json({ message: 'Your role can’t list receipts by statement.' });
+        if (areaOn('card_receipts') !== 'postgres') return res.status(503).json({ message: 'Statements need Credit Card Receipts on Postgres.' });
+      }
       let filter: db.ExpenseFilter;
       if (scope === 'waiting') {
-        filter = { kind: 'waiting' };
+        filter = { kind: 'waiting', ...(statement ? { statement } : {}) };
       } else if (scope === 'todo') {
         // Review B1 (2026-11-24): the caller's own receipts still to finish, from any month — a charge from
         // last month found by this month's statement must not hide behind the month stepper.
         filter = { kind: 'todo', userId: me };
       } else {
         // A custom From–To (the Expenses tab's Custom) or a month; the same people either way.
-        let period: { kind: 'month'; month: string } | { kind: 'range'; from: string; to: string };
-        if (from || to) {
+        let period: { kind: 'month'; month: string } | { kind: 'range'; from: string; to: string } | { kind: 'statement'; statement: NonNullable<typeof statement> };
+        if (statement) {
+          period = { kind: 'statement', statement };
+        } else if (from || to) {
           const problem = rangeProblem(from, to);
           if (problem) return res.status(400).json({ message: problem });
           period = { kind: 'range', from, to };

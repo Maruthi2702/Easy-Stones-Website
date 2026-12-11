@@ -21,6 +21,8 @@ import { users, locations } from '../schema/reference.ts';
 import { cardExpenseRowsOf } from '../copy/cardsSuppliersRows.ts';
 import { referenceIndexOf } from '../customers/writes/coreSupport.postgres.ts';
 import { changeExpense } from '../cardReceipts/postgres.ts';
+import { inStatementMonth } from './monthWhere.ts';
+import { tieOutOf } from '../../utils/statementTieOut.ts';
 import { isAdminRole } from '../../utils/receiptApproval.ts';
 import { formatMoney, usDate, subLabel } from '../../utils/cardReceipts.ts';
 import { statementKindFor, statementRowWords, statementMatchWords, type StatementKind } from '../../utils/statementRows.ts';
@@ -681,16 +683,6 @@ async function linesWhere(c: Conn, where: ReturnType<typeof and>, missingFrom?: 
   });
 }
 
-/**
- * A statement month's lines (2026-12-11: every line uploaded on that bank statement, whatever its own day — src/utils/statementMonth.ts;
- * a line uploaded before then, with no month yet, by its day), so the tab and its download match the bank's statement.
- */
-const inStatementMonth = (month: string) => {
-  const from = `${month}-01`;
-  const [y, m] = month.split('-').map(Number);
-  const to = new Date(Date.UTC(y!, m!, 1)).toISOString().slice(0, 10);
-  return or(eq(lines.statementMonth, month), and(isNull(lines.statementMonth), gte(lines.day, from), lt(lines.day, to)));
-};
 /** The uploads on a statement month (an older upload with no month: by its period's last day). */
 const importsOfMonth = (month: string) => or(eq(imports.statementMonth, month), and(isNull(imports.statementMonth), sql`to_char(${imports.periodTo}, 'YYYY-MM') = ${month}`));
 
@@ -734,6 +726,32 @@ export async function statementView(month: string, { missingFrom }: { missingFro
     missingFrom: missingFrom ?? MISSING_FROM_BY_BANK.amex,
     missingFromByBank: missingFrom ? { amex: missingFrom, encore: missingFrom } : { ...MISSING_FROM_BY_BANK }
   };
+}
+
+/**
+ * The statements the "Statement month" picker offers (2026-12-11): one bank's months that have lines, newest first, each with how
+ * many lines it holds (card payments too, as the bank's file counts them) and the period its uploads cover.
+ */
+export async function statementMonths(issuer: Issuer, db?: Db): Promise<{ month: string; lines: number; from: string | null; to: string | null }[]> {
+  const d = db ?? await appDb();
+  const monthExpr = sql<string>`coalesce(${lines.statementMonth}, to_char(${lines.day}, 'YYYY-MM'))`;
+  const rows = await d.select({ month: monthExpr, n: sql<number>`count(*)::int`, from: sql<string | null>`min(${lines.day})::text`, to: sql<string | null>`max(${lines.day})::text` })
+    .from(lines).where(eq(lines.issuer, issuer)).groupBy(monthExpr);
+  const periods = await d.select({ month: imports.statementMonth, from: sql<string | null>`min(${imports.periodFrom})::text`, to: sql<string | null>`max(${imports.periodTo})::text` })
+    .from(imports).where(and(eq(imports.issuer, issuer), sql`${imports.statementMonth} is not null`)).groupBy(imports.statementMonth);
+  const period = new Map(periods.map(p => [p.month, p]));
+  return rows.map(r => ({ month: r.month, lines: r.n, from: period.get(r.month)?.from ?? r.from, to: period.get(r.month)?.to ?? r.to }))
+    .sort((a, b) => b.month.localeCompare(a.month));
+}
+
+/**
+ * Does a statement month tie out to its expenses? (2026-12-11, src/utils/statementTieOut.ts.) One bank's lines of the month, each with the
+ * status the Statements tab shows, worked into: the P&L lines, how many an expense answers, the rest with why, and the card payments.
+ */
+export async function statementTieOut(month: string, issuer: Issuer, db?: Db) {
+  const d = db ?? await appDb();
+  const list = await linesWhere(d, and(eq(lines.issuer, issuer), inStatementMonth(month)));
+  return tieOutOf(list.map(l => ({ cents: l.cents, description: l.description, amexCategory: l.amexCategory, expenseId: l.expenseId, status: l.status })), issuer);
 }
 
 /**

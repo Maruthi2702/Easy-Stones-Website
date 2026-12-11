@@ -52,14 +52,21 @@ export const isChargePlaceholder = (e: { status?: unknown; receiptUrl?: unknown;
     || (e.status === 'waiting' && !e.receiptUrl && !e.lostReason && !e.approval && !e.secondApproval && !e.noReceipt));
 
 /** What the Expenses list asks for: a month (the caller's, or everyone's), or what is waiting for approval. */
+import type { StatementScope } from '../../utils/statementScope.ts';
+
 export type ExpenseFilter =
   /** Every waiting, not voided receipt (the route keeps those waiting for the caller: receiptApproval.ts's waitingReason). */
-  | { kind: 'waiting' }
+  | { kind: 'waiting'; statement?: StatementScope }
   /** One person's receipts still to finish, any month (review B1): Missing receipt, Draft, Sent back; not voided. */
   | { kind: 'todo'; userId: string }
   /** `userIds`: only these people's (a team); an empty list matches nobody. */
   | { kind: 'month'; month: string; userId?: string; userIds?: readonly string[] }
   /** A custom From–To (both days included, 'YYYY-MM-DD'), the same people rules as 'month'. */
   | { kind: 'range'; from: string; to: string; userId?: string; userIds?: readonly string[] }
+  /**
+   * One bank's statement month (2026-12-11, src/utils/statementScope.ts): the receipts a statement line of that month answers, whatever
+   * their own day; month 'none' = the bank's receipts from its start day no line answers. The same people rules as 'month'. Postgres only.
+   */
+  | { kind: 'statement'; statement: StatementScope; userId?: string; userIds?: readonly string[] }
   /** Every month (Export all): the same people rules as 'month', newest first, capped like it. */
   | { kind: 'all'; userId?: string; userIds?: readonly string[] };

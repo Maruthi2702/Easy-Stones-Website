@@ -3,6 +3,8 @@ import { newVisitId } from '../../utils/visitForm';
 import { CARD_RECEIPTS, can, inRange, monthOf } from '../../utils/cardReceipts';
 import { parseSavedPeriod, savedPeriodKey } from './savedFilters';
 import { isTodo } from './cardReceiptsView';
+import { isStatementMonth } from '../../utils/statementMonth';
+import { scopeKey, isScopeBank, NOT_ON_STATEMENT, type StatementScope } from '../../utils/statementScope';
 import * as api from './cardReceiptsApi';
 import type { DetailsBody, ExpenseBody } from './cardReceiptsApi';
 import { reasonOf } from './cardReceiptsView';
@@ -10,6 +12,8 @@ import type { AddableHolder, Expense, Me, ReceiptsUser, RemindBody } from './typ
 
 /** The least time between two reads of Waiting for me / To do when the page comes back into view. */
 export const REFRESH_GAP_MS = 30_000;
+/** The statement picked in Period → Statement month, kept for this tab's session, per person. */
+const statementKey = (viewerId: string) => (viewerId ? `ccr-statement:${viewerId}` : '');
 
 /**
  * Credit Card Receipts' data: who's signed in (their card, the categories,
@@ -31,9 +35,19 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   const [me, setMe] = useState<Me | null>(null);
   const [month, setMonthOnly] = useState('');
   // A custom From–To on the Expenses tab; null = the month.
-  const [range, setRange] = useState<{ from: string; to: string } | null>(null);
-  /** Picking a month leaves any custom range. */
-  const setMonth = useCallback((m: string) => { setRange(null); setMonthOnly(m); }, []);
+  const [range, setRangeOnly] = useState<{ from: string; to: string } | null>(null);
+  // "Statement month" (2026-12-11, Accounting / Admin): one bank's statement instead of a calendar period; null = the period.
+  const canStatements = can(user, CARD_RECEIPTS.STATEMENTS);
+  const [statement, setStatementOnly] = useState<StatementScope | null>(null);
+  /** Picking a month leaves any custom range and any statement. */
+  const setMonth = useCallback((m: string) => { setRangeOnly(null); setStatementOnly(null); setMonthOnly(m); }, []);
+  /** Applying a custom range leaves any statement; null (clearing it) leaves the statement as it is. */
+  const setRange = useCallback((r: { from: string; to: string } | null) => { if (r) setStatementOnly(null); setRangeOnly(r); }, []);
+  /** Pick a bank's statement (a real month also moves the Statements tab to it), or null to go back to the period. */
+  const setStatement = useCallback((s: StatementScope | null) => {
+    setStatementOnly(s);
+    if (s) { setRangeOnly(null); if (s.month !== NOT_ON_STATEMENT) setMonthOnly(s.month); }
+  }, []);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [waiting, setWaiting] = useState<Expense[]>([]);
   // To do (review B1): the caller's own Missing receipt / Draft / Sent back from every month, not only the one on screen.
@@ -53,7 +67,12 @@ export function useCardReceipts(user: ReceiptsUser | null) {
         let raw: string | null = null;
         try { raw = res.user?.id ? localStorage.getItem(savedPeriodKey(String(res.user.id))) : null; } catch { /* private mode */ }
         const kept = parseSavedPeriod(raw, res.today);
-        setMe(res); setMonthOnly(kept.month); setRange(kept.range);
+        setMe(res); setMonthOnly(kept.month); setRangeOnly(kept.range);
+        // The statement picked earlier in this session (not kept longer: a statement is something being closed right now).
+        try {
+          const s = res.user?.id ? JSON.parse(sessionStorage.getItem(statementKey(String(res.user.id))) || 'null') : null;
+          if (s && isScopeBank(s.issuer) && (s.month === NOT_ON_STATEMENT || isStatementMonth(s.month))) setStatementOnly({ issuer: s.issuer, month: s.month });
+        } catch { /* private mode / junk: no statement */ }
       })
       .catch((e: Error) => { if (live) { setError(e.message); setLoading(false); } });
     return () => { live = false; };
@@ -66,32 +85,43 @@ export function useCardReceipts(user: ReceiptsUser | null) {
     try { localStorage.setItem(periodKey, JSON.stringify({ month, range })); } catch { /* private mode: not kept */ }
   }, [periodKey, month, range]);
 
+  // Kept for the session, per person; dropped for anyone without the Amex check.
+  const picked = canStatements ? statement : null;
+  const statementStore = statementKey(String(me?.user?.id || ''));
+  useEffect(() => {
+    if (!statementStore || !me) return;
+    try { if (picked) sessionStorage.setItem(statementStore, JSON.stringify(picked)); else sessionStorage.removeItem(statementStore); } catch { /* private mode: not kept */ }
+  }, [statementStore, me, picked]);
+  const pickedKey = scopeKey(picked);
+
   const scope = viewAll ? 'all' : 'mine';
   const load = useCallback(async () => {
     if (!month) return;
-    const key = `${scope}|${range ? `${range.from}..${range.to}` : month}`;
+    const key = `${scope}|${pickedKey || (range ? `${range.from}..${range.to}` : month)}`;
     asked.current = key;
     setLoading(true);
     setError('');
     try {
-      const res = await api.listExpenses(scope, month, range);
+      const res = await api.listExpenses(scope, month, range, picked);
       if (asked.current === key) setExpenses(res.expenses);
     } catch (e) {
       if (asked.current === key) setError((e as Error).message);
     } finally {
       if (asked.current === key) setLoading(false);
     }
-  }, [scope, month, range]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `picked` is read through its key
+  }, [scope, month, range, pickedKey]);
   useEffect(() => { load(); }, [load]);
 
   // Waiting for me: approvers' receipts, and questions asked of anyone (a manager without Approve may be
   // asked too), so everyone asks once; only an approver is told when it fails. (Read after the month's list, below.)
   const loadWaiting = useCallback(async () => {
     setWaitingError('');
-    try { setWaiting((await api.listExpenses('waiting', '')).expenses); } catch (e) {
+    try { setWaiting((await api.listExpenses('waiting', '', null, picked)).expenses); } catch (e) {
       if (approver) setWaitingError((e as Error).message || 'Couldn’t load the receipts waiting for you.');
     }
-  }, [approver]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `picked` is read through its key
+  }, [approver, pickedKey]);
 
   const loadTodo = useCallback(async () => {
     if (!can(user, CARD_RECEIPTS.USE)) return;
@@ -151,7 +181,8 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   const place = (e: Expense) => {
     setExpenses((list) => {
       // Someone else's expense (approved from Waiting for me) joins the list only with View all.
-      const inMonth = (range ? inRange(e.date, range.from, range.to) : monthOf(e.date) === month) && (canAll || e.mine || list.some((x) => x.id === e.id));
+      // On a statement the list is what the statement answers, which a save can't change: a receipt already there is updated, none joins.
+      const inMonth = picked ? list.some((x) => x.id === e.id) : (range ? inRange(e.date, range.from, range.to) : monthOf(e.date) === month) && (canAll || e.mine || list.some((x) => x.id === e.id));
       const without = list.filter((x) => x.id !== e.id);
       return inMonth ? [e, ...without].sort((a, b) => b.date.localeCompare(a.date)) : without;
     });
@@ -163,6 +194,7 @@ export function useCardReceipts(user: ReceiptsUser | null) {
     setWaiting((list) => {
       const mine = e.status === 'waiting' && !e.voided && reasonOf(e) !== null;
       if (!mine) return list.filter((x) => x.id !== e.id);
+      if (picked && !list.some((x) => x.id === e.id)) return list;
       return list.some((x) => x.id === e.id) ? list.map((x) => (x.id === e.id ? e : x)) : [e, ...list];
     });
   };
@@ -234,7 +266,7 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   };
 
   return {
-    me, month, setMonth, range, setRange, expenses, waiting, todo, waitingError, holders, addHolders, loading: loading || !me, error, viewAll, teamOnly, approver,
+    me, month, setMonth, range, setRange, statement: picked, setStatement, canStatements, expenses, waiting, todo, waitingError, holders, addHolders, loading: loading || !me, error, viewAll, teamOnly, approver,
     reload, add, addOne, mergeOne, edit, matchToCharge, nearReceipts: api.nearReceipts, approve, sendBack, ask, withdrawAsk, answer, returnToAccounting, reopen, fillDetails, markNoReceipt, unmarkNoReceipt, voidOne, deleteOne, remind,
     askTargets: api.askTargets, upload: api.uploadReceipt, scan: api.scanReceipt
   };

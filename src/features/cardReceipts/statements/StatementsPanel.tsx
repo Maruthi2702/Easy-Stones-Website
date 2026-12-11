@@ -44,7 +44,7 @@ const stageOf = (l: StatementLine): LineStage => l.stage ?? { tone: DOT[l.status
  * spacing. Rows carry no colour (every row is a statement line); the Status column says where the
  * receipt is in its approvals (statementStage.ts). Amex and Encore stay apart (one bank at a time, no "All").
  */
-export default function StatementsPanel({ month, today = '', isPhone, canCards, canExport = false, onOpenCards, onSaved, headSlot = null, tabSlot = null, onCount, onPeriod }: {
+export default function StatementsPanel({ month, today = '', isPhone, canCards, canExport = false, onOpenCards, onSaved, headSlot = null, tabSlot = null, onCount, onPeriod, bank: bankFollow, onBank, statusRequest, uploadRequest = 0 }: {
   month: string; /** The branch's today, for the phone's day headings. */ today?: string; isPhone: boolean; canCards: boolean; onOpenCards: () => void; onSaved: (text: string) => void;
   /** The page header's tools box: the search and Upload statement go there (desktop). */
   headSlot?: HTMLElement | null;
@@ -56,6 +56,12 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   canExport?: boolean;
   /** The statement's period on screen ("Amex · Oct 30 – Nov 27, 2026"), for the month bar above the tabs. */
   onPeriod?: (text: string) => void;
+  /** A statement picked in Period (2026-12-11): the bank on screen follows it, and a change here is told back. */
+  bank?: Issuer; onBank?: (bank: Issuer) => void;
+  /** The tie-out strip's "Show in Statements →": filter to those lines. `n` makes the same ask twice count. */
+  statusRequest?: { status: string; n: number } | null;
+  /** The strip's Upload statement: opens the upload form each time this goes up. */
+  uploadRequest?: number;
 }) {
   const [view, setView] = useState<StatementsView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -91,7 +97,12 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
     const next: Issuer = b === 'encore' ? 'encore' : 'amex';
     setBank(next); setStatus('all'); setHolder(''); setCategory('');
     try { window.localStorage.setItem(BANK_KEY, next); } catch { /* remembering is a convenience */ }
+    onBank?.(next);
   };
+  // Follow the bank of the statement picked in Period, and the strip's asks.
+  useEffect(() => { if (bankFollow && bankFollow !== bank) { setBank(bankFollow); setStatus('all'); setHolder(''); setCategory(''); } }, [bankFollow]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (statusRequest) { setSearch(''); setHolder(''); setCategory(''); setStatus(statusRequest.status as LineStatus); } }, [statusRequest]);
+  useEffect(() => { if (uploadRequest > 0) setUploading(true); }, [uploadRequest]);
 
   const bankLines = useMemo(() => linesOfBank(view?.lines || [], bank), [view?.lines, bank]);
   const { base, rows, counts, holders, categories, categoryAll } = useMemo(() => visibleLines(bankLines, { search, status, holder, category }), [bankLines, search, status, holder, category]);

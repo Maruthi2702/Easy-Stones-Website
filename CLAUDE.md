@@ -2179,6 +2179,32 @@ and under 1024px Bank and the month stepper go on a row of their own under the t
 band** ("Dated before Oct 30 · billed on this statement", `bandIndex`) instead of a chip on every row. Not built from the canvas: a **Statement** filter (it would repeat
 Status). **Checked in Chromium at 1440 / 1100 / 820 / 390, dark and light, with a stubbed API; never opened in the real app with real logins.** Frontend only.
 
+## Statement month in Period, and the tie-out strip (2026-12-11, on `feat/statement-month-filter`)
+
+Design and the owner's calls: claude.ai artifact **Statement month filter — Expenses, Waiting for me, Statements**
+(https://claude.ai/artifact/2K4zqBnU2PWBmvumg9uXqR). Accounting closes a month against the bank's statement, so Expenses and Waiting
+for me can show **only the receipts one bank's statement answers**, whatever their own day (Amex's Oct 30 – Nov 27 statement is
+"November"; the Oct 27 receipt on it is in). **One bank at a time** (owner). It lives **inside the Period calendar**: the footer has
+**Statement month…** beside Custom range… (`PeriodField.tsx`; the shared calendar's `extra` now takes one button or several, only
+Credit Card Receipts passes any); it swaps the field for Amex | Encore and the statements that have an upload, newest first, with
+their line counts, plus **Not on a statement yet** (the bank's receipts from its start day that no statement line answers). On Waiting
+for me the field is only "narrow to a statement". Only for **`check_amex_statements`** (the server checks it: 403 otherwise), off
+until picked, kept for the browser session (`sessionStorage`), and a calendar month / custom range / Clear all leaves it.
+- **A receipt's statement month is its linked line's month** (`card_statement_lines.expense_id` + `inStatementMonth`), never copied onto
+  the expense, so moving a line to another statement moves its receipt. No migration. Rules `src/utils/statementScope.ts` (tested, the
+  `none` value, `parseScope`), the filter `onStatement` in `src/db/cardReceipts/postgres.ts` (an exists-subquery), the route
+  `GET /expenses?statementMonth=&bank=` (`scope=all|mine|waiting`; 400 on a bad pair, 503 on MongoDB, the usual people rules still apply).
+- **The tie-out** (`src/utils/statementTieOut.ts`, tested; `GET /api/card-receipts/statements/tie-out?month=&bank=`; the picker's
+  `GET …/statements/months?bank=`): the statement's non-payment lines = the ones an expense answers + the ones left out, with a reason per
+  group; **card payments are counted apart** (never in the P&L, never an expense). A line whose Missing row was removed counts as left out.
+  Words are `features/cardReceipts/tieOutView.ts` (tested); `components/TieOutStrip.tsx` shows them: **Statements** gets the full strip (four
+  tiles, "Why N?" reasons with Show in Statements →, the sum), **Waiting for me** a slim one line, **Expenses none** (owner: "no need of
+  stats in expenses" — the pager's own totals are all it has). "Not on a statement yet" is worked from the list on screen.
+- Choosing a real statement also moves the Statements tab to that month and bank (and ‹ › there moves the pick); the Statements tab's
+  Bank menu moves the pick's bank. **Not built (phase 2):** Export… following the pick (it still exports the calendar month of that
+  name) and a Statement month column in the Excel. **Never opened in a real browser or with real logins** — check the calendar's two
+  footer buttons, the list at phone width (the Filters sheet), and Accounting's real November Amex numbers against the strip.
+
 ## Download receipts for audit: every file of a period in ZIPs (2026-12-09, live: main ea320061, Render and every prod Lambda)
 
 Design and the owner's calls: claude.ai artifact **Card Receipts Export Pop-up** (https://claude.ai/artifact/Kwi3UnW7tYAb7j56F6295p,

@@ -820,6 +820,22 @@ body.light-theme-active .ccr-selbar { background: #0f172a; border-color: #0f172a
 .ccr-period-head .lf-group-label { margin-bottom: 0; }
 .ccr-period-back { border: 0; background: none; padding: 0; font: inherit; font-size: 13px; font-weight: 600; color: var(--ccr-gold-ink); cursor: pointer; }
 .ccr-period-back:hover { text-decoration: underline; }
+.ccr-period-open { min-height: 44px; padding: 0 12px; border: 1px solid var(--ccr-line); border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ccr-period-open:hover { border-color: var(--ccr-gold); }
+/* Period → Statement month (2026-12-11): the bank, then the statements that have an upload, newest first. */
+.ccr-period-stmt { display: flex; flex-direction: column; gap: 8px; }
+.ccr-stmt-list { display: flex; flex-direction: column; gap: 6px; }
+.ccr-stmt-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 48px; padding: 8px 12px; border: 1px solid var(--ccr-line, rgba(127,127,127,.28)); border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ccr-stmt-row:hover { border-color: var(--ccr-gold); }
+.ccr-stmt-row.is-on { border-color: var(--ccr-gold); box-shadow: inset 0 0 0 1px var(--ccr-gold); }
+.ccr-stmt-row.is-none { margin-top: 4px; border-style: dashed; }
+.ccr-stmt-main { display: flex; flex-direction: column; min-width: 0; }
+.ccr-stmt-main b { font-weight: 650; }
+.ccr-stmt-main span { font-size: 12.5px; opacity: .7; }
+.ccr-stmt-n { font-size: 13px; font-variant-numeric: tabular-nums; opacity: .8; white-space: nowrap; }
+.ccr-stmt-note { padding: 10px 2px; font-size: 13px; opacity: .75; }
+.ccr-stmt-note.is-error { color: var(--ccr-miss); opacity: 1; }
+
 
 /* Cards, in the Customers look (2026-11-25; claude.ai artifact "Cards tab redesign canvas",
    https://claude.ai/artifact/T24JF9juv4RC2q4pwXELPZ): its tools live in the page header, a person's row has an
@@ -978,3 +994,46 @@ body.light-theme-active .ccr-bank.is-encore { background: #f1e9ff; color: #5b21b
 .ccr-aud-dl:disabled { opacity: .7; cursor: default; }
 .ccr-aud-again { align-self: flex-start; min-height: 44px; padding: 0 14px; border: 1px solid var(--fm-bd2); border-radius: 8px; background: transparent; color: var(--fm-tx); font: inherit; font-size: 14px; cursor: pointer; }
 .ccr-aud-again:hover { background: var(--fm-hover); }
+
+/* The tie-out strip (2026-12-11): Statements (full) and Waiting for me (slim) while a statement is picked in Period. */
+.ccr-tie { display: flex; flex-direction: column; gap: 14px; margin: 0 0 12px; padding: 16px 20px; border: 1px solid var(--ccr-line); border-radius: 14px; background: var(--ccr-card, transparent); }
+.ccr-tie--slim { gap: 10px; padding: 12px 16px; }
+.ccr-tie-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ccr-tie-ttl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.ccr-tie-bank { font-size: 12px; font-weight: 700; letter-spacing: .06em; padding: 3px 8px; border-radius: 6px; background: var(--ccr-line); }
+.ccr-tie-title { font-size: 17px; font-weight: 700; }
+.ccr-tie-sub { font-size: 13px; color: var(--ccr-muted); }
+.ccr-tie-right { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ccr-tie-link.is-quiet { font-weight: 500; font-size: 13px; color: var(--ccr-muted); }
+.ccr-tie-pill { font-size: 13px; font-weight: 600; padding: 5px 12px; border-radius: 999px; white-space: nowrap; }
+.ccr-tie-pill.is-ok { background: var(--ccr-ok-bg); color: var(--ccr-ok); }
+.ccr-tie-pill.is-warn { background: var(--ccr-warn-bg); color: var(--ccr-warn); }
+.ccr-tie-pill.is-idle { background: var(--ccr-line); color: var(--ccr-muted); }
+.ccr-tie-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ccr-tie-stat { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border: 1px solid var(--ccr-line); border-radius: 10px; min-width: 0; }
+.ccr-tie-sl { font-size: 12px; color: var(--ccr-muted); font-weight: 500; }
+.ccr-tie-big { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ccr-tie-big.is-ok { color: var(--ccr-ok); }
+.ccr-tie-big.is-warn { color: var(--ccr-warn); }
+.ccr-tie-ss { font-size: 13px; color: var(--ccr-muted); font-variant-numeric: tabular-nums; }
+.ccr-tie-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--ccr-muted); }
+.ccr-tie-link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--ccr-gold-ink, var(--ccr-gold)); cursor: pointer; white-space: nowrap; }
+.ccr-tie-link:hover { text-decoration: underline; }
+.ccr-tie-link .is-up { transform: rotate(180deg); }
+.ccr-tie-why { display: flex; flex-direction: column; border: 1px solid var(--ccr-line); border-radius: 10px; overflow: hidden; }
+.ccr-tie-whyh { padding: 10px 14px; font-size: 13px; font-weight: 600; }
+.ccr-tie-reason { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-top: 1px solid var(--ccr-line); min-height: 44px; }
+.ccr-tie-rn { min-width: 32px; font-size: 16px; font-weight: 700; color: var(--ccr-warn); }
+.ccr-tie-rt { flex: 1 1 auto; min-width: 0; font-size: 14px; }
+.ccr-tie-rm { font-size: 14px; color: var(--ccr-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ccr-tie-empty { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 14px; color: var(--ccr-muted); }
+.ccr-tie-empty span { max-width: 640px; }
+.ccr-tie-note { font-size: 13px; color: var(--ccr-muted); }
+.ccr-tie-note.is-error { color: var(--ccr-miss); }
+@media (max-width: 899px) { .ccr-tie-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 639px) {
+  .ccr-tie { padding: 12px 14px; }
+  .ccr-tie-reason { flex-wrap: wrap; gap: 4px 12px; }
+  .ccr-tie-rt { flex-basis: calc(100% - 60px); }
+  .ccr-tie-big { font-size: 20px; }
+}

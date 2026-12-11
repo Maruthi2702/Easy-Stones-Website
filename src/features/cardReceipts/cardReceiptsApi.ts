@@ -4,6 +4,7 @@ import { dataUrlBody } from '../../api/stagedUpload';
 import { queryEntries, type ErrorBody, type Query } from '../../types/api';
 import type { ExpenseInput } from '../../utils/cardReceipts';
 import type { ReceiptScan } from '../../utils/receiptScan';
+import type { StatementScope } from '../../utils/statementScope';
 import type { PhotoDuplicate } from '../../utils/receiptFile';
 import type { AskTarget, Card, Category, Expense, Me, Person, RemindBody, AddableHolder, NoReceiptReasonItem, RemindPerson, RemindPreview, RemindResult } from './types';
 
@@ -47,8 +48,13 @@ const write = (path: string, body: Record<string, unknown>, seen?: string, metho
 export const loadMe = () => call<Me>('/me');
 /** 'waiting' and 'todo' are every month (the month is not sent): what waits for the caller, and their own receipts still to finish. */
 /** `range` (a custom From–To) replaces `month` when given. */
-export const listExpenses = (scope: 'mine' | 'all' | 'waiting' | 'todo', month: string, range?: { from: string; to: string } | null) =>
-  call<{ expenses: Expense[] }>('/expenses', { query: scope === 'waiting' || scope === 'todo' ? { scope } : range ? { scope, from: range.from, to: range.to } : { scope, month } });
+/** `statement` (Accounting / Admin, 2026-12-11) lists what one bank's statement answers instead, on Expenses and on Waiting for me. */
+export const listExpenses = (scope: 'mine' | 'all' | 'waiting' | 'todo', month: string, range?: { from: string; to: string } | null, statement?: StatementScope | null) => {
+  const pick = statement && scope !== 'todo' ? { statementMonth: statement.month, bank: statement.issuer } : null;
+  return call<{ expenses: Expense[] }>('/expenses', {
+    query: scope === 'waiting' || scope === 'todo' ? { scope, ...pick } : pick ? { scope, ...pick } : range ? { scope, from: range.from, to: range.to } : { scope, month }
+  });
+};
 /** Export all: every month for one bank ('amex' | 'encore') or both (''). Needs the Export all switch; `truncated` when the list hit its cap. */
 export const listAllExpenses = (bank: string) =>
   call<{ expenses: Expense[]; truncated?: boolean }>('/expenses/export', { query: bank ? { bank } : {} });

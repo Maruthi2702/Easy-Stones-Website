@@ -43,6 +43,10 @@ import NoReceiptForm from './components/NoReceiptForm';
 import type { RowMenuItem } from '../../components/shared/RowMenu';
 import CardsPanel from './components/CardsPanel';
 import StatementsPanel from './statements/StatementsPanel';
+import TieOutStrip from './components/TieOutStrip';
+import { statementMonthLabel } from '../../utils/statementMonth';
+import { bankName, isNoStatement } from '../../utils/statementScope';
+import type { Issuer } from '../../utils/amexStatement';
 import type { Expense, ReceiptsUser } from './types';
 import './CardReceipts.css';
 
@@ -69,6 +73,9 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   /** The statement's period on screen ("Oct 30 – Nov 27"), from the Statements panel, for the month bar. */
   const [statementPeriod, setStatementPeriod] = useState('');
   const [cardsSummary, setCardsSummary] = useState<{ total: number; active: number; unassigned: number } | null>(null);
+  /** The tie-out strip's "Show in Statements →" and its Upload statement: asks the Statements tab for a status filter / its upload form. */
+  const [statusRequest, setStatusRequest] = useState<{ status: string; n: number } | null>(null);
+  const [uploadRequest, setUploadRequest] = useState(0);
   const data = useCardReceipts(currentUser);
   const { me } = data;
   const canUse = can(currentUser, CARD_RECEIPTS.USE);
@@ -201,9 +208,12 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   const queueActive = queueField && waitFilter !== 'all';
   const filtered = Boolean(peopleFilter.active || filters.category || filters.bank || filters.statement || filters.status !== 'all' || queueActive);
   // The period lives in the Filters panel on the Expenses tab (2026-11-25); it counts as a filter when it isn't this month.
-  const periodOn = tab === 'expenses' && Boolean(data.month) && (Boolean(data.range) || Boolean(me?.today && data.month !== monthOf(me.today)));
+  // A statement picked in Period (Accounting / Admin, 2026-12-11) counts too, on Expenses and on Waiting for me.
+  const statementOn = (tab === 'expenses' || tab === 'waiting') && Boolean(data.statement);
+  const periodOn = statementOn || (tab === 'expenses' && Boolean(data.month) && !data.statement && (Boolean(data.range) || Boolean(me?.today && data.month !== monthOf(me.today))));
   const clearFilters = () => {
     setFilters((f) => ({ ...NO_FILTERS, search: f.search })); peopleFilter.reset(); setWaitFilter('all');
+    data.setStatement(null);
     if (tab === 'expenses') { data.setRange(null); if (me?.today) data.setMonth(monthOf(me.today)); }
   };
 
@@ -264,13 +274,20 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
     ...(canAudit ? [{ key: 'audit', label: 'Download receipts for audit…', icon: FileArchive, onClick: () => setOpen({ kind: 'audit' }) }] : [])
   ];
 
+  // The Statements tab's ‹ › follows a statement picked in Period (the pick moves to that month); with none it is the plain month.
+  const stepMonth = (m: string) => {
+    if (data.statement && !isNoStatement(data.statement)) data.setStatement({ issuer: data.statement.issuer, month: m });
+    else data.setMonth(m);
+  };
   // The period on screen: a custom range on the Expenses tab, else the month.
   const periodRange = tab === 'expenses' ? data.range : null;
-  const periodName = periodRange ? rangeLabel(periodRange.from, periodRange.to) : data.month ? monthLabel(data.month) : '';
+  // "Amex, November 2026 statement" / "Amex, not on a statement yet" while a statement is picked.
+  const statementName = data.statement ? `${bankName(data.statement.issuer)}, ${isNoStatement(data.statement) ? 'not on a statement yet' : `${statementMonthLabel(data.statement.month)} statement`}` : '';
+  const periodName = tab === 'expenses' && statementName ? statementName : periodRange ? rangeLabel(periodRange.from, periodRange.to) : data.month ? monthLabel(data.month) : '';
 
   // The header follows the Customers tab (2026-11-24, owner: "match whole page"): the title with a gold count,
   // then who and what period it is in a muted line beside it; Statements and Cards need no line.
-  const subtitle = tab === 'waiting' ? `${formatMoney(data.waiting.reduce((s, e) => s + e.cents, 0))} waiting`
+  const subtitle = tab === 'waiting' ? `${formatMoney(data.waiting.reduce((s, e) => s + e.cents, 0))} waiting${statementName ? ` · ${statementName}` : ''}`
     : tab === 'cards' ? (cardsSummary ? `Company cards · ${cardsSummary.active.toLocaleString()} active` : '')
     : tab === 'statements' ? ''
     : `${periodName} · ${data.viewAll ? (data.teamOnly ? 'Your team' : 'All cardholders') : me?.card ? `${me.card.label}${me.user.location ? ` · ${me.user.location}` : ''}` : 'Your receipts'}`;
@@ -296,7 +313,10 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           {/* Card, Status, Category, Cardholder — each choice says how many receipts it would show
               given the others (the Follow-ups panel's "Label · 3" format). */}
           <div className="fm-tokens ccr-fields">
-            {tab === 'expenses' && data.month ? <PeriodField month={data.month} range={data.range} today={me?.today || ''} onMonth={data.setMonth} onRange={data.setRange} /> : null}
+            {(tab === 'expenses' && data.month) || (tab === 'waiting' && data.canStatements && data.month) ? (
+              <PeriodField month={data.month!} range={data.range} today={me?.today || ''} onMonth={data.setMonth} onRange={data.setRange}
+                canStatements={data.canStatements} statement={data.statement} onStatement={data.setStatement} statementOnly={tab === 'waiting'} />
+            ) : null}
             {queueField ? (
               <div className="lf-group">
                 <label className="lf-group-label" htmlFor="ccr-f-queue">Queue</label>
@@ -388,12 +408,12 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
               </button>
             ) : null}
             {tab === 'statements' && data.month && !isPhone ? <span className="ccr-tabs-break" aria-hidden="true" /> : null}
-            {tab === 'statements' && data.month && !isPhone ? <PeriodBar month={data.month} today={me?.today || ''} onMonth={data.setMonth} statement={statementPeriod} /> : null}
+            {tab === 'statements' && data.month && !isPhone ? <PeriodBar month={data.month} today={me?.today || ''} onMonth={stepMonth} statement={statementPeriod} /> : null}
             {tab === 'statements' && !isPhone ? <span className="ccr-tab-tools" ref={setTabSlot} /> : null}
           </div>
         ) : null}
         {/* Phone: the Statements month is its own row under the tabs, so the tabs can scroll sideways. */}
-        {isPhone && tab === 'statements' && data.month ? <PeriodBar month={data.month} today={me?.today || ''} onMonth={data.setMonth} statement={statementPeriod} /> : null}
+        {isPhone && tab === 'statements' && data.month ? <PeriodBar month={data.month} today={me?.today || ''} onMonth={stepMonth} statement={statementPeriod} /> : null}
         {/* Phone: the period (or what's waiting) as a quiet line under the tabs. */}
         {phoneHead && phoneSub ? <div className="ccr-fbar"><span className="ccr-ttl-sub">{phoneSub}</span></div> : null}
 
@@ -409,9 +429,20 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           <CardsPanel canManage={can(currentUser, CARD_RECEIPTS.MANAGE_CARDS)} canSetUp={canStatements} month={data.month || ''} onSaved={say}
             user={currentUser} headSlot={headSlot} onSummary={setCardsSummary} />
         ) : tab === 'statements' ? (
-          data.month ? <StatementsPanel month={data.month} today={me?.today || ''} isPhone={isPhone} canCards={canCards} onOpenCards={() => setTab('cards')}
-            headSlot={headSlot} tabSlot={tabSlot} onCount={setStatementCount} onPeriod={setStatementPeriod} canExport={canExport || canExportAll}
-            onSaved={(text) => { say(text); data.reload(); }} /> : null
+          data.month ? (
+            <>
+              {data.statement ? (
+                <TieOutStrip scope={data.statement} variant="full" expenses={data.expenses} refresh={data.expenses}
+                  onShowLines={(status) => setStatusRequest({ status, n: Date.now() })} onUpload={() => setUploadRequest((n) => n + 1)}
+                  onClear={() => data.setStatement(null)} />
+              ) : null}
+              <StatementsPanel month={data.month} today={me?.today || ''} isPhone={isPhone} canCards={canCards} onOpenCards={() => setTab('cards')}
+                headSlot={headSlot} tabSlot={tabSlot} onCount={setStatementCount} onPeriod={setStatementPeriod} canExport={canExport || canExportAll}
+                bank={data.statement?.issuer} onBank={(b: Issuer) => { if (data.statement) data.setStatement({ issuer: b, month: data.statement.month }); }}
+                statusRequest={statusRequest} uploadRequest={uploadRequest}
+                onSaved={(text) => { say(text); data.reload(); }} />
+            </>
+          ) : null
         ) : (
           <>
             {isPhone && tab === 'expenses' ? (
@@ -435,6 +466,11 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
                   </button>
                 ) : null}
               </section>
+            ) : null}
+
+            {tab === 'waiting' && data.statement ? (
+              <TieOutStrip scope={data.statement} variant="slim" expenses={data.expenses} refresh={data.expenses} waitingHere={data.waiting.length}
+                onShowLines={(status) => { setStatusRequest({ status, n: Date.now() }); setTab('statements'); }} onUpload={() => { setUploadRequest((n) => n + 1); setTab('statements'); }} />
             ) : null}
 
             {remindRows.length && (ticked.length || (isPhone && selecting)) ? (
@@ -468,7 +504,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
                       : <><h3>Nothing is waiting for you</h3><span>Receipts you approve, and questions asked of you, show here.</span></>
                   ) : (
                     <>
-                      <h3>No receipts for {periodName || 'this month'}</h3>
+                      <h3>{tab === 'expenses' && data.statement ? `No receipts answer the ${statementName}` : `No receipts for ${periodName || 'this month'}`}</h3>
                       {canAdd ? <button type="button" className="ccr-btn gold" onClick={() => setOpen({ kind: 'choose' })}><Camera size={16} aria-hidden="true" /> Add receipt</button> : null}
                     </>
                   )}
@@ -485,7 +521,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
                       <span className={`ccr-sdot is-${s.colour}`} aria-hidden="true" />{s.label} <b>{formatMoney(totals.byStatus[s.key]!.cents)}</b>
                     </span>
                   ))}
-                  <span className="is-total">{periodRange ? 'Total' : `Total for ${data.month ? monthLabel(data.month).split(' ')[0] : 'the month'}`} <b>{formatMoney(totals.cents)}</b></span>
+                  <span className="is-total">{periodRange || data.statement ? 'Total' : `Total for ${data.month ? monthLabel(data.month).split(' ')[0] : 'the month'}`} <b>{formatMoney(totals.cents)}</b></span>
                 </span>
               ) : null}
             </Pagination>

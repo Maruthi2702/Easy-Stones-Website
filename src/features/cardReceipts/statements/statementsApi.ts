@@ -4,6 +4,7 @@ import { authFetch } from '../../../api/authFetch';
 import type { ErrorBody } from '../../../types/api';
 import type { Issuer, LineKind, LineStatus } from '../../../utils/amexStatement';
 import type { LineStage } from '../../../utils/statementStage';
+import type { TieOut } from '../../../utils/statementTieOut';
 import type { BankSummary, CycleCheck, ElsewhereChoice, StatementExportLine, StatementTotals, SummaryCheck } from '../../../utils/statementMonth';
 
 /** The Amex check's calls to /api/card-receipts/statements (src/routes/cardReceiptStatements.ts). */
@@ -84,3 +85,11 @@ export const loadStatementExport = (month: string, bank: Issuer) =>
   call<{ month: string; issuer: Issuer; lines: StatementExportLine[] }>(`/export?month=${encodeURIComponent(month)}&bank=${bank}`);
 export const setUpCard = (digits: string, userId: string, replace = false, issuer: Issuer = 'amex') =>
   call<{ check: CheckResult }>('/cards', { method: 'POST', body: JSON.stringify({ digits, userId, replace, issuer }) });
+
+/** One bank's statement month against its expenses (the tie-out strip, 2026-12-11). */
+export const loadTieOut = (month: string, bank: Issuer) =>
+  call<TieOut & { month: string; issuer: Issuer; period: { from: string | null; to: string | null } | null }>(`/tie-out?month=${encodeURIComponent(month)}&bank=${bank}`);
+/** The statements the Period calendar's "Statement month" offers for one bank, and how many receipts are on none yet. */
+export type StatementChoice = { month: string; lines: number; from: string | null; to: string | null };
+export const loadStatementChoices = (bank: Issuer) =>
+  call<{ issuer: Issuer; months: StatementChoice[]; notOnStatement: number }>(`/months?bank=${bank}`);

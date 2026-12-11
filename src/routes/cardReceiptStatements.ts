@@ -15,6 +15,7 @@ import { missingFromFor, suggestHolder, issuerLabel, type Issuer } from '../util
 import {
   isStatementMonth, isElsewhereChoice, defaultMonthFor, cyclesOf, cycleCheck, statementTotals, checkAgainstSummary, earlyLines, statementMonthLabel
 } from '../utils/statementMonth.ts';
+import { NOT_ON_STATEMENT } from '../utils/statementScope.ts';
 import type { Loose } from '../types/records.ts';
 import { track } from '../services/pendingWork.ts';
 import { adoptStaged } from '../services/stagedUploads.ts';
@@ -29,6 +30,8 @@ import { adoptStaged } from '../services/stagedUploads.ts';
  *   GET  /export?month=YYYY-MM&bank=amex|encore
  *                          one bank's statement month, each line with its receipt's details, for the
  *                          download (needs Export or Export all as well)
+ *   GET  /tie-out?month=&bank=   one statement month against its expenses (src/utils/statementTieOut.ts)
+ *   GET  /months?bank=     the statements to pick in the Period calendar, and how many receipts are on none yet
  *   POST /preview          multipart `file` (+ `cards`, JSON [{ digits, userId }], `statementMonth` YYYY-MM,
  *                          `elsewhere` move|keep, `byCycle` 1|0 — each line on its own bank statement when the file says,
  *                          Encore's Statement Cycle; unsaid = yes when the file spans several): what an upload would do — nothing is kept
@@ -242,6 +245,36 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
     } catch (error) {
       console.error('[card-statements] export failed:', error);
       res.status(500).json({ message: 'Could not build the statement download.' });
+    }
+  });
+
+  // The tie-out strip (2026-12-11, src/utils/statementTieOut.ts): one bank's statement month against its expenses. Like the Statements
+  // tab it needs only the Amex check; it holds counts and amounts, no receipt.
+  router.get('/tie-out', authenticate, allowed, async (req: Request, res: Response) => {
+    const month = String(req.query.month ?? '');
+    if (!isStatementMonth(month)) return res.status(400).json({ message: 'Provide a statement month as YYYY-MM.' });
+    const issuer = issuerOf(req.query.bank);
+    try {
+      const [tie, months] = await Promise.all([statements.statementTieOut(month, issuer), statements.statementMonths(issuer)]);
+      const mine = months.find((m) => m.month === month);
+      res.json({ month, issuer, period: mine ? { from: mine.from, to: mine.to } : null, ...tie });
+    } catch (error) {
+      console.error('[card-statements] tie-out failed:', error);
+      res.status(500).json({ message: 'Could not work out the statement’s tie-out.' });
+    }
+  });
+
+  // The statements the Period calendar's "Statement month" lists for one bank (2026-12-11), and how many receipts no statement answers yet.
+  router.get('/months', authenticate, allowed, async (req: Request, res: Response) => {
+    const issuer = issuerOf(req.query.bank);
+    try {
+      const d = await appDb();
+      const months = await statements.statementMonths(issuer, d);
+      const none = await pgCards.listExpenses(d, { kind: 'statement', statement: { issuer, month: NOT_ON_STATEMENT } });
+      res.json({ issuer, months, notOnStatement: none.length });
+    } catch (error) {
+      console.error('[card-statements] months failed:', error);
+      res.status(500).json({ message: 'Could not list the statements.' });
     }
   });
 

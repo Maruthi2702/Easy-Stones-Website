@@ -90,6 +90,8 @@ export async function deleteCard(id: string): Promise<{ deleted: true } | { dele
 /* ---- Expenses ---- */
 
 export function listExpenses(filter: ExpenseFilter, limit = EXPENSE_LIST_CAP): Promise<Loose[]> {
+  // Statement lines live in Postgres only; a statement month on MongoDB would silently list everything.
+  if (filter.kind === 'statement' || (filter.kind === 'waiting' && filter.statement)) return Promise.reject(new Error('Statements need Credit Card Receipts on Postgres.'));
   const where: Record<string, unknown> = filter.kind === 'waiting'
     ? { status: 'waiting', voidedAt: null }
     : filter.kind === 'todo'

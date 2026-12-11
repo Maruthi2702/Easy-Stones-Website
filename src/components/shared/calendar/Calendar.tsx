@@ -243,6 +243,8 @@ const Chevron = ({ dir }: { dir: 'left' | 'right' }) => (dir === 'left'
  * own format; `onPick` gets the new value in it.
  */
 export type CalendarMode = 'date' | 'month' | 'year';
+/** An extra footer button (Credit Card Receipts' period: "Custom range…", "Statement month…"). */
+export type FooterButton = { label: string; onClick: () => void };
 
 export function CalendarPanel({
     mode = 'date', value = '', onPick, onClear, min = '', max = '', shortcuts, clearable = false,
@@ -252,9 +254,10 @@ export function CalendarPanel({
     min?: string; max?: string; shortcuts?: Shortcut[]; clearable?: boolean;
     highlightWeek?: boolean; weekStart?: number; big?: boolean; today?: string;
     /** One more button in the footer beside the shortcuts (the Credit Card Receipts period's "Custom range…"). */
-    extra?: { label: string; onClick: () => void };
+    extra?: FooterButton | FooterButton[];
 }) {
     const today: string = isValidISO(todayProp) ? (todayProp as string) : todayISO();
+    const extras: FooterButton[] = extra ? [extra].flat() : [];
     const rootRef = useRef<HTMLDivElement>(null);
     const focusNext = useRef(true); // move real focus to the cell after the next render
 
@@ -485,12 +488,12 @@ export function CalendarPanel({
                 )}
             </div>
 
-            {(chips.length > 0 || showClear || extra) && (
+            {(chips.length > 0 || showClear || extras.length > 0) && (
                 <div className="cal-foot">
                     {chips.map((s) => (
                         <button key={s.label} type="button" className="cal-chip" disabled={s.off} onClick={() => onPick(s.value)}>{s.label}</button>
                     ))}
-                    {extra && <button type="button" className="cal-chip" onClick={extra.onClick}>{extra.label}</button>}
+                    {extras.map((x) => <button key={x.label} type="button" className="cal-chip" onClick={x.onClick}>{x.label}</button>)}
                     {showClear && <button type="button" className="cal-clear" onClick={() => onClear?.()}>Clear</button>}
                 </div>
             )}
@@ -535,8 +538,8 @@ export function MonthPicker({
     sheetTitle = 'Month', ariaLabel, formatText = formatMonthText, icon, today, extra
 }: FieldProps & {
     value?: string | null; onChange?: (value: string) => void; formatText?: (ym: string) => string;
-    /** One more footer button; it closes the calendar, then runs. */
-    extra?: { label: string; onClick: () => void };
+    /** One more footer button, or several; each closes the calendar, then runs. */
+    extra?: FooterButton | FooterButton[];
 }) {
     const autoId = useId();
     const text = parseMonth(value) ? formatText(value as string) : '';
@@ -549,7 +552,7 @@ export function MonthPicker({
             {({ close, big }) => (
                 <CalendarPanel
                     mode="month" value={value || ''} min={min} max={max} shortcuts={shortcuts} clearable={clearable} big={big} today={today}
-                    extra={extra ? { label: extra.label, onClick: () => { close(); extra.onClick(); } } : undefined}
+                    extra={extra ? [extra].flat().map((x) => ({ label: x.label, onClick: () => { close(); x.onClick(); } })) : undefined}
                     onPick={(v) => { onChange?.(v); close(); }}
                     onClear={() => { onChange?.(''); close(); }}
                 />

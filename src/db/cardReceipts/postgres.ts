@@ -10,6 +10,9 @@ import { companyCards, receiptCategories, cardExpenses, cardExpenseHistory, card
 import { locations } from '../schema/reference.ts';
 import { customers } from '../schema/customers.ts';
 import { cardStatementLines } from '../schema/cardStatements.ts';
+import { inStatementMonth } from '../cardStatements/monthWhere.ts';
+import { missingFromFor } from '../../utils/amexStatement.ts';
+import { isNoStatement, type StatementScope } from '../../utils/statementScope.ts';
 import { companyCardRowOf, receiptCategoryRowOf, cardExpenseRowsOf } from '../copy/cardsSuppliersRows.ts';
 import { referenceIndexOf } from '../customers/writes/coreSupport.postgres.ts';
 import { cardDoc, categoryDoc, expenseDoc } from './cardDocs.ts';
@@ -185,12 +188,23 @@ async function withHistory(c: Conn, rows: { e: typeof cardExpenses.$inferSelect;
   return rows.map(r => expenseDoc(r.e, r.locationName, lines.filter(l => l.expenseId === r.e.id)));
 }
 
+/**
+ * The receipts a bank's statement month answers (a statement line points at them), or with 'none' the bank's receipts from its start
+ * day that no line answers (src/utils/statementScope.ts). A card with no bank known is Amex's, the original card.
+ */
+const onStatement = (s: StatementScope) => {
+  const answered = sql`exists (select 1 from ${cardStatementLines} where ${cardStatementLines.expenseId} = ${cardExpenses.id}${isNoStatement(s) ? sql`` : sql` and ${cardStatementLines.issuer} = ${s.issuer} and ${inStatementMonth(s.month)}`})`;
+  return isNoStatement(s)
+    ? and(sql`not ${answered}`, isNull(cardExpenses.voidedAt), gte(cardExpenses.day, missingFromFor(s.issuer)), sql`coalesce(${companyCards.issuer}, 'amex') = ${s.issuer}`)
+    : answered;
+};
+
 export async function listExpenses(db: Db, filter: ExpenseFilter, limit = EXPENSE_LIST_CAP): Promise<Loose[]> {
   const where = filter.kind === 'waiting'
-    ? and(eq(cardExpenses.status, 'waiting'), isNull(cardExpenses.voidedAt))
+    ? and(eq(cardExpenses.status, 'waiting'), isNull(cardExpenses.voidedAt), filter.statement ? onStatement(filter.statement) : undefined)
     : filter.kind === 'todo'
       ? and(eq(cardExpenses.userId, lower(filter.userId)), inArray(cardExpenses.status, [...TODO_STATUSES]), isNull(cardExpenses.voidedAt))
-      : and(filter.kind === 'month' ? eq(cardExpenses.month, filter.month) : filter.kind === 'range' ? and(gte(cardExpenses.day, filter.from), lte(cardExpenses.day, filter.to)) : undefined, filter.userId ? eq(cardExpenses.userId, lower(filter.userId)) : undefined,
+      : and(filter.kind === 'month' ? eq(cardExpenses.month, filter.month) : filter.kind === 'statement' ? onStatement(filter.statement) : filter.kind === 'range' ? and(gte(cardExpenses.day, filter.from), lte(cardExpenses.day, filter.to)) : undefined, filter.userId ? eq(cardExpenses.userId, lower(filter.userId)) : undefined,
         filter.userIds ? (filter.userIds.length ? inArray(cardExpenses.userId, filter.userIds.map(lower)) : sql`false`) : undefined);
   const rows = await selectExpenses(db).where(where).orderBy(desc(cardExpenses.day), desc(cardExpenses.createdAt), desc(cardExpenses.id)).limit(limit);
   return withHistory(db, rows);
