@@ -1,3 +1,5 @@
+import { salesTabOf } from './salesTabEvent.ts';
+
 /**
  * Universal links for the iOS app (2026-11-19). The server publishes the
  * association file Apple reads (`/.well-known/apple-app-site-association`), the
@@ -25,4 +27,10 @@ export function pathForLink(url: string, hosts: string[]): string | null {
   try { u = new URL(url); } catch { return null; }
   if (u.protocol !== 'https:' || !hosts.includes(u.host)) return null;
   return APP_LINK_PATHS.some(p => matches(p, u.pathname)) ? `${u.pathname}${u.search}${u.hash}` : null;
+}
+
+/** What a tapped link does inside the app: the route to go to and, for a Sales page, its `?tab=` (the open Sales page only reads that when it loads). */
+export function linkAction(url: string, hosts: string[]): { path: string; tab: string } | null {
+  const path = pathForLink(url, hosts);
+  return path ? { path, tab: salesTabOf(path) } : null;
 }
