@@ -445,7 +445,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
               <StatementsPanel month={data.month} today={me?.today || ''} isPhone={isPhone} canCards={canCards} onOpenCards={() => setTab('cards')} onAssignCard={assignCard}
                 headSlot={headSlot} tabSlot={tabSlot} onCount={setStatementCount} onPeriod={setStatementPeriod} canExport={canExport || canExportAll}
                 bank={data.statement?.issuer} onBank={(b: Issuer) => { if (data.statement) data.setStatement({ issuer: b, month: data.statement.month }); }}
-                statusRequest={statusRequest} uploadRequest={uploadRequest}
+                statusRequest={statusRequest} uploadRequest={uploadRequest} currentUser={currentUser} viewerId={viewerId} teamOnly={data.teamOnly}
                 onSaved={(text) => { say(text); data.reload(); }} />
             </>
           ) : null

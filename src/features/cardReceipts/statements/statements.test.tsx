@@ -4,7 +4,7 @@
 // tile filters the list. The API is a fake keyed on the URL.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, fireEvent, act, screen, within } from '@testing-library/react';
-import { bandIndex, ledgerOf, periodLabel, personOptions, visibleLines } from './statementsView';
+import { bandIndex, ledgerOf, periodLabel, linePeople, personOptions, statusChoicesOf, visibleLines } from './statementsView';
 import { statementTotals } from '../../../utils/statementMonth';
 import type { StatementLine } from './statementsApi';
 
@@ -322,7 +322,8 @@ describe('the Statements view rules', () => {
     expect(v.rows.map((l) => l.reference)).toEqual(['r4']);
     const m = visibleLines(LINES, { search: '', status: 'missing' });
     expect(m.rows.map((l) => l.reference)).toEqual(['r1']);
-    expect(m.counts.matched).toEqual({ count: 1, cents: 5040 });
+    // A line a receipt answers counts under its expense's status (r2 is waiting for approval), so Matched is no longer a Status.
+    expect(m.counts.waiting).toEqual({ count: 1, cents: 5040 });
   });
   it('filters by category, counting each choice against the others', () => {
     const lines = [line('c1', { amexCategory: 'Restaurant-Restaurant' }), line('c2', { amexCategory: 'Merchandise & Supplies-Groceries' }), line('c3', { amexCategory: 'Restaurant-Bar & Café', status: 'matched' })];
@@ -330,6 +331,32 @@ describe('the Statements view rules', () => {
     expect(v.rows.map((l) => l.reference)).toEqual(['c1', 'c3']);
     expect(v.categories).toEqual([{ name: 'Merchandise & Supplies', count: 1 }, { name: 'Restaurant', count: 2 }]);
     expect(visibleLines(lines, { search: '', status: 'matched' }).categories).toEqual([{ name: 'Restaurant', count: 1 }]);
+  });
+  it('uses Expenses\' Status values: a receipt-backed line takes its expense\'s status, every line counted once', () => {
+    const lines = [
+      line('s1'), // missing receipt
+      line('s2', { status: 'matched', expenseStatus: 'draft' }), line('s3', { status: 'matched', expenseStatus: 'waiting' }),
+      line('s4', { status: 'awaiting', expenseStatus: 'waiting' }), // an Admin's charge waiting for Accounting is still waiting for approval
+      line('s5', { status: 'matched', expenseStatus: 'sent_back' }), line('s6', { status: 'matched', expenseStatus: 'approved' }),
+      line('s7', { kind: 'credit', status: 'no_receipt', expenseId: null, expenseStatus: null })
+    ];
+    const v = visibleLines(lines, { search: '', status: 'all' });
+    expect(Object.fromEntries(Object.entries(v.counts).map(([k, c]) => [k, c!.count]))).toEqual({ missing: 1, draft: 1, waiting: 2, sent_back: 1, approved: 1, no_receipt: 1 });
+    expect(visibleLines(lines, { search: '', status: 'waiting' }).rows.map((l) => l.reference)).toEqual(['s3', 's4']);
+    // Expenses' five always, in its order and words, then only the other kinds that have lines.
+    expect(statusChoicesOf(v.counts).map((c) => c.label)).toEqual(['Missing receipt', 'Draft', 'Waiting for approval', 'Sent back', 'Approved', 'No receipt needed']);
+    expect(statusChoicesOf({}).map((c) => c.label)).toEqual(['Missing receipt', 'Draft', 'Waiting for approval', 'Sent back', 'Approved']);
+  });
+  it('filters by the People field: ticked cardholders only, none = everyone, other filters counting against it', () => {
+    const lines = [...LINES.map((l) => (l.cardId ? l : { ...l, holderId: '' })), line('p1', { holderId: 'u9', holderName: 'Dana Whitfield', branch: 'Dallas', status: 'matched', expenseStatus: 'approved' })];
+    expect(visibleLines(lines, { search: '', status: 'all', people: [] }).rows).toHaveLength(5);
+    const one = visibleLines(lines, { search: '', status: 'all', people: ['u9'] });
+    expect(one.rows.map((l) => l.reference)).toEqual(['p1']);
+    expect(one.counts.approved?.count).toBe(1);
+    // A line on a card nobody holds has no person to tick, so it only shows for everyone.
+    expect(visibleLines(lines, { search: '', status: 'all', people: ['u1'] }).rows.map((l) => l.reference)).toEqual(['r1', 'r2', 'r3']);
+    // The options are the lines' holders (one entry each, A–Z), shaped like Expenses' People field.
+    expect(linePeople(lines, [], null).map((p) => [p.value, p.label, p.location])).toEqual([['u9', 'Dana Whitfield', 'Dallas'], ['u1', 'Maruthi Ponugupati', '']]);
   });
   it('filters by Statement: matched = a row in the Expenses tab, counting each choice against the others', () => {
     // r1 / r2 have an expense row, r3 (a payment) and r4 (card not set up) have none; a removed Missing row doesn't count.
@@ -341,7 +368,7 @@ describe('the Statements view rules', () => {
     // The choices count against the other filters (Status here), the Status counts against Statement.
     const missing = visibleLines(lines, { search: '', status: 'missing', matched: 'off' });
     expect(missing.matches).toEqual({ '': 1, on: 1, off: 0 });
-    expect(on.counts.missing.count).toBe(1);
+    expect(on.counts.missing?.count).toBe(1);
   });
   it('lays the ledger out as the bank does: charges + interest = total, credits and payments apart', () => {
     const t = statementTotals([{ cents: 6240, description: 'A' }, { cents: 700, description: 'Interest Charge on Pay Over Time' }, { cents: -5400, description: 'REFUND' }, { cents: -50000, description: 'ONLINE PAYMENT - THANK YOU' }]);

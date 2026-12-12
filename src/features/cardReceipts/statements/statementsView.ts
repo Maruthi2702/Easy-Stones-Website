@@ -1,4 +1,8 @@
-import { statusCounts, type Issuer, type LineStatus } from '../../../utils/amexStatement';
+import { LINE_STATUSES, type Issuer, type LineStatus } from '../../../utils/amexStatement';
+import { STATUSES } from '../../../utils/cardReceipts';
+import { holderPeople } from '../cardReceiptsView';
+import type { Expense } from '../types';
+import type { Loose } from '../../../types/records';
 import type { StatementTotals } from '../../../utils/statementMonth';
 import type { StaffPerson, StatementLine } from './statementsApi';
 
@@ -46,26 +50,53 @@ export const holderOfLine = (l: StatementLine) => l.holderName || l.cardMember |
  */
 export const MATCH_FILTERS = [{ key: 'on', label: 'Matched' }, { key: 'off', label: 'Not matched' }] as const;
 export type MatchFilter = '' | 'on' | 'off';
+/**
+ * The Status filter's values (owner, 2026-12-11: the same as Expenses'): Missing receipt, Draft, Waiting for approval, Sent back
+ * and Approved, then the kinds of line that have no receipt to track (No receipt needed, Refunded, Card not set up, …), which
+ * Expenses has no word for. Every line is exactly one of them, so the counts add up. A line a person's receipt answers takes its
+ * expense's status; a line with no expense keeps the check's own (`LineStatus`).
+ */
+export type StatusFilter = 'all' | LineStatus | 'draft' | 'waiting' | 'sent_back' | 'approved';
+const EXPENSE_STATUSES = ['draft', 'waiting', 'sent_back', 'approved'] as const;
+export const statusKeyOf = (l: Pick<StatementLine, 'status' | 'expenseStatus'>): Exclude<StatusFilter, 'all'> => {
+  if (l.status !== 'matched' && l.status !== 'awaiting') return l.status;
+  return (EXPENSE_STATUSES as readonly string[]).includes(l.expenseStatus ?? '') ? l.expenseStatus as typeof EXPENSE_STATUSES[number] : l.status === 'awaiting' ? 'waiting' : l.status;
+};
+/** The Status choices in order: Expenses' five always, then each other kind that has lines. */
+export function statusChoicesOf(counts: Partial<Record<string, { count: number; cents: number }>>) {
+  const extra = LINE_STATUSES.filter((s) => !['missing', 'matched', 'awaiting'].includes(s.key) && (counts[s.key]?.count ?? 0) > 0)
+    .map((s) => ({ key: s.key as StatusFilter, label: s.label }));
+  return [...STATUSES.map((s) => ({ key: s.key as StatusFilter, label: s.label })), ...extra];
+}
+
 export const lineInExpenses = (l: Pick<StatementLine, 'expenseId' | 'status'>) => Boolean(l.expenseId) && l.status !== 'dismissed';
+
+/** How many lines, and how much money, each Status choice holds (every line counted once). */
+export function statusCountsOf(list: readonly Pick<StatementLine, 'status' | 'expenseStatus' | 'cents'>[]) {
+  const by: Partial<Record<string, { count: number; cents: number }>> = {};
+  for (const l of list) { const k = statusKeyOf(l); const c = by[k] ?? (by[k] = { count: 0, cents: 0 }); c.count += 1; c.cents += l.cents; }
+  return by;
+}
 
 /**
  * What the filters count and what's listed. Every filter's choices say how many lines they would show given the others
  * (the Expenses panel's "Label · 3" format): `base` is the search and every filter but Status, `rows` is every filter,
- * `counts` are by status over `base`, and `holders`, `categories` and `matches` leave out their own filter.
+ * `counts` are by status over `base`, and `categories` and `matches` leave out their own filter. `people` are the cardholders
+ * ticked in the People field (user ids; none = everyone).
  */
-export function visibleLines(lines: readonly StatementLine[], { search, status, holder = '', category = '', matched = '' }: { search: string; status: LineStatus | 'all'; holder?: string; category?: string; matched?: MatchFilter }) {
+export function visibleLines(lines: readonly StatementLine[], { search, status, people = [], category = '', matched = '' }: { search: string; status: StatusFilter; people?: readonly string[]; category?: string; matched?: MatchFilter }) {
   const q = search.trim().toLowerCase();
   const searched = q ? lines.filter((l) => [l.description, l.cardMember, l.holderName, l.cardLabel, l.digits, l.reference, l.cityState, l.issuer]
     .some((v) => String(v || '').toLowerCase().includes(q))) : [...lines];
   const without = (skip: 'status' | 'holder' | 'category' | 'matched' | '') => searched.filter((l) =>
-    (skip === 'holder' || !holder || holderOfLine(l) === holder)
+    (skip === 'holder' || !people.length || people.includes(l.holderId))
     && (skip === 'category' || !category || categoryParts(l.amexCategory).main === category)
     && (skip === 'matched' || !matched || lineInExpenses(l) === (matched === 'on'))
-    && (skip === 'status' || status === 'all' || l.status === status));
+    && (skip === 'status' || status === 'all' || statusKeyOf(l) === status));
   const base = without('status');
   const forMatches = without('matched');
   return {
-    base, rows: without(''), counts: statusCounts(base), holders: holderCounts(without('holder')),
+    base, rows: without(''), counts: statusCountsOf(base),
     categories: categoryCounts(without('category')), categoryAll: without('category').length,
     matches: { '': forMatches.length, on: forMatches.filter(lineInExpenses).length, off: forMatches.filter((l) => !lineInExpenses(l)).length } as Record<MatchFilter, number>
   };
@@ -92,6 +123,13 @@ export function ledgerOf(t: StatementTotals) {
 
 /** Where the "Dated before Oct 30" band goes: the index of the first row dated before the statement's first day (-1: none, or no period). */
 export const bandIndex = (days: readonly string[], periodFrom: string) => (periodFrom ? days.findIndex((d) => d < periodFrom) : -1);
+
+/**
+ * The People field's options on this tab: the holders of the lines, shaped as Expenses' are (`holderPeople`, so the branch
+ * headings, "(you)" and deactivated people read the same). A line on a card nobody holds has no person to tick.
+ */
+export const linePeople = (lines: readonly StatementLine[], staff: readonly Loose[], viewer: Loose | null | undefined) =>
+  holderPeople(lines.filter((l) => l.holderId).map((l) => ({ userId: l.holderId, holderName: l.holderName, cardLabel: l.cardLabel, location: l.branch ?? '' }) as unknown as Expense), staff, viewer);
 
 /** Each cardholder on the lines, A–Z, with how many lines they have. */
 export function holderCounts(lines: readonly StatementLine[]) {
