@@ -32,7 +32,8 @@ const BANKS: { key: Issuer; label: string; file: string; hint: string }[] = [
  * day, shows what the file adds up to against the bank's own summary, and — when some lines are already on another month — asks
  * whether to use that month, move them, or leave them there before it will upload.
  */
-export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex' }: { onDone: (r: UploadResult) => void; onClose: () => void; initialIssuer?: Issuer }) {
+export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex', onAssignCard }: { onDone: (r: UploadResult) => void; onClose: () => void; initialIssuer?: Issuer;
+  /** Opens Cards on a card nobody holds (only given to someone with Manage cards): this window closes first. */ onAssignCard?: (card: { id: string; label: string }) => void }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [issuer, setIssuer] = useState<Issuer>(initialIssuer);
   const [file, setFile] = useState<File | null>(null);
@@ -220,7 +221,23 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
               <li><span className="ccr-dot is-wait" aria-hidden="true" /><b>{((c.refunded?.count || 0) + (c.awaiting?.count || 0)).toLocaleString()}</b> refunded or waiting for Accounting</li>
             ) : null}
             {preview.unheldCards?.length ? (
-              <li><span className="ccr-dot is-back" aria-hidden="true" /><b>{preview.unheldCards.reduce((n, u) => n + u.charges, 0).toLocaleString()}</b> are on {preview.unheldCards.length === 1 ? 'a card' : `${preview.unheldCards.length} cards`} nobody holds yet · {formatMoney(preview.unheldCards.reduce((n, u) => n + u.cents, 0))} ({preview.unheldCards.map((u) => u.label).join(', ')}): they read Missing receipt, but no row is made until someone is assigned to the card in Cards</li>
+              <li className="ccr-st-unheld">
+                <span className="ccr-dot is-back" aria-hidden="true" />
+                <span><b>{preview.unheldCards.reduce((n, u) => n + u.charges, 0).toLocaleString()}</b> are on {preview.unheldCards.length === 1 ? 'a card' : `${preview.unheldCards.length} cards`} nobody holds yet · {formatMoney(preview.unheldCards.reduce((n, u) => n + u.cents, 0))} ({preview.unheldCards.map((u) => u.label).join(', ')}): they read Missing receipt, but no row is made until someone is assigned to the card in Cards
+                  {onAssignCard ? (
+                    <span className="ccr-st-unheld-acts">
+                      {preview.unheldCards.map((u) => (
+                        <button key={u.cardId} type="button" className="ccr-btn is-small" onClick={() => {
+                          // Nothing is saved yet: the file is read again after the card has its holder (the lines it adds find the holder then).
+                          if (!window.confirm(`Leave this upload to assign ${u.label}? Nothing has been saved from this file yet; upload it again afterwards.`)) return;
+                          onClose();
+                          onAssignCard({ id: u.cardId, label: u.label });
+                        }}>Assign {u.label} now</button>
+                      ))}
+                    </span>
+                  ) : null}
+                </span>
+              </li>
             ) : null}
             {c.no_card.count ? (
               <li><span className="ccr-dot is-back" aria-hidden="true" /><b>{c.no_card.count.toLocaleString()}</b> are on cards not set up yet</li>

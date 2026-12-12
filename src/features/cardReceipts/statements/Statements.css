@@ -157,6 +157,8 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-st-lead { margin: 0; font-size: 14px; }
 .ccr-st-outcomes { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; }
 .ccr-st-outcomes li { display: flex; align-items: center; gap: 8px; }
+.ccr-st-outcomes li.ccr-st-unheld { align-items: flex-start; }
+.ccr-st-unheld-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .ccr-st-cards { display: grid; gap: 4px; }
 .ccr-st-problems { margin: 6px 0 0; padding-left: 18px; }
 

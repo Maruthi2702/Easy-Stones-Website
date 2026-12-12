@@ -370,7 +370,7 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
         </div>
       ) : null}
 
-      {uploading ? <AmexUploadForm initialIssuer={bank} onDone={uploaded} onClose={() => setUploading(false)} /> : null}
+      {uploading ? <AmexUploadForm initialIssuer={bank} onDone={uploaded} onClose={() => setUploading(false)} onAssignCard={canCards ? (card) => (onAssignCard ? onAssignCard(card) : onOpenCards()) : undefined} /> : null}
     </div>
   );
 }

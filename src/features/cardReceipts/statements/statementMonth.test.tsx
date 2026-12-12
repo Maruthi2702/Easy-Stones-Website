@@ -39,6 +39,7 @@ const PREVIEW = {
     total: { count: 4, cents: -43060 }, pnl: { count: 3, cents: 6940 } },
   summaryCheck: null, early: { count: 0, from: '', to: '' }
 };
+let previewExtra: Record<string, unknown> = {};
 const sent: { url: string; fields: Record<string, string> }[] = [];
 const ok = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 const answer = (url: string, init?: RequestInit) => {
@@ -57,8 +58,9 @@ const answer = (url: string, init?: RequestInit) => {
     }
     const month = fields.statementMonth || PREVIEW.defaultMonth;
     // Lines already on November are "elsewhere" for any other month.
-    return ok({ ...PREVIEW, preview: /preview$/.test(u), statementMonth: month, elsewhere: month === '2026-11' ? [] : PREVIEW.elsewhere });
+    return ok({ ...PREVIEW, ...previewExtra, preview: /preview$/.test(u), statementMonth: month, elsewhere: month === '2026-11' ? [] : PREVIEW.elsewhere });
   }
+  if (/\/card-receipts\/cards$/.test(u)) return ok({ cards: [], people: [] });
   if (/\/statements\/export/.test(u)) return ok({ month: '2026-11', issuer: 'amex', lines: [] });
   if (/\/statements\?month=/.test(u)) return ok(VIEW);
   if (/\/me$/.test(u)) return ok({ user: { id: 'a1', name: 'Ann Count', location: 'Seattle' }, card: null, categories: [], approverRoles: [], today: '2026-12-11' });
@@ -86,7 +88,7 @@ const clickUpload = async () => {
 };
 const ACCOUNTING = { _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements', 'export_card_receipts'] };
 
-beforeEach(() => { sent.length = 0; written.length = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
+beforeEach(() => { previewExtra = {}; sent.length = 0; written.length = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
 afterEach(cleanup);
 
 describe('the Statements tab by statement month', () => {
@@ -199,5 +201,48 @@ describe('uploading to a statement month', () => {
     fireEvent.click(button('Upload to October and November'));
     await settle();
     expect(sent.find((x) => /\/import$/.test(x.url))!.fields).toMatchObject({ issuer: 'encore', statementMonth: '2026-11', byCycle: '1' });
+  });
+});
+
+describe('the upload step names a card nobody holds', () => {
+  const UNHELD = [{ issuer: 'amex', cardId: 'c9', label: 'CHRI91608', cardMember: 'CHRISTINA X', charges: 1, cents: 99, first: '2026-11-23', last: '2026-11-23' }];
+  const pickFile = async () => {
+    await clickUpload();
+    fireEvent.change(document.querySelector('input[type=file]') as HTMLInputElement, { target: { files: [new File(['x'], 'activity.xlsx')] } });
+    await settle();
+  };
+
+  it('offers Assign now to someone with Manage cards: it leaves the upload and opens Cards', async () => {
+    previewExtra = { unheldCards: UNHELD };
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<CardReceiptsPage currentUser={{ ...ACCOUNTING, permissions: [...ACCOUNTING.permissions, 'manage_company_cards'] }} />);
+    await settle();
+    await pickFile();
+    expect(text()).toContain('nobody holds yet');
+    fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Assign CHRI91608 now')!);
+    await settle();
+    expect(document.querySelector('.ccr-tab.is-on')?.textContent).toBe('Cards');
+    expect(text()).not.toContain('Upload statement');
+  });
+
+  it('stays in the upload when they decline the warning', async () => {
+    previewExtra = { unheldCards: UNHELD };
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<CardReceiptsPage currentUser={{ ...ACCOUNTING, permissions: [...ACCOUNTING.permissions, 'manage_company_cards'] }} />);
+    await settle();
+    await pickFile();
+    fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Assign CHRI91608 now')!);
+    await settle();
+    expect(document.querySelector('.ccr-tab.is-on')?.textContent).toBe('Statements');
+    expect(text()).toContain('nobody holds yet');
+  });
+
+  it('only names the card, with no button, without Manage cards', async () => {
+    previewExtra = { unheldCards: UNHELD };
+    render(<CardReceiptsPage currentUser={ACCOUNTING} />);
+    await settle();
+    await pickFile();
+    expect(text()).toContain('CHRI91608');
+    expect([...document.querySelectorAll('button')].some((b) => /Assign CHRI91608 now/.test(b.textContent || ''))).toBe(false);
   });
 });
