@@ -113,11 +113,8 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   const allImports = useMemo(() => linesOfBank(view?.imports || [], bank), [view?.imports, bank]);
   const unsetOf = (b: Issuer) => (view?.unknownCards || []).filter((c) => c.issuer === b);
   const unset = unsetOf(bank);
-  // The pill counts this statement month; what is missing on other months is a quiet line beside it (an older server sends only the all-months total).
-  const missingAll = view?.missingByBank?.[bank];
-  const missing = view?.missingMonthByBank?.[bank] ?? missingAll;
-  const missingElsewhere = missingAll && view?.missingMonthByBank?.[bank]
-    ? { count: missingAll.count - missing!.count, cents: missingAll.cents - missing!.cents } : null;
+  // Only the chosen statement month's missing receipts are shown (owner, 2026-12-11), never the other months' (an older server sends only the all-months total).
+  const missing = view?.missingMonthByBank?.[bank] ?? view?.missingByBank?.[bank];
   const name = BANK_NAMES[bank];
 
   // The statement month (2026-12-11, src/utils/statementMonth.ts): its uploads, its period, what it adds up to and the bank's own summary.
@@ -253,7 +250,7 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   })();
   // The statement's figures: option B, the ledger (see StatementLedger.tsx). "Show them" turns the Status filter to what is still missing.
   const ledgerNode = bankLines.length ? (
-    <StatementLedger ledger={ledgerOf(totals)} uploaded={uploadedLine} match={match} missing={missing ?? null} elsewhere={missingElsewhere && missingElsewhere.count > 0 ? missingElsewhere : null} isPhone={isPhone} lines={bankLines.length}
+    <StatementLedger ledger={ledgerOf(totals)} uploaded={uploadedLine} match={match} missing={missing ?? null} isPhone={isPhone} lines={bankLines.length}
       onShowMissing={() => { setStatus('missing'); setHolder(''); setCategory(''); }}
       download={canExport ? { label: downloadLabel, busy: downloading, onClick: download } : null} />
   ) : <div className="ccr-st-meta"><span>{uploadedLine}</span></div>;
