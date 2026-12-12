@@ -2200,6 +2200,13 @@ until picked, kept for the browser session (`sessionStorage`), and a calendar mo
   Words are `features/cardReceipts/tieOutView.ts` (tested); `components/TieOutStrip.tsx` shows them: **Statements** gets the full strip (four
   tiles, "Why N?" reasons with Show in Statements →, the sum), **Waiting for me** a slim one line, **Expenses none** (owner: "no need of
   stats in expenses" — the pager's own totals are all it has). "Not on a statement yet" is worked from the list on screen.
+- **Left-out lines are flagged** (2026-12-11, owner: "left out expense need to be flagged so accounting can assign it"; the first real November
+  tie-out was 967 lines with one — a $0.99 Apple charge on a card nobody held): "Why N?" lists each left-out line (oldest first, up to 50,
+  `leftOutLines`) under its reason with a button by what accounting can do (`actionFor`): a charge on a card **nobody holds** → **Assign cardholder**
+  (opens Cards on that card's Assign form with Manage cards, else just finds it), **no card set up** → **Set up card** (Cards), anything else →
+  Show in Statements →. A charge on a card that *has* a holder but no Missing row is its own reason ("no Missing receipt row was made for it yet"):
+  that would be a bug, not a to-do. `scripts/statement-tie-out.ts YYYY-MM [amex|encore]` (read-only, Render shell) prints the strip's numbers and
+  every left-out line. A card with no holder reads **Missing**, never `unassigned`, on a statement line (`linesWhere` never passes `unassigned`).
 - Choosing a real statement also moves the Statements tab to that month and bank (and ‹ › there moves the pick); the Statements tab's
   Bank menu moves the pick's bank.
 - **Phase 2 — Export follows the pick** (same day): with a statement picked, Export…'s period is that statement and its Card is that

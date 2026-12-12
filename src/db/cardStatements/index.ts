@@ -768,7 +768,7 @@ export async function statementMonths(issuer: Issuer, db?: Db): Promise<{ month:
 export async function statementTieOut(month: string, issuer: Issuer, db?: Db) {
   const d = db ?? await appDb();
   const list = await linesWhere(d, and(eq(lines.issuer, issuer), inStatementMonth(month)));
-  return tieOutOf(list.map(l => ({ cents: l.cents, description: l.description, amexCategory: l.amexCategory, expenseId: l.expenseId, status: l.status })), issuer);
+  return tieOutOf(list.map(l => ({ cents: l.cents, description: l.description, amexCategory: l.amexCategory, expenseId: l.expenseId, status: l.status, reference: l.reference, date: l.date, cardId: l.cardId, cardLabel: l.cardLabel, holderId: l.holderId })), issuer);
 }
 
 /**

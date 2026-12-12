@@ -115,13 +115,17 @@ function CardForm({ card, people, onSave, onClose }: {
  * person; the card ID is the first 4 letters of the name + the last 4 or 5 digits. With Manage cards: add, edit, deactivate — a
  * person needs their old card deactivated before they get a new one.
  */
-export default function CardsPanel({ canManage, canSetUp = false, month = '', onSaved, user = null, headSlot = null, onSummary }: {
+export default function CardsPanel({ canManage, canSetUp = false, month = '', onSaved, user = null, headSlot = null, onSummary, focus = null, onFocused }: {
   canManage: boolean; canSetUp?: boolean; month?: string; onSaved: (text: string) => void;
   user?: ReceiptsUser | null;
   /** The page header's tools box (desktop): the chip, search, Filters and Add card go there. */
   headSlot?: HTMLElement | null;
   /** The numbers the page header shows beside its title. */
   onSummary?: (s: { total: number; active: number; unassigned: number }) => void;
+  /** Asked from the tie-out strip (2026-12-11): find this card, and with Manage cards open its Assign form. `n` makes the same ask twice count. */
+  focus?: { cardId: string; label: string; n: number } | null;
+  /** Told once the ask is taken, so it isn't asked again on the next visit to this tab. */
+  onFocused?: () => void;
 }) {
   const [cards, setCards] = useState<Card[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
@@ -172,6 +176,17 @@ export default function CardsPanel({ canManage, canSetUp = false, month = '', on
   };
 
   const bankName = (c: Card) => (c.issuer === 'amex' ? 'Amex' : c.issuer === 'encore' ? 'Encore' : 'Other card');
+  // The strip's "Assign cardholder": search for the card and, with Manage cards, open its form once the cards are in.
+  const [handled, setHandled] = useState(0);
+  useEffect(() => {
+    if (!focus || handled === focus.n || !cards.length) return;
+    setHandled(focus.n);
+    setFilters({ ...NO_CARD_FILTERS, search: focus.label });
+    const card = cards.find((c) => c._id === focus.cardId);
+    if (card && canManage) setOpen(card);
+    onFocused?.();
+  }, [focus, handled, cards, canManage, onFocused]);
+
   const names = useMemo(() => ({ holderName: (c: Card) => (c.userId ? people.find((p) => p.id === c.userId)?.name || 'Someone who left' : ''), place: placeOf }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [people]);

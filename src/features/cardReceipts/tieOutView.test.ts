@@ -4,7 +4,7 @@ import type { TieOut } from '../../utils/statementTieOut';
 import type { Expense } from './types';
 
 const tally = (count: number, cents: number) => ({ count, cents });
-const base: TieOut = { lines: 971, statement: tally(947, 41288015), inList: tally(934, 41231140), leftOut: tally(13, 56875), reasons: [], payments: tally(24, -42000000), ties: false };
+const base: TieOut = { lines: 971, statement: tally(947, 41288015), inList: tally(934, 41231140), leftOut: tally(13, 56875), reasons: [], leftOutLines: [], payments: tally(24, -42000000), ties: false };
 const scope = { issuer: 'amex', month: '2026-11' } as const;
 
 describe('the tie-out strip words', () => {

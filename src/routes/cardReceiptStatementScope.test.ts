@@ -152,7 +152,9 @@ describe('the tie-out', () => {
     expect(res.body).toMatchObject({
       period: { from: '2026-10-27', to: '2026-11-20' }, lines: 4, statement: { count: 3, cents: 12340 }, inList: { count: 2, cents: 9040 }, leftOut: { count: 1, cents: 3300 }, payments: { count: 1, cents: -30000 }, ties: false
     });
-    expect(res.body.reasons).toEqual([expect.objectContaining({ status: 'missing', count: 1, cents: 3300, text: expect.stringMatching(/nobody holds/) })]);
+    expect(res.body.reasons).toEqual([expect.objectContaining({ status: 'missing', count: 1, cents: 3300, noHolder: true, text: expect.stringMatching(/nobody holds/) })]);
+    // …and flagged, with the card, so accounting can assign it.
+    expect(res.body.leftOutLines).toEqual([expect.objectContaining({ reference: 'a-loose', cents: 3300, cardId: LOOSE_CARD, cardLabel: 'NOON55555', action: 'assign' })]);
   });
   it('needs the Amex check and a real statement month', async () => {
     expect((await request(app).get('/api/card-receipts/statements/tie-out?month=nov')).status).toBe(400);

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, within, cleanup } from '@testing-library/react';
 import CardsPanel from './CardsPanel';
 
 vi.mock('../cardReceiptsApi', async (importOriginal) => ({
@@ -18,6 +18,8 @@ vi.mock('../cardReceiptsApi', async (importOriginal) => ({
   })
 }));
 
+afterEach(cleanup);
+
 describe('Company cards', () => {
   it('shows a person’s Amex and Encore cards together in one row', async () => {
     render(<CardsPanel canManage={false} onSaved={() => {}} />);
@@ -30,3 +32,21 @@ describe('Company cards', () => {
     expect(screen.getAllByRole('row')).toHaveLength(3); // header + two people
   });
 });
+
+describe('asked to find a card from the tie-out strip (2026-12-11)', () => {
+  it('searches for the card, opens its form with Manage cards, and says it took the ask', async () => {
+    const onFocused = vi.fn();
+    render(<CardsPanel canManage onSaved={() => {}} focus={{ cardId: 'c3', label: 'SURY93001', n: 1 }} onFocused={onFocused} />);
+    await vi.waitFor(() => expect(onFocused).toHaveBeenCalledTimes(1));
+    // Only the card asked for is listed.
+    await vi.waitFor(() => expect(screen.queryByText('Abhinav Meduri')).toBeNull());
+    expect(screen.getAllByText('SURY93001').length).toBeGreaterThan(0);
+  });
+  it('without Manage cards it only finds the card', async () => {
+    const onFocused = vi.fn();
+    render(<CardsPanel canManage={false} onSaved={() => {}} focus={{ cardId: 'c3', label: 'SURY93001', n: 1 }} onFocused={onFocused} />);
+    await vi.waitFor(() => expect(onFocused).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(screen.queryByText('Abhinav Meduri')).toBeNull());
+  });
+});
+

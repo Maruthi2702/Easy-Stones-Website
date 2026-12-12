@@ -76,6 +76,8 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   /** The tie-out strip's "Show in Statements →" and its Upload statement: asks the Statements tab for a status filter / its upload form. */
   const [statusRequest, setStatusRequest] = useState<{ status: string; n: number } | null>(null);
   const [uploadRequest, setUploadRequest] = useState(0);
+  /** The strip's "Assign cardholder": which card Cards should open on. */
+  const [cardFocus, setCardFocus] = useState<{ cardId: string; label: string; n: number } | null>(null);
   const data = useCardReceipts(currentUser);
   const { me } = data;
   const canUse = can(currentUser, CARD_RECEIPTS.USE);
@@ -276,6 +278,8 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
     ...(canAudit ? [{ key: 'audit', label: 'Download receipts for audit…', icon: FileArchive, onClick: () => setOpen({ kind: 'audit' }) }] : [])
   ];
 
+  // A left-out charge on a card nobody holds: open that card in Cards, on its Assign form.
+  const assignCard = (card: { id: string; label: string }) => { setCardFocus({ cardId: card.id, label: card.label, n: Date.now() }); setTab('cards'); };
   // The Statements tab's ‹ › follows a statement picked in Period (the pick moves to that month); with none it is the plain month.
   const stepMonth = (m: string) => {
     if (data.statement && !isNoStatement(data.statement)) data.setStatement({ issuer: data.statement.issuer, month: m });
@@ -429,14 +433,14 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
 
         {tab === 'cards' ? (
           <CardsPanel canManage={can(currentUser, CARD_RECEIPTS.MANAGE_CARDS)} canSetUp={canStatements} month={data.month || ''} onSaved={say}
-            user={currentUser} headSlot={headSlot} onSummary={setCardsSummary} />
+            user={currentUser} headSlot={headSlot} onSummary={setCardsSummary} focus={cardFocus} onFocused={() => setCardFocus(null)} />
         ) : tab === 'statements' ? (
           data.month ? (
             <>
               {data.statement ? (
                 <TieOutStrip scope={data.statement} variant="full" expenses={data.expenses} refresh={data.expenses}
                   onShowLines={(status) => setStatusRequest({ status, n: Date.now() })} onUpload={() => setUploadRequest((n) => n + 1)}
-                  onClear={() => data.setStatement(null)} />
+                  onClear={() => data.setStatement(null)} onAssignCard={assignCard} onSetUpCards={() => setTab('cards')} />
               ) : null}
               <StatementsPanel month={data.month} today={me?.today || ''} isPhone={isPhone} canCards={canCards} onOpenCards={() => setTab('cards')}
                 headSlot={headSlot} tabSlot={tabSlot} onCount={setStatementCount} onPeriod={setStatementPeriod} canExport={canExport || canExportAll}
@@ -472,7 +476,8 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
 
             {tab === 'waiting' && data.statement ? (
               <TieOutStrip scope={data.statement} variant="slim" expenses={data.expenses} refresh={data.expenses} waitingHere={data.waiting.length}
-                onShowLines={(status) => { setStatusRequest({ status, n: Date.now() }); setTab('statements'); }} onUpload={() => { setUploadRequest((n) => n + 1); setTab('statements'); }} />
+                onShowLines={(status) => { setStatusRequest({ status, n: Date.now() }); setTab('statements'); }} onUpload={() => { setUploadRequest((n) => n + 1); setTab('statements'); }}
+                onAssignCard={assignCard} onSetUpCards={() => setTab('cards')} />
             ) : null}
 
             {remindRows.length && (ticked.length || (isPhone && selecting)) ? (
