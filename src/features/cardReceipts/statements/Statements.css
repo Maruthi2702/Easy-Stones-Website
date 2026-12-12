@@ -233,15 +233,15 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-stl { display: flex; align-items: stretch; gap: 48px; padding: 16px 20px; border: 1px solid var(--ccr-line); border-radius: 14px; background: var(--ccr-surface); }
 .ccr-stl-side { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px; flex: 1; min-width: 0; }
 .ccr-stl-up { font-size: 13px; color: var(--ccr-muted); }
-.ccr-stl-rows { margin: 0; display: flex; flex-direction: column; width: 440px; flex: none; font-size: 15px; }
+.ccr-stl-rows { margin: 0; display: flex; flex-direction: column; width: 440px; flex: none; font-size: 16px; }
 .ccr-stl-rows > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 34px; }
 .ccr-stl-rows dt { margin: 0; }
 .ccr-stl-rows dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ccr-stl-rows .is-total { margin-top: 2px; padding-top: 2px; border-top: 1px solid var(--ccr-line); color: var(--ccr-gold-ink); font-size: 17px; }
-.ccr-stl-rows .is-total dd { font-size: 20px; font-weight: 800; }
+/* One size for every ledger row (owner, 2026-12-12): the Total is told apart by weight and colour, not by being bigger. */
+.ccr-stl-rows .is-total { margin-top: 2px; padding-top: 2px; border-top: 1px solid var(--ccr-line); color: var(--ccr-gold-ink); font-weight: 700; }
 .ccr-stl-rows .is-gap { margin-top: 10px; }
 .ccr-stl-rows .is-muted { color: var(--ccr-muted); }
-.ccr-stl-rows .is-muted dt small { margin-left: 6px; font-size: 12px; }
+.ccr-stl-rows .is-muted dt small { margin-left: 6px; font-size: inherit; }
 .ccr-stl-miss { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-radius: 99px; border: 1px solid rgba(220, 38, 38, 0.35); background: var(--ccr-miss-bg); color: var(--ccr-miss); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .ccr-stl-miss:hover { border-color: var(--ccr-miss); }
 .ccr-stl-dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; flex: none; }
@@ -259,10 +259,9 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-stl-ptop .ccr-st-match { padding: 0; background: transparent; font-size: 13px; }
 .ccr-stl .ccr-st-match::before { content: none; }
 .ccr-stl-big { font-size: 30px; line-height: 1.1; font-weight: 800; color: var(--ccr-gold-ink); font-variant-numeric: tabular-nums; }
-.ccr-stl.is-phone .ccr-stl-rows { width: 100%; margin-top: 4px; }
+.ccr-stl.is-phone .ccr-stl-rows { width: 100%; margin-top: 4px; font-size: 15px; }
 .ccr-stl.is-phone .ccr-stl-rows > div { border-top: 1px solid var(--ccr-line); min-height: 36px; }
-.ccr-stl.is-phone .ccr-stl-rows .is-total { margin: 0; padding: 0; font-size: 15px; }
-.ccr-stl.is-phone .ccr-stl-rows .is-total dd { font-size: 15px; font-weight: 700; }
+.ccr-stl.is-phone .ccr-stl-rows .is-total { margin: 0; padding: 0; }
 .ccr-stl.is-phone .ccr-stl-rows .is-muted dt small { display: block; margin: 0; }
 .ccr-stl.is-phone .ccr-stl-up { padding-top: 8px; border-top: 1px solid var(--ccr-line); }
 .ccr-stl.is-phone .ccr-stl-miss { justify-content: center; width: 100%; min-height: 46px; border-radius: 12px; font-size: 14px; }
