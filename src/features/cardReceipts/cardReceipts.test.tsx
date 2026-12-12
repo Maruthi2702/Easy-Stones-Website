@@ -4,6 +4,8 @@
 // be approved without a comment, a cardholder adding a receipt, and a login
 // with no card. The API is a fake keyed on the URL.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { clearCardsCache } from './components/CardsPanel';
+import { clearStatementsCache } from './statements/StatementsPanel';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 
 const CATEGORIES = [
@@ -103,7 +105,7 @@ const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => {
 const show = async (permissions: string[]) => { render(<CardReceiptsPage currentUser={{ _id: 'u1', displayName: 'Maruthi Ponugupati', permissions }} />); await settle(); };
 const text = () => document.body.textContent || '';
 
-beforeEach(() => { fake.card = true; fake.posted = []; fake.asked = []; fake.waiting = [WAITING_LOST]; fake.conflict = false; fake.todo = null; fake.duplicate = null; fake.near = { charge: null, receipts: [] }; Element.prototype.scrollIntoView = () => {}; localStorage.clear(); sessionStorage.clear(); });
+beforeEach(() => { clearStatementsCache(); clearCardsCache(); fake.card = true; fake.posted = []; fake.asked = []; fake.waiting = [WAITING_LOST]; fake.conflict = false; fake.todo = null; fake.duplicate = null; fake.near = { charge: null, receipts: [] }; Element.prototype.scrollIntoView = () => {}; localStorage.clear(); sessionStorage.clear(); });
 afterEach(cleanup);
 
 /** The one round Filters button (every screen size): opens the panel Queue, Card, Status, Statement, Category and People live in. */

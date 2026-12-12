@@ -3,6 +3,8 @@
 // Amex check switch, shows the month's lines with their status and the cards not set up, and a
 // tile filters the list. The API is a fake keyed on the URL.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { clearCardsCache } from '../components/CardsPanel';
+import { clearStatementsCache } from './StatementsPanel';
 import { render, cleanup, fireEvent, act, screen, within } from '@testing-library/react';
 import { bandIndex, ledgerOf, periodLabel, linePeople, personOptions, statusChoicesOf, visibleLines } from './statementsView';
 import { statementTotals } from '../../../utils/statementMonth';
@@ -58,7 +60,7 @@ const { default: CardReceiptsPage } = await import('../CardReceiptsPage');
 const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const text = () => document.body.textContent || '';
 
-beforeEach(() => { extra = {}; posted.length = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
+beforeEach(() => { clearStatementsCache(); clearCardsCache(); extra = {}; posted.length = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
 afterEach(cleanup);
 
 describe('the Statements tab', () => {
@@ -124,6 +126,7 @@ describe('the Statements tab', () => {
     cleanup();
     // An upload saved before the cycle was kept has nothing to show; Amex never gets one.
     extra = { monthImports: [encoreUpload] };
+    clearStatementsCache();
     await open();
     expect(document.querySelector('.ccr-stl .ccr-st-match')).toBeNull();
   });

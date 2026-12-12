@@ -3,6 +3,8 @@
 // card payments), says whether it matches Amex's summary, tags lines dated before the statement began and downloads it; the upload
 // names its statement month and won't upload lines already on another month until the person picks. The API is a fake.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { clearCardsCache } from '../components/CardsPanel';
+import { clearStatementsCache } from './StatementsPanel';
 import { render, cleanup, fireEvent, act } from '@testing-library/react';
 import type { StatementLine } from './statementsApi';
 
@@ -88,7 +90,7 @@ const clickUpload = async () => {
 };
 const ACCOUNTING = { _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements', 'export_card_receipts'] };
 
-beforeEach(() => { previewExtra = {}; sent.length = 0; written.length = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
+beforeEach(() => { clearStatementsCache(); clearCardsCache(); previewExtra = {}; sent.length = 0; written.length = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
 afterEach(cleanup);
 
 describe('the Statements tab by statement month', () => {

@@ -115,6 +115,13 @@ function CardForm({ card, people, onSave, onClose }: {
  * person; the card ID is the first 4 letters of the name + the last 4 or 5 digits. With Manage cards: add, edit, deactivate — a
  * person needs their old card deactivated before they get a new one.
  */
+const FRESH_MS = 30_000;
+type Unset = { cards: UnknownCard[]; people: StatementsView['people'] };
+const cardsCache = new Map<string, { cards: Card[]; people: Person[]; at: number }>();
+const unsetCache = new Map<string, { v: Unset; at: number }>();
+/** For tests: forget every remembered answer. */
+export const clearCardsCache = () => { cardsCache.clear(); unsetCache.clear(); };
+
 export default function CardsPanel({ canManage, canSetUp = false, month = '', onSaved, user = null, headSlot = null, onSummary, focus = null, onFocused }: {
   canManage: boolean; canSetUp?: boolean; month?: string; onSaved: (text: string) => void;
   user?: ReceiptsUser | null;
@@ -127,21 +134,40 @@ export default function CardsPanel({ canManage, canSetUp = false, month = '', on
   /** Told once the ask is taken, so it isn't asked again on the next visit to this tab. */
   onFocused?: () => void;
 }) {
-  const [cards, setCards] = useState<Card[]>([]);
-  const [people, setPeople] = useState<Person[]>([]);
-  const [loading, setLoading] = useState(true);
+  const who = String((user as { _id?: string } | null)?._id || '');
+  const hit = cardsCache.get(who);
+  const [cards, setCards] = useState<Card[]>(() => hit?.cards ?? []);
+  const [people, setPeople] = useState<Person[]>(() => hit?.people ?? []);
+  const [loading, setLoading] = useState(() => !hit);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<Card | 'new' | null>(null);
   /** Cards the bank statements name that nobody has set up, from the Statements check (needs its switch). */
-  const [unset, setUnset] = useState<{ cards: UnknownCard[]; people: StatementsView['people'] } | null>(null);
+  const [unset, setUnset] = useState<Unset | null>(() => unsetCache.get(`${who}|${month}`)?.v ?? null);
   const [filters, setFilters] = useState<CardFilters>(NO_CARD_FILTERS);
   const pager = usePagination();
 
-  const reload = () => api.listCards().then((r) => { setCards(r.cards); setPeople(r.people); }).catch((e: Error) => setError(e.message)).finally(() => setLoading(false));
-  const loadUnset = () => (canSetUp && month ? statementsApi.loadStatements(month).then((v) => setUnset({ cards: v.unknownCards, people: v.people })).catch(() => setUnset(null)) : Promise.resolve());
-  useEffect(() => { reload(); }, []);
+  // Coming back to this tab shows the last answer at once and asks again only when it is older than FRESH_MS
+  // (owner, 2026-12-12: tabs were loading on every switch); a save here always asks (`force`).
+  const reload = (force = true) => {
+    const c = cardsCache.get(who);
+    if (!force && c && Date.now() - c.at < FRESH_MS) return Promise.resolve();
+    return api.listCards().then((r) => { cardsCache.set(who, { cards: r.cards, people: r.people, at: Date.now() }); setCards(r.cards); setPeople(r.people); }).catch((e: Error) => setError(e.message)).finally(() => setLoading(false));
+  };
+  const loadUnset = (force = true) => {
+    if (!(canSetUp && month)) return Promise.resolve();
+    const key = `${who}|${month}`;
+    const c = unsetCache.get(key);
+    if (c) setUnset(c.v);
+    if (!force && c && Date.now() - c.at < FRESH_MS) return Promise.resolve();
+    return statementsApi.loadStatements(month)
+      .then((v) => { const next = { cards: v.unknownCards, people: v.people }; unsetCache.set(key, { v: next, at: Date.now() }); setUnset(next); })
+      .catch(() => setUnset(null));
+  };
+  useEffect(() => { reload(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { loadUnset(); }, [canSetUp, month]);
+  useEffect(() => { loadUnset(false); }, [canSetUp, month]);
+  // An add, edit or delete here changes the list in place; keep what the next visit shows in step with it.
+  useEffect(() => { const c = cardsCache.get(who); if (c && (c.cards !== cards || c.people !== people)) cardsCache.set(who, { ...c, cards, people }); }, [cards, people, who]);
 
   // A card set up from the Amex check before its holder has a login has no one yet: Edit assigns it.
   const nameOf = (id: string) => (id ? people.find((p) => p.id === id)?.name || 'Someone who left' : 'Not assigned yet');

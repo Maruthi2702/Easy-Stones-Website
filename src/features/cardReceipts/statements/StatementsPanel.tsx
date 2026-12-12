@@ -49,6 +49,11 @@ const stageOf = (l: StatementLine): LineStage => l.stage ?? { tone: DOT[l.status
  * spacing. Rows carry no colour (every row is a statement line); the Status column says where the
  * receipt is in its approvals (statementStage.ts). Amex and Encore stay apart (one bank at a time, no "All").
  */
+const VIEW_FRESH_MS = 30_000;
+const viewCache = new Map<string, { view: StatementsView; at: number }>();
+/** For tests: forget every remembered answer. */
+export const clearStatementsCache = () => viewCache.clear();
+
 export default function StatementsPanel({ month, today = '', isPhone, canCards, canExport = false, onOpenCards, onAssignCard, onSaved, headSlot = null, tabSlot = null, onCount, onPeriod, bank: bankFollow, onBank, statusRequest, uploadRequest = 0, currentUser = null, viewerId = '', teamOnly = false }: {
   month: string; /** The branch's today, for the phone's day headings. */ today?: string; isPhone: boolean; canCards: boolean; onOpenCards: () => void;
   /** Opens Cards on one card with its Assign form ready (the page's `assignCard`); without it the notice sends you to Cards. */
@@ -72,8 +77,9 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   /** Who is looking, for the Cardholder field (the same People field as Expenses). */
   currentUser?: ReceiptsUser | null; viewerId?: string; teamOnly?: boolean;
 }) {
-  const [view, setView] = useState<StatementsView | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `${viewerId}|${month}`;
+  const [view, setView] = useState<StatementsView | null>(() => viewCache.get(cacheKey)?.view ?? null);
+  const [loading, setLoading] = useState(() => !viewCache.has(cacheKey));
   const [error, setError] = useState('');
   const [bank, setBank] = useState<Issuer>(savedBank);
   const [search, setSearch] = useState('');
@@ -85,20 +91,28 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
 
   // Review 2026-11-30: only the newest request may show its answer — a slow October reply must not replace November's.
   const latest = useRef(0);
-  const load = useCallback(async () => {
+  // Coming back to the tab shows the last answer for this month at once and only asks again when it is older than
+  // VIEW_FRESH_MS (owner, 2026-12-12: "statements are loading on every tab switch"); a save here always asks (`force`).
+  const load = useCallback(async (force = true) => {
+    const hit = viewCache.get(cacheKey);
+    if (hit) {
+      setView(hit.view); setLoading(false);
+      if (!force && Date.now() - hit.at < VIEW_FRESH_MS) return;
+    }
     const mine = ++latest.current;
-    setLoading(true);
+    if (!hit) setLoading(true);
     try {
       const next = await api.loadStatements(month);
       if (mine !== latest.current) return;
+      viewCache.set(cacheKey, { view: next, at: Date.now() });
       setView(next); setError('');
     } catch (e) {
       if (mine === latest.current) setError((e as Error).message);
     } finally {
       if (mine === latest.current) setLoading(false);
     }
-  }, [month]);
-  useEffect(() => { load(); }, [load]);
+  }, [month, cacheKey]);
+  useEffect(() => { load(false); }, [load]);
   const { resetPage } = pager;
 
   // The People field is set up below (it needs the lines); resets reach it through this.

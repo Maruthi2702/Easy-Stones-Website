@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, within, cleanup } from '@testing-library/react';
-import CardsPanel from './CardsPanel';
+import CardsPanel, { clearCardsCache } from './CardsPanel';
+beforeEach(() => clearCardsCache());
 
 vi.mock('../cardReceiptsApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../cardReceiptsApi')>()),
