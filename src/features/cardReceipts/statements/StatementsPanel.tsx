@@ -15,7 +15,7 @@ import StatementLedger from './StatementLedger';
 import { writeStatementExcel } from './statementExcel';
 import * as api from './statementsApi';
 import {
-  BANK_KEYS, BANK_NAMES, bandIndex, branchClass, categoryParts, holderOfLine, ledgerOf, linesOfBank, periodLabel, shortDay, statementPeriodOf, statusWord, unsetCardsNote, visibleLines
+  BANK_KEYS, BANK_NAMES, MATCH_FILTERS, type MatchFilter, bandIndex, branchClass, categoryParts, holderOfLine, ledgerOf, linesOfBank, periodLabel, shortDay, statementPeriodOf, statusWord, unsetCardsNote, visibleLines
 } from './statementsView';
 import AmexUploadForm from './AmexUploadForm';
 import UnknownCards from './UnknownCards';
@@ -73,6 +73,7 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   const [status, setStatus] = useState<LineStatus | 'all'>('all');
   const [holder, setHolder] = useState('');
   const [category, setCategory] = useState('');
+  const [matched, setMatched] = useState<MatchFilter>('');
   const [uploading, setUploading] = useState(false);
   const pager = usePagination();
 
@@ -97,17 +98,17 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
 
   const pickBank = (b: string) => {
     const next: Issuer = b === 'encore' ? 'encore' : 'amex';
-    setBank(next); setStatus('all'); setHolder(''); setCategory('');
+    setBank(next); setStatus('all'); setHolder(''); setCategory(''); setMatched('');
     try { window.localStorage.setItem(BANK_KEY, next); } catch { /* remembering is a convenience */ }
     onBank?.(next);
   };
   // Follow the bank of the statement picked in Period, and the strip's asks.
-  useEffect(() => { if (bankFollow && bankFollow !== bank) { setBank(bankFollow); setStatus('all'); setHolder(''); setCategory(''); } }, [bankFollow]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (statusRequest) { setSearch(''); setHolder(''); setCategory(''); setStatus(statusRequest.status as LineStatus); } }, [statusRequest]);
+  useEffect(() => { if (bankFollow && bankFollow !== bank) { setBank(bankFollow); setStatus('all'); setHolder(''); setCategory(''); setMatched(''); } }, [bankFollow]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (statusRequest) { setSearch(''); setHolder(''); setCategory(''); setMatched(''); setStatus(statusRequest.status as LineStatus); } }, [statusRequest]);
   useEffect(() => { if (uploadRequest > 0) setUploading(true); }, [uploadRequest]);
 
   const bankLines = useMemo(() => linesOfBank(view?.lines || [], bank), [view?.lines, bank]);
-  const { base, rows, counts, holders, categories, categoryAll } = useMemo(() => visibleLines(bankLines, { search, status, holder, category }), [bankLines, search, status, holder, category]);
+  const { base, rows, counts, holders, categories, categoryAll, matches } = useMemo(() => visibleLines(bankLines, { search, status, holder, category, matched }), [bankLines, search, status, holder, category, matched]);
   useEffect(() => { onCount?.(view ? bankLines.length : null); }, [onCount, view, bankLines.length]);
   useEffect(() => () => onCount?.(null), [onCount]);
   const paged = rows.slice((pager.currentPage - 1) * pager.rowsPerPage, pager.currentPage * pager.rowsPerPage);
@@ -168,19 +169,17 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   const filterNode = (
     <LocationFilter
       options={[]} value="" onChange={() => {}} wide phoneSheet
-      active={status !== 'all' || Boolean(holder) || Boolean(category)}
-      activeCount={(status !== 'all' ? 1 : 0) + (holder ? 1 : 0) + (category ? 1 : 0)}
-      onClear={() => { setStatus('all'); setHolder(''); setCategory(''); }}
+      active={status !== 'all' || Boolean(holder) || Boolean(category) || Boolean(matched)}
+      activeCount={(status !== 'all' ? 1 : 0) + (holder ? 1 : 0) + (category ? 1 : 0) + (matched ? 1 : 0)}
+      onClear={() => { setStatus('all'); setHolder(''); setCategory(''); setMatched(''); }}
       doneLabel={rows.length ? `Show ${rows.length.toLocaleString()} line${rows.length === 1 ? '' : 's'}` : 'No lines match'}
     >
       <div className="fm-tokens ccr-fields">
-        {isPhone ? (
-          <div className="lf-group" role="group" aria-labelledby="ccr-s-bank">
-            <span className="lf-group-label" id="ccr-s-bank">Card</span>
-            <SegmentedToggle<string> label="Card" value={bank} onChange={pickBank}
-              options={bankChoices.map((b) => ({ value: b.value, label: `${b.label} · ${b.count}` }))} />
-          </div>
-        ) : null}
+        <div className="lf-group" role="group" aria-labelledby="ccr-s-bank">
+          <span className="lf-group-label" id="ccr-s-bank">Card</span>
+          <SegmentedToggle<string> label="Card" value={bank} onChange={pickBank}
+            options={bankChoices.map((b) => ({ value: b.value, label: `${b.label} · ${b.count}` }))} />
+        </div>
         <div className="lf-group">
           <label className="lf-group-label" htmlFor="ccr-s-holder">Cardholder</label>
           {holders.length > 8 ? (
@@ -194,6 +193,11 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
           <label className="lf-group-label" htmlFor="ccr-s-status">Status</label>
           <FormPicker id="ccr-s-status" value={status} onChange={(v) => setStatus(v as LineStatus | 'all')}
             options={statusChoices.map((c) => ({ value: c.value, label: `${c.value === 'all' ? 'Every status' : c.label} · ${c.count}` }))} sheetTitle="Status" keepInForm />
+        </div>
+        <div className="lf-group">
+          <label className="lf-group-label" htmlFor="ccr-s-statement">Statement</label>
+          <FormPicker id="ccr-s-statement" value={matched} onChange={(v) => setMatched(v as MatchFilter)}
+            options={[{ value: '', label: `All · ${matches['']}` }, ...MATCH_FILTERS.map((m) => ({ value: m.key, label: `${m.label} · ${matches[m.key]}` }))]} sheetTitle="Statement" keepInForm />
         </div>
         <div className="lf-group">
           <label className="lf-group-label" htmlFor="ccr-s-category">Category</label>
@@ -269,7 +273,7 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   // The statement's figures: option B, the ledger (see StatementLedger.tsx). "Show them" turns the Status filter to what is still missing.
   const ledgerNode = bankLines.length ? (
     <StatementLedger ledger={ledgerOf(totals)} uploaded={uploadedLine} match={match} missing={missing ?? null} isPhone={isPhone} lines={bankLines.length}
-      onShowMissing={() => { setStatus('missing'); setHolder(''); setCategory(''); }}
+      onShowMissing={() => { setStatus('missing'); setHolder(''); setCategory(''); setMatched(''); }}
       download={canExport ? { label: downloadLabel, busy: downloading, onClick: download } : null} />
   ) : <div className="ccr-st-meta"><span>{uploadedLine}</span></div>;
 

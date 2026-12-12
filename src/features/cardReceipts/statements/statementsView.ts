@@ -40,20 +40,35 @@ export const unsetCardsNote = (count: number, bank: Issuer) => `${count} ${BANK_
 export const holderOfLine = (l: StatementLine) => l.holderName || l.cardMember || '';
 
 /**
- * What the Status, Cardholder and Category filters count (`base`: the search and the other filters applied) and what's
- * listed (`rows`: every filter). `counts` are by status over `base` without the status filter.
+ * The Statement filter's choices on this tab (owner, 2026-12-11: the Expenses panel's Statement field, turned around):
+ * Matched = the line has a row in the Expenses tab (a receipt, or the Missing receipt row made from it; a row a person
+ * removed doesn't count), Not matched = it has none (payments, cards not set up, lines before the check began).
  */
-export function visibleLines(lines: readonly StatementLine[], { search, status, holder = '', category = '' }: { search: string; status: LineStatus | 'all'; holder?: string; category?: string }) {
+export const MATCH_FILTERS = [{ key: 'on', label: 'Matched' }, { key: 'off', label: 'Not matched' }] as const;
+export type MatchFilter = '' | 'on' | 'off';
+export const lineInExpenses = (l: Pick<StatementLine, 'expenseId' | 'status'>) => Boolean(l.expenseId) && l.status !== 'dismissed';
+
+/**
+ * What the filters count and what's listed. Every filter's choices say how many lines they would show given the others
+ * (the Expenses panel's "Label · 3" format): `base` is the search and every filter but Status, `rows` is every filter,
+ * `counts` are by status over `base`, and `holders`, `categories` and `matches` leave out their own filter.
+ */
+export function visibleLines(lines: readonly StatementLine[], { search, status, holder = '', category = '', matched = '' }: { search: string; status: LineStatus | 'all'; holder?: string; category?: string; matched?: MatchFilter }) {
   const q = search.trim().toLowerCase();
   const searched = q ? lines.filter((l) => [l.description, l.cardMember, l.holderName, l.cardLabel, l.digits, l.reference, l.cityState, l.issuer]
     .some((v) => String(v || '').toLowerCase().includes(q))) : [...lines];
-  const inCategory = (l: StatementLine) => !category || categoryParts(l.amexCategory).main === category;
-  const byHolder = holder ? searched.filter((l) => holderOfLine(l) === holder) : searched;
-  const base = category ? byHolder.filter(inCategory) : byHolder;
-  const rows = status === 'all' ? base : base.filter((l) => l.status === status);
-  const forHolders = (status === 'all' ? searched : searched.filter((l) => l.status === status)).filter(inCategory);
-  const forCategories = status === 'all' ? byHolder : byHolder.filter((l) => l.status === status);
-  return { base, rows, counts: statusCounts(base), holders: holderCounts(forHolders), categories: categoryCounts(forCategories), categoryAll: forCategories.length };
+  const without = (skip: 'status' | 'holder' | 'category' | 'matched' | '') => searched.filter((l) =>
+    (skip === 'holder' || !holder || holderOfLine(l) === holder)
+    && (skip === 'category' || !category || categoryParts(l.amexCategory).main === category)
+    && (skip === 'matched' || !matched || lineInExpenses(l) === (matched === 'on'))
+    && (skip === 'status' || status === 'all' || l.status === status));
+  const base = without('status');
+  const forMatches = without('matched');
+  return {
+    base, rows: without(''), counts: statusCounts(base), holders: holderCounts(without('holder')),
+    categories: categoryCounts(without('category')), categoryAll: without('category').length,
+    matches: { '': forMatches.length, on: forMatches.filter(lineInExpenses).length, off: forMatches.filter((l) => !lineInExpenses(l)).length } as Record<MatchFilter, number>
+  };
 }
 
 /** Each category on the lines as the bank prints it ("Merchandise", "Restaurant"), A–Z, with how many lines it has; blank ones are left out. */

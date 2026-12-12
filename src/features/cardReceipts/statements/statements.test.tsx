@@ -331,6 +331,18 @@ describe('the Statements view rules', () => {
     expect(v.categories).toEqual([{ name: 'Merchandise & Supplies', count: 1 }, { name: 'Restaurant', count: 2 }]);
     expect(visibleLines(lines, { search: '', status: 'matched' }).categories).toEqual([{ name: 'Restaurant', count: 1 }]);
   });
+  it('filters by Statement: matched = a row in the Expenses tab, counting each choice against the others', () => {
+    // r1 / r2 have an expense row, r3 (a payment) and r4 (card not set up) have none; a removed Missing row doesn't count.
+    const lines = [...LINES, line('r5', { status: 'dismissed' })];
+    const on = visibleLines(lines, { search: '', status: 'all', matched: 'on' });
+    expect(on.rows.map((l) => l.reference)).toEqual(['r1', 'r2']);
+    expect(visibleLines(lines, { search: '', status: 'all', matched: 'off' }).rows.map((l) => l.reference)).toEqual(['r3', 'r4', 'r5']);
+    expect(on.matches).toEqual({ '': 5, on: 2, off: 3 });
+    // The choices count against the other filters (Status here), the Status counts against Statement.
+    const missing = visibleLines(lines, { search: '', status: 'missing', matched: 'off' });
+    expect(missing.matches).toEqual({ '': 1, on: 1, off: 0 });
+    expect(on.counts.missing.count).toBe(1);
+  });
   it('lays the ledger out as the bank does: charges + interest = total, credits and payments apart', () => {
     const t = statementTotals([{ cents: 6240, description: 'A' }, { cents: 700, description: 'Interest Charge on Pay Over Time' }, { cents: -5400, description: 'REFUND' }, { cents: -50000, description: 'ONLINE PAYMENT - THANK YOU' }]);
     const l = ledgerOf(t);
