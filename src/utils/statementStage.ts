@@ -22,6 +22,8 @@ export type StageExpense = {
   secondApproval: Pick<Decision, 'byName' | 'at'> | null | undefined;
   ask: Pick<Ask, 'toName' | 'answeredAt'> | null | undefined;
   sentBackAt: string | Date | null | undefined;
+  /** A row the statement made (fee / refund / refunded charge): no receipt, so no "Receipt of …" line. */
+  statementKind?: string | null;
 };
 
 /** A stored moment or a 'YYYY-MM-DD' day as the Pacific day it fell on. */
@@ -63,7 +65,7 @@ export function lineStage(status: LineStatus, line: { date: string }, expense: S
 
 function matchedStage(e: StageExpense | null): LineStage {
   if (!e) return { tone: 'wait', label: 'Receipt uploaded', detail: '' };
-  const receipt = e.day ? `Receipt of ${shortDay(e.day)}` : '';
+  const receipt = e.day && !e.statementKind ? `Receipt of ${shortDay(e.day)}` : '';
   if (e.status === 'draft') return { tone: 'wait', label: 'Draft', detail: `${firstName(e.holderName)} is finishing it` };
   if (e.status === 'sent_back') {
     const on = shortDay(pacificDay(e.sentBackAt));
@@ -77,7 +79,7 @@ function matchedStage(e: StageExpense | null): LineStage {
   }
   if (e.status !== 'waiting') return { tone: 'wait', label: 'Receipt uploaded', detail: receipt };
   if (e.ask && !e.ask.answeredAt) return { tone: 'wait', label: `Asked ${e.ask.toName || 'a manager'}`, detail: 'Waiting for an answer' };
-  const second = secondNeeded({ cents: e.cents, holderRole: e.holderRole });
+  const second = secondNeeded({ cents: e.cents, holderRole: e.holderRole, statementKind: e.statementKind });
   const secondWho = holderKindOf(e.holderRole) === 'staff' ? 'Manager or Admin' : 'Admin';
   const needAccounting = !e.approval;
   const needSecond = second && !e.secondApproval;

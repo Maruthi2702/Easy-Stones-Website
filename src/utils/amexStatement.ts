@@ -250,8 +250,14 @@ export function lineStatus(l: { kind: LineKind; date: string; cardId: string | n
   /** The linked expense has a receipt or a lost-receipt reason (default true: older callers don't say). */ hasReceipt?: boolean;
   /** A later refund returned this charge (pairRefunds): no receipt is asked for unless one is already on it. */ refunded?: boolean;
   /** A person voided or deleted its Missing receipt row (`isDismissed`): it reads Removed, not Missing. */ dismissed?: boolean;
-  /** The line's bank: each bank has its own start (`missingFromFor`) unless `missingFrom` is passed. */ issuer?: string },
+  /** The line's bank: each bank has its own start (`missingFromFor`) unless `missingFrom` is passed. */ issuer?: string;
+  /** The linked expense is a row the statement itself made (a fee, a refund, a refunded charge): it takes its own status like any expense. */ statementRow?: boolean },
   missingFrom?: string): LineStatus {
+  // One rule for every line (2026-12-12): a line with a live expense linked to it reads as that expense, whatever kind of line it is
+  // (matched → the Status filter shows the expense's own status), so Statements and Expenses count the same rows the same way. A fee,
+  // refund or refunded charge has a row of its own since 2026-11-25; an approved $2,767.97 interest fee used to read "No receipt needed"
+  // here. Only a line with no live expense falls back to what kind of line it is. (A Missing row on a charge keeps its own branch below.)
+  if (l.expenseStatus && !l.expenseVoided && l.expenseStatus !== 'missing' && (l.statementRow || l.kind !== 'charge')) return 'matched';
   if (l.kind !== 'charge') return 'no_receipt';
   if (l.expenseStatus && !l.expenseVoided) {
     if (l.expenseStatus === 'missing') return l.refunded ? 'refunded' : 'missing';

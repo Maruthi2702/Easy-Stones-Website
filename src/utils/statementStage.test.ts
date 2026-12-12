@@ -64,3 +64,18 @@ describe('the day helpers', () => {
     expect(daysBetween('2026-11-25', '2026-11-24')).toBe(0);
   });
 });
+
+describe('lineStage — a row the statement made (fee, refund)', () => {
+  it('an approved fee reads Approved, naming who approved it', () => {
+    const fee: StageExpense = { ...base, status: 'approved', statementKind: 'fee', approval: ok('Karunakar', '2026-12-03') };
+    expect(lineStage('matched', line, fee, today)).toEqual({ tone: 'ok', label: 'Approved', detail: 'Karunakar · 12-03' });
+  });
+  it('a waiting one says Waiting for Accounting without a "Receipt of" day', () => {
+    const fee: StageExpense = { ...base, status: 'waiting', cents: 276797, holderRole: 'admin', statementKind: 'fee' };
+    expect(lineStage('matched', line, fee, today)).toMatchObject({ tone: 'wait', label: 'Waiting for Accounting', detail: '' });
+  });
+  it('never asks a statement row for a second approval, at any amount or holder', () => {
+    const big: StageExpense = { ...base, status: 'waiting', cents: 276797, statementKind: 'fee' };
+    expect(lineStage('matched', line, big, today).label).toBe('Waiting for Accounting');
+  });
+});

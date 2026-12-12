@@ -146,6 +146,20 @@ describe('the Encore check', () => {
     expect(history2).toEqual([expect.objectContaining({ changes: expect.stringMatching(/^Missing receipt: Encore charge ENC-E-missing/) })]);
   });
 
+  it('an Encore fee row reads as its expense on Statements (Waiting → Approved), and a card payment still needs no receipt', async () => {
+    await post('import', FILE_ROWS, [{ digits: '3992', userId: MARU }]);
+    const feeLine = () => request(app).get('/api/card-receipts/statements').query({ month: '2026-11' })
+      .then((r) => r.body.lines.find((l: { description: string }) => l.description === 'ANNUAL FEE'));
+    expect(await feeLine()).toMatchObject({ issuer: 'encore', status: 'matched', expenseStatus: 'waiting' });
+    const [row] = await db.select().from(cardStatementLines).where(eq(cardStatementLines.description, 'ANNUAL FEE'));
+    await db.update(cardExpenses).set({ status: 'approved', approvedById: SRINI, approvedByName: 'Accounting', approvedAt: new Date('2026-12-03T18:00:00Z') })
+      .where(eq(cardExpenses.id, row!.expenseId!));
+    const fee = await feeLine();
+    expect(fee).toMatchObject({ status: 'matched', expenseStatus: 'approved', stage: { label: 'Approved' } });
+    const view = (await request(app).get('/api/card-receipts/statements').query({ month: '2026-11' })).body;
+    expect(view.lines.find((l: { description: string }) => l.description === 'AUTO PAYMENT DEDUCTION')).toMatchObject({ status: 'no_receipt', expenseId: null });
+  });
+
   it('the Statements view keeps the banks apart: each upload says its bank and the still-missing count is per bank', async () => {
     const res = await request(app).get('/api/card-receipts/statements').query({ month: '2026-11' });
     expect(res.status).toBe(200);

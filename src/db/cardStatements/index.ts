@@ -660,7 +660,7 @@ async function linesWhere(c: Conn, where: ReturnType<typeof and>, missingFrom?: 
   const rows = await q(c).select({
     l: lines, cardLabel: companyCards.label, cardLocation: companyCards.location, holderId: companyCards.userId,
     displayName: users.displayName, username: users.username, holderRole: users.role, homeLocation: locations.name,
-    expenseStatus: cardExpenses.status, expenseVoided: cardExpenses.voidedAt, expenseVoidReason: cardExpenses.voidReason, deletedId: cardExpenseDeletions.expenseId,
+    expenseStatus: cardExpenses.status, expenseStatementKind: cardExpenses.statementKind, expenseVoided: cardExpenses.voidedAt, expenseVoidReason: cardExpenses.voidReason, deletedId: cardExpenseDeletions.expenseId,
     expenseReceipt: cardExpenses.receiptUrl, expenseLost: cardExpenses.lostReason,
     expenseDay: cardExpenses.day, expenseCents: cardExpenses.cents, expenseHolder: cardExpenses.holderName,
     approvedByName: cardExpenses.approvedByName, approvedAt: cardExpenses.approvedAt, approvedById: cardExpenses.approvedById,
@@ -679,7 +679,7 @@ async function linesWhere(c: Conn, where: ReturnType<typeof and>, missingFrom?: 
     const kind = r.l.kind as LineKind;
     const status = lineStatus({
       kind, date: r.l.day, cardId: r.l.cardId, expenseStatus: r.expenseStatus ?? null, expenseVoided: Boolean(r.expenseVoided),
-      hasReceipt: Boolean(r.expenseReceipt || r.expenseLost), refunded: refunded.has(r.l.reference), issuer: r.l.issuer,
+      hasReceipt: Boolean(r.expenseReceipt || r.expenseLost), statementRow: Boolean(r.expenseStatementKind), refunded: refunded.has(r.l.reference), issuer: r.l.issuer,
       dismissed: isDismissed({ voided: Boolean(r.expenseVoided), voidReason: r.expenseVoidReason }, !r.expenseStatus && Boolean(r.deletedId))
     }, missingFrom);
     const holderName = r.displayName || r.username || '';
@@ -687,7 +687,7 @@ async function linesWhere(c: Conn, where: ReturnType<typeof and>, missingFrom?: 
       day: r.expenseDay ?? '', status: r.expenseStatus, cents: Number(r.expenseCents) || 0, holderRole: r.holderRole ?? '',
       holderName: r.expenseHolder || holderName,
       approval: r.approvedById == null ? null : { byName: r.approvedByName ?? '', at: r.approvedAt ?? '' },
-      secondApproval: decisionOf(r.secondApproval), ask: askOf(r.ask), sentBackAt: r.sentBackAt ?? null
+      secondApproval: decisionOf(r.secondApproval), ask: askOf(r.ask), sentBackAt: r.sentBackAt ?? null, statementKind: r.expenseStatementKind ?? ''
     } : null;
     return {
       reference: r.l.reference, issuer: r.l.issuer as Issuer, date: r.l.day, description: r.l.description, cardMember: r.l.cardMember, digits: r.l.digits, cents: r.l.cents,

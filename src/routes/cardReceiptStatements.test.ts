@@ -481,7 +481,11 @@ describe('review B9: a refunded charge needs no receipt', () => {
     const [refundRow] = await db.select().from(cardExpenses).where(eq(cardExpenses.id, refundLine!.expenseId!));
     expect(refundRow).toMatchObject({ status: 'waiting', statementKind: 'refund', cents: -20000 });
     const view = (await request(app).get('/api/card-receipts/statements?month=2026-11')).body;
-    expect(view.lines.find((x: { reference: string }) => x.reference === 'ref-bb').status).toBe('refunded');
+    // The charge now has a row of its own (waiting for Accounting), so Statements reads it like Expenses does (2026-12-12), and so does the refund.
+    const chargeLine = view.lines.find((x: { reference: string }) => x.reference === 'ref-bb');
+    expect(chargeLine).toMatchObject({ status: 'matched', expenseStatus: 'waiting' });
+    expect(chargeLine.stage).toMatchObject({ label: 'Waiting for Accounting' });
+    expect(view.lines.find((x: { reference: string }) => x.reference === 'ref-bb-refund')).toMatchObject({ status: 'matched', expenseStatus: 'waiting' });
     // Charge and refund in one file: no Missing row is ever made; both are rows, waiting for Accounting.
     const together = await post('import', [line('11/24/2026', 'LOWES', 80, 'ref-lw', '-92069'), line('11/25/2026', 'LOWES', -80, 'ref-lw-refund', '-92069')]);
     expect(together.body.check).toMatchObject({ created: 0, statementRows: 2 });

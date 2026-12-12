@@ -113,6 +113,18 @@ describe('kindOf and lineStatus', () => {
     expect(lineStatus({ ...base, expenseStatus: 'waiting', hasReceipt: true })).toBe('matched');
     expect(lineStatus({ ...base, expenseStatus: 'approved', hasReceipt: false })).toBe('matched');
   });
+  it('a fee, refund or refunded charge with its own expense row takes that row\'s status (2026-12-12)', () => {
+    const base = { kind: 'fee' as const, date: '2026-11-27', cardId: 'c1', expenseStatus: 'approved', statementRow: true, hasReceipt: false };
+    // The approved $2,767.97 interest fee used to read "No receipt needed" on Statements while Expenses said Approved.
+    expect(lineStatus(base)).toBe('matched');
+    expect(lineStatus({ ...base, expenseStatus: 'waiting' })).toBe('matched');
+    expect(lineStatus({ ...base, kind: 'credit', expenseStatus: 'waiting' })).toBe('matched');
+    expect(lineStatus({ ...base, kind: 'charge', refunded: true, expenseStatus: 'waiting' })).toBe('matched');
+    // No row yet, a voided row, or a card payment (never a row) keeps reading as before.
+    expect(lineStatus({ ...base, expenseStatus: null })).toBe('no_receipt');
+    expect(lineStatus({ ...base, expenseVoided: true })).toBe('no_receipt');
+    expect(lineStatus({ ...base, statementRow: false, expenseStatus: null, kind: 'credit' })).toBe('no_receipt');
+  });
   it('counts per status', () => {
     const c = statusCounts([{ status: 'missing', cents: 100 }, { status: 'missing', cents: 50 }, { status: 'matched', cents: 7 }]);
     expect(c.missing).toEqual({ count: 2, cents: 150 });
