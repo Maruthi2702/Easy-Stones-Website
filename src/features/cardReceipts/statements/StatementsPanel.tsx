@@ -8,7 +8,7 @@ import { usePagination } from '../../../components/shared/paginationConfig';
 import { formatMoney, monthLabel, usDate } from '../../../utils/cardReceipts';
 import { History } from 'lucide-react';
 import { groupByDay } from '../phoneList';
-import { lineStatusLabel, type Issuer, type LineStatus } from '../../../utils/amexStatement';
+import { lineStatusLabel, suggestHolder, type Issuer, type LineStatus } from '../../../utils/amexStatement';
 import type { LineStage } from '../../../utils/statementStage';
 import { checkAgainstSummary, cycleBadge, statementMonthLabel, statementTotals, type BankSummary } from '../../../utils/statementMonth';
 import StatementLedger from './StatementLedger';
@@ -239,18 +239,31 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
 
   // Cards that are set up but nobody holds (2026-12-12): their charges get no Missing receipt row, so say so where the statement is read.
   const unheld = (view?.unheldCards || []).filter((c) => c.issuer === bank);
-  const unheldCharges = unheld.reduce((t, c) => ({ count: t.count + c.charges, cents: t.cents + c.cents }), { count: 0, cents: 0 });
+  const showUnheld = (c?: api.UnheldCard) => { setStatus('missing'); peopleReset(); setCategory(''); setSearch(c ? c.label : unheld.length === 1 ? unheld[0]!.label : ''); };
+  // Option B of the "Card nobody holds" canvas: a header, then one row per card (who Amex says it is, the closest staff match, Show / Assign).
   const unheldNotice = unheld.length ? (
-    <div className="ccr-st-warn" role="status">
-      <span><b>{unheldCharges.count} {unheldCharges.count === 1 ? 'charge is' : 'charges are'} on {unheld.length === 1 ? 'a card' : `${unheld.length} cards`} nobody holds</b> · {formatMoney(unheldCharges.cents)} ({unheld.map((c) => c.label).join(', ')}).
-        {' '}No Missing receipt row is made until someone is assigned to the card.</span>
-      <span className="ccr-st-warn-acts">
-        <button type="button" className="ccr-btn" onClick={() => { setStatus('missing'); peopleReset(); setCategory(''); setSearch(unheld.length === 1 ? unheld[0]!.label : ''); }}>Show them</button>
-        {canCards ? unheld.map((c) => (
-          <button key={c.cardId} type="button" className="ccr-btn" onClick={() => (onAssignCard ? onAssignCard({ id: c.cardId, label: c.label }) : onOpenCards())}>Assign {c.label}</button>
-        )) : null}
-      </span>
-    </div>
+    <section className="ccr-nh" role="status" aria-label="Cards nobody holds">
+      <header className="ccr-nh-head">
+        <i className="ccr-nh-dot" aria-hidden="true" />
+        <span><b>Cards nobody holds · {unheld.length}</b> <span className="ccr-nh-sub">Their charges read Missing receipt, but no row is made for anyone until a holder is assigned.</span></span>
+      </header>
+      {unheld.map((c) => {
+        const match = suggestHolder(view?.people || [], c.cardMember);
+        return (
+          <div key={c.cardId} className="ccr-nh-row">
+            <div className="ccr-nh-card"><b>{c.label}</b><span>{BANK_NAMES[c.issuer]}</span></div>
+            <div className="ccr-nh-what">
+              <span>{c.charges.toLocaleString()} {c.charges === 1 ? 'charge' : 'charges'} · {formatMoney(c.cents)} · {c.first === c.last ? shortDay(c.first) : `${shortDay(c.first)} – ${shortDay(c.last)}`}</span>
+              <span className="ccr-nh-note">{BANK_NAMES[c.issuer]} prints the Card Member as {c.cardMember || 'no name'} · {match ? `closest staff match: ${match.name}` : 'no staff match'}</span>
+            </div>
+            <div className="ccr-nh-acts">
+              <button type="button" className="ccr-btn" onClick={() => showUnheld(c)}>Show</button>
+              {canCards ? <button type="button" className="ccr-btn gold" onClick={() => (onAssignCard ? onAssignCard({ id: c.cardId, label: c.label }) : onOpenCards())}>Assign cardholder</button> : null}
+            </div>
+          </div>
+        );
+      })}
+    </section>
   ) : null;
 
   const uploadsHeading = `${name} uploads${view?.monthImports ? ` · ${monthScoped ? `${statementMonthLabel(month)} statement` : 'all months'}` : ''} · ${bankImports.length.toLocaleString()}`;

@@ -160,10 +160,11 @@ describe('the Statements tab', () => {
     fireEvent.click([...document.querySelectorAll('.ccr-tab')].find((t) => t.textContent === 'Statements')!);
     await settle();
     // Amex's tab names only Amex's card.
-    expect(text()).toContain('1 charge is on a card nobody holds');
+    expect(text()).toContain('Cards nobody holds · 1');
+    expect(text()).toContain('prints the Card Member as CHRISTINA X');
     expect(text()).toContain('CHRI91608');
     expect(text()).not.toContain('ENCO1234');
-    const assign = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Assign CHRI91608')!;
+    const assign = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Assign cardholder')!;
     expect(assign).toBeTruthy();
     fireEvent.click(assign);
     await settle();

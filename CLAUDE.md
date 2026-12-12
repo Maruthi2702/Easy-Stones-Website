@@ -2237,8 +2237,9 @@ until picked, kept for the browser session (`sessionStorage`), and a calendar mo
 `unknownCards` only sees a card with no card record, and a card set up with no holder (`company_cards.user_id` null) has a `cardId`, so the upload
 said nothing while its charges read Missing receipt with no row behind them. `unheldCards` (`src/utils/amexStatement.ts`, tested) lists those cards
 (a charge with status `missing`, a card, no holder): `summaryOf` sends it with every upload / preview (`unheldCards`, the upload form's line "are on
-cards nobody holds yet · $… (CHRI91608)") and `statementView` sends it for the month on screen (a notice above the lines with **Show them** and one
-**Assign <card>** per card, which opens Cards on that card). The lines keep reading **Missing receipt** and still count in "still missing" (owner,
+cards nobody holds yet · $… (CHRI91608)") and `statementView` sends it for the month on screen (**option B** of the claude.ai artifact **Card nobody holds — notice design**, https://claude.ai/artifact/1wxwZgsykkn2JtbsZ1kWk5, owner's pick
+2026-12-12: a "Cards nobody holds · N" card above the lines, one row per card with its charges, the name Amex prints and the closest staff match
+(`suggestHolder`), **Show** (Status → Missing, search = the card) and **Assign cardholder**, which opens Cards on that card; the Assign button needs Manage cards; the row stacks under 640px of its own width). The lines keep reading **Missing receipt** and still count in "still missing" (owner,
 2026-11-20); the `unassigned` line status stays unused (`linesWhere` never passes it) so the Status filter and the pill still agree.
 
 ## Download receipts for audit: every file of a period in ZIPs (2026-12-09, live: main ea320061, Render and every prod Lambda)

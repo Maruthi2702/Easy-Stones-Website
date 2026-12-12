@@ -114,6 +114,27 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-st-warn > span { min-width: 0; }
 .ccr-st-warn-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 
+/* "Cards nobody holds": a header and a row per card (canvas "Card nobody holds — notice design", option B). */
+.ccr-nh { border: 1px solid rgba(251, 146, 60, 0.45); border-radius: 12px; background: var(--ccr-surface); overflow: hidden; container-type: inline-size; }
+.ccr-nh-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: var(--ccr-back-bg); border-bottom: 1px solid rgba(251, 146, 60, 0.45); }
+.ccr-nh-dot { width: 8px; height: 8px; border-radius: 50%; background: #fb923c; flex: none; }
+.ccr-nh-sub { color: var(--ccr-muted); font-size: 14px; }
+.ccr-nh-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) auto; gap: 16px; align-items: center; padding: 12px 16px; }
+.ccr-nh-row + .ccr-nh-row { border-top: 1px solid var(--ccr-line); }
+.ccr-nh-card, .ccr-nh-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ccr-nh-card b { font-family: ui-monospace, Menlo, monospace; font-weight: 600; }
+.ccr-nh-card span, .ccr-nh-note { color: var(--ccr-muted); font-size: 12px; }
+.ccr-nh-acts { display: flex; gap: 8px; }
+.ccr-nh-acts .ccr-btn { height: 36px; padding: 0 14px; font-size: 14px; }
+/* Narrow (a phone, or a narrow panel): the row stacks and the buttons share the width. */
+@container (max-width: 640px) {
+  .ccr-nh-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .ccr-nh-card { flex-direction: row; justify-content: space-between; align-items: baseline; }
+  .ccr-nh-acts { padding-top: 4px; }
+  .ccr-nh-acts .ccr-btn { height: 44px; }
+  .ccr-nh-acts .ccr-btn.gold { flex: 1; }
+}
+
 /* Phone: header row, filter button and its list, the current filter, and a line card */
 .ccr-st-pact { display: flex; align-items: center; gap: 8px; }
 .ccr-st-fbtn { position: relative; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--ccr-line); background: var(--ccr-surface); color: var(--ccr-text); display: grid; place-items: center; cursor: pointer; }
