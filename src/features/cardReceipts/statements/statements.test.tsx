@@ -253,12 +253,12 @@ describe('the Statements tab on a phone (owner’s design, 2026-11-26)', () => {
     expect(text()).toContain('−$500.00');
   });
 
-  it('counts this month in the pill and says what is missing on other months beside it', async () => {
+  it('counts only this month in the pill and says nothing about other months', async () => {
     extra = { missingMonthByBank: { amex: { count: 2, cents: 3000 }, encore: { count: 0, cents: 0 } } };
     await open();
     const card = document.querySelector('.ccr-stl')?.textContent || '';
     expect(card).toContain('2 receipts missing · $30.00');
-    expect(card).toContain('+ 1 more on other statement months · $11.00');
+    expect(card).not.toContain('other statement months');
   });
 
   it('says what is missing in a card, and Show them filters to those lines', async () => {
