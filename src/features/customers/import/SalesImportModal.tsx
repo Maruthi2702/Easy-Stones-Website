@@ -6,6 +6,12 @@
  * writes nothing) and lists the names that match no customer with look-alikes; a person
  * picks the customer for each, or skips it. Nothing is saved until Import, which replaces
  * the year and remembers the picks. Rules: src/utils/customerSales.ts.
+ *
+ * The Check names step is switched off for now (owner, 2026-12-12: not every customer is
+ * in the app yet, so asking for a pick or a skip on each unmatched name is noise). With
+ * `MATCH_NAMES_STEP = false` the flow is Upload → Results: Import goes straight from the
+ * file check, a name that matches no customer is left out and listed in the Results, and
+ * no link is saved. Set it to `true` to bring the step back; its code is untouched.
  */
 import { useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
@@ -26,12 +32,17 @@ type Preview = {
 };
 type Done = { year: number; customers: number; matched: number; linked: number; unmatched: string[]; totalCents: number };
 
-const STEPS = ['Upload', 'Check names', 'Results'];
+/** Off until every customer is in the app; see the note at the top. */
+export const MATCH_NAMES_STEP = false;
+/** `n` is the step number the flow is on (1 upload, 2 check names, 3 results). */
+const stepsFor = (matchNames: boolean) => [{ n: 1, label: 'Upload' }, ...(matchNames ? [{ n: 2, label: 'Check names' }] : []), { n: 3, label: 'Results' }];
 const money = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const dollars = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
-export default function SalesImportModal({ onClose }: { onClose: () => void }) {
+export default function SalesImportModal({ onClose, matchNames = MATCH_NAMES_STEP }: { onClose: () => void; matchNames?: boolean }) {
+    const MATCH = matchNames;
+    const STEPS = stepsFor(MATCH);
     const fileInput = useRef<HTMLInputElement | null>(null);
     const { options, loading } = useCustomerOptions();
     const [step, setStep] = useState(1);
@@ -84,9 +95,9 @@ export default function SalesImportModal({ onClose }: { onClose: () => void }) {
         } finally { setBusy(false); }
     };
 
-    let label = 'Continue';
+    let label = MATCH ? 'Continue' : preview ? `Import ${preview.year}` : 'Import';
     let disabled = !preview;
-    let run: () => void = () => setStep(2);
+    let run: () => void = MATCH ? () => setStep(2) : send;
     if (step === 2) { label = preview ? `Import ${preview.year}` : 'Import'; disabled = left > 0; run = send; }
     if (step === 3) { label = 'Done'; disabled = false; run = onClose; }
 
@@ -98,15 +109,15 @@ export default function SalesImportModal({ onClose }: { onClose: () => void }) {
             onSubmit={(e) => { e.preventDefault(); if (!disabled && !busy) run(); }}
             submitLabel={label}
             submitDisabled={disabled}
-            saving={busy && step === 2}
+            saving={busy && (step === 2 || (!MATCH && step === 1))}
             savingLabel="Importing…"
             footerNote={step === 1 ? 'Nothing is saved until you import.' : step === 2 ? `${left} left to check · nothing is saved until you import` : ''}
         >
             <div className="spsc">
                 <ol className="spsi-steps" aria-label="Steps">
                     {STEPS.map((s, i) => (
-                        <li key={s} className={step === i + 1 ? 'on' : step > i + 1 ? 'done' : ''} aria-current={step === i + 1 ? 'step' : undefined}>
-                            {step > i + 1 ? '✓ ' : `${i + 1} `}{s}
+                        <li key={s.label} className={step === s.n ? 'on' : step > s.n ? 'done' : ''} aria-current={step === s.n ? 'step' : undefined}>
+                            {step > s.n ? '✓ ' : `${i + 1} `}{s.label}
                         </li>
                     ))}
                 </ol>
@@ -126,6 +137,9 @@ export default function SalesImportModal({ onClose }: { onClose: () => void }) {
                                 <div className="spsi-check"><span className="spsi-dot ok">✓</span><span><b>{preview.customers.toLocaleString()}</b> customers read for <b>{preview.year}</b> · {money(preview.totalCents)} in sales{file?.exportedOn ? ` · exported ${file.exportedOn.slice(0, 10)}` : ''}</span></div>
                                 <div className="spsi-check"><span className="spsi-dot ok">✓</span><span>All 12 month columns found, January to December</span></div>
                                 <div className="spsi-check"><span className="spsi-dot ok">✓</span><span>No customer name appears twice</span></div>
+                                {!MATCH && (
+                                    <div className="spsi-check"><span className="spsi-dot ok">✓</span><span><b>{preview.matched.toLocaleString()}</b> names match a customer{preview.unmatched.length > 0 ? <> · <b>{preview.unmatched.length.toLocaleString()}</b> match none yet and are left out (listed after the import)</> : ''}</span></div>
+                                )}
                                 {preview.earlier && (
                                     <div className="spsi-check"><span className="spsi-dot warn">!</span><span>{preview.year} was imported before ({day(preview.earlier.importedAt)}). Importing again <b>replaces</b> that year’s figures.</span></div>
                                 )}
@@ -204,8 +218,8 @@ export default function SalesImportModal({ onClose }: { onClose: () => void }) {
                         <div className="spsi-counts">
                             <div><b>{done.customers.toLocaleString()}</b><span>customers imported</span></div>
                             <div><b>{money(done.totalCents)}</b><span>{done.year} sales</span></div>
-                            <div><b>{done.linked}</b><span>names linked by you</span></div>
-                            <div><b>{done.unmatched.length}</b><span>skipped</span></div>
+                            {MATCH && <div><b>{done.linked}</b><span>names linked by you</span></div>}
+                            <div><b>{done.unmatched.length}</b><span>{MATCH ? 'skipped' : 'not matched to a customer'}</span></div>
                         </div>
                         <div className="spsc-banner ok">✓ Open any customer’s Sales Report tab to see their months.</div>
                         {done.unmatched.length > 0 && <div className="spsc-muted">Not on any profile: {done.unmatched.join(' · ')}</div>}
