@@ -2178,6 +2178,13 @@ Status, Category; **Card** as a segmented control on a phone only) and ⋯, whos
 and under 1024px Bank and the month stepper go on a row of their own under the tabs (`.ccr-tabs.has-month`). A line dated before the statement's first day sits under **one
 band** ("Dated before Oct 30 · billed on this statement", `bandIndex`) instead of a chip on every row. Not built from the canvas: a **Statement** filter (it would repeat
 Status). **Checked in Chromium at 1440 / 1100 / 820 / 390, dark and light, with a stubbed API; never opened in the real app with real logins.** Frontend only.
+**The missing pill counts the statement month on screen** (2026-12-11, on `fix/statements-missing-month`): `statementView` sends
+`missingMonthByBank` (the Missing receipts and holder-less charges whose line is on that statement month, `inStatementMonth`) beside
+`missingByBank` / `missingNow`, which stay the all-months totals (Expenses' banner and the tests read them). The ledger's red pill shows the
+month's count and money; what is missing on other months is a quiet line under it ("+ N more on other statement months · $X",
+`elsewhere`), shown only when it isn't zero. Before this the pill said 569 under a November statement, which was every month since the
+bank's start day. "Show them" still sets Status to Missing for the month on screen. An older server sends no month figure and the pill falls back to the total.
+
 
 ## Statement month in Period, and the tie-out strip (2026-12-11, on `feat/statement-month-filter`)
 

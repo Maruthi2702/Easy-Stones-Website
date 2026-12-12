@@ -222,6 +222,7 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-stl-miss:hover { border-color: var(--ccr-miss); }
 .ccr-stl-dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; flex: none; }
 .ccr-stl-none { font-size: 13px; color: var(--ccr-muted); }
+.ccr-stl-else { font-size: 12px; color: var(--ccr-muted); }
 .ccr-stl-dl { display: inline-flex; align-items: center; gap: 6px; }
 @container (max-width: 759px) {
   .ccr-stl { flex-direction: column; gap: 16px; padding: 16px; }
@@ -243,6 +244,7 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-stl.is-phone .ccr-stl-up { padding-top: 8px; border-top: 1px solid var(--ccr-line); }
 .ccr-stl.is-phone .ccr-stl-miss { justify-content: center; width: 100%; min-height: 46px; border-radius: 12px; font-size: 14px; }
 .ccr-stl.is-phone .ccr-stl-none { padding: 4px 0; }
+.ccr-stl.is-phone .ccr-stl-else { text-align: center; }
 .ccr-stl.is-phone .ccr-stl-dl { justify-content: center; width: 100%; height: 44px; }
 .ccr-stl-tog { display: flex; align-items: center; justify-content: space-between; height: 44px; margin: 0 -6px; padding: 0 6px; border: 0; background: transparent; color: var(--ccr-gold-ink); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
 .ccr-stl-tog:focus-visible, .ccr-stl-miss:focus-visible { outline: 2px solid var(--ccr-text); outline-offset: 2px; }

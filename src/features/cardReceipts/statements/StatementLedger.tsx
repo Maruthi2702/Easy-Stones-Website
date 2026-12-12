@@ -14,6 +14,8 @@ type Props = {
   /** Whether the lines add up to the bank's own summary (null when the file had none). */
   match: { ok: boolean; text: string; title: string } | null;
   missing: { count: number; cents: number } | null;
+  /** Receipts still missing on other statement months, a quiet line under the pill. */
+  elsewhere?: { count: number; cents: number } | null;
   onShowMissing: () => void;
   /** The Download button, only for someone who may export. */
   download: { label: string; busy: boolean; onClick: () => void } | null;
@@ -28,7 +30,7 @@ type Props = {
  * narrow card) the upload line, whether it matches the bank's summary, the receipts still missing and Download. On a phone it
  * opens folded to the Total and the missing pill, and "Show ledger" opens the rest; the choice is remembered on the device.
  */
-export default function StatementLedger({ ledger, uploaded, match, missing, onShowMissing, download, isPhone, lines }: Props) {
+export default function StatementLedger({ ledger, uploaded, match, missing, elsewhere, onShowMissing, download, isPhone, lines }: Props) {
   const [open, setOpen] = useState(savedOpen);
   const toggle = () => {
     const next = !open;
@@ -53,6 +55,9 @@ export default function StatementLedger({ ledger, uploaded, match, missing, onSh
       <span className="ccr-stl-dot" aria-hidden="true" />{missing.count.toLocaleString()} receipts missing · {formatMoney(missing.cents)}<ChevronRight size={16} aria-hidden="true" />
     </button>
   ) : <span className="ccr-stl-none">No receipts missing</span>) : null;
+  const elsewhereLine = elsewhere ? (
+    <span className="ccr-stl-else">+ {elsewhere.count.toLocaleString()} more on other statement months · {formatMoney(elsewhere.cents)}</span>
+  ) : null;
   const dl = download ? (
     <button type="button" className="ccr-btn ccr-stl-dl" onClick={download.onClick} disabled={download.busy}><Download size={16} aria-hidden="true" /> {download.label}</button>
   ) : null;
@@ -64,7 +69,7 @@ export default function StatementLedger({ ledger, uploaded, match, missing, onSh
         <div className="ccr-stl-ptop"><span>Statement total · {n(lines)} {lines === 1 ? 'line' : 'lines'}</span>{matchPill}</div>
         <b className="ccr-stl-big">{formatMoney(ledger.total.cents)}</b>
         {open ? <>{rows}{up}</> : null}
-        {missPill}
+        {missPill}{elsewhereLine}
         {open ? dl : null}
         <button type="button" className="ccr-stl-tog" aria-expanded={open} onClick={toggle}>
           <span>{open ? 'Hide ledger' : 'Show ledger'}</span>{open ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
@@ -75,7 +80,7 @@ export default function StatementLedger({ ledger, uploaded, match, missing, onSh
   return (
     <div className="ccr-stl-wrap">
       <section className="ccr-stl" aria-label="Statement summary">
-        <div className="ccr-stl-side">{up}{matchPill}{missPill}{dl}</div>
+        <div className="ccr-stl-side">{up}{matchPill}{missPill}{elsewhereLine}{dl}</div>
         {rows}
       </section>
     </div>
