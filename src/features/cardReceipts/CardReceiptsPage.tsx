@@ -437,11 +437,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
         ) : tab === 'statements' ? (
           data.month ? (
             <>
-              {data.statement ? (
-                <TieOutStrip scope={data.statement} variant="full" expenses={data.expenses} refresh={data.expenses}
-                  onShowLines={(status) => setStatusRequest({ status, n: Date.now() })} onUpload={() => setUploadRequest((n) => n + 1)}
-                  onClear={() => data.setStatement(null)} onAssignCard={assignCard} onSetUpCards={() => setTab('cards')} />
-              ) : null}
+              {/* No tie-out strip here (owner, 2026-12-12: "we dont need this"): the ledger card below holds the totals. */}
               <StatementsPanel month={data.month} today={me?.today || ''} isPhone={isPhone} canCards={canCards} onOpenCards={() => setTab('cards')} onAssignCard={assignCard}
                 headSlot={headSlot} tabSlot={tabSlot} onCount={setStatementCount} onPeriod={setStatementPeriod} canExport={canExport || canExportAll}
                 bank={data.statement?.issuer} onBank={(b: Issuer) => { if (data.statement) data.setStatement({ issuer: b, month: data.statement.month }); }}
