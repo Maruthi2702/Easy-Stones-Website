@@ -12,7 +12,7 @@ import usePeopleFilter from '../../components/shared/people/usePeopleFilter';
 import RowMenu from '../../components/shared/RowMenu';
 import Pagination from '../../components/shared/Pagination';
 import { usePagination } from '../../components/shared/paginationConfig';
-import { BANK_FILTERS, CARD_RECEIPTS, STATUSES, can, formatMoney, inRange, rangeLabel, holderMayEdit, anyoneMayEdit, managerMayEdit, onBank, monthLabel, shiftMonth, monthOf, usDate } from '../../utils/cardReceipts';
+import { BANK_FILTERS, CARD_RECEIPTS, FILTER_STATUSES, STATUSES, can, formatMoney, inRange, rangeLabel, holderMayEdit, anyoneMayEdit, managerMayEdit, onBank, monthLabel, shiftMonth, monthOf, usDate } from '../../utils/cardReceipts';
 import { useCardReceipts } from './useCardReceipts';
 import { listAllExpenses, listPeriodForExport, loadNoReceiptReasons } from './cardReceiptsApi';
 import { exportFileName, exportPeriodKey, exportScope, statementPeriodText, type ExportChoice } from '../../utils/cardReceiptsExport';
@@ -131,7 +131,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   const counts = useMemo(() => {
     const n = (patch: Partial<ReceiptFilters>) => visibleExpenses(source, { ...receiptFilters, ...patch }, categories).rows.length;
     return {
-      status: Object.fromEntries([['all', n({ status: 'all' })], ...STATUSES.map((s) => [s.key, n({ status: s.key })])]) as Record<string, number>,
+      status: Object.fromEntries([['all', n({ status: 'all' })], ...FILTER_STATUSES.map((s) => [s.key, n({ status: s.key })])]) as Record<string, number>,
       bank: Object.fromEntries([['', n({ bank: '' })], ...BANK_FILTERS.map((b) => [b.key, n({ bank: b.key })])]) as Record<string, number>,
       statement: Object.fromEntries([['', n({ statement: '' })], ...STATEMENT_FILTERS.map((s) => [s.key, n({ statement: s.key })])]) as Record<string, number>,
       category: Object.fromEntries([['', n({ category: '' })], ...categories.map((c) => [c.name, n({ category: c.name })])]) as Record<string, number>
@@ -347,7 +347,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
             <div className="lf-group">
               <label className="lf-group-label" htmlFor="ccr-f-status">Status</label>
               <FormPicker id="ccr-f-status" value={filters.status} onChange={(status) => patchFilters({ status })}
-                options={[{ value: 'all', label: `Every status · ${counts.status.all}` }, ...STATUSES.map((s) => ({ value: s.key, label: `${s.label} · ${counts.status[s.key]}` }))]}
+                options={[{ value: 'all', label: `Every status · ${counts.status.all}` }, ...FILTER_STATUSES.map((s) => ({ value: s.key, label: `${s.label} · ${counts.status[s.key]}` }))]}
                 sheetTitle="Status" keepInForm />
             </div>
             <div className="lf-group">

@@ -126,10 +126,14 @@ describe('the Credit Card Receipts page', () => {
     expect(document.querySelector('.ccr-pg-totals .is-total b')?.textContent).toBe('$273.82');
     expect(screen.getByText('Staples')).toBeTruthy();
     expect(text()).toContain('“Pick a category” · Dee');
-    pick('status', 'Draft');
-    expect(screen.queryByText('Staples')).toBeNull();
-    expect(screen.getByText('Kashish Cuisine of India')).toBeTruthy();
-    expect(document.getElementById('ccr-f-status')!.textContent).toContain('Draft');
+    // There are no drafts any more, so Draft is not a Status choice (an old draft row still shows under Every status).
+    field('status');
+    expect(optionTexts().some((o) => o.startsWith('Draft'))).toBe(false);
+    expect(optionTexts().map((o) => o.replace(/ · \d+$/, ''))).toEqual(['Every status', 'Missing receipt', 'Waiting for approval', 'Sent back', 'Approved']);
+    fireEvent.click([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('Sent back'))!);
+    expect(screen.queryByText('Kashish Cuisine of India')).toBeNull();
+    expect(screen.getByText('Staples')).toBeTruthy();
+    expect(document.getElementById('ccr-f-status')!.textContent).toContain('Sent back');
     expect(screen.queryByLabelText('Add receipt')).toBeNull();
   });
 

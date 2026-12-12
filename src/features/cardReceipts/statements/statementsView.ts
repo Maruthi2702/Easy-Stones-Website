@@ -1,5 +1,5 @@
 import { LINE_STATUSES, type Issuer, type LineStatus } from '../../../utils/amexStatement';
-import { STATUSES } from '../../../utils/cardReceipts';
+import { FILTER_STATUSES } from '../../../utils/cardReceipts';
 import { holderPeople } from '../cardReceiptsView';
 import type { Expense } from '../types';
 import type { Loose } from '../../../types/records';
@@ -62,11 +62,11 @@ export const statusKeyOf = (l: Pick<StatementLine, 'status' | 'expenseStatus'>):
   if (l.status !== 'matched' && l.status !== 'awaiting') return l.status;
   return (EXPENSE_STATUSES as readonly string[]).includes(l.expenseStatus ?? '') ? l.expenseStatus as typeof EXPENSE_STATUSES[number] : l.status === 'awaiting' ? 'waiting' : l.status;
 };
-/** The Status choices in order: Expenses' five always, then each other kind that has lines. */
+/** The Status choices in order: Expenses' four always (no Draft), then each other kind that has lines. */
 export function statusChoicesOf(counts: Partial<Record<string, { count: number; cents: number }>>) {
   const extra = LINE_STATUSES.filter((s) => !['missing', 'matched', 'awaiting'].includes(s.key) && (counts[s.key]?.count ?? 0) > 0)
     .map((s) => ({ key: s.key as StatusFilter, label: s.label }));
-  return [...STATUSES.map((s) => ({ key: s.key as StatusFilter, label: s.label })), ...extra];
+  return [...FILTER_STATUSES.map((s) => ({ key: s.key as StatusFilter, label: s.label })), ...extra];
 }
 
 export const lineInExpenses = (l: Pick<StatementLine, 'expenseId' | 'status'>) => Boolean(l.expenseId) && l.status !== 'dismissed';

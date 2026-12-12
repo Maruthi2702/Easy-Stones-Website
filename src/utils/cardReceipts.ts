@@ -94,6 +94,12 @@ export const STATUSES = Object.freeze([
 export type StatusKey = typeof STATUSES[number]['key'];
 export const statusOf = (key: string) => STATUSES.find((s) => s.key === key);
 export const STATUS_KEYS: readonly string[] = STATUSES.map((s) => s.key);
+/**
+ * What the Status filters offer, on Expenses and on Statements (owner, 2026-12-11): there are no drafts any more (a receipt is
+ * sent complete or not saved, 2026-11-26), so Draft is not a choice. An old draft row still reads Draft and shows under every status.
+ */
+export const FILTER_STATUSES = STATUSES.filter((s) => s.key !== 'draft');
+export const FILTER_STATUS_KEYS: readonly string[] = FILTER_STATUSES.map((s) => s.key);
 
 // ── Categories ──────────────────────────────────────────────────────────────
 

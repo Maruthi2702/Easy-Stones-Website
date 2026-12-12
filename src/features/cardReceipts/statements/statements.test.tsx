@@ -343,9 +343,9 @@ describe('the Statements view rules', () => {
     const v = visibleLines(lines, { search: '', status: 'all' });
     expect(Object.fromEntries(Object.entries(v.counts).map(([k, c]) => [k, c!.count]))).toEqual({ missing: 1, draft: 1, waiting: 2, sent_back: 1, approved: 1, no_receipt: 1 });
     expect(visibleLines(lines, { search: '', status: 'waiting' }).rows.map((l) => l.reference)).toEqual(['s3', 's4']);
-    // Expenses' five always, in its order and words, then only the other kinds that have lines.
-    expect(statusChoicesOf(v.counts).map((c) => c.label)).toEqual(['Missing receipt', 'Draft', 'Waiting for approval', 'Sent back', 'Approved', 'No receipt needed']);
-    expect(statusChoicesOf({}).map((c) => c.label)).toEqual(['Missing receipt', 'Draft', 'Waiting for approval', 'Sent back', 'Approved']);
+    // Expenses' four always (no Draft), in its order and words, then only the other kinds that have lines.
+    expect(statusChoicesOf(v.counts).map((c) => c.label)).toEqual(['Missing receipt', 'Waiting for approval', 'Sent back', 'Approved', 'No receipt needed']);
+    expect(statusChoicesOf({}).map((c) => c.label)).toEqual(['Missing receipt', 'Waiting for approval', 'Sent back', 'Approved']);
   });
   it('filters by the People field: ticked cardholders only, none = everyone, other filters counting against it', () => {
     const lines = [...LINES.map((l) => (l.cardId ? l : { ...l, holderId: '' })), line('p1', { holderId: 'u9', holderName: 'Dana Whitfield', branch: 'Dallas', status: 'matched', expenseStatus: 'approved' })];
