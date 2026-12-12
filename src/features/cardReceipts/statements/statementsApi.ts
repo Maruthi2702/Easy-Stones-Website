@@ -26,7 +26,7 @@ export type StatementUpload = {
   /** The statement month it was uploaded on (null before 2026-12-11). */
   statementMonth?: string | null;
   /** What the check found, and (since 2026-12-11) what the file added up to and the bank's own totals. */
-  summary?: { totals?: StatementTotals; bank?: BankSummary | null } | null;
+  summary?: { totals?: StatementTotals; bank?: BankSummary | null; cycles?: { day: string; month: string; count: number }[] } | null;
 };
 export type StatementsView = {
   lines: StatementLine[]; unknownCards: UnknownCard[]; missingNow: { count: number; cents: number };

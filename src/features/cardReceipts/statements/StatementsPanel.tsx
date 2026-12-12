@@ -10,7 +10,7 @@ import { History } from 'lucide-react';
 import { groupByDay } from '../phoneList';
 import { LINE_STATUSES, lineStatusLabel, type Issuer, type LineStatus } from '../../../utils/amexStatement';
 import type { LineStage } from '../../../utils/statementStage';
-import { checkAgainstSummary, statementMonthLabel, statementTotals, type BankSummary } from '../../../utils/statementMonth';
+import { checkAgainstSummary, cycleBadge, statementMonthLabel, statementTotals, type BankSummary } from '../../../utils/statementMonth';
 import StatementLedger from './StatementLedger';
 import { writeStatementExcel } from './statementExcel';
 import * as api from './statementsApi';
@@ -246,7 +246,11 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
     ok: summaryCheck.matches,
     text: summaryCheck.matches ? (isPhone ? `Matches ${name}` : `Matches ${name}’s summary`) : (isPhone ? `Doesn’t match ${name}` : `Doesn’t match ${name}’s summary`),
     title: summaryCheck.rows.map((r) => `${r.label}: the lines ${formatMoney(r.lines)}, ${name} says ${formatMoney(r.bank)}`).join('\n')
-  } : null;
+  } : (() => {
+    // Encore has no summary sheet: its badge is the statement cycle the file names and whether every line of it is here.
+    const c = bankLines.length ? cycleBadge(monthUploads, month, bankLines.length, name) : null;
+    return c ? { ok: c.ok, text: isPhone ? c.short : c.text, title: c.title } : null;
+  })();
   // The statement's figures: option B, the ledger (see StatementLedger.tsx). "Show them" turns the Status filter to what is still missing.
   const ledgerNode = bankLines.length ? (
     <StatementLedger ledger={ledgerOf(totals)} uploaded={uploadedLine} match={match} missing={missing ?? null} elsewhere={missingElsewhere && missingElsewhere.count > 0 ? missingElsewhere : null} isPhone={isPhone} lines={bankLines.length}

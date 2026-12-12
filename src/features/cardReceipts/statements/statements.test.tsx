@@ -109,6 +109,25 @@ describe('the Statements tab', () => {
     expect(text()).toContain('THIVIKRAM VALLURU');
   });
 
+  it('Encore has no summary sheet: its badge is the statement cycle the file names and whether every line is here', async () => {
+    const encoreUpload = { id: 'i3', issuer: 'encore' as const, fileName: 'Transactions.xlsx', periodFrom: '2026-11-01', periodTo: '2026-11-16', statementMonth: '2026-11', lines: 2, added: 2, chargesCents: 12381, byName: 'Ann Count', at: '2026-11-20T17:00:00Z' };
+    const open = async () => {
+      render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+      await settle();
+      fireEvent.click([...document.querySelectorAll('.ccr-dd-btn')].find((b) => b.textContent?.startsWith('Bank'))!);
+      fireEvent.click([...document.querySelectorAll('.ccr-opt')].find((o) => o.textContent?.startsWith('Encore'))!);
+    };
+    extra = { monthImports: [{ ...encoreUpload, summary: { cycles: [{ day: '2026-11-16', month: '2026-11', count: 2 }] } }] };
+    await open();
+    expect(document.querySelector('.ccr-stl .ccr-st-match.is-ok')?.textContent).toContain('Encore statement closing Nov 16 · all 2 lines here');
+    expect(document.querySelector('.ccr-stl')?.textContent).not.toContain('summary');
+    cleanup();
+    // An upload saved before the cycle was kept has nothing to show; Amex never gets one.
+    extra = { monthImports: [encoreUpload] };
+    await open();
+    expect(document.querySelector('.ccr-stl .ccr-st-match')).toBeNull();
+  });
+
   it('with the Cards tab, Statements only counts the unset cards and the Cards tab sets them up (both banks)', async () => {
     render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements', 'manage_company_cards'] }} />);
     await settle();

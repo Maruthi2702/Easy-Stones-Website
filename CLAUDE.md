@@ -2185,6 +2185,14 @@ month's count and money; what is missing on other months is a quiet line under i
 `elsewhere`), shown only when it isn't zero. Before this the pill said 569 under a November statement, which was every month since the
 bank's start day. "Show them" still sets Status to Missing for the month on screen. An older server sends no month figure and the pill falls back to the total.
 
+**Encore's badge is its statement cycle, not a summary** (2026-12-12, on `feat/encore-cycle-badge`, owner's pick): Encore's export is one sheet of
+transactions with no summary sheet and no totals (checked on a real file), so there is no bank figure to match and the ledger never says "Matches
+Encore's summary". `cycleBadge` (`statementMonth.ts`, tested) reads `summary.cycles` that the upload already saved, for the statement month on
+screen: "Encore statement closing Nov 16 · all 575 lines here" (green), or "560 of 575 lines here" (not green) when fewer lines are here than the file
+put on that statement; a statement counts once across re-uploads (the largest file's count). It checks that the lines are all here, never their
+dollars. An Encore upload from before 2026-12-11 saved no cycles, so it shows no badge until the file is uploaded again; Amex has none (its badge is
+the Transaction Summary one). If Encore ever offers a summary or statement file, read it into `summary.bank` and the existing check takes over.
+
 
 ## Statement month in Period, and the tie-out strip (2026-12-11, on `feat/statement-month-filter`)
 
