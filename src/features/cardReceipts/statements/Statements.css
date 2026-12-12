@@ -112,6 +112,7 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
    gave Encore a solid purple background under CardReceipts.css's purple text (2026-11-25). */
 .ccr-st-warn { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: 10px; background: rgba(199, 106, 18, 0.12); font-size: 13px; }
 .ccr-st-warn > span { min-width: 0; }
+.ccr-st-warn-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* Phone: header row, filter button and its list, the current filter, and a line card */
 .ccr-st-pact { display: flex; align-items: center; gap: 8px; }

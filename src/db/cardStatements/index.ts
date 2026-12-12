@@ -29,7 +29,7 @@ import { statementKindFor, statementRowWords, statementMatchWords, type Statemen
 import { lineStage, pacificDay, type LineStage, type StageExpense } from '../../utils/statementStage.ts';
 import { elsewhereOf, statementTotals, defaultMonthFor, targetMonthOf, cyclesOf, type BankSummary, type ElsewhereChoice, type StatementExportLine } from '../../utils/statementMonth.ts';
 import {
-  MISSING_FROM_BY_BANK, missingFromFor, MATCH_DAYS, kindOf, lineStatus, planMatches, cardForDigits, merchantOf, statusCounts, unknownCards, daysApart, issuerLabel,
+  MISSING_FROM_BY_BANK, missingFromFor, MATCH_DAYS, kindOf, lineStatus, planMatches, cardForDigits, merchantOf, statusCounts, unknownCards, unheldCards, daysApart, issuerLabel,
   NEAR_DAYS, isNearMatch, nearMatches, pairRefunds, REFUND_DAYS, isDismissed,
   type AmexLine, type Issuer, type LineKind, type LineStatus
 } from '../../utils/amexStatement.ts';
@@ -311,6 +311,7 @@ async function summaryOf(tx: Conn, references: string[], missingFrom: string | u
     charges: mine.filter(l => l.kind === 'charge').length,
     chargesCents: mine.filter(l => l.cents > 0).reduce((s, l) => s + l.cents, 0),
     unknownCards: unknownCards(mine.map(l => ({ ...l, cardId: l.cardId }))),
+    unheldCards: unheldCards(mine),
     check: did
   };
 }
@@ -741,6 +742,7 @@ export async function statementView(month: string, { missingFrom }: { missingFro
   return {
     lines: monthLines,
     unknownCards: unknownCards(noCard.map(l => ({ ...l, kind: l.kind as LineKind }))),
+    unheldCards: unheldCards(monthLines),
     missingNow: stillMissing(),
     missingByBank: { amex: stillMissing('amex'), encore: stillMissing('encore') },
     missingMonthByBank: { amex: missingInMonth('amex'), encore: missingInMonth('encore') },

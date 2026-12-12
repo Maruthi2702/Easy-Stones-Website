@@ -44,8 +44,10 @@ const stageOf = (l: StatementLine): LineStage => l.stage ?? { tone: DOT[l.status
  * spacing. Rows carry no colour (every row is a statement line); the Status column says where the
  * receipt is in its approvals (statementStage.ts). Amex and Encore stay apart (one bank at a time, no "All").
  */
-export default function StatementsPanel({ month, today = '', isPhone, canCards, canExport = false, onOpenCards, onSaved, headSlot = null, tabSlot = null, onCount, onPeriod, bank: bankFollow, onBank, statusRequest, uploadRequest = 0 }: {
-  month: string; /** The branch's today, for the phone's day headings. */ today?: string; isPhone: boolean; canCards: boolean; onOpenCards: () => void; onSaved: (text: string) => void;
+export default function StatementsPanel({ month, today = '', isPhone, canCards, canExport = false, onOpenCards, onAssignCard, onSaved, headSlot = null, tabSlot = null, onCount, onPeriod, bank: bankFollow, onBank, statusRequest, uploadRequest = 0 }: {
+  month: string; /** The branch's today, for the phone's day headings. */ today?: string; isPhone: boolean; canCards: boolean; onOpenCards: () => void;
+  /** Opens Cards on one card with its Assign form ready (the page's `assignCard`); without it the notice sends you to Cards. */
+  onAssignCard?: (card: { id: string; label: string }) => void; onSaved: (text: string) => void;
   /** The page header's tools box: the search and Upload statement go there (desktop). */
   headSlot?: HTMLElement | null;
   /** The tab row's right side: the Bank, Status and Cardholder dropdowns go there (desktop). */
@@ -227,6 +229,22 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
     )
   ) : null;
 
+  // Cards that are set up but nobody holds (2026-12-12): their charges get no Missing receipt row, so say so where the statement is read.
+  const unheld = (view?.unheldCards || []).filter((c) => c.issuer === bank);
+  const unheldCharges = unheld.reduce((t, c) => ({ count: t.count + c.charges, cents: t.cents + c.cents }), { count: 0, cents: 0 });
+  const unheldNotice = unheld.length ? (
+    <div className="ccr-st-warn" role="status">
+      <span><b>{unheldCharges.count} {unheldCharges.count === 1 ? 'charge is' : 'charges are'} on {unheld.length === 1 ? 'a card' : `${unheld.length} cards`} nobody holds</b> · {formatMoney(unheldCharges.cents)} ({unheld.map((c) => c.label).join(', ')}).
+        {' '}No Missing receipt row is made until someone is assigned to the card.</span>
+      <span className="ccr-st-warn-acts">
+        <button type="button" className="ccr-btn" onClick={() => { setStatus('missing'); setHolder(''); setCategory(''); setSearch(unheld.length === 1 ? unheld[0]!.label : ''); }}>Show them</button>
+        {canCards ? unheld.map((c) => (
+          <button key={c.cardId} type="button" className="ccr-btn" onClick={() => (onAssignCard ? onAssignCard({ id: c.cardId, label: c.label }) : onOpenCards())}>Assign {c.label}</button>
+        )) : null}
+      </span>
+    </div>
+  ) : null;
+
   const uploadsHeading = `${name} uploads${view?.monthImports ? ` · ${monthScoped ? `${statementMonthLabel(month)} statement` : 'all months'}` : ''} · ${bankImports.length.toLocaleString()}`;
   const scopeSwitch = view?.monthImports ? (
     <div className="ccr-st-scope" role="group" aria-label="Which uploads">
@@ -276,6 +294,7 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
       {ledgerNode}
       {error ? <div className="ccr-note is-error" role="alert">{error}</div> : null}
       {notice}
+      {unheldNotice}
 
       <div className={`ccr-box${loading ? ' is-loading' : ''}${isPhone && rows.length ? ' is-flat' : ''}`} aria-busy={loading}>
         {rows.length ? <Lines rows={paged} isPhone={isPhone} today={today} periodFrom={period?.from || ''} /> : (

@@ -292,12 +292,15 @@ describe('approving a month from before the check started', () => {
     expect(res.status).toBe(200);
     expect(res.body.counts).toMatchObject({ missing: { count: 1, cents: 4000 }, no_card: { count: 0 } });
     expect(res.body.unknownCards).toEqual([]);
+    // The upload names the card nobody holds, so it isn't missed (it is set up, so it isn't an unknown card).
+    expect(res.body.unheldCards).toEqual([expect.objectContaining({ issuer: 'amex', cardId: orphan, label: 'THIV95555', charges: 1, cents: 4000 })]);
     expect(await placeholders()).toHaveLength(before);
     const [l] = await db.select().from(cardStatementLines).where(eq(cardStatementLines.reference, 'ref-orphan'));
     expect(l).toMatchObject({ cardId: orphan, expenseId: null });
     const view = await request(app).get('/api/card-receipts/statements?month=2026-11');
     expect(view.body.lines.find((x: { reference: string }) => x.reference === 'ref-orphan')).toMatchObject({ status: 'missing', cardLabel: 'THIV95555', holderName: '' });
     expect(view.body.missingNow).toMatchObject({ count: 1, cents: 4000 });
+    expect(view.body.unheldCards).toEqual([expect.objectContaining({ cardId: orphan, label: 'THIV95555', charges: 1, cents: 4000 })]);
 
     // Assigning the card to a login (Cards → Edit) asks that person for the receipt.
     who = { ...ACCOUNTANT, permissions: ['check_amex_statements', 'manage_company_cards'] };
@@ -306,6 +309,8 @@ describe('approving a month from before the check started', () => {
     expect(assign.body.card).toMatchObject({ userId: ACCT, label: 'THIV95555' });
     const made = (await placeholders()).filter((p) => p.userId === ACCT);
     expect(made).toEqual([expect.objectContaining({ day: '2026-11-12', cents: 4000, cardLabel: 'THIV95555', merchant: 'FUEL STOP' })]);
+    // Once it has a holder it is no longer flagged.
+    expect((await request(app).get('/api/card-receipts/statements?month=2026-11')).body.unheldCards).toEqual([]);
     // An unassigned card can be deactivated without a holder.
     const loose = hex(301);
     await db.insert(companyCards).values({ id: loose, userId: null, label: 'LOOS95556', lastDigits: '95556' });

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   amexDay, amexCents, amexDigits, periodOf, readAmexActivity, kindOf, lineStatus, cardForDigits, suggestHolder,
-  unknownCards, planMatches, merchantOf, missingFromFor, MISSING_FROM_BY_BANK, statusCounts, isNearMatch, nearMatches, pairRefunds, isDismissed, SYSTEM_VOID_REASONS, type MatchLine, type MatchExpense
+  unknownCards, unheldCards, planMatches, merchantOf, missingFromFor, MISSING_FROM_BY_BANK, statusCounts, isNearMatch, nearMatches, pairRefunds, isDismissed, SYSTEM_VOID_REASONS, type MatchLine, type MatchExpense
 } from './amexStatement.ts';
 
 const HEADER = ['Date', 'Receipt', 'Description', 'Card Member', 'Account #', 'Amount', 'Extended Details', 'Appears On Your Statement As', 'Address', 'City/State', 'Zip Code', 'Country', 'Reference', 'Category'];
@@ -307,5 +307,18 @@ describe('refunds pair with their charges (review B9)', () => {
     expect(lineStatus({ ...base, expenseStatus: 'missing', refunded: true })).toBe('refunded');
     expect(lineStatus({ ...base, expenseStatus: 'waiting', hasReceipt: true, refunded: true })).toBe('matched');
     expect(lineStatus({ ...base, expenseStatus: null })).toBe('missing');
+  });
+});
+
+describe('unheldCards', () => {
+  const l = (o: object) => ({ status: 'missing', kind: 'charge' as const, cents: 100, date: '2026-11-23', cardId: 'c1', holderId: '', cardLabel: 'CHRI91608', cardMember: 'A PERSON', issuer: 'amex', ...o });
+  it('lists set-up cards nobody holds, once each, with their charges', () => {
+    expect(unheldCards([l({}), l({ cents: 250, date: '2026-11-05' }), l({ cardId: 'c2', cardLabel: 'ABCD12345' })])).toEqual([
+      { issuer: 'amex', cardId: 'c2', label: 'ABCD12345', cardMember: 'A PERSON', charges: 1, cents: 100, first: '2026-11-23', last: '2026-11-23' },
+      { issuer: 'amex', cardId: 'c1', label: 'CHRI91608', cardMember: 'A PERSON', charges: 2, cents: 350, first: '2026-11-05', last: '2026-11-23' }
+    ].sort((a, b) => a.label.localeCompare(b.label)));
+  });
+  it('ignores held cards, cards not set up, and lines that need no receipt', () => {
+    expect(unheldCards([l({ holderId: 'u1' }), l({ cardId: null }), l({ kind: 'credit' }), l({ status: 'matched' }), l({ status: 'before_start' })])).toEqual([]);
   });
 });

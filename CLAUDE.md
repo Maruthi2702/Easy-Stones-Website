@@ -2233,6 +2233,14 @@ until picked, kept for the browser session (`sessionStorage`), and a calendar mo
   else's file changes. A failed lookup leaves the column out rather than blank. The audit ZIP's index has no such column. **Never opened in a real browser or with real logins** — check the calendar's two
   footer buttons, the list at phone width (the Filters sheet), and Accounting's real November Amex numbers against the strip.
 
+**A set-up card nobody holds is flagged at the upload and on the tab (2026-12-12, on `feat/card-no-holder`; owner: "why is it not flagged while we are importing the statement").**
+`unknownCards` only sees a card with no card record, and a card set up with no holder (`company_cards.user_id` null) has a `cardId`, so the upload
+said nothing while its charges read Missing receipt with no row behind them. `unheldCards` (`src/utils/amexStatement.ts`, tested) lists those cards
+(a charge with status `missing`, a card, no holder): `summaryOf` sends it with every upload / preview (`unheldCards`, the upload form's line "are on
+cards nobody holds yet · $… (CHRI91608)") and `statementView` sends it for the month on screen (a notice above the lines with **Show them** and one
+**Assign <card>** per card, which opens Cards on that card). The lines keep reading **Missing receipt** and still count in "still missing" (owner,
+2026-11-20); the `unassigned` line status stays unused (`linesWhere` never passes it) so the Status filter and the pill still agree.
+
 ## Download receipts for audit: every file of a period in ZIPs (2026-12-09, live: main ea320061, Render and every prod Lambda)
 
 Design and the owner's calls: claude.ai artifact **Card Receipts Export Pop-up** (https://claude.ai/artifact/Kwi3UnW7tYAb7j56F6295p,

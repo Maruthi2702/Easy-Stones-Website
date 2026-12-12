@@ -152,6 +152,30 @@ describe('the Statements tab', () => {
     expect(text()).toContain('Card set up · 1 Missing receipt row made');
   });
 
+  it('flags a card that is set up but nobody holds, with an Assign button that goes to Cards', async () => {
+    extra = { unheldCards: [{ issuer: 'amex', cardId: 'c9', label: 'CHRI91608', cardMember: 'CHRISTINA X', charges: 1, cents: 99, first: '2026-11-23', last: '2026-11-23' },
+      { issuer: 'encore', cardId: 'c8', label: 'ENCO1234', cardMember: 'SOMEONE', charges: 2, cents: 500, first: '2026-11-02', last: '2026-11-03' }] };
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements', 'view_all_card_receipts', 'manage_company_cards'] }} />);
+    await settle();
+    fireEvent.click([...document.querySelectorAll('.ccr-tab')].find((t) => t.textContent === 'Statements')!);
+    await settle();
+    // Amex's tab names only Amex's card.
+    expect(text()).toContain('1 charge is on a card nobody holds');
+    expect(text()).toContain('CHRI91608');
+    expect(text()).not.toContain('ENCO1234');
+    const assign = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Assign CHRI91608')!;
+    expect(assign).toBeTruthy();
+    fireEvent.click(assign);
+    await settle();
+    expect(document.querySelector('.ccr-tab.is-on')?.textContent).toBe('Cards');
+  });
+
+  it('says nothing when every set-up card has a holder', async () => {
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+    await settle();
+    expect(text()).not.toContain('nobody holds');
+  });
+
   it('is not offered without the switch', async () => {
     render(<CardReceiptsPage currentUser={{ _id: 'u1', displayName: 'Maruthi', permissions: ['use_card_receipts', 'view_all_card_receipts'] }} />);
     await settle();

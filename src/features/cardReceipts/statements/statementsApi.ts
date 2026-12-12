@@ -19,6 +19,8 @@ export type StatementLine = {
   branch?: string;
 };
 export type UnknownCard = { issuer: Issuer; digits: string; cardMember: string; charges: number; cents: number; first: string; last: string; suggestedUserId: string };
+/** A card that is set up but has no holder yet, with the charges waiting on it (no Missing receipt row until it is assigned). */
+export type UnheldCard = { issuer: Issuer; cardId: string; label: string; cardMember: string; charges: number; cents: number; first: string; last: string };
 export type StaffPerson = { id: string; name: string; role: string; location: string; active: boolean; card: string; encoreCard: string };
 export type StatementUpload = {
   id: string; issuer: Issuer; fileName: string; periodFrom: string | null; periodTo: string | null; lines: number; added: number;
@@ -29,7 +31,7 @@ export type StatementUpload = {
   summary?: { totals?: StatementTotals; bank?: BankSummary | null; cycles?: { day: string; month: string; count: number }[] } | null;
 };
 export type StatementsView = {
-  lines: StatementLine[]; unknownCards: UnknownCard[]; missingNow: { count: number; cents: number };
+  lines: StatementLine[]; unknownCards: UnknownCard[]; /** An older server sends none. */ unheldCards?: UnheldCard[]; missingNow: { count: number; cents: number };
   missingByBank: Record<Issuer, { count: number; cents: number }>;
   /** The same, only for this statement month's lines (an older server sends none). */
   missingMonthByBank?: Record<Issuer, { count: number; cents: number }>;
@@ -40,7 +42,7 @@ export type StatementsView = {
 export type CheckResult = { linked: number; created: number; retired: number; cardsFound: number };
 export type UploadResult = {
   preview: boolean; lines: number; added: number; known: number; charges: number; chargesCents: number;
-  counts: Record<LineStatus, { count: number; cents: number }>; unknownCards: UnknownCard[]; people: StaffPerson[];
+  counts: Record<LineStatus, { count: number; cents: number }>; unknownCards: UnknownCard[]; unheldCards?: UnheldCard[]; people: StaffPerson[];
   check: CheckResult; period: { from: string; to: string } | null; missingFrom: string;
   /** The statement month every line goes on, the one the file starts on, and lines already on another month (2026-12-11). */
   statementMonth: string; defaultMonth: string; elsewhere: { month: string; count: number }[];

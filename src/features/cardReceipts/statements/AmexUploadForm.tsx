@@ -219,8 +219,8 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
             {c.refunded?.count || c.awaiting?.count ? (
               <li><span className="ccr-dot is-wait" aria-hidden="true" /><b>{((c.refunded?.count || 0) + (c.awaiting?.count || 0)).toLocaleString()}</b> refunded or waiting for Accounting</li>
             ) : null}
-            {c.unassigned?.count ? (
-              <li><span className="ccr-dot is-back" aria-hidden="true" /><b>{c.unassigned.count.toLocaleString()}</b> are on cards with no login yet: shown as Missing receipt until the card is assigned</li>
+            {preview.unheldCards?.length ? (
+              <li><span className="ccr-dot is-back" aria-hidden="true" /><b>{preview.unheldCards.reduce((n, u) => n + u.charges, 0).toLocaleString()}</b> are on {preview.unheldCards.length === 1 ? 'a card' : `${preview.unheldCards.length} cards`} nobody holds yet · {formatMoney(preview.unheldCards.reduce((n, u) => n + u.cents, 0))} ({preview.unheldCards.map((u) => u.label).join(', ')}): they read Missing receipt, but no row is made until someone is assigned to the card in Cards</li>
             ) : null}
             {c.no_card.count ? (
               <li><span className="ccr-dot is-back" aria-hidden="true" /><b>{c.no_card.count.toLocaleString()}</b> are on cards not set up yet</li>

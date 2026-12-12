@@ -327,6 +327,27 @@ export function unknownCards(lines: readonly { digits: string; cardMember: strin
   })).sort((a, b) => a.cardMember.localeCompare(b.cardMember));
 }
 
+/**
+ * The cards that exist but nobody holds, with the charges waiting on them: one row per card. Those lines read Missing receipt (the
+ * card identifies the charge, owner 2026-11-20) but no Missing receipt row is made until someone is assigned. `unknownCards` can't
+ * see them (the card is set up, so the line has a `cardId`), so the upload and the Statements tab name them (2026-12-12).
+ */
+export function unheldCards(list: readonly { status: string; kind: LineKind; cents: number; date: string; cardId: string | null; holderId?: string; cardLabel?: string; cardMember: string; issuer?: string }[]) {
+  const by = new Map<string, { issuer: Issuer; cardId: string; label: string; names: Map<string, number>; charges: number; cents: number; first: string; last: string }>();
+  for (const l of list) {
+    if (l.status !== 'missing' || l.kind !== 'charge' || !l.cardId || l.holderId) continue;
+    const row = by.get(l.cardId) || { issuer: (l.issuer === 'encore' ? 'encore' : 'amex') as Issuer, cardId: l.cardId, label: l.cardLabel || '', names: new Map(), charges: 0, cents: 0, first: l.date, last: l.date };
+    row.names.set(l.cardMember, (row.names.get(l.cardMember) || 0) + 1);
+    row.charges += 1; row.cents += l.cents;
+    if (l.date < row.first) row.first = l.date;
+    if (l.date > row.last) row.last = l.date;
+    by.set(l.cardId, row);
+  }
+  return [...by.values()].map((r) => ({
+    issuer: r.issuer, cardId: r.cardId, label: r.label, cardMember: [...r.names.entries()].sort((a, b) => b[1] - a[1])[0]![0], charges: r.charges, cents: r.cents, first: r.first, last: r.last
+  })).sort((a, b) => a.label.localeCompare(b.label));
+}
+
 // ── Matching ────────────────────────────────────────────────────────────────
 
 export const daysApart = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000;
