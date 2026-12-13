@@ -2,7 +2,7 @@ import type { Loose } from '../types/records.ts';
 // Send reminder (src/routes/cardReceiptReminders.ts) against a throwaway in-memory MongoDB, with fake senders:
 // one email and push per person for all their receipts, skips with their reasons, the history line, the
 // once-a-day stamp, updatedAt left alone, the switch, and a manager limited to their team.
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import mongoose from 'mongoose';
@@ -18,6 +18,7 @@ let app!: import('express').Express;
 const emails: { to: string | string[]; subject: string; html: string; cc?: string | string[] }[] = [];
 const pushes: { ids: string[]; title: string; body: string }[] = [];
 let failEmail = false;
+let throwEmail = false;
 const flush = () => new Promise((r) => setTimeout(r, 20));
 
 const oid = () => new mongoose.Types.ObjectId().toString();
@@ -39,7 +40,7 @@ beforeAll(async () => {
     authenticate: (req: Loose, _res: Loose, next: () => void) => { req.user = JSON.parse(req.headers['x-test-user'] || '{}'); req.userId = req.user.id; next(); },
     now: () => NOW,
     senders: {
-      sendEmail: async (o) => { emails.push(o); return failEmail ? { success: false, error: 'down' } : { success: true }; },
+      sendEmail: async (o) => { if (throwEmail) throw new Error('smtp exploded'); emails.push(o); return failEmail ? { success: false, error: 'down' } : { success: true }; },
       sendPush: async (ids, m) => { pushes.push({ ids, title: m.title, body: m.body }); return { sent: ids.length }; },
       phonesOf: async (ids) => ids.filter((i) => i === P.rep)
     }
@@ -53,7 +54,7 @@ afterAll(async () => {
 
 const exp = { waiting: oid(), missing: oid(), missing2: oid(), approved: oid(), voided: oid(), kent: oid(), remindedToday: oid() };
 beforeEach(async () => {
-  emails.length = 0; pushes.length = 0; failEmail = false;
+  emails.length = 0; pushes.length = 0; failEmail = false; throwEmail = false;
   await Promise.all([CardExpense, User, CompanyCard].map((M) => (M as Loose).collection.deleteMany({})));
   const u = (id: string, f: Loose) => ({ _id: new mongoose.Types.ObjectId(id), password: 'x'.repeat(10), isActive: true, ...f });
   await User.collection.insertMany([
@@ -321,5 +322,75 @@ describe('GET /expenses/remind/people', () => {
   it('a manager sees their team only', async () => {
     const res = await people(MGR).expect(200);
     expect(res.body.people.map((p: Loose) => p.name)).toEqual(['Maria Lopez']);
+  });
+});
+
+describe('the last corners of the reminder routes', () => {
+  const post = (path: string, user: Loose, payload: Loose) => request(app).post(`/api/card-receipts/expenses/${path}`).set('x-test-user', JSON.stringify(user)).send(payload);
+
+  it('a sender known only by _id, and one nobody has on file, still send; the mail is from their own address', async () => {
+    const byUnderscore = { _id: P.acct, displayName: 'Ann Count', role: 'accounting', permissions: [REMIND] };
+    await post('remind', byUnderscore, body([exp.missing], { push: false })).expect(200);
+    const stranger = { id: oid(), displayName: 'Visitor', role: 'accounting', email: 'visitor@x.test', permissions: [REMIND] };
+    await post('remind', stranger, body([exp.missing2], { push: false })).expect(200);
+    await flush();
+    expect(emails.map((m) => m.cc)).toEqual(['ann@x.test', 'visitor@x.test']);
+  });
+
+  it('names what is missing when only mail, or only the phone, was asked for', async () => {
+    const mailOnly = await post('remind', ACCT, body([exp.kent], { push: false })).expect(200);
+    expect(mailOnly.body.skipped[0].reason).toMatch(/no email address, so/);
+    const phoneOnly = await post('remind', ACCT, body([exp.kent], { email: false })).expect(200);
+    expect(phoneOnly.body.skipped[0].reason).toMatch(/no phone with the app, so/);
+  });
+
+  it('a phone-only reminder lists nobody without an email', async () => {
+    const res = await post('remind', ACCT, body([exp.missing], { email: false })).expect(200);
+    expect(res.body.noEmail).toEqual([]);
+  });
+
+  it('a send that throws is reported as not sent', async () => {
+    throwEmail = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await post('remind', ACCT, body([exp.missing], { push: false })).expect(200);
+    expect(res.body.sent).toEqual({ people: 0, receipts: 0 });
+    expect(res.body.skipped[0].reason).toMatch(/could not be sent/);
+  });
+
+  it('the preview and the people list refuse a login with no permissions at all, and the preview needs a list of ids', async () => {
+    await post('remind/preview', {}, { ids: [exp.missing] }).expect(403);
+    await request(app).get('/api/card-receipts/expenses/remind/people').set('x-test-user', '{}').expect(403);
+    await post('remind/preview', ACCT, { ids: 'nope' }).expect(400);
+  });
+
+  it('the preview says an unknown receipt is not found and names a receipt it would skip', async () => {
+    const res = await post('remind/preview', ACCT, { ids: [oid(), exp.approved] }).expect(200);
+    expect(res.body.skipped.map((s: Loose) => s.reason)).toEqual(['Not found.', 'It’s already approved.']);
+    expect(res.body.skipped[0].merchant).toBe('');
+  });
+
+  it('copes with receipts that have no merchant, a sender with no address, and people with no role or branch', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const blank = { userId: P.rep, holderName: 'Maria Lopez', cardLabel: 'MARU92069', location: 'Seattle', date: '2026-11-18', month: '2026-11', cents: 6120, category: '', receiptUrl: '', status: 'missing', approval: null, voidedAt: null, history: [], createdAt: OLD, updatedAt: OLD };
+    const ids = { today: oid(), kent: oid(), plain: oid(), fails: oid() };
+    await CardExpense.collection.insertMany([
+      { ...blank, _id: new mongoose.Types.ObjectId(ids.today), reminders: { lastDay: '2026-11-23' } },
+      { ...blank, _id: new mongoose.Types.ObjectId(ids.kent), userId: P.rep2, holderName: 'Ray Ortiz', location: 'Kent' },
+      { ...blank, _id: new mongoose.Types.ObjectId(ids.plain), cents: 7000 },
+      { ...blank, _id: new mongoose.Types.ObjectId(ids.fails), cents: 7100 }
+    ]);
+    const stranger = { id: oid(), displayName: 'Visitor', role: 'accounting', permissions: [REMIND] };
+    const res = await post('remind', stranger, body([ids.today, ids.kent], { push: false })).expect(200);
+    expect(res.body.skipped.map((s: Loose) => s.merchant)).toEqual(['', '']);
+    await post('remind', stranger, body([ids.plain], { push: false })).expect(200);
+    throwEmail = true;
+    const bad = await post('remind', ACCT, body([ids.fails], { push: false })).expect(200);
+    expect(bad.body.skipped[0].merchant).toBe('');
+    throwEmail = false;
+    await User.collection.insertOne({ _id: new mongoose.Types.ObjectId(), username: 'bare', password: 'x'.repeat(10), isActive: true });
+    const people = await request(app).get('/api/card-receipts/expenses/remind/people').set('x-test-user', JSON.stringify(ACCT));
+    expect(people.status).toBe(200);
+    const prev = await post('remind/preview', ACCT, { ids: [ids.today, ids.kent, ids.plain], to: { holder: true, accounting: true } });
+    expect(prev.status).toBe(200);
   });
 });
