@@ -112,3 +112,38 @@ export async function reopenBackfillRows(db: Db, { apply = false, from, to, by =
   }
   return result;
 }
+
+export interface UncategorisedRow {
+  id: string; holderName: string; cardLabel: string; day: string; merchant: string; cents: number;
+  statementKind: string; hasFile: boolean; lostReason: string; noReceipt: boolean; approvedBy: string; approvedAt: Date | null;
+  firstChanges: string; kind: string;
+}
+
+/** What sort of approved-without-category row this is, in words. Pure. */
+export function kindOfUncategorised(r: Pick<UncategorisedRow, 'statementKind' | 'hasFile' | 'lostReason' | 'noReceipt' | 'firstChanges'>): string {
+  if (r.firstChanges.startsWith(BACKFILL_NOTE) && !r.hasFile && !r.lostReason && !r.noReceipt) return 'Amex backfill';
+  if (r.statementKind) return `Statement row · ${r.statementKind.replace('_', ' ')}`;
+  if (r.noReceipt) return 'Marked no receipt needed';
+  if (r.lostReason) return 'Lost receipt';
+  if (r.hasFile) return 'Has a receipt file';
+  return 'No receipt, no category (other)';
+}
+
+/** Read-only: every Approved, unvoided expense with no category, newest charge first, each with what kind it is. */
+export async function listApprovedUncategorised(db: Db): Promise<UncategorisedRow[]> {
+  const found = await db.select({
+    id: cardExpenses.id, holderName: cardExpenses.holderName, cardLabel: cardExpenses.cardLabel, day: cardExpenses.day, merchant: cardExpenses.merchant,
+    cents: cardExpenses.cents, statementKind: cardExpenses.statementKind, receiptUrl: cardExpenses.receiptUrl, lostReason: cardExpenses.lostReason,
+    noReceipt: cardExpenses.noReceipt, approvedBy: cardExpenses.approvedByName, approvedAt: cardExpenses.approvedAt,
+    firstChanges: sql<string>`coalesce((select h.changes from ${cardExpenseHistory} h where h.expense_id = ${cardExpenses.id} and h.position = 0), '')`
+  }).from(cardExpenses)
+    .where(and(eq(cardExpenses.status, 'approved'), sql`coalesce(${cardExpenses.category}, '') = ''`, isNull(cardExpenses.voidedAt)));
+  return found.map(r => {
+    const row = {
+      id: r.id, holderName: r.holderName, cardLabel: r.cardLabel, day: String(r.day), merchant: r.merchant, cents: Number(r.cents),
+      statementKind: r.statementKind ?? '', hasFile: Boolean(r.receiptUrl), lostReason: r.lostReason ?? '',
+      noReceipt: r.noReceipt != null && r.noReceipt !== 'null', approvedBy: r.approvedBy ?? '', approvedAt: r.approvedAt ?? null, firstChanges: String(r.firstChanges ?? '')
+    };
+    return { ...row, kind: kindOfUncategorised(row) };
+  }).sort((a, b) => b.day.localeCompare(a.day) || a.holderName.localeCompare(b.holderName));
+}

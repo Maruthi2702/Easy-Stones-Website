@@ -8,7 +8,7 @@ import type { Db } from '../copy/plan.ts';
 import { cardStatementLines as lines, cardStatementImports as imports } from '../schema/cardStatements.ts';
 import { cardExpenses, cardExpenseHistory, companyCards } from '../schema/cardsSuppliers.ts';
 import { BACKFILL_NOTE } from './removeBefore.ts';
-import { summariseBackfill, isUntouched, listBackfillRows, reopenBackfillRows, REOPEN_WORDS, type BackfillRow } from './backfillRows.ts';
+import { summariseBackfill, isUntouched, listBackfillRows, reopenBackfillRows, REOPEN_WORDS, listApprovedUncategorised, kindOfUncategorised, type BackfillRow } from './backfillRows.ts';
 
 const row = (o: Partial<BackfillRow>): BackfillRow => ({
   id: 'x', holderName: 'Vishnu', cardLabel: 'VISH92465', location: 'Seattle', day: '2026-10-31', merchant: 'Burger King', cents: 5863,
@@ -140,6 +140,32 @@ describe('listing backfill rows from the database', () => {
       expect(r.otherUncategorisedApproved).toBe(3);                 // the file one, the lost-reason one and this one; not the 2 reopened
       const [other] = await db.select().from(cardExpenses).where(eq(cardExpenses.id, hex(20)));
       expect(other!.status).toBe('approved');
+    });
+  });
+
+  describe('every approved expense with no category', () => {
+    it('lists them newest first with what kind each is, leaving out voided and categorised ones', async () => {
+      await db.insert(cardExpenses).values([
+        { id: hex(30), cardId: CARD, cardLabel: 'VISH92465', holderName: 'Vishnu', day: '2026-11-20', month: '2026-11', merchant: 'Fee', cents: 100, status: 'approved', statementKind: 'fee' },
+        { id: hex(31), cardId: CARD, cardLabel: 'VISH92465', holderName: 'Vishnu', day: '2026-11-21', month: '2026-11', merchant: 'Plain', cents: 200, status: 'approved' },
+        { id: hex(32), cardId: CARD, cardLabel: 'VISH92465', holderName: 'Vishnu', day: '2026-11-22', month: '2026-11', merchant: 'Marked', cents: 300, status: 'approved', noReceipt: { reason: 'auto' } }
+      ]);
+      const rows = await listApprovedUncategorised(db);
+      expect(rows.slice(0, 3).map(r => r.id)).toEqual([hex(32), hex(31), hex(30)]);        // newest charge first
+      const byId = Object.fromEntries(rows.map(r => [r.id, r.kind]));
+      expect(byId[hex(30)]).toBe('Statement row · fee');
+      expect(byId[hex(31)]).toBe('No receipt, no category (other)');
+      expect(byId[hex(32)]).toBe('Marked no receipt needed');
+      expect(byId[hex(1)]).toBe('Amex backfill');
+      expect(byId[hex(7)]).toBe('Lost receipt');
+      expect(byId[hex(4)]).toBe('Has a receipt file');
+      expect(rows.find(r => r.id === hex(5))).toBeUndefined();     // voided
+    });
+
+    it('words each kind', () => {
+      const base = { statementKind: '', hasFile: false, lostReason: '', noReceipt: false, firstChanges: '' };
+      expect(kindOfUncategorised({ ...base, statementKind: 'refunded_charge' })).toBe('Statement row · refunded charge');
+      expect(kindOfUncategorised(base)).toBe('No receipt, no category (other)');
     });
   });
 });
