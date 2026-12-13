@@ -16,6 +16,13 @@ export interface ExpenseHistoryEntry {
    * between the route's check and the write used to be overwritten). Postgres only — statements live there. Never stored.
    */
   keepsMatch?: boolean;
+  /**
+   * A change that is refused once a statement line answers this expense (a void, in the routes). Checked under the same row lock as
+   * the write, so a match committed after the route's own look still stops it (review 2026-12-12, R1): a match only adds a history
+   * line and leaves `updatedAt` alone, so `expectedUpdatedAt` can't see it. `'unlessMissing'` lets a Missing receipt row through
+   * (Void any receipt removes one on purpose). Postgres only. Never stored.
+   */
+  refusesLinked?: 'always' | 'unlessMissing';
 }
 
 /** Another live receipt for the same holder, day and amount was saved first (found under the lock). */
@@ -30,9 +37,17 @@ export class RepeatExpenseError extends Error {
 
 /** The expense changed between the caller reading it and the write: nothing was written. */
 export class StaleExpenseError extends Error {
-  constructor() {
-    super('This receipt just changed. Open it again, then retry.');
+  constructor(message = 'This receipt just changed. Open it again, then retry.') {
+    super(message);
     this.name = 'StaleExpenseError';
+  }
+}
+
+/** A statement charge was matched to the receipt (possibly a moment ago): the change is refused and nothing was written. A 409 like a stale one. */
+export class MatchedExpenseError extends StaleExpenseError {
+  constructor(message = 'A charge on a bank statement now answers this receipt, so it can’t be changed that way. Open it again.') {
+    super(message);
+    this.name = 'MatchedExpenseError';
   }
 }
 

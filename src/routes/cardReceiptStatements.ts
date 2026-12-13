@@ -1,3 +1,4 @@
+import { mayUseStatements } from '../utils/receiptTabs.ts';
 import type { Request, RequestHandler, Response } from 'express';
 import express from 'express';
 import multer from 'multer';
@@ -45,7 +46,7 @@ import { adoptStaged } from '../services/stagedUploads.ts';
  * Postgres only: answers 503 while Credit Card Receipts is on MongoDB.
  */
 
-type ReqUser = { id?: string; _id?: string; username?: string; displayName?: string; permissions?: string[] };
+type ReqUser = { id?: string; _id?: string; username?: string; displayName?: string; permissions?: string[]; role?: string };
 const userOf = (req: Request) => ((req as Request & { user?: ReqUser }).user || {}) as ReqUser;
 const actorOf = (req: Request) => ({ id: String(userOf(req).id || userOf(req)._id || ''), name: userOf(req).displayName || userOf(req).username || '' });
 const nameOf = (u: { displayName?: string | null; username?: string | null }) => u.displayName || u.username || '';
@@ -129,7 +130,8 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
   const router = express.Router();
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE, files: 1 } });
   const allowed = (req: Request, res: Response, next: () => void) => {
-    if (!(userOf(req).permissions || []).includes(CARD_RECEIPTS.STATEMENTS)) return res.status(403).json({ message: 'Your role can’t run the Amex check.' });
+    // The Statements tab is the Amex check switch, nothing more (owner, 2026-12-12); what is read inside it follows the receipt rules.
+    if (!mayUseStatements(userOf(req))) return res.status(403).json({ message: 'Your role can’t run the Amex check.' });
     if (areaOn('card_receipts') !== 'postgres') return res.status(503).json({ message: 'The Amex check needs Credit Card Receipts on Postgres.' });
     next();
   };
@@ -142,7 +144,7 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
     const month = String(req.query.month ?? '');
     if (!isMonth(month)) return res.status(400).json({ message: 'Provide a month as YYYY-MM.' });
     try {
-      const [view, people] = await Promise.all([statements.statementView(month), peopleList()]);
+      const [view, people] = await Promise.all([statements.statementView(month, { viewer: { id: actorOf(req).id, role: String(userOf(req).role ?? '') } }), peopleList()]);
       res.json({
         ...view,
         unknownCards: view.unknownCards.map((c) => ({ ...c, suggestedUserId: suggestHolder(people, c.cardMember)?.id ?? '' })),
@@ -239,7 +241,7 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
     if (!isStatementMonth(month)) return res.status(400).json({ message: 'Provide a statement month as YYYY-MM.' });
     const issuer = issuerOf(req.query.bank);
     try {
-      const list = await statements.statementExport(month, issuer);
+      const list = await statements.statementExport(month, issuer, { id: actorOf(req).id, role: String(userOf(req).role ?? '') });
       console.info('[card-statements] export', JSON.stringify({ by: actorOf(req).id, month, issuer, lines: list.length }));
       res.json({ month, issuer, lines: list });
     } catch (error) {

@@ -1,0 +1,346 @@
+CC RECEIPTS MODULE REVIEW — December 12, 2026
+Timezone: America/Los_Angeles
+Repository HEAD reviewed: cf8e143e4cbafd45d504d0693d5bcf631c47ccb0
+
+ASSESSMENT
+
+The module has a useful foundation: shared approval and money rules, server-side
+permissions, private S3 receipt delivery, transactional expense/history writes,
+duplicate protection, migration/parity tests, and broad React/API regression tests.
+Its main weakness is that transaction, visibility, and workflow rules are spread
+between routes, adapters, statement matching, exports, and jobs. Correctness in one
+path does not consistently carry over to the others.
+
+Prioritize statement-match integrity and statement-export privacy before expanding
+the feature set. Preserve the existing UI and shared rules while consolidating the
+backend into explicit domain commands. A rewrite would add risk without addressing
+the specific boundaries causing these defects.
+
+This review changed no application behavior or production records. It adds isolated,
+opt-in reproductions, a current-form browser journey, this report, and test evidence.
+The earlier qa/cc-receipts/REPORT.txt and workbook are historical snapshots; their
+original failures are not evidence of current failures. The earlier 117-check
+accounting acceptance suite passes in this review.
+
+EXECUTION RESULTS
+
+Existing module regression suite: 88 files, 1,066 tests passed.
+Earlier accounting acceptance suite: 117 tests passed.
+New negative suite: 10 tests; one control passed, nine assertions failed,
+reproducing seven groups of current runtime issues below.
+Existing desktop/phone QA browser suite: 12 passed, two failed on the same removed
+"Edit bill details" locator. These are test maintenance failures, not proof that
+the current receipt form is broken.
+New browser journey against the current inline form: two passed, desktop and phone.
+It verifies field retention after HTTP 503 and a successful retry.
+Application TypeScript compiler and server import check passed. The composite
+"npm run typecheck" command exited 1 at the migration audit: it classifies 126
+generated Android JavaScript assets as remaining source files.
+TypeScript check for the QA folder passed, including the new tests.
+
+Tests used temporary MongoDB/PGlite databases, mocked authentication/staff at route
+boundaries, fake storage and senders, and mocked browser APIs. The match-race tests
+commit a real statement match between a real route's validation and its real
+persistence call. They prove those allowed operation interleavings, not production
+load frequency. PGlite does not prove independent PostgreSQL connection behavior.
+
+CONFIRMED RUNTIME FINDINGS
+
+R1 — P1 — A new statement match does not protect a pending void, delete, or card change.
+Sources: src/routes/cardReceipts.ts:1512, :1517, :1542, :1543;
+src/db/cardReceipts/postgres.ts:282; src/db/cardStatements/index.ts:50.
+Reproduction: create an unmatched receipt, start the holder's void or card edit (or
+an authorized deletion), commit claimUpload after the route's link lookup but
+before the adapter write, then continue the original mutation. All three return
+200. The void persists; deletion leaves the statement pointing to the deleted ID;
+the card change leaves an Amex statement charge linked to an Encore expense.
+Cause: a match appends history without changing updatedAt. The stale check therefore
+passes. keepsMatch checks only date/amount changes; void and delete do not enforce
+the statement restriction inside their transaction.
+Fix: use a consistent locking protocol for receipt mutations and statement matching,
+and revalidate the current link under that lock. Cover card, amount, date, void,
+delete, and the intentional Accounting-only Missing-row exception. Match creation
+must also lock and revalidate its candidate before committing. Return 409 on a
+conflict. Keep the three new regression cases.
+
+R2 — P1 — Statement exports bypass the Admin-receipt visibility rule.
+Sources: src/routes/cardReceiptStatements.ts:131, :242;
+src/db/cardStatements/index.ts:787; src/utils/receiptApproval.ts:59.
+Reproduction: give a director View all, Statements, and Export. The main expense
+list correctly hides an Admin's receipt. GET /statements/export returns that same
+receipt's private note, category, customer fields, approval details and receipt link.
+This requires those granted permissions; it is not unauthenticated access.
+Cause: the statement export has a permission gate but does not apply the receipt
+visibility policy. The Statements gate itself is permission-only, despite some
+other call-site comments describing it as Accounting/Admin-only.
+Fix: apply one server-side receipt visibility policy to every embedded receipt and
+export. Preserve bank-line access separately if needed, redacting protected receipt
+fields. If Statements is intended exclusively for Accounting/Admin, enforce that
+role boundary and document it in role administration as well.
+
+R3 — P2 — An expired audit worker can overwrite or release its successor's work.
+Sources: src/db/cardReceipts/audits.ts:95, :105, :116, :122;
+src/services/receiptAudit.ts:92.
+Reproduction: worker A claims a lease, its lease expires, worker B claims it, then
+A calls releaseAudit. Worker C can immediately claim B's still-active request.
+The equivalent partDone/failAudit calls also have only an ID predicate.
+Cause: the lease has no owner token or generation checked by subsequent mutations.
+A slow ZIP has no heartbeat and its elapsed time is checked only between ZIPs.
+Fix: return a lease token/generation from claimAudit; require it for every update,
+release and failure. Renew leases during lengthy ZIPs, bound storage operation
+timeouts, and reject stale completion. Use generation-specific temporary object keys
+or otherwise ensure a stale worker cannot overwrite the final S3 object.
+
+R4 — P2 — Old Waiting-for-me responses overwrite a newly selected statement.
+Source: src/features/cardReceipts/useCardReceipts.ts:118.
+Reproduction: request Amex's queue, switch to Encore, resolve Encore, then resolve
+Amex. The selector remains Encore while the queue shows Amex receipts.
+Cause: the main list has a request-key guard, but loadWaiting has none.
+Fix: use a request generation keyed by viewer and statement, or abort superseded
+requests. Guard errors and loading state too, and invalidate in-flight loads when
+local mutation results are placed into the queue.
+
+R5 — P2 — A single receipt gets a new idempotency ID on each retry.
+Source: src/features/cardReceipts/useCardReceipts.ts:220.
+Reproduction: submit once, lose the response after server commit, retry the same
+form. The second request has another ID. The backend cannot recognize it as the
+same operation; it can return a duplicate warning instead. Save anyway can then
+create another expense. Bulk add already keeps a stable row ID.
+Fix: allocate one ID when a new form starts and reuse it until a confirmed save or
+an intentional new receipt. Preserve it through network failures and retries.
+Do not treat every same-day/amount purchase as an idempotent retry: keep the separate
+duplicate-purchase confirmation rule.
+
+R6 — P2 — Completely failed automatic reminders are permanently stamped as sent.
+Source: src/jobs/missingReceiptReminders.ts:57.
+Reproduction: run the day-3 reminder with email returning success:false and push
+returning sent:0. The job stores both reminder stamps. At hour 73 the receipt is
+no longer due and no later hourly run retries either reminder.
+Cause: stamps are written before delivery, but delivery.failed is not used to release
+or retry failed work. The manual-reminder route already has recovery for total
+delivery failure.
+Fix: preferably persist an outbox with per-recipient/channel attempts, retry times,
+and delivery results. At minimum release the stage claim after total failure using
+an ownership guard, and report sent counts from delivery results. Preserve explicit
+at-most-once versus at-least-once decisions for crash-after-delivery cases.
+
+R7 — P2 — A No-receipt-needed charge shows the wrong remaining approver in Statements.
+Sources: src/db/cardStatements/index.ts:659; src/utils/amexStatement.ts:264;
+src/utils/statementStage.ts:54.
+Reproduction: mark a staff member's $200 statement charge No receipt needed, then
+give its Accounting approval. The receipt correctly remains waiting for its second
+approval. Statements instead says Waiting for Accounting, with Admin charge / no
+upload detail, even though the holder is staff and Accounting has already approved.
+Cause: lineStatus interprets waiting + no file/lost reason as an Admin placeholder;
+the No receipt needed decision is not passed into that classification.
+Fix: carry the mark into the statement projection and derive the remaining approvals
+from the same approval state used by Expenses. Show the receipt exemption separately
+from who must decide next. Cover first-approval and second-approval orderings.
+
+OTHER CODE-REVIEW FINDINGS AND LIMITS
+
+R8 — P2, code-confirmed — Screen truncation is still silent at the current cap.
+Sources: src/routes/cardReceipts.ts:644; src/db/cardReceipts/types.ts:48;
+src/features/cardReceipts/cardReceiptsApi.ts:54;
+src/features/cardReceipts/useCardReceipts.ts:104;
+src/features/cardReceipts/CardReceiptsPage.tsx:129.
+The cap is now 20,000, not the old audit's 5,000. The API sends truncated:true, but
+the list type/state/UI ignore it and compute totals from the returned slice. The
+visible page controls paginate only that slice. Waiting receipts are filtered for
+the viewer after the cap, so relevant older items can also be absent. This review
+did not seed a new 20,001-row workload. Add server pagination, full-scope aggregates,
+and explicit partial-result UI. Exports already reject their truncation flag.
+
+R9 — P2, static concurrency finding — Same-ID insertion is not safe on independent
+PostgreSQL connections.
+Source: src/db/cardReceipts/postgres.ts:263.
+The ID lookup occurs before the advisory duplicate-purchase lock. Two transactions
+can both see no ID. For identical inputs, the loser can get RepeatExpenseError
+instead of alreadySaved after waiting for the lock. With confirmRepeat:true or
+different duplicate keys, both can reach INSERT and the loser gets a primary-key
+error handled as HTTP 500. There is no ON CONFLICT or duplicate-key recovery on the
+Postgres path. The successful PGlite same-ID test serializes transactions and does
+not establish this case. Fix ID claiming atomically; re-read after the claim, verify
+holder ownership and request identity, and preserve one history event. Verify with
+two independent real PostgreSQL connections and both override settings.
+
+R10 — P2, code-confirmed — A To-do read failure is silently hidden.
+Source: src/features/cardReceipts/useCardReceipts.ts:126.
+The fallback comment says the current month still shows the rows. Earlier-month
+Missing/Sent-back rows are exactly what the To-do request alone supplies, so they
+can disappear without any error. Add separate loading/error/retry state and a last
+successful update time. The same principle applies to stale queue data on refresh.
+
+R11 — Performance/code quality — Lists overfetch history and repeatedly scan it.
+Sources: src/db/cardReceipts/postgres.ts:185, :247, :297;
+src/db/customers/writes/coreSupport.postgres.ts:33;
+src/features/cardReceipts/CardReceiptsPage.tsx:131.
+withHistory filters all history lines once per expense, yielding O(expenses x history)
+assembly. Every ordinary edit deletes and rewrites the entire history and loads
+all staff/reference-type indexes through a customer migration helper. Every UI
+filter count repeatedly scans the full list. Large export history queries put every
+expense ID in a single IN list, despite an export cap of 200,000; chunk that query
+before PostgreSQL protocol parameter limits. These were inspected, not load-timed.
+Use a history Map, read history on detail endpoints, append one event per command,
+query only required references, and move filters/aggregates to indexed SQL.
+
+R12 — Test/operations — The checked-in browser journey and composite typecheck have
+drifted, and the only checked-in GitHub workflow does not run the receipt regression
+or accounting acceptance suites.
+Sources: qa/cc-receipts/browser/receipts.spec.ts:46;
+scripts/audit-typescript.ts:8; .github/workflows/lambda-verify.yml; package.json.
+The workflow runs lambda:verify, which includes some receipt job/service tests but
+omits the receipt route/database/frontend suites reviewed here. Repair the removed
+screen locator, exclude generated Android assets from source migration accounting,
+and make a representative receipt regression and acceptance gate required in CI.
+The new failing controls remain opt-in so they do not disguise unresolved defects
+as passing tests or silently alter the current default test suite.
+
+ARCHITECTURE AND CODING RECOMMENDATIONS
+
+1. Keep a modular application. Separate thin HTTP handlers, typed domain commands,
+authorization policies, read projections, persistence, and asynchronous delivery.
+The 1,554-line receipt router and 800+ line statement adapter currently mix these.
+Commands such as EditReceipt, ApproveReceipt, MatchCharge, VoidReceipt and DeleteReceipt
+should own validation, authorization, lock acquisition, state transition and event
+append in one transaction. Hooks after commit should schedule recoverable work.
+
+2. Introduce explicit command schemas and response types. Replace Loose/never casts
+at domain boundaries with validated input types and discriminated workflow states.
+Keep UI/server pure policy functions shared. Include viewer, expense revision and
+required approval slots in a single policy input rather than rebuilding partial
+versions across routes and exports.
+
+3. Prefer an integer revision over wall-clock updatedAt as the concurrency token.
+Require it for decisions, merges, edits and deletion. Preserve a separate display
+timestamp. Audit/history-only work and financial changes need explicit revision
+semantics; an untracked statement match currently changes what mutations are legal.
+
+4. Keep migration conversion separate from live domain validation. The current
+row builders can blank invalid card/category/customer links and return copy warnings
+that the live write discards. A live command should reject an invalid required
+reference rather than inherit a best-effort migration repair rule.
+
+5. Normalize each attachment into a record with expense ID, uploader, private object
+key, media type, bytes, original fingerprint and server-computed integrity hash.
+Use indexed authorization joins. Current main-file + more_receipts JSON storage
+duplicates ownership/file logic and needs receipt_url/JSON lookup scans. Define
+ownership and reuse atomically; maintain compatibility for old public links during
+an explicit migration. Bound orphan-upload retention with a recovery grace period.
+
+6. Use a transactional outbox and worker leases with ownership for notifications,
+matching retries and export jobs. Store delivery outcome and retry metadata; expose
+failures to operations. Do not infer successful delivery from recording an attempt.
+Paid OCR rate limits currently fail open when their Postgres store fails; choose
+and document an intentional cost-protection fallback for that outage.
+
+DATABASE DESIGN
+
+Keep integer-cent money, existing ID/status checks, active-card-per-holder/bank
+uniqueness and one-statement-line-per-expense uniqueness. Those are useful controls.
+
+Add a revision column and check consistency between day/month, supported entry kinds,
+approved-state fields and distinct approver identities where feasible. Document the
+sign rules for refunds and statement-created rows; do not impose positive-only cents.
+One card label is supposed to remain unique even while inactive, but the database
+only has an active-label unique index. Normalize labels and enforce the intended
+global uniqueness after checking existing data.
+
+Statement expense_id/card_id are plain text without foreign keys. Some dangling
+expense links deliberately reference deletion tombstones to prevent Missing rows
+being recreated. Model live matches and deliberate dismissal/tombstones separately
+before introducing referential constraints; adding a naive FK would break that flow.
+
+Inspect real EXPLAIN ANALYZE plans before choosing indexes. Likely candidates are
+receipt_url; attachment ownership/hash lookup; and live user/day/cents duplicate
+lookups. Use a GIN index if retaining containment queries on more_receipts JSON.
+Use cursor ordering consistent with day/createdAt/id, plus server counts and sums.
+
+Make audit events append-only, with actor ID as well as display name, before/after
+values, expense revision and request ID. Current ordinary edit events often say only
+"total" or "category", and old history is rewritten on each save. Approved corrections
+currently preserve approvals by explicit existing product policy; do not silently
+change that policy. Provide an amendment record so reviewers can recover the values
+that were actually approved. Include both approval decisions in accounting/audit
+exports; the current exportRows shape only serializes the Accounting approval.
+
+DESIGN AND WORKFLOW RECOMMENDATIONS
+
+The inline bill form, receipt preview, clear approval chips, phone layouts and
+sticky submit action are useful. Current failure-recovery checks pass on both
+tested viewports. Improve state clarity before adding more visual controls:
+
+- Show the selected period/bank, last successful refresh and loading/failed/partial
+  status beside totals and queues. Do not show a successful empty state after a
+  failed To-do read or totals as complete after truncation.
+- Keep exemption status (No receipt needed), evidence status, statement matching,
+  approval status and void/dismissal status distinct and consistently projected.
+- Keep optional subtotal/fees/tax/tip secondary on a blank phone form where possible.
+  The inspected phone form opens the full amount breakdown when total is empty,
+  pushing category and exemption explanation below the first viewport.
+- Show a neutral indicator for an empty amount. BillCard currently renders a check
+  when total is blank until validation has been attempted.
+- Replace arbitrary local dark surfaces such as --ccr-head:#1c1f25 and
+  --ccr-hover:#23262d with the canonical index.css tokens required by .agents/AGENTS.md.
+  Scope receipt-specific .fm-overlay tokens to receipt overlays for containment.
+  Verify both themes, keyboard focus, screen readers and 200% zoom.
+- Export a complete audit view: both approvals, No receipt needed decision, changes,
+  match provenance, and partial-file warnings. If a file disappears after ZIP planning,
+  the builder currently writes a warning text file but marks the planned file count
+  done; expose missing/skipped counts in the UI as well.
+- Add an explicit statement-close workflow if accounting needs immutable periods:
+  balanced totals, unresolved exceptions, close actor/time, and reasoned reopen.
+  Confirm currency, branch date cutoffs, retention and approved-correction policy
+  with the module owner before encoding new business rules.
+
+PRIORITIZED DELIVERY ORDER
+
+First: repair R1 match invariants and R2 export visibility; keep all new reproductions.
+Next: repair audit fencing, reminder delivery recovery, stable IDs, queue request
+generations and No receipt needed statement projections; address list completeness.
+Then: introduce domain commands, typed boundaries, integer revisions and append-only
+events incrementally. Add cursor pagination and aggregates before raising caps again.
+Finally: add close-period and audit UX, operational dashboards and retention workflows
+based on confirmed business requirements.
+
+FOLLOW-UP VERIFICATION STILL REQUIRED
+
+- Real PostgreSQL: two-connection same-ID and duplicate races; concurrent import,
+  approve/edit/void/delete/card change; lock ordering, deadlocks, pool saturation,
+  transaction rollback and worker lease expiry during an actual long export.
+- Actual server authentication: expired/tampered JWTs, deactivated users, permission
+  removal mid-session, role changes and branch scope. Route tests mock that boundary.
+- Deployed S3/CloudFront: direct private-object denial, presigned link expiry,
+  cache behavior across logout/account switching, staged uploads near limits, object
+  removal and partial ZIP recovery. Local tests use fake storage, not live policies.
+- OCR/camera: representative real receipts/PDFs, blurry/rotated/multipage evidence,
+  malicious embedded instructions, unsupported currencies, provider timeouts/costs,
+  iPhone Safari/HEIC and actual camera permissions. No live AI calls were made.
+- Performance: realistic history sizes at 20k/100k/200k receipts, large statements,
+  memory/response payload limits on Lambda, full-scope totals, and EXPLAIN ANALYZE.
+- Accessibility and resilience: keyboard/screen-reader audit, dark/light contrast,
+  offline/slow network, session expiry during save, abrupt app close and restart.
+
+REPRODUCTION COMMANDS (from repository root)
+
+Existing module suite:
+npx vitest run src/routes/cardReceipt src/db/cardReceipts src/db/cardStatements src/db/noReceiptReasons src/features/cardReceipts src/utils/cardReceipt src/utils/receipt src/utils/amexStatement src/utils/encoreStatement src/utils/statement src/utils/noReceipt src/services/receipt src/jobs/missingReceiptReminders.test.ts --maxWorkers=2
+
+Earlier accounting acceptance suite:
+npx vitest run --config qa/cc-receipts/vitest.config.ts
+
+New open-control reproductions (currently exits nonzero on the nine failures):
+npx vitest run --config qa/cc-receipts/review-2026-12-12/vitest.config.ts
+
+Current-form desktop/phone recovery checks:
+npx playwright test --config qa/cc-receipts/review-2026-12-12/playwright.config.ts
+
+Original QA browser suite (two stale-locator failures):
+npx playwright test --config qa/cc-receipts/playwright.config.ts --workers=1 --reporter=line
+
+QA types:
+node node_modules/typescript/bin/tsc -p qa/cc-receipts/tsconfig.json
+
+Test results are summarized in evidence.json next to this report. Negative tests
+are ordinary assertions, not expected failures. Keep them isolated until the
+underlying behavior is fixed, then promote them into the normal regression suite.

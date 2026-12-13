@@ -20,7 +20,7 @@ export type ReminderHistoryEntry = { at: Date; by: string; action: string; chang
  * Write only while `reminders[key]` is unset (no `value`), or isn't `value` — so two runs or two clicks can't
  * both send. Answers false when the guard stopped it.
  */
-export type ReminderGuard = { key: string; value?: string };
+export type ReminderGuard = { key: string; value?: string; /** Write only while `reminders[key]` is exactly this (taking back a stamp this run set, review 2026-12-12, R6). */ equals?: string };
 
 const onPostgres = () => areaOn('card_receipts') === 'postgres';
 const hexIds = (ids: readonly string[]) => [...new Set(ids.map((i) => String(i).toLowerCase()).filter((i) => /^[0-9a-f]{24}$/.test(i)))];
@@ -67,6 +67,7 @@ export async function pgMarkReminded(db: Db, id: string, patch: Record<string, s
   return db.transaction(async (tx) => {
     const t = tx as unknown as Db;
     const guardSql = !guard ? undefined
+      : guard.equals != null ? sql`(${cardExpenses.reminders} ->> ${guard.key}) = ${guard.equals}`
       : guard.value == null ? sql`${cardExpenses.reminders} ->> ${guard.key} is null`
         : sql`(${cardExpenses.reminders} ->> ${guard.key}) is distinct from ${guard.value}`;
     // The row first (it takes the row lock, so an edit running now finishes before the history line goes in).
@@ -102,7 +103,7 @@ async function mongoMarkReminded(id: string, patch: Record<string, string>, entr
   if (guard && !KEY.test(guard.key)) throw new Error('Bad reminder key.');
   const set = Object.fromEntries(Object.entries(patch).filter(([k]) => KEY.test(k)).map(([k, v]) => [`reminders.${k}`, v]));
   const filter: Record<string, unknown> = { _id: id };
-  if (guard) filter[`reminders.${guard.key}`] = guard.value == null ? null : { $ne: guard.value };
+  if (guard) filter[`reminders.${guard.key}`] = guard.equals != null ? guard.equals : guard.value == null ? null : { $ne: guard.value };
   // A record saved before `reminders` existed may hold null there: give it an object first.
   await CardExpense.updateOne({ _id: id, reminders: null }, { $set: { reminders: {} } }, { timestamps: false });
   const res = await CardExpense.updateOne(filter, { $set: set, $push: { history: entry } }, { timestamps: false });

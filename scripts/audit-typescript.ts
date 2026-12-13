@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const extensions = new Set(['.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts']);
-const ignored = new Set(['node_modules', 'dist', 'build', 'coverage', 'playwright-report', 'test-results', 'ios']);
+const ignored = new Set(['node_modules', 'dist', 'build', 'coverage', 'playwright-report', 'test-results', 'ios', 'android']);
 // mobile/ is its own Expo app: Metro / Expo read metro.config.js as JavaScript, so it is not part of the website's TypeScript migration.
 const ignoredFolders = new Set(['mobile']);
 

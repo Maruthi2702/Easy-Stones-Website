@@ -79,13 +79,13 @@ describe('buildAudit, other roads', () => {
     const out = await buildAudit(hex(2), {}, { env: ENV, store, notify: async () => {}, log: quiet });
     expect(out.state).toBe('ready');
   });
-  it.skip('a ZIP whose name has no .zip is written under a key that still carries this try', async () => {
+  it('a ZIP whose name has no .zip is written under a key that still carries this try', async () => {
     await request(hex(3), (p) => { p[0]!.key = 'plain-key'; });
     const fake = fakeS3();
     await buildAudit(hex(3), {}, { env: ENV, store, s3: fake.s3, notify: async () => {}, log: quiet });
     expect([...fake.objects.keys()]).toEqual(['plain-key.g1']);
   });
-  it.skip('stops without writing the part down when its lease was taken over while writing, or just before it was recorded', async () => {
+  it('stops without writing the part down when its lease was taken over while writing, or just before it was recorded', async () => {
     await request(hex(4));
     const before = fakeS3(async (name) => { if (name === 'UploadPartCommand' || name === 'CreateMultipartUploadCommand') await takeOver(); });
     expect((await buildAudit(hex(4), {}, { env: ENV, store, s3: before.s3, log: quiet })).state).toBe('busy');

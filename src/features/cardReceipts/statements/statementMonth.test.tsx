@@ -88,7 +88,7 @@ const clickUpload = async () => {
   fireEvent.click([...document.querySelectorAll('[role=menuitem]')].find((i) => i.textContent?.includes('Upload statement'))!);
   await settle();
 };
-const ACCOUNTING = { _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements', 'export_card_receipts'] };
+const ACCOUNTING = { _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements', 'export_card_receipts'] };
 
 beforeEach(() => { clearStatementsCache(); clearCardsCache(); previewExtra = {}; sent.length = 0; written.length = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
 afterEach(cleanup);

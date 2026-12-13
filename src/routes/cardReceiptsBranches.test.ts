@@ -233,12 +233,15 @@ describe('cards: sparse records and refusals', () => {
     expect(res.body.people.find((p: Loose) => p.name === 'Multi').location).toBe('Kent');
   });
 
-  it.skip('keeps the Cards tab from a director with View all (Accounting and Admins only), and shows an accounting login with View all every card', async () => {
+  it('the Cards tab is its own switch: View all does not open it, View cards does, and an Admin\'s card stays with Accounting and Admins', async () => {
     await CompanyCard.collection.insertOne({ _id: new mongoose.Types.ObjectId(), label: 'NOBODY1' });
     await CompanyCard.create({ userId: ids.admin1, label: 'ADAM11111', lastDigits: '11111' });
     await as({ ...DIRECTOR, permissions: [USE, 'view_all_card_receipts'] }).get('/cards').expect(403);
-    await as({ ...DIRECTOR, permissions: [USE, 'manage_company_cards'] }).post('/cards').send({}).expect(403);
-    const labels = (await as({ ...ACCT, role: 'accounting', permissions: [USE, 'view_all_card_receipts'] }).get('/cards').expect(200)).body.cards.map((c: Loose) => c.label);
+    await as({ ...DIRECTOR, permissions: [USE, 'view_company_cards'] }).post('/cards').send({}).expect(403);
+    const director = (await as({ ...DIRECTOR, permissions: [USE, 'view_company_cards'] }).get('/cards').expect(200)).body.cards.map((c: Loose) => c.label);
+    expect(director).toContain('NOBODY1');
+    expect(director).not.toContain('ADAM11111');
+    const labels = (await as({ ...ACCT, role: 'accounting', permissions: [USE, 'view_company_cards'] }).get('/cards').expect(200)).body.cards.map((c: Loose) => c.label);
     expect(labels).toEqual(expect.arrayContaining(['NOBODY1', 'ADAM11111']));
   });
 
@@ -790,7 +793,7 @@ describe('near receipts, use-receipt, void and delete', () => {
     await as(REP).post(`/expenses/${again}/void`, { reason: 'dup' }).expect(500);
   });
 
-  it.skip('deletes with a reason, and says why it will not', async () => {
+  it('deletes with a reason, and says why it will not', async () => {
     const del = (id: string, body: Loose = {}) => as(ACCT).del(`/expenses/${id}`, body);
     await del(BAD, { reason: 'duplicate upload' }).expect(404);
     const id = await raw();

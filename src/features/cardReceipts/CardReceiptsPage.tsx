@@ -34,6 +34,7 @@ import BulkReceiptsForm from './bulk/BulkReceiptsForm';
 import ExportDialog from './components/ExportDialog';
 import AuditDialog from './components/AuditDialog';
 import { mayDownloadAudit } from '../../utils/receiptAudit';
+import { mayUseCards, mayUseStatements, mayManageCards } from '../../utils/receiptTabs';
 import PeriodField from './components/PeriodField';
 import CameraCapture from './components/CameraCapture';
 import VoidExpenseForm from './components/VoidExpenseForm';
@@ -84,8 +85,9 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   const canExport = can(currentUser, CARD_RECEIPTS.EXPORT);
   const canExportAll = can(currentUser, CARD_RECEIPTS.EXPORT_ALL);
   const canAudit = mayDownloadAudit(currentUser);
-  const canCards = can(currentUser, CARD_RECEIPTS.MANAGE_CARDS) || can(currentUser, CARD_RECEIPTS.VIEW_ALL);
-  const canStatements = can(currentUser, CARD_RECEIPTS.STATEMENTS);
+  // Statements and Cards are Accounting's and the Admins' tabs (owner, 2026-12-12); the server enforces it, these only mirror it.
+  const canCards = mayUseCards(currentUser);
+  const canStatements = mayUseStatements(currentUser);
   const canRemind = can(currentUser, CARD_RECEIPTS.REMIND);
   const canMark = can(currentUser, CARD_RECEIPTS.MARK_NO_RECEIPT);
   const canAddForOthers = can(currentUser, CARD_RECEIPTS.ADD_FOR_OTHERS);
@@ -99,7 +101,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   const addHolders = data.addHolders;
   const canAdd = (canUse && Boolean(me?.card)) || (canAddForOthers && addHolders.length > 0);
   // Someone who only runs the Amex check opens on it.
-  const [tab, setTab] = useState<Tab>(() => ([CARD_RECEIPTS.USE, CARD_RECEIPTS.VIEW_ALL, CARD_RECEIPTS.APPROVE].some((p) => can(currentUser, p)) || !can(currentUser, CARD_RECEIPTS.STATEMENTS) ? 'expenses' : 'statements'));
+  const [tab, setTab] = useState<Tab>(() => ([CARD_RECEIPTS.USE, CARD_RECEIPTS.VIEW_ALL, CARD_RECEIPTS.APPROVE].some((p) => can(currentUser, p)) || !mayUseStatements(currentUser) ? 'expenses' : 'statements'));
   // Filters stay until the person changes them, a refresh included (owner, 2026-11-24): kept per person on this device.
   const viewerId = String(me?.user.id || currentUser?.id || currentUser?._id || '');
   const { filters, setFilters, waitFilter, setWaitFilter } = useSavedFilters(viewerId);
@@ -424,6 +426,12 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
         {phoneHead && phoneSub ? <div className="ccr-fbar"><span className="ccr-ttl-sub">{phoneSub}</span></div> : null}
 
         {data.error ? <div className="ccr-note is-error" role="alert">{data.error}</div> : null}
+        {data.truncated && tab !== 'waiting' ? (
+          <div className="ccr-note is-error" role="alert">This list is too long to show in full: the newest receipts are here and older ones are left out, so the totals below are only for these. Narrow the month, range or filters to see the rest.</div>
+        ) : null}
+        {data.todoError ? (
+          <div className="ccr-note is-error" role="alert"><span>Receipts from earlier months you still have to finish may be missing: {data.todoError}</span> <button type="button" className="ccr-btn" onClick={data.reload}>Try again</button></div>
+        ) : null}
         {tab === 'waiting' && data.waitingError ? (
           <div className="ccr-note is-error" role="alert"><span>{data.waitingError}</span> <button type="button" className="ccr-btn" onClick={data.reload}>Try again</button></div>
         ) : null}
@@ -432,7 +440,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
         ) : null}
 
         {tab === 'cards' ? (
-          <CardsPanel canManage={can(currentUser, CARD_RECEIPTS.MANAGE_CARDS)} canSetUp={canStatements} month={data.month || ''} onSaved={say}
+          <CardsPanel canManage={mayManageCards(currentUser)} canSetUp={canStatements} month={data.month || ''} onSaved={say}
             user={currentUser} headSlot={headSlot} onSummary={setCardsSummary} focus={cardFocus} onFocused={() => setCardFocus(null)} />
         ) : tab === 'statements' ? (
           data.month ? (

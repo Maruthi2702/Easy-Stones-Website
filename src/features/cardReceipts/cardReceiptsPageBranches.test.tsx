@@ -80,7 +80,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('notes above the list', () => {
-  it.skip('shows the list\'s own failure, and a list that was cut short', async () => {
+  it('shows the list\'s own failure, and a list that was cut short', async () => {
     fake.fail = [/scope=all/];
     await show();
     expect(screen.getAllByRole('alert').some((a) => /server said no/.test(a.textContent || ''))).toBe(true);
@@ -89,7 +89,7 @@ describe('notes above the list', () => {
     expect(text()).toContain('This list is too long to show in full');
   });
 
-  it.skip('says earlier months may be missing and tries again when asked', async () => {
+  it('says earlier months may be missing and tries again when asked', async () => {
     fake.fail = [/scope=todo/];
     await show();
     expect(text()).toContain('Receipts from earlier months you still have to finish may be missing');
@@ -434,9 +434,14 @@ describe('last few branches', () => {
   });
 
   it('opens Cards for a viewer who can see them but not manage them', async () => {
-    await show(['use_card_receipts', 'view_all_card_receipts']);
+    await show(['use_card_receipts', 'view_company_cards']);
     await click(screen.getByRole('tab', { name: /Cards/ }));
     expect(screen.getByRole('tab', { name: /Cards/ }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('shows no Cards tab to View all alone (its own switch, owner 2026-12-12)', async () => {
+    await show(['use_card_receipts', 'view_all_card_receipts']);
+    expect(screen.queryByRole('tab', { name: /Cards/ })).toBeNull();
   });
 });
 

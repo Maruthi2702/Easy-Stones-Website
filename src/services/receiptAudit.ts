@@ -75,6 +75,11 @@ export type BuildDeps = {
   log?: Pick<Console, 'log' | 'error'>;
 };
 
+/** This run's lease was taken over (or the request finished) while it worked. */
+class LeaseLost extends Error {
+  constructor() { super('lease lost'); this.name = 'LeaseLost'; }
+}
+
 export type BuildResult = { id: string; state: 'ready' | 'paused' | 'busy' | 'failed' | 'gone'; note: string };
 
 /**
@@ -86,28 +91,41 @@ export async function buildAudit(id: string, { stopAfterMs = AUDIT_SLICE_MS }: {
   const now = deps.now ?? (() => new Date());
   const log = deps.log ?? console;
   const started = now().getTime();
-  if (!(await audits.claimAudit(id, now(), AUDIT_LEASE_MS))) return { id, state: 'busy', note: 'taken or finished' };
+  const lease = await audits.claimAuditLease(id, now(), AUDIT_LEASE_MS);
+  if (lease === null) return { id, state: 'busy', note: 'taken or finished' };
   const record = await audits.getAudit(id);
   const plan = await audits.auditPlan(id);
   if (!record || !plan) return { id, state: 'gone', note: 'not found' };
   const store = deps.store === undefined ? getFileStore() : deps.store;
   if (!store || !env.FILES_BUCKET) {
-    await audits.failAudit(id, now(), 'File storage is not S3 on this server.');
+    await audits.failAudit(id, now(), 'File storage is not S3 on this server.', lease);
     return { id, state: 'failed', note: 'no S3' };
   }
   const client = deps.s3 ?? s3(env);
   const parts: AuditPartState[] = record.parts.map((p) => ({ ...p }));
   const choice = { from: record.from, to: record.to, bank: record.bank };
   const index = indexWorkbook(withBankTotals(rowsWithZipNames(plan.rows, choice, parts.length)));
+  // The lease is pushed on while a ZIP is being written (a big one outlasts the lease), and a run that finds it was taken over stops
+  // without touching anything (review 2026-12-12, R3).
+  // The cadence is wall-clock time (the injected clock only stamps the rows).
+  let renewedAt = Date.now();
+  const stillMine = async (force = false) => {
+    if (!force && Date.now() - renewedAt < AUDIT_LEASE_MS / 3) return;
+    if (!(await audits.renewAudit(id, lease, now(), AUDIT_LEASE_MS))) throw new LeaseLost();
+    renewedAt = Date.now();
+  };
   try {
     for (const part of parts) {
       if (part.doneAt) continue;
       if (now().getTime() - started > stopAfterMs) {
-        await audits.releaseAudit(id, now());
+        await audits.releaseAudit(id, now(), '', lease);
         return { id, state: 'paused', note: `stopped for time at ZIP ${part.n} of ${parts.length}` };
       }
+      // Each run writes under its own key: a run that was slow and lost its lease can never overwrite the file the new holder
+      // records. Only the run whose `partDone` is accepted makes its key the part's.
+      const writeKey = part.key.endsWith('.zip') ? `${part.key.slice(0, -4)}.g${lease}.zip` : `${part.key}.g${lease}`;
       const sink = new S3MultipartSink(client, {
-        bucket: env.FILES_BUCKET, key: part.key, contentType: 'application/zip',
+        bucket: env.FILES_BUCKET, key: writeKey, contentType: 'application/zip',
         contentDisposition: `attachment; filename="${part.name}"`
       });
       try {
@@ -116,6 +134,7 @@ export async function buildAudit(id: string, { stopAfterMs = AUDIT_SLICE_MS }: {
         const unread: string[] = [];
         for (const entry of plan.entries) {
           if (entry.part !== part.n) continue;
+          await stillMine();
           const file = await store.get(entry.key);
           if (!file) { unread.push(entry.path); continue; }
           await zip.add(entry.path, file.body);
@@ -125,24 +144,27 @@ export async function buildAudit(id: string, { stopAfterMs = AUDIT_SLICE_MS }: {
           log.error(`[receipt-audit] ${id}: ${unread.length} file(s) could not be read`);
         }
         const out = await zip.finish();
+        await stillMine(true);
         await sink.finish();
         part.zipBytes = out.bytes;
+        part.key = writeKey;
         part.doneAt = now().toISOString();
       } catch (err) {
         await sink.abort();
         throw err;
       }
-      await audits.partDone(id, parts, now(), AUDIT_KEEP_HOURS * 3600_000);
+      if (!(await audits.partDone(id, parts, now(), AUDIT_KEEP_HOURS * 3600_000, lease))) throw new LeaseLost();
     }
   } catch (err) {
+    if (err instanceof LeaseLost) return { id, state: 'busy', note: 'the lease was taken over: this run stopped' };
     const message = String((err as Error)?.message || err).slice(0, 300);
     log.error(`[receipt-audit] ${id} failed:`, message);
-    // `attempts` already counts this run (claimAudit adds one).
-    if (record.attempts >= AUDIT_MAX_ATTEMPTS) {
-      await audits.failAudit(id, now(), message);
+    // The generation is this run's try number (claiming adds one).
+    if (lease >= AUDIT_MAX_ATTEMPTS) {
+      await audits.failAudit(id, now(), message, lease);
       return { id, state: 'failed', note: message };
     }
-    await audits.releaseAudit(id, now(), message);
+    await audits.releaseAudit(id, now(), message, lease);
     return { id, state: 'paused', note: `error, will try again: ${message}` };
   }
   const finished = await audits.getAudit(id);

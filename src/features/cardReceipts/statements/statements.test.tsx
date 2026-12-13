@@ -65,7 +65,7 @@ afterEach(cleanup);
 
 describe('the Statements tab', () => {
   it('opens on Statements for the Amex check switch alone, with lines, statuses and the cards not set up', async () => {
-    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
     await settle();
     expect(document.querySelector('.ccr-tab.is-on')?.textContent).toBe('Statements');
     // Amex alone: its upload, its still-missing count, its four lines and its one unset card (no Cards tab to go to, so the box is here).
@@ -97,7 +97,7 @@ describe('the Statements tab', () => {
   });
 
   it('keeps Encore apart: its own lines, last upload, missing count and uploads', async () => {
-    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
     await settle();
     fireEvent.click([...document.querySelectorAll('.ccr-dd-btn')].find((b) => b.textContent?.startsWith('Bank'))!);
     fireEvent.click([...document.querySelectorAll('.ccr-opt')].find((o) => o.textContent?.startsWith('Encore'))!);
@@ -114,7 +114,7 @@ describe('the Statements tab', () => {
   it('Encore has no summary sheet: its badge is the statement cycle the file names and whether every line is here', async () => {
     const encoreUpload = { id: 'i3', issuer: 'encore' as const, fileName: 'Transactions.xlsx', periodFrom: '2026-11-01', periodTo: '2026-11-16', statementMonth: '2026-11', lines: 2, added: 2, chargesCents: 12381, byName: 'Ann Count', at: '2026-11-20T17:00:00Z' };
     const open = async () => {
-      render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+      render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
       await settle();
       fireEvent.click([...document.querySelectorAll('.ccr-dd-btn')].find((b) => b.textContent?.startsWith('Bank'))!);
       fireEvent.click([...document.querySelectorAll('.ccr-opt')].find((o) => o.textContent?.startsWith('Encore'))!);
@@ -132,7 +132,7 @@ describe('the Statements tab', () => {
   });
 
   it('with the Cards tab, Statements only counts the unset cards and the Cards tab sets them up (both banks)', async () => {
-    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements', 'manage_company_cards'] }} />);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements', 'manage_company_cards'] }} />);
     await settle();
     expect(text()).toContain('1 Amex card not set up.');
     expect(text()).not.toContain('Cards not set up · ');
@@ -145,7 +145,7 @@ describe('the Statements tab', () => {
   });
 
   it('sets up a card with the suggested holder', async () => {
-    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
     await settle();
     const button = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Set up card')!;
     expect(button.disabled).toBe(false);
@@ -158,7 +158,7 @@ describe('the Statements tab', () => {
   it('flags a card that is set up but nobody holds, with an Assign button that goes to Cards', async () => {
     extra = { unheldCards: [{ issuer: 'amex', cardId: 'c9', label: 'CHRI91608', cardMember: 'CHRISTINA X', charges: 1, cents: 99, first: '2026-11-23', last: '2026-11-23' },
       { issuer: 'encore', cardId: 'c8', label: 'ENCO1234', cardMember: 'SOMEONE', charges: 2, cents: 500, first: '2026-11-02', last: '2026-11-03' }] };
-    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements', 'view_all_card_receipts', 'manage_company_cards'] }} />);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements', 'view_all_card_receipts', 'manage_company_cards'] }} />);
     await settle();
     fireEvent.click([...document.querySelectorAll('.ccr-tab')].find((t) => t.textContent === 'Statements')!);
     await settle();
@@ -175,7 +175,7 @@ describe('the Statements tab', () => {
   });
 
   it('says nothing when every set-up card has a holder', async () => {
-    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
     await settle();
     expect(text()).not.toContain('nobody holds');
   });
@@ -194,7 +194,7 @@ describe('the uploads log follows the statement month (2026-12-11)', () => {
     up('dec-a', { periodFrom: '2026-11-28', periodTo: '2026-12-29', statementMonth: '2026-12', added: 292, at: '2026-12-08T17:00:00Z' })
   ];
   const openIt = async () => {
-    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
     await settle();
   };
   const files = () => [...document.querySelectorAll('table.ccr-st-uploads tbody tr')].map((r) => r.querySelector('.ccr-st-file')?.textContent);
@@ -240,7 +240,7 @@ describe('the Statements tab on a phone (owner’s design, 2026-11-26)', () => {
   beforeEach(() => phone(true));
   afterEach(() => { delete (window as { matchMedia?: unknown }).matchMedia; });
   const open = async () => {
-    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
     await settle();
   };
 
