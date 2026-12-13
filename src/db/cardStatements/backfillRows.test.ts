@@ -1,13 +1,14 @@
 import { beforeEach, afterEach, describe, it, expect } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
+import { eq } from 'drizzle-orm';
 import * as schema from '../schema/index.ts';
 import { migrateDb } from '../client.ts';
 import type { Db } from '../copy/plan.ts';
 import { cardStatementLines as lines, cardStatementImports as imports } from '../schema/cardStatements.ts';
 import { cardExpenses, cardExpenseHistory, companyCards } from '../schema/cardsSuppliers.ts';
 import { BACKFILL_NOTE } from './removeBefore.ts';
-import { summariseBackfill, isUntouched, listBackfillRows, type BackfillRow } from './backfillRows.ts';
+import { summariseBackfill, isUntouched, listBackfillRows, reopenBackfillRows, REOPEN_WORDS, type BackfillRow } from './backfillRows.ts';
 
 const row = (o: Partial<BackfillRow>): BackfillRow => ({
   id: 'x', holderName: 'Vishnu', cardLabel: 'VISH92465', location: 'Seattle', day: '2026-10-31', merchant: 'Burger King', cents: 5863,
@@ -90,5 +91,55 @@ describe('listing backfill rows from the database', () => {
     expect((await listBackfillRows(db, { from: '2026-10-26', to: '2026-10-31' })).rows.map(x => x.id)).toEqual([hex(3), hex(1)]);
     expect((await listBackfillRows(db, { to: '2026-10-25' })).rows.map(x => x.id)).toEqual([hex(2)]);
     expect((await listBackfillRows(db, { from: '2026-11-01' })).rows).toEqual([]);
+  });
+
+  describe('reopening to Waiting for approval', () => {
+    it('a dry run reports the untouched rows and writes nothing', async () => {
+      const r = await reopenBackfillRows(db);
+      expect(r).toMatchObject({ candidates: 2, reopened: 0, skipped: [] });
+      const rows = await db.select().from(cardExpenses);
+      expect(rows.filter(x => x.status === 'approved').map(x => x.id).sort()).toEqual([hex(1), hex(2), hex(4), hex(5), hex(7)].sort());
+    });
+
+    it('reopens only the untouched ones: approval cleared, line kept, history says why', async () => {
+      const r = await reopenBackfillRows(db, { apply: true, from: '2026-10-26', to: '2026-10-31' });
+      expect(r).toMatchObject({ candidates: 1, reopened: 1, skipped: [] });
+      const [one] = await db.select().from(cardExpenses).where(eq(cardExpenses.id, hex(1)));
+      expect(one).toMatchObject({ status: 'waiting', approvedById: null });
+      const history = await db.select().from(cardExpenseHistory).where(eq(cardExpenseHistory.expenseId, hex(1)));
+      expect(history.map(h => h.action)).toEqual(['added', 'reopened']);
+      expect(history[1]!.changes).toBe(REOPEN_WORDS);
+      const [kept] = await db.select().from(lines).where(eq(lines.reference, 'R1'));
+      expect(kept!.expenseId).toBe(hex(1));
+      const [outside] = await db.select().from(cardExpenses).where(eq(cardExpenses.id, hex(2)));
+      expect(outside!.status).toBe('approved');                      // outside the asked days
+      const [touched] = await db.select().from(cardExpenses).where(eq(cardExpenses.id, hex(3)));
+      expect(touched!.status).toBe('waiting');                       // was already touched, left as it was
+      expect((await db.select().from(cardExpenseHistory).where(eq(cardExpenseHistory.expenseId, hex(3)))).length).toBe(2);
+    });
+
+    it('skips a row that changed after it was listed or vanished, and lets any other error through', async () => {
+      const { StaleExpenseError } = await import('../cardReceipts/types.ts');
+      const seen: unknown[] = [];
+      const change = (async (_db: unknown, id: string, _set: unknown, entry: { expectedUpdatedAt?: unknown }) => {
+        seen.push(entry.expectedUpdatedAt);
+        if (id === hex(1)) throw new StaleExpenseError();
+        return null;
+      }) as never;
+      const r = await reopenBackfillRows(db, { apply: true, change });
+      expect(r.reopened).toBe(0);
+      expect(r.skipped).toEqual([{ id: hex(2), why: 'not found' }, { id: hex(1), why: 'changed since it was listed' }]);
+      expect(seen.every(v => v instanceof Date)).toBe(true);        // every change carries the version it was listed at
+      const boom = (async () => { throw new Error('db down'); }) as never;
+      await expect(reopenBackfillRows(db, { apply: true, change: boom })).rejects.toThrow('db down');
+    });
+
+    it('counts the other approved expenses that have no category without touching them', async () => {
+      await db.insert(cardExpenses).values({ id: hex(20), cardId: CARD, cardLabel: 'VISH92465', holderName: 'Vishnu', day: '2026-11-02', month: '2026-11', merchant: 'Other', cents: 500, status: 'approved', receiptUrl: 'https://files.test/x.jpg' });
+      const r = await reopenBackfillRows(db, { apply: true });
+      expect(r.otherUncategorisedApproved).toBe(3);                 // the file one, the lost-reason one and this one; not the 2 reopened
+      const [other] = await db.select().from(cardExpenses).where(eq(cardExpenses.id, hex(20)));
+      expect(other!.status).toBe('approved');
+    });
   });
 });

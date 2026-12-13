@@ -1,6 +1,7 @@
 /**
- * Read-only: the Approved "without a receipt" rows the stopgap backfill (scripts/amex-month-approve.ts,
- * `approveMonthWithoutReceipts`) made and that are still in Expenses. Nothing here writes.
+ * The Approved "without a receipt" rows the stopgap backfill (scripts/amex-month-approve.ts,
+ * `approveMonthWithoutReceipts`) made and that are still in Expenses. `listBackfillRows` only reads;
+ * `reopenBackfillRows` (owner, 2026-12-12) puts the untouched ones back to Waiting for approval.
  *
  * A row counts when its first history line is the backfill note (`BACKFILL_NOTE`) and it has no receipt file, no
  * lost-receipt reason and isn't voided. `untouched` = nobody has done anything to it since (one history line, still
@@ -12,10 +13,12 @@ import { cardStatementLines as lines } from '../schema/cardStatements.ts';
 import { locations } from '../schema/reference.ts';
 import type { Db } from '../copy/plan.ts';
 import { BACKFILL_NOTE } from './removeBefore.ts';
+import { changeExpense } from '../cardReceipts/postgres.ts';
+import { StaleExpenseError } from '../cardReceipts/types.ts';
 
 export interface BackfillRow {
   id: string; holderName: string; cardLabel: string; location: string; day: string; merchant: string; cents: number;
-  status: string; category: string; historyLines: number; lineReference: string;
+  status: string; category: string; historyLines: number; lineReference: string; updatedAt?: Date;
 }
 export interface BackfillGroup { holder: string; location: string; rows: number; cents: number; firstDay: string; lastDay: string }
 export interface BackfillReport {
@@ -62,7 +65,7 @@ export function summariseBackfill(rows: BackfillRow[]): BackfillReport {
 export async function listBackfillRows(db: Db, { from, to }: { from?: string; to?: string } = {}): Promise<BackfillReport> {
   const found = await db.select({
     id: cardExpenses.id, holderName: cardExpenses.holderName, cardLabel: cardExpenses.cardLabel, location: locations.name,
-    day: cardExpenses.day, merchant: cardExpenses.merchant, cents: cardExpenses.cents, status: cardExpenses.status, category: cardExpenses.category,
+    day: cardExpenses.day, merchant: cardExpenses.merchant, cents: cardExpenses.cents, status: cardExpenses.status, category: cardExpenses.category, updatedAt: cardExpenses.updatedAt,
     firstChanges: sql<string>`(select h.changes from ${cardExpenseHistory} h where h.expense_id = ${cardExpenses.id} and h.position = 0)`,
     historyLines: sql<number>`(select count(*)::int from ${cardExpenseHistory} h where h.expense_id = ${cardExpenses.id})`,
     lineReference: sql<string>`coalesce((select l.reference from ${lines} l where l.expense_id = ${cardExpenses.id} limit 1), '')`
@@ -74,8 +77,38 @@ export async function listBackfillRows(db: Db, { from, to }: { from?: string; to
     .filter(r => (!from || String(r.day) >= from) && (!to || String(r.day) <= to))
     .map(r => ({
       id: r.id, holderName: r.holderName, cardLabel: r.cardLabel, location: r.location ?? '', day: String(r.day), merchant: r.merchant,
-      cents: Number(r.cents), status: r.status, category: r.category ?? '', historyLines: Number(r.historyLines), lineReference: r.lineReference
+      cents: Number(r.cents), status: r.status, category: r.category ?? '', historyLines: Number(r.historyLines), lineReference: r.lineReference, updatedAt: r.updatedAt
     }))
     .sort((a, b) => a.day.localeCompare(b.day) || a.holderName.localeCompare(b.holderName));
   return summariseBackfill(rows);
+}
+
+export const REOPEN_WORDS = 'Back to Waiting for approval: it was approved by the Amex backfill with no receipt and no category (stopgap of 2026-11-20)';
+
+export interface ReopenResult { candidates: number; reopened: number; skipped: { id: string; why: string }[]; otherUncategorisedApproved: number }
+
+/**
+ * Puts the untouched backfill rows (Approved, one history line, no category) back to Waiting for approval, approval cleared,
+ * the statement line still pointing at them. Each row is changed under its own lock with the `updatedAt` read here, so one a
+ * person touched meanwhile is skipped, never overwritten. `apply: false` (the default) writes nothing.
+ * Also counts the other Approved, uncategorised expenses it did NOT touch, so the owner sees what is left.
+ */
+export async function reopenBackfillRows(db: Db, { apply = false, from, to, by = 'Receipt cleanup', change = changeExpense }: { apply?: boolean; from?: string; to?: string; by?: string; change?: typeof changeExpense } = {}): Promise<ReopenResult> {
+  const report = await listBackfillRows(db, { from, to });
+  const result: ReopenResult = { candidates: report.untouched.length, reopened: 0, skipped: [], otherUncategorisedApproved: 0 };
+  const [others] = await db.select({ n: sql<number>`count(*)::int` }).from(cardExpenses)
+    .where(and(eq(cardExpenses.status, 'approved'), sql`coalesce(${cardExpenses.category}, '') = ''`, isNull(cardExpenses.voidedAt)));
+  result.otherUncategorisedApproved = Number(others?.n ?? 0) - report.rows.filter(r => r.status === 'approved' && !r.category).length;
+  if (!apply) return result;
+  for (const r of report.untouched) {
+    try {
+      const saved = await change(db, r.id, { status: 'waiting', approval: null, secondApproval: null },
+        { at: new Date(), by, action: 'reopened', changes: REOPEN_WORDS, expectedUpdatedAt: r.updatedAt } as never);
+      if (saved) result.reopened += 1; else result.skipped.push({ id: r.id, why: 'not found' });
+    } catch (e) {
+      if (e instanceof StaleExpenseError) result.skipped.push({ id: r.id, why: 'changed since it was listed' });
+      else throw e;
+    }
+  }
+  return result;
 }
