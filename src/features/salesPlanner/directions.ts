@@ -2,6 +2,7 @@ import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
 import { streetOf, cityLineOf } from '../../utils/customerList';
 import type { Loose } from '../../types/records';
+import { locationPermission, locationWasRefused, rememberPosition, shouldAutoLocate, type LatLng } from '../../utils/geolocationAccess';
 
 /** Which app a rep wants directions in. Remembered on this device only. */
 export type MapsApp = 'google' | 'apple' | 'waze';
@@ -42,13 +43,19 @@ export const destinationOf = (customer: Loose = {}): string => {
 
 const IS_POINT = /^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/;
 
-/** The directions link for a destination in the chosen app; '' when there is no destination. */
-export const mapLinkFor = (destination: string, app: MapsApp = 'google'): string => {
+/**
+ * The directions link for a destination in the chosen app; '' when there is no destination.
+ * `origin` is where the rep is now. Google is given it outright: left to guess, Google Maps in
+ * a browser (or an iPhone without its app) often can't read the device's location and starts the
+ * route from a blank or old place. Apple Maps and Waze always start from the device's own position.
+ */
+export const mapLinkFor = (destination: string, app: MapsApp = 'google', origin: LatLng | null = null): string => {
     if (!destination) return '';
     const to = encodeURIComponent(destination);
     if (app === 'apple') return `https://maps.apple.com/?daddr=${to}&dirflg=d`;
     if (app === 'waze') return IS_POINT.test(destination) ? `https://waze.com/ul?ll=${to}&navigate=yes` : `https://waze.com/ul?q=${to}&navigate=yes`;
-    return `https://www.google.com/maps/dir/?api=1&destination=${to}`;
+    const from = origin ? `&origin=${encodeURIComponent(`${origin.lat},${origin.lng}`)}` : '';
+    return `https://www.google.com/maps/dir/?api=1${from}&destination=${to}`;
 };
 
 /** Directions to the customer's stored point, else to its address; '' when it has neither. Google Maps unless another app is asked for. */
@@ -92,8 +99,46 @@ const lookUp = (customerId: string): Promise<string | null> => {
     return started;
 };
 
-/** Read the customer now (a stop's menu just opened) so Directions can open at once. */
-export const prepareDirections = (customerId: string): void => { if (customerId) void lookUp(customerId); };
+// Where the rep is, read when a stop's menu opens like the destination, so the tap itself never waits
+// (a link opened after an await can be blocked as a pop-up). Only a fresh fix is used: a route from
+// where they were an hour ago is worse than letting the maps app work out the start itself.
+const FIX_FRESH_MS = 2 * 60_000;
+let here: { point: LatLng; at: number } | null = null;
+let reading = false;
+
+/** The rep's position if one was read in the last two minutes. */
+export const freshOrigin = (): LatLng | null => {
+    const age = here ? Date.now() - here.at : -1; // a clock set back makes a fix "from the future": not fresh
+    return here && age >= 0 && age < FIX_FRESH_MS ? here.point : null;
+};
+
+/** Ask the device where it is (unless it was refused), keeping the answer for the next tap. */
+const readOrigin = async (): Promise<void> => {
+    if (reading || freshOrigin() || typeof navigator === 'undefined' || !navigator.geolocation) return;
+    reading = true;
+    try {
+        if (!shouldAutoLocate(await locationPermission(), locationWasRefused())) return;
+        await new Promise<void>((resolve) => {
+            navigator.geolocation.getCurrentPosition(
+                ({ coords }) => {
+                    here = { point: { lat: coords.latitude, lng: coords.longitude }, at: Date.now() };
+                    rememberPosition(here.point);
+                    resolve();
+                },
+                () => resolve(),
+                { enableHighAccuracy: true, maximumAge: 30_000, timeout: 10_000 }
+            );
+        });
+    } finally {
+        reading = false;
+    }
+};
+
+/** Read the customer and the rep's position now (a stop's menu just opened) so Directions can open at once. */
+export const prepareDirections = (customerId: string): void => {
+    if (customerId) void lookUp(customerId);
+    void readOrigin();
+};
 
 /**
  * Hand a map link to the device. On a phone or an installed app, a new tab / window is a browser of
@@ -116,11 +161,11 @@ export const openMapLink = (url: string): void => {
 export async function openDirections(customerId: string, app: MapsApp = readMapsApp()): Promise<DirectionsResult> {
     const hit = urls.get(customerId);
     const ready = hit && Date.now() - hit.at < TTL_MS ? hit.destination : undefined;
-    if (ready) { openMapLink(mapLinkFor(ready, app)); return 'opened'; }
+    if (ready) { openMapLink(mapLinkFor(ready, app, freshOrigin())); return 'opened'; }
     if (ready === '') return 'no-address';
     const destination = await lookUp(customerId);
     if (destination === null) return 'failed';
     if (!destination) return 'no-address';
-    openMapLink(mapLinkFor(destination, app));
+    openMapLink(mapLinkFor(destination, app, freshOrigin()));
     return 'opened';
 }

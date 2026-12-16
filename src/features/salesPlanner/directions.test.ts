@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const authFetch = vi.fn();
 vi.mock('../../api/authFetch', () => ({ authFetch: (...a: unknown[]) => authFetch(...a) }));
 
-import { directionsUrlFor, mapLinkFor, mapsAppsHere, openDirections, prepareDirections, readMapsApp, saveMapsApp } from './directions';
+import { directionsUrlFor, freshOrigin, mapLinkFor, mapsAppsHere, openDirections, prepareDirections, readMapsApp, saveMapsApp } from './directions';
 
 describe('directionsUrlFor', () => {
     it('goes to the stored map point when the customer has one', () => {
@@ -131,5 +131,53 @@ describe('other maps apps', () => {
         expect(await openDirections('waze-customer', 'waze')).toBe('opened');
         expect(open.mock.calls[0][0]).toBe('https://waze.com/ul?ll=47.6%2C-122.3&navigate=yes');
         vi.unstubAllGlobals();
+    });
+});
+
+describe('starting from where the rep is', () => {
+    const open = vi.fn();
+    const stub = (geolocation: unknown, permission: PermissionState = 'granted') => {
+        vi.stubGlobal('window', { open, location: { assign: vi.fn() }, matchMedia: () => ({ matches: false }) });
+        vi.stubGlobal('navigator', {
+            userAgent: 'Mozilla/5.0 (Macintosh)', platform: 'MacIntel', maxTouchPoints: 0, geolocation,
+            permissions: { query: async () => ({ state: permission }) }
+        });
+    };
+    const fix = (lat: number, lng: number) => ({ getCurrentPosition: vi.fn((ok: (p: unknown) => void) => ok({ coords: { latitude: lat, longitude: lng } })) });
+    beforeEach(() => { open.mockReset(); authFetch.mockReset(); vi.useFakeTimers({ toFake: ['Date'] }); });
+    afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+    it('gives Google the rep\'s position as the start, and leaves Apple Maps and Waze to use their own', () => {
+        expect(mapLinkFor('47.6,-122.3', 'google', { lat: 47.5, lng: -122.2 }))
+            .toBe('https://www.google.com/maps/dir/?api=1&origin=47.5%2C-122.2&destination=47.6%2C-122.3');
+        expect(mapLinkFor('47.6,-122.3', 'apple', { lat: 47.5, lng: -122.2 })).not.toContain('47.5');
+        expect(mapLinkFor('47.6,-122.3', 'waze', { lat: 47.5, lng: -122.2 })).not.toContain('47.5');
+        expect(mapLinkFor('47.6,-122.3', 'google', null)).not.toContain('origin');
+    });
+    it('reads the position when the menu opens, so the tap opens at once with it as the start', async () => {
+        const geo = fix(47.5, -122.2);
+        stub(geo);
+        authFetch.mockResolvedValue({ ok: true, json: async () => ({ coordinates: { lat: 47.6, lng: -122.3 } }) });
+        prepareDirections('origin-ok');
+        await vi.waitFor(() => expect(geo.getCurrentPosition).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
+        await new Promise((r) => setTimeout(r, 0));
+        const done = openDirections('origin-ok');
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(open.mock.calls[0][0]).toContain('origin=47.5%2C-122.2');
+        await done;
+    });
+    it('does not use a position older than two minutes, and does not ask when location was denied', async () => {
+        vi.setSystemTime(new Date('2026-12-16T12:00:00Z'));
+        stub(fix(47.5, -122.2));
+        prepareDirections('origin-old');
+        await vi.waitFor(() => expect(freshOrigin()).not.toBeNull());
+        vi.setSystemTime(new Date('2026-12-16T12:03:00Z'));
+        expect(freshOrigin()).toBeNull();
+        const geo = fix(1, 2);
+        stub(geo, 'denied');
+        prepareDirections('origin-denied');
+        await new Promise((r) => setTimeout(r, 0));
+        expect(geo.getCurrentPosition).not.toHaveBeenCalled();
     });
 });
