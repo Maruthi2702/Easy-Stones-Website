@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import {
-  shouldAutoLocate, readLastPosition, rememberPosition, locationWasOk, locationWasRefused, forgetLocationOk, locationPermission, locationErrorMessage
+  shouldAutoLocate, freshPosition, withStart, startFromHere, warmPosition, readLastPosition, rememberPosition, locationWasOk, locationWasRefused, forgetLocationOk, locationPermission, locationErrorMessage
 } from './geolocationAccess';
 
 const store = new Map();
@@ -90,5 +90,40 @@ describe('locationErrorMessage', () => {
     expect(locationErrorMessage(3, true)).toMatch(/try again/);
     expect(locationErrorMessage(2, false)).not.toMatch(/switched off/);
     expect(locationErrorMessage(undefined, false)).not.toMatch(/switched off/);
+  });
+});
+
+
+describe('starting a Directions link from where the rep is', () => {
+  const dir = 'https://www.google.com/maps/dir/?api=1&destination=47.6%2C-122.3';
+  beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
+  afterEach(() => vi.useRealTimers());
+
+  it('adds the position as the start only while it is fresh, and never to a link that has one or is not Google\'s', () => {
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'));
+    rememberPosition({ lat: 47.5, lng: -122.2 });
+    expect(freshPosition()).toEqual({ lat: 47.5, lng: -122.2 });
+    expect(withStart(dir)).toBe('https://www.google.com/maps/dir/?origin=47.5%2C-122.2&api=1&destination=47.6%2C-122.3');
+    expect(withStart(dir + '&origin=1,2')).toBe(dir + '&origin=1,2');
+    expect(withStart('https://maps.apple.com/?daddr=x')).toBe('https://maps.apple.com/?daddr=x');
+    vi.setSystemTime(new Date('2026-12-16T12:03:00Z'));
+    expect(freshPosition()).toBeNull();
+    expect(withStart(dir)).toBe(dir);
+  });
+  it('rewrites the clicked link\'s address just before it is followed', () => {
+    vi.setSystemTime(new Date('2026-12-16T13:00:00Z'));
+    rememberPosition({ lat: 1, lng: 2 });
+    const link = { href: dir };
+    startFromHere({ currentTarget: link });
+    expect(link.href).toContain('origin=1%2C2');
+  });
+  it('asks nothing of a screen that only shows a link unless location is already allowed', async () => {
+    vi.setSystemTime(new Date('2026-12-16T15:00:00Z'));
+    const geolocation = { getCurrentPosition: vi.fn((_ok: unknown, fail: () => void) => fail()) };
+    vi.stubGlobal('navigator', { geolocation, permissions: { query: async () => ({ state: 'prompt' }) } });
+    await warmPosition(false);
+    expect(geolocation.getCurrentPosition).not.toHaveBeenCalled();
+    await warmPosition(true);
+    expect(geolocation.getCurrentPosition).toHaveBeenCalledTimes(1);
   });
 });

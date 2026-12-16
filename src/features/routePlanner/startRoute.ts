@@ -31,8 +31,8 @@ const linkFor = (origin: LatLng | null, waypoints: LatLng[], destination: LatLng
     return `${MAPS_DIRECTIONS}?${params.toString()}`;
 };
 
-/** `stops` in driving order. `fromHere`: the day starts at the phone's location, not at the first stop. */
-export function startRouteLegs(stops: LatLng[], fromHere: boolean): RouteLeg[] {
+/** `stops` in driving order. `fromHere`: the day starts at the phone's location, not at the first stop; `here` is that location when it is known. */
+export function startRouteLegs(stops: LatLng[], fromHere: boolean, here: LatLng | null = null): RouteLeg[] {
     if (stops.length === 0) return [];
     // The first point of the chain: null means "where I am".
     const chain: (LatLng | null)[] = fromHere || stops.length === 1 ? [null, ...stops] : [...stops];
@@ -51,7 +51,8 @@ export function startRouteLegs(stops: LatLng[], fromHere: boolean): RouteLeg[] {
         const last = stopNumber(end);
         legs.push({
             label: first === last ? `Stop ${last}` : `Stops ${first}–${last}`,
-            url: linkFor(origin, waypoints, destination)
+            // "Where I am" is the rep's own position when one was read just now (Google left to guess often can't).
+            url: linkFor(origin ?? (start === 0 && hasHere ? here : null), waypoints, destination)
         });
         start = end;
     }

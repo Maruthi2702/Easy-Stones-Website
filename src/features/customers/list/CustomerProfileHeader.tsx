@@ -7,6 +7,8 @@ import { authFetch } from '../../../api/authFetch';
 import { STATUSES, companyOf, cityLineOf, cityOf, streetOf } from '../../../utils/customerList';
 import { StatusDot, LocationTag, RepBadge, TypeTag, LevelTag } from './parts';
 import { useDismiss } from './uiHelpers';
+import { startFromHere } from '../../../utils/geolocationAccess';
+import useWarmPosition from '../../../utils/useWarmPosition';
 import { planHeaderMenu, telHref, directionsHref } from '../profile/profileHeaderRules';
 import MenuLayer from '../profile/MenuLayer';
 import SectionMenu from '../profile/SectionMenu';
@@ -64,6 +66,7 @@ const CustomerProfileHeader = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  useWarmPosition(menuOpen);
   const [statusOpen, setStatusOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -185,7 +188,7 @@ const CustomerProfileHeader = ({
                         <a className="cp-mi cp-only-ph" role="menuitem" href={telHref(c.phone)} onClick={closeMenu}><Phone size={18} aria-hidden="true" />Call {c.contactName || 'customer'}</a>
                       )}
                       {plan.directions && (
-                        <a className="cp-mi cp-only-ph" role="menuitem" href={directionsHref(address)} target="_blank" rel="noopener noreferrer" onClick={closeMenu}><Navigation size={18} aria-hidden="true" />Directions</a>
+                        <a className="cp-mi cp-only-ph" role="menuitem" href={directionsHref(address)} target="_blank" rel="noopener noreferrer" onClick={(e) => { startFromHere(e); closeMenu(); }}><Navigation size={18} aria-hidden="true" />Directions</a>
                       )}
                       {(plan.call || plan.directions) && <div className="cp-sep cp-only-ph" role="separator" />}
                       {plan.status && (

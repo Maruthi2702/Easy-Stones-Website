@@ -5,6 +5,7 @@ import { leadLine, leadsHeading, milesText, SEARCH_STEPS, typeText } from './lea
 import type { NumberedLead } from './leadsPhoneRules';
 import { LEAD_PRESETS } from '../leadsPanelRules';
 import type { LeadsPhoneState } from './useLeadsPhone';
+import { startFromHere } from '../../../utils/geolocationAccess';
 import './LeadsPhone.css';
 
 export type LeadsPhoneProps = {
@@ -141,7 +142,7 @@ const LeadsPhone = ({ phone, query, onQueryChange, recent, onRemoveRecent, searc
             </div>
             <div className="lp-two">
                 {selected.lead.phone && <a className="lp-btn" href={telOf(selected.lead.phone)}><Phone size={18} aria-hidden="true" />Call</a>}
-                <a className="lp-btn" href={directionsOf(selected)} target="_blank" rel="noopener noreferrer"><Navigation size={18} aria-hidden="true" />Directions</a>
+                <a className="lp-btn" href={directionsOf(selected)} target="_blank" rel="noopener noreferrer" onClick={startFromHere}><Navigation size={18} aria-hidden="true" />Directions</a>
             </div>
             {selected.lead.customerId && <div className="lp-btn lp-btn--done"><Check size={18} aria-hidden="true" />Already a customer{selected.lead.customerName ? `: ${selected.lead.customerName}` : ''}</div>}
             {canSave && !selected.lead.customerId && (phone.savedIds.has(selected.lead.placeId)

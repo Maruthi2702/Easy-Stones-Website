@@ -2,7 +2,7 @@ import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
 import { streetOf, cityLineOf } from '../../utils/customerList';
 import type { Loose } from '../../types/records';
-import { locationPermission, locationWasRefused, rememberPosition, shouldAutoLocate, type LatLng } from '../../utils/geolocationAccess';
+import { freshPosition, warmPosition, type LatLng } from '../../utils/geolocationAccess';
 
 /** Which app a rep wants directions in. Remembered on this device only. */
 export type MapsApp = 'google' | 'apple' | 'waze';
@@ -99,45 +99,14 @@ const lookUp = (customerId: string): Promise<string | null> => {
     return started;
 };
 
-// Where the rep is, read when a stop's menu opens like the destination, so the tap itself never waits
-// (a link opened after an await can be blocked as a pop-up). Only a fresh fix is used: a route from
-// where they were an hour ago is worse than letting the maps app work out the start itself.
-const FIX_FRESH_MS = 2 * 60_000;
-let here: { point: LatLng; at: number } | null = null;
-let reading = false;
-
+// Where the rep is is read when a stop's menu opens, like the destination (src/utils/geolocationAccess.ts).
 /** The rep's position if one was read in the last two minutes. */
-export const freshOrigin = (): LatLng | null => {
-    const age = here ? Date.now() - here.at : -1; // a clock set back makes a fix "from the future": not fresh
-    return here && age >= 0 && age < FIX_FRESH_MS ? here.point : null;
-};
-
-/** Ask the device where it is (unless it was refused), keeping the answer for the next tap. */
-const readOrigin = async (): Promise<void> => {
-    if (reading || freshOrigin() || typeof navigator === 'undefined' || !navigator.geolocation) return;
-    reading = true;
-    try {
-        if (!shouldAutoLocate(await locationPermission(), locationWasRefused())) return;
-        await new Promise<void>((resolve) => {
-            navigator.geolocation.getCurrentPosition(
-                ({ coords }) => {
-                    here = { point: { lat: coords.latitude, lng: coords.longitude }, at: Date.now() };
-                    rememberPosition(here.point);
-                    resolve();
-                },
-                () => resolve(),
-                { enableHighAccuracy: true, maximumAge: 30_000, timeout: 10_000 }
-            );
-        });
-    } finally {
-        reading = false;
-    }
-};
+export const freshOrigin = freshPosition;
 
 /** Read the customer and the rep's position now (a stop's menu just opened) so Directions can open at once. */
 export const prepareDirections = (customerId: string): void => {
     if (customerId) void lookUp(customerId);
-    void readOrigin();
+    void warmPosition(true);
 };
 
 /**

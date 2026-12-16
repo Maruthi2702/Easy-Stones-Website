@@ -37,9 +37,61 @@ export const readLastPosition = (): LatLng | null => {
   } catch { return null; }
 };
 
+// The newest reading made in this tab, kept in memory only: a link that starts "from here"
+// (Directions) must use where the rep is now, never the last place they were hours ago.
+const FIX_FRESH_MS = 2 * 60_000;
+let fix: { point: LatLng; at: number } | null = null;
+let reading = false;
+
+/** The rep's position if one was read in the last two minutes, else null. */
+export const freshPosition = (): LatLng | null => {
+  const age = fix ? Date.now() - fix.at : -1; // a clock set back makes a fix "from the future": not fresh
+  return fix && age >= 0 && age < FIX_FRESH_MS ? fix.point : null;
+};
+
+/**
+ * Read the device's position now so a link can use it at the next tap (the tap itself never waits:
+ * a link opened after a delay can be blocked as a pop-up). `ask`: also let the browser ask the
+ * first time. Screens that only show a link leave it off, so opening a customer never raises a prompt.
+ */
+export const warmPosition = async (ask: boolean): Promise<void> => {
+  if (reading || freshPosition() || typeof navigator === 'undefined' || !navigator.geolocation) return;
+  reading = true;
+  try {
+    const permission = await locationPermission();
+    if (ask ? !shouldAutoLocate(permission, locationWasRefused()) : permission !== 'granted') return;
+    await new Promise<void>((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => { rememberPosition({ lat: coords.latitude, lng: coords.longitude }); resolve(); },
+        () => resolve(),
+        { enableHighAccuracy: true, maximumAge: 30_000, timeout: 10_000 }
+      );
+    });
+  } finally {
+    reading = false;
+  }
+};
+
+/**
+ * A Google Maps directions link with the rep's position as the start, when one is fresh. Left to
+ * guess, Google Maps in a browser often can't read the device's location and starts the route from
+ * a blank or old place. A link that already has an origin, or isn't Google's, is returned as it was.
+ */
+export const withStart = (url: string): string => {
+  const here = freshPosition();
+  if (!here || !url.startsWith('https://www.google.com/maps/dir/') || /[?&]origin=/.test(url)) return url;
+  return url.replace('/maps/dir/?', `/maps/dir/?origin=${encodeURIComponent(`${here.lat},${here.lng}`)}&`);
+};
+
+/** An <a> click handler: sets the link's start to where the rep is just before the browser follows it. */
+export const startFromHere = (event: { currentTarget: { href: string } }): void => {
+  event.currentTarget.href = withStart(event.currentTarget.href);
+};
+
 /** A fix succeeded: remember where, and that location works here. */
 export const rememberPosition = ({ lat, lng }: { lat: unknown; lng: unknown }): void => {
   if (!isPoint({ lat, lng })) return;
+  fix = { point: { lat: lat as number, lng: lng as number }, at: Date.now() };
   write(LAST_KEY, JSON.stringify({ lat, lng }));
   write(OK_KEY, '1');
   remove(REFUSED_KEY);

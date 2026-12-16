@@ -6,6 +6,7 @@ import StopRows from './StopRows';
 import SheetHandle from './SheetHandle';
 import type { SheetSnap } from '../sheetSnap';
 import { startRouteLegs } from '../startRoute';
+import { freshPosition } from '../../../utils/geolocationAccess';
 import type { AreaLeadsProps } from './AreaLeads';
 import type { DayScheduleProps } from './AreaScheduleSection';
 import type { DrawMode, MapPin, RecencyColors, ReturnPanel } from '../types';
@@ -83,7 +84,7 @@ const ToolsPanel = ({
     const hasStops = selectedPins.length > 0;
     // A step past Pick needs something picked; sitting on one when the selection empties goes back to Pick.
     const shownStep: PlanStep = !hasStops && step !== 'pick' ? 'pick' : step;
-    const legs = startRouteLegs(day.map(stop => stop.coordinates), startsFromYou);
+    const legs = startRouteLegs(day.map(stop => stop.coordinates), startsFromYou, freshPosition());
 
     return (
     <div className="rpv2-panel" data-dialog="tools" data-sheet>

@@ -12,6 +12,8 @@ import {
 } from '../../../utils/customerList';
 import { StatusDot, LocationTag, RepBadge, TypeTag, LevelTag, CopyButton } from './parts';
 import ModaTiles from './ModaTiles';
+import { startFromHere } from '../../../utils/geolocationAccess';
+import useWarmPosition from '../../../utils/useWarmPosition';
 import { useDismiss, copyText, peopleOf, telHref, directionsHref, anchoredMenuStyle } from './uiHelpers';
 import type { Person } from './uiHelpers';
 import type { Loose } from '../../../types/records';
@@ -103,6 +105,7 @@ const CustomerDrawer = ({
   const [detail, setDetail] = useState<Loose | null>(null);
   const [loadError, setLoadError] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  useWarmPosition();
   const [statusSaving, setStatusSaving] = useState(false);
   const [statusError, setStatusError] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
@@ -292,7 +295,7 @@ const CustomerDrawer = ({
               <dd>
                 {street || cityLine ? (
                   directions
-                    ? <a href={directions} target="_blank" rel="noopener noreferrer">{street}{street && cityLine ? <br /> : null}{cityLine}</a>
+                    ? <a href={directions} target="_blank" rel="noopener noreferrer" onClick={startFromHere}>{street}{street && cityLine ? <br /> : null}{cityLine}</a>
                     : <>{street}<br />{cityLine}</>
                 ) : <span className="cl-miss">No address</span>}
               </dd>

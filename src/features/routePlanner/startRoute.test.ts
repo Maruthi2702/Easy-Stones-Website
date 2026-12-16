@@ -74,4 +74,13 @@ describe('startRouteLegs', () => {
             }
         }
     });
+
+    it('uses the rep\'s position as the start when it is known, only for the leg that starts at "here"', () => {
+        const here = { lat: 47.5, lng: -122.2 };
+        const legs = startRouteLegs(stops(MAX_POINTS_PER_LEG + 4), true, here);
+        expect(parse(legs[0].url).get('origin')).toBe('47.5,-122.2');
+        expect(parse(legs[1].url).get('origin')).not.toBe('47.5,-122.2');
+        // A day that starts at the first stop never gets the position as a start.
+        expect(parse(startRouteLegs(stops(3), false, here)[0].url).get('origin')).toBe('47,-122');
+    });
 });
