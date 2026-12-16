@@ -347,11 +347,13 @@ export function statementPeriodOf(uploads: readonly { periodFrom: string | null;
  * filed under even after its lines move, so it is only the statement's when the file holds that one statement (Amex). Encore's file
  * names its statements (the "Statement Cycle" column) and may hold several, so there the period is the lines now on the month — first
  * day to last. No month is worked out from the cycle: the person picks the month, and this only reports what is on it.
- * `days` are the days of the lines on `month`.
+ * `days` are the days of the lines on `month`; with none there is no period (null).
  */
 export function monthPeriodOf(uploads: readonly PeriodUpload[], days: readonly string[]) {
+  // A month with no lines has no period: an upload filed under it describes lines that may all have moved to another month.
+  if (!days.length) return null;
   const named = uploads.some((u) => (u.summary?.cycles?.length ?? 0) > 0);
-  if (!named || !days.length) return statementPeriodOf(uploads);
+  if (!named) return statementPeriodOf(uploads);
   const sorted = [...days].sort();
   return { from: sorted[0]!, to: sorted.at(-1)! };
 }

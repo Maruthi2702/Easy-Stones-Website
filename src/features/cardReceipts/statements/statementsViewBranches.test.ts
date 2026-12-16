@@ -61,8 +61,9 @@ describe('monthPeriodOf (an Encore file over two statements)', () => {
   it('is the lines on the month, not the whole file’s range', () => {
     expect(monthPeriodOf([file], ['2026-11-02', '2026-10-13', '2026-11-14'])).toEqual({ from: '2026-10-13', to: '2026-11-14' });
   });
-  it('falls back to the upload’s period with no lines, and for a file that names no statements (Amex)', () => {
-    expect(monthPeriodOf([file], [])).toEqual({ from: '2026-10-13', to: '2026-12-13' });
+  it('has no period without lines (an upload filed here may have had all its lines moved), and an Amex file keeps its upload’s', () => {
+    expect(monthPeriodOf([file], [])).toBeNull();
+    expect(monthPeriodOf([{ periodFrom: '2026-11-15', periodTo: '2026-12-06' }], [])).toBeNull();
     expect(monthPeriodOf([{ periodFrom: '2026-10-30', periodTo: '2026-11-27' }], ['2026-11-02'])).toEqual({ from: '2026-10-30', to: '2026-11-27' });
   });
   it('is not the period of an upload whose lines were moved to another month', () => {
