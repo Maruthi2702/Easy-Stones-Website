@@ -112,6 +112,28 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
    gave Encore a solid purple background under CardReceipts.css's purple text (2026-11-25). */
 .ccr-st-warn { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: 10px; background: rgba(199, 106, 18, 0.12); font-size: 13px; }
 .ccr-st-warn > span { min-width: 0; }
+.ccr-st-warn-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* "Cards nobody holds": a header and a row per card (canvas "Card nobody holds — notice design", option B). */
+.ccr-nh { border: 1px solid rgba(251, 146, 60, 0.45); border-radius: 12px; background: var(--ccr-surface); overflow: hidden; container-type: inline-size; }
+.ccr-nh-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: var(--ccr-back-bg); border-bottom: 1px solid rgba(251, 146, 60, 0.45); }
+.ccr-nh-dot { width: 8px; height: 8px; border-radius: 50%; background: #fb923c; flex: none; }
+.ccr-nh-sub { color: var(--ccr-muted); font-size: 14px; }
+.ccr-nh-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) auto; gap: 16px; align-items: center; padding: 12px 16px; }
+.ccr-nh-row + .ccr-nh-row { border-top: 1px solid var(--ccr-line); }
+.ccr-nh-card, .ccr-nh-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ccr-nh-card b { font-family: ui-monospace, Menlo, monospace; font-weight: 600; }
+.ccr-nh-card span, .ccr-nh-note { color: var(--ccr-muted); font-size: 12px; }
+.ccr-nh-acts { display: flex; gap: 8px; }
+.ccr-nh-acts .ccr-btn { height: 36px; padding: 0 14px; font-size: 14px; }
+/* Narrow (a phone, or a narrow panel): the row stacks and the buttons share the width. */
+@container (max-width: 640px) {
+  .ccr-nh-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .ccr-nh-card { flex-direction: row; justify-content: space-between; align-items: baseline; }
+  .ccr-nh-acts { padding-top: 4px; }
+  .ccr-nh-acts .ccr-btn { height: 44px; }
+  .ccr-nh-acts .ccr-btn.gold { flex: 1; }
+}
 
 /* Phone: header row, filter button and its list, the current filter, and a line card */
 .ccr-st-pact { display: flex; align-items: center; gap: 8px; }
@@ -135,6 +157,8 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-st-lead { margin: 0; font-size: 14px; }
 .ccr-st-outcomes { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; }
 .ccr-st-outcomes li { display: flex; align-items: center; gap: 8px; }
+.ccr-st-outcomes li.ccr-st-unheld { align-items: flex-start; }
+.ccr-st-unheld-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .ccr-st-cards { display: grid; gap: 4px; }
 .ccr-st-problems { margin: 6px 0 0; padding-left: 18px; }
 
@@ -209,20 +233,19 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-stl { display: flex; align-items: stretch; gap: 48px; padding: 16px 20px; border: 1px solid var(--ccr-line); border-radius: 14px; background: var(--ccr-surface); }
 .ccr-stl-side { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px; flex: 1; min-width: 0; }
 .ccr-stl-up { font-size: 13px; color: var(--ccr-muted); }
-.ccr-stl-rows { margin: 0; display: flex; flex-direction: column; width: 440px; flex: none; font-size: 15px; }
+.ccr-stl-rows { margin: 0; display: flex; flex-direction: column; width: 440px; flex: none; font-size: 16px; }
 .ccr-stl-rows > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 34px; }
 .ccr-stl-rows dt { margin: 0; }
 .ccr-stl-rows dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ccr-stl-rows .is-total { margin-top: 2px; padding-top: 2px; border-top: 1px solid var(--ccr-line); color: var(--ccr-gold-ink); font-size: 17px; }
-.ccr-stl-rows .is-total dd { font-size: 20px; font-weight: 800; }
+/* One size for every ledger row (owner, 2026-12-12): the Total is told apart by weight and colour, not by being bigger. */
+.ccr-stl-rows .is-total { margin-top: 2px; padding-top: 2px; border-top: 1px solid var(--ccr-line); color: var(--ccr-gold-ink); font-weight: 700; }
 .ccr-stl-rows .is-gap { margin-top: 10px; }
 .ccr-stl-rows .is-muted { color: var(--ccr-muted); }
-.ccr-stl-rows .is-muted dt small { margin-left: 6px; font-size: 12px; }
+.ccr-stl-rows .is-muted dt small { margin-left: 6px; font-size: inherit; }
 .ccr-stl-miss { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-radius: 99px; border: 1px solid rgba(220, 38, 38, 0.35); background: var(--ccr-miss-bg); color: var(--ccr-miss); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .ccr-stl-miss:hover { border-color: var(--ccr-miss); }
 .ccr-stl-dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; flex: none; }
 .ccr-stl-none { font-size: 13px; color: var(--ccr-muted); }
-.ccr-stl-else { font-size: 12px; color: var(--ccr-muted); }
 .ccr-stl-dl { display: inline-flex; align-items: center; gap: 6px; }
 @container (max-width: 759px) {
   .ccr-stl { flex-direction: column; gap: 16px; padding: 16px; }
@@ -236,16 +259,14 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-stl-ptop .ccr-st-match { padding: 0; background: transparent; font-size: 13px; }
 .ccr-stl .ccr-st-match::before { content: none; }
 .ccr-stl-big { font-size: 30px; line-height: 1.1; font-weight: 800; color: var(--ccr-gold-ink); font-variant-numeric: tabular-nums; }
-.ccr-stl.is-phone .ccr-stl-rows { width: 100%; margin-top: 4px; }
+.ccr-stl.is-phone .ccr-stl-rows { width: 100%; margin-top: 4px; font-size: 15px; }
 .ccr-stl.is-phone .ccr-stl-rows > div { border-top: 1px solid var(--ccr-line); min-height: 36px; }
-.ccr-stl.is-phone .ccr-stl-rows .is-total { margin: 0; padding: 0; font-size: 15px; }
-.ccr-stl.is-phone .ccr-stl-rows .is-total dd { font-size: 15px; font-weight: 700; }
+.ccr-stl.is-phone .ccr-stl-rows .is-total { margin: 0; padding: 0; }
 .ccr-stl.is-phone .ccr-stl-rows .is-muted dt small { display: block; margin: 0; }
 .ccr-stl.is-phone .ccr-stl-up { padding-top: 8px; border-top: 1px solid var(--ccr-line); }
 .ccr-stl.is-phone .ccr-stl-miss { justify-content: center; width: 100%; min-height: 46px; border-radius: 12px; font-size: 14px; }
 .ccr-stl.is-phone .ccr-stl-none { padding: 4px 0; }
-.ccr-stl.is-phone .ccr-stl-else { text-align: center; }
-.ccr-stl.is-phone .ccr-stl-dl { justify-content: center; width: 100%; height: 44px; }
+.ccr-stl.is-phone .ccr-stl.is-phone .ccr-stl-dl { justify-content: center; width: 100%; height: 44px; }
 .ccr-stl-tog { display: flex; align-items: center; justify-content: space-between; height: 44px; margin: 0 -6px; padding: 0 6px; border: 0; background: transparent; color: var(--ccr-gold-ink); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
 .ccr-stl-tog:focus-visible, .ccr-stl-miss:focus-visible { outline: 2px solid var(--ccr-text); outline-offset: 2px; }
 

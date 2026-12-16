@@ -113,3 +113,24 @@ describe('the tie-out strip', () => {
     expect(api.loadTieOut).not.toHaveBeenCalled();
   });
 });
+
+describe('flagging the left-out lines (2026-12-11)', () => {
+  const FLAGGED = { ...TIE, leftOut: tally(2, 599), reasons: [
+    { status: 'missing', count: 1, cents: 99, noHolder: true, text: 'On a card nobody holds yet, so no Missing receipt row was made' },
+    { status: 'no_card', count: 1, cents: 500, text: 'On a card that isn’t set up yet' }],
+  leftOutLines: [
+    { reference: 'r1', date: '2026-11-23', cents: 99, description: 'APPLE.COM/BILL', status: 'missing', cardId: 'c1', cardLabel: 'CHRI91608', action: 'assign' },
+    { reference: 'r2', date: '2026-11-24', cents: 500, description: 'SOMEWHERE', status: 'no_card', cardId: '', cardLabel: '', action: 'setup' }] };
+
+  it('lists each left-out line under its reason, with an Assign cardholder button for a card nobody holds', async () => {
+    api.loadTieOut.mockResolvedValue(FLAGGED);
+    const onAssignCard = vi.fn(); const onSetUpCards = vi.fn();
+    render(<TieOutStrip scope={{ issuer: 'amex', month: '2026-11' }} variant="full" expenses={[]} refresh={0} onShowLines={() => {}} onUpload={() => {}} onAssignCard={onAssignCard} onSetUpCards={onSetUpCards} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Why 2\?/ }));
+    expect(screen.getByText(/APPLE\.COM\/BILL/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Assign cardholder' }));
+    expect(onAssignCard).toHaveBeenCalledWith({ id: 'c1', label: 'CHRI91608' });
+    fireEvent.click(screen.getByRole('button', { name: 'Set up card' }));
+    expect(onSetUpCards).toHaveBeenCalled();
+  });
+});

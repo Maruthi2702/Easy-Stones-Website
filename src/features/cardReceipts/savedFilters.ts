@@ -1,4 +1,4 @@
-import { BANK_FILTERS, STATUS_KEYS, monthOf, rangeProblem } from '../../utils/cardReceipts';
+import { BANK_FILTERS, FILTER_STATUS_KEYS, monthOf, rangeProblem } from '../../utils/cardReceipts';
 import { NO_FILTERS, STATEMENT_FILTERS, WAIT_FILTERS, type ReceiptFilters, type WaitFilter } from './cardReceiptsView';
 
 /**
@@ -24,7 +24,7 @@ export function parseSavedFilters(raw: string | null): SavedFilters {
   try { o = JSON.parse(raw); } catch { return NO_SAVED; }
   if (!o || typeof o !== 'object' || Array.isArray(o)) return NO_SAVED;
   return {
-    status: pick(o.status, ['all', ...STATUS_KEYS], NO_SAVED.status),
+    status: pick(o.status, ['all', ...FILTER_STATUS_KEYS], NO_SAVED.status),
     bank: pick(o.bank, ['', ...BANK_FILTERS.map((b) => b.key)], NO_SAVED.bank),
     statement: pick(o.statement, ['', ...STATEMENT_FILTERS.map((s) => s.key)], NO_SAVED.statement),
     // A category is checked against the list where it's shown: one hidden or deleted since just matches nothing until cleared.

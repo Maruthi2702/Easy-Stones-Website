@@ -65,6 +65,30 @@ export function cycleCheck(lines: readonly { cycle?: string }[], month: string, 
   };
 }
 
+export type CycleBadge = { ok: boolean; text: string; short: string; title: string };
+/**
+ * Encore's badge on the Statements tab (2026-12-12, owner's pick): its export has no summary sheet, so there is no bank figure to
+ * match. What the file does say is which statement each line is on, and how many (`summary.cycles`, saved with the upload). For the
+ * statement month on screen: the statement closing day(s) it names, and whether this many lines are here. Never worded as matching
+ * the bank's summary. Null when no upload on the month carries a cycle (an Amex month, or an Encore upload from before 2026-12-11).
+ */
+export function cycleBadge(uploads: readonly { summary?: { cycles?: readonly { day: string; month: string; count: number }[] } | null }[], month: string, linesHere: number, bank = 'Encore'): CycleBadge | null {
+  const byDay = new Map<string, number>();
+  for (const u of uploads) for (const c of u.summary?.cycles ?? []) if (c.month === month) byDay.set(c.day, Math.max(byDay.get(c.day) ?? 0, c.count));
+  if (!byDay.size) return null;
+  const days = [...byDay.keys()].sort();
+  const inFile = [...byDay.values()].reduce((a, b) => a + b, 0);
+  const closing = days.length === 1 ? closingDayLabel(days[0]!).replace(/, \d{4}$/, '') : `${days.length} statements`;
+  const ok = linesHere >= inFile;
+  const here = ok ? `all ${inFile.toLocaleString()} lines here` : `${linesHere.toLocaleString()} of ${inFile.toLocaleString()} lines here`;
+  return {
+    ok,
+    text: `${bank} statement closing ${closing} · ${here}`,
+    short: `Closing ${closing} · ${ok ? `all ${inFile.toLocaleString()} here` : `${linesHere.toLocaleString()} of ${inFile.toLocaleString()}`}`,
+    title: `${bank} puts ${inFile.toLocaleString()} ${inFile === 1 ? 'line' : 'lines'} of the file on the statement${days.length === 1 ? '' : 's'} closing ${days.map(closingDayLabel).join(', ')}; ${linesHere.toLocaleString()} ${linesHere === 1 ? 'is' : 'are'} on this month here. ${bank}'s export has no summary to add up against, so this checks the lines are all here, not their dollars.`
+  };
+}
+
 /** '2026-11-16' → 'Nov 16, 2026'. */
 export const closingDayLabel = (day: string) =>
   (/^\d{4}-\d{2}-\d{2}$/.test(day) ? `${MONTHS[Number(day.slice(5, 7)) - 1]!.slice(0, 3)} ${Number(day.slice(8, 10))}, ${day.slice(0, 4)}` : day);

@@ -137,6 +137,76 @@ describe('PhoneRows', () => {
   });
 });
 
+describe('PhoneRows corners', () => {
+  it('keeps the first press of a selectable row, moves cancel it, a row that cannot start does not start, and the menu is blocked only while selecting is possible', () => {
+    const sel = selection({ selectable: (e) => e.id !== 'b' });
+    render(<PhoneRows rows={rows.slice(0, 2)} today="" categories={categories} showHolder selection={sel} onOpen={vi.fn()} />);
+    const [first, second] = screen.getAllByRole('button');
+    fireEvent.pointerDown(first!, { clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(first!, { clientX: 3, clientY: 3 });
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(sel.onStart).toHaveBeenCalledTimes(1);
+    fireEvent.pointerDown(first!, { clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(first!, { clientX: 80, clientY: 80 });
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(sel.onStart).toHaveBeenCalledTimes(1);
+    fireEvent.pointerMove(first!, { clientX: 90, clientY: 90 });
+    fireEvent.pointerDown(second!);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(sel.onStart).toHaveBeenCalledTimes(1);
+    expect(fireEvent.contextMenu(first!)).toBe(false);
+  });
+
+  it('does not block the menu without a way to select, and does not start while already selecting', () => {
+    const { unmount } = render(<PhoneRows rows={[rows[0]!]} today="" categories={categories} showHolder selection={null} onOpen={vi.fn()} />);
+    expect(fireEvent.contextMenu(screen.getByRole('button'))).toBe(true);
+    unmount();
+    const sel = selection({ active: true });
+    render(<PhoneRows rows={[rows[0]!]} today="" categories={categories} showHolder selection={sel} onOpen={vi.fn()} />);
+    fireEvent.pointerDown(screen.getByRole('button'));
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(sel.onStart).not.toHaveBeenCalled();
+  });
+
+  it('opens with Enter or Space and ignores other keys', () => {
+    const onOpen = vi.fn();
+    render(<PhoneRows rows={[rows[0]!]} today="" categories={categories} showHolder selection={null} onOpen={onOpen} />);
+    const row = screen.getByRole('button');
+    fireEvent.keyDown(row, { key: 'Enter' });
+    fireEvent.keyDown(row, { key: ' ' });
+    fireEvent.keyDown(row, { key: 'a' });
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it('tags a statement row, a no-receipt one, a lost one, a recurring one and an open question, and shows a plain card with none', () => {
+    const tagged = exp({ id: 't', statementKind: 'fee', noReceipt: { reason: 'recurring', label: 'Recurring subscription' }, lostReason: 'Left it', recurring: true, status: 'waiting',
+      ask: { to: 'u9', toName: 'Dana Boss', question: 'q', at: new Date(Date.now() - 3 * 86400000).toISOString(), answeredAt: '' } } as never);
+    render(<PhoneRows rows={[tagged]} today="" categories={categories} showHolder={false} selection={null} onOpen={() => {}} />);
+    expect(screen.getByText('No receipt')).toBeTruthy();
+    expect(screen.getByText('Lost receipt')).toBeTruthy();
+    expect(screen.getByText('Recurring')).toBeTruthy();
+    expect(screen.getByText(/Asked Dana · 3 days/)).toBeTruthy();
+    cleanup();
+    const plain = exp({ id: 'p', cardLabel: '', category: '', status: 'mystery' as never });
+    render(<PhoneRows rows={[plain]} today="" categories={categories} showHolder selection={null} onOpen={() => {}} />);
+    expect(screen.queryByText('Lost receipt')).toBeNull();
+    expect(screen.queryByText(/Asked/)).toBeNull();
+  });
+
+  it('shows a just-asked question without an age, a green row on the statement, big amounts, and a locked approve while busy', () => {
+    const asked = exp({ id: 'q', onStatement: true, cents: 20000, ask: { to: 'u9', toName: 'Dana Boss', question: 'q', at: new Date().toISOString(), answeredAt: '' } } as never);
+    const { container } = render(<PhoneRows rows={[asked]} today="" categories={categories} showHolder selection={null} onOpen={() => {}} />);
+    expect(screen.getByText('Asked Dana')).toBeTruthy();
+    expect(container.querySelector('.ccr-pr.is-ok')).toBeTruthy();
+    expect(container.querySelector('.ccr-amt.is-big')).toBeTruthy();
+    cleanup();
+    const q = { approve: vi.fn(), sendBack: vi.fn(), withdraw: vi.fn(), busyId: 'e' };
+    render(<PhoneRows rows={[decide('accounting', { id: 'e' })]} today="" categories={categories} showHolder selection={null} onOpen={() => {}} quick={q} />);
+    expect((screen.getByRole('button', { name: 'Approving…' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Send back' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe('NeedsYou', () => {
   const missing = exp({ id: 'm', merchant: 'Chevron', cents: 7103, status: 'missing', receiptUrl: '', category: '', date: '2026-11-12' });
   const draft = exp({ id: 'd', merchant: 'Office Depot', cents: 2340, status: 'draft', date: '2026-11-03' });

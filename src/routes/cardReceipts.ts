@@ -8,6 +8,7 @@ import mongoose from 'mongoose';
 import { validateScalarRequest, scalarQuery, scalarParams } from '../server/scalarRequest.ts';
 import * as db from '../db/cardReceipts/index.ts';
 import { customerById } from '../db/customers/index.ts';
+import { mayUseStatements } from '../utils/receiptTabs.ts';
 import { StaleExpenseError, RepeatExpenseError, EXPENSE_LIST_CAP, EXPENSE_EXPORT_CAP, isChargePlaceholder } from '../db/cardReceipts/types.ts';
 import {
   type ApprovalState, type ApprovalViewer, type Slot, askOpen, slotFor, approverAs, fullyApproved, canSendBack, canAsk, canWithdrawAsk, sendBackText,
@@ -54,7 +55,7 @@ import { track } from '../services/pendingWork.ts';
  *   PATCH  /categories/reorder       { ids } the whole list in its new order (reorder_receipt_categories)
  *   GET    /categories/:id/uses      how many expenses use it (delete_receipt_categories)
  *   DELETE /categories/:id           { replaceWith } when expenses use it: they move first
- *   GET    /cards                    cards and the people who can hold one (manage_company_cards, or view all)
+ *   GET    /cards                    cards and the people who can hold one (view_company_cards, or manage_company_cards)
  *   POST   /cards, PUT /cards/:id    (manage_company_cards) one active card per person
  *   POST   /attachments              { data } a photo or PDF → { url }, the moment it's picked
  *   GET    /expenses?scope=&month=   mine (default) · all (view all, or view branch: the caller's team) · waiting (what waits for the caller, any month)
@@ -404,7 +405,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
 
   // ── Cards ─────────────────────────────────────────────────────────────────
 
-  router.get('/cards', authenticate, anyOf(CARD_RECEIPTS.MANAGE_CARDS, CARD_RECEIPTS.VIEW_ALL), async (req: Request, res: Response) => {
+  router.get('/cards', authenticate, anyOf(CARD_RECEIPTS.MANAGE_CARDS, CARD_RECEIPTS.VIEW_CARDS), async (req: Request, res: Response) => {
     try {
       const [cards, people, amexName] = await Promise.all([
         db.listCards(),
@@ -604,7 +605,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       if (picked.problem) return res.status(400).json({ message: picked.problem });
       const statement = picked.scope;
       if (statement && scope !== 'todo') {
-        if (!has(req, CARD_RECEIPTS.STATEMENTS)) return res.status(403).json({ message: 'Your role can’t list receipts by statement.' });
+        if (!mayUseStatements(userOf(req))) return res.status(403).json({ message: 'Your role can’t list receipts by statement.' });
         if (areaOn('card_receipts') !== 'postgres') return res.status(503).json({ message: 'Statements need Credit Card Receipts on Postgres.' });
       }
       let filter: db.ExpenseFilter;
@@ -670,7 +671,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       const picked = parseScope(statementMonth, bank);
       if (picked.problem) return res.status(400).json({ message: picked.problem });
       statement = picked.scope;
-      if (!has(req, CARD_RECEIPTS.STATEMENTS)) return res.status(403).json({ message: 'Your role can’t export receipts by statement.' });
+      if (!mayUseStatements(userOf(req))) return res.status(403).json({ message: 'Your role can’t export receipts by statement.' });
       if (areaOn('card_receipts') !== 'postgres') return res.status(503).json({ message: 'Statements need Credit Card Receipts on Postgres.' });
     }
     const isRange = !statement && Boolean(from || to);
@@ -694,7 +695,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       let views = (await viewsOf(rows, viewer)).filter((v) => onBank(v, bank) && mayViewHolderReceipts(viewer, v.holderRole, v.userId));
       // The Excel's "Statement month" column is for the people who can use statements (nobody else's file changes): each receipt's linked
       // line's month, blank when no line answers it. When the lookup fails the column is left out rather than shown empty.
-      if (has(req, CARD_RECEIPTS.STATEMENTS)) {
+      if (mayUseStatements(userOf(req))) {
         const months = await statementMonthsOf(views.map((v) => String(v.id ?? '')));
         if (months) views = views.map((v) => ({ ...v, statementMonth: months.get(String(v.id ?? '').toLowerCase()) ?? '' }));
       }
@@ -1514,7 +1515,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
         if (!any) return res.status(409).json({ message: 'A Missing receipt row is removed by Accounting. Add the receipt, or say why it’s lost.' });
       }
       const by = actor(req);
-      const saved = await db.changeExpense(id, { voidedAt: new Date(), voidedBy: by, voidReason: reason }, { at: new Date(), by, action: 'voided', expectedUpdatedAt: expense.updatedAt as Date, changes: reason });
+      const saved = await db.changeExpense(id, { voidedAt: new Date(), voidedBy: by, voidReason: reason }, { at: new Date(), by, action: 'voided', expectedUpdatedAt: expense.updatedAt as Date, refusesLinked: any ? 'unlessMissing' : 'always', changes: reason });
       if (!saved) return res.status(404).json({ message: 'Expense not found.' });
       res.json({ expense: await viewOf(saved, approvalViewerOf(req)) });
     } catch (error) {
@@ -1545,6 +1546,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       console.log(`[card-receipts] deleted ${id} (${expense.merchant}, ${expense.cents}c, ${expense.userId}) by ${actor(req)}: ${reason}`);
       res.json({ deleted: true, id });
     } catch (error) {
+      if (error instanceof StaleExpenseError) return res.status(409).json({ message: error.message, changed: true });
       console.error('[card-receipts] delete failed:', error);
       res.status(500).json({ message: 'Could not delete the expense.' });
     }

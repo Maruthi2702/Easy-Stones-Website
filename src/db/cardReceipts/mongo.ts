@@ -131,7 +131,7 @@ export async function addExpense(id: string, fullDoc: Loose): Promise<Loose | nu
 
 /** Change an expense and keep the line in its history; null if it is gone. */
 export async function changeExpense(id: string, set: Loose, fullEntry: ExpenseHistoryEntry): Promise<Loose | null> {
-  const { expectedUpdatedAt, keepsMatch: _keepsMatch, ...entry } = fullEntry;
+  const { expectedUpdatedAt, keepsMatch: _keepsMatch, refusesLinked: _refusesLinked, ...entry } = fullEntry;
   const expense = await CardExpense.findById(id);
   if (!expense) return null;
   // Best effort on MongoDB (read then save, no row lock); the Postgres path is the atomic one.

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 // Review of 2026-11-30: a slow answer for an earlier month must not replace the month now on screen.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { clearCardsCache } from '../components/CardsPanel';
+import { clearStatementsCache } from './StatementsPanel';
 import { render, cleanup, act } from '@testing-library/react';
 import type { StatementLine, StatementsView } from './statementsApi';
 
@@ -24,7 +26,7 @@ const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 10)
 const text = () => document.body.textContent || '';
 const panel = (month: string) => <StatementsPanel month={month} isPhone={false} canCards={false} onOpenCards={() => {}} onSaved={() => {}} />;
 
-beforeEach(() => { pending.clear(); window.localStorage.clear(); Element.prototype.scrollIntoView = () => {}; });
+beforeEach(() => { clearStatementsCache(); clearCardsCache(); pending.clear(); window.localStorage.clear(); Element.prototype.scrollIntoView = () => {}; });
 afterEach(cleanup);
 
 describe('Statements loading', () => {

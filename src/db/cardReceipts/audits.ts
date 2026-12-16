@@ -90,36 +90,64 @@ export async function auditsWaiting(now: Date, db?: Db): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
-/** Takes a request for `ms`: true when it was free (or already ours to carry on) and still to be written. */
-export async function claimAudit(id: string, now: Date, ms: number, db?: Db): Promise<boolean> {
+/**
+ * Takes a request for `ms`. Answers the lease's generation (the try number: every claim adds one) when it was free and still to be
+ * written, else null. Every later write of that run passes the generation, so a worker whose lease ran out and was taken over
+ * can no longer finish, release or fail the new holder's work (review 2026-12-12, R3).
+ */
+export async function claimAuditLease(id: string, now: Date, ms: number, db?: Db): Promise<number | null> {
   const d = db ?? await appDb();
   const rows = await d.update(cardReceiptAudits)
     .set({ leaseUntil: new Date(now.getTime() + ms), status: 'working', attempts: sql`${cardReceiptAudits.attempts} + 1`, updatedAt: now })
     .where(and(eq(cardReceiptAudits.id, id), inArray(cardReceiptAudits.status, ['queued', 'working']),
       or(isNull(cardReceiptAudits.leaseUntil), lt(cardReceiptAudits.leaseUntil, now))))
-    .returning({ id: cardReceiptAudits.id });
+    .returning({ attempts: cardReceiptAudits.attempts });
+  return rows[0]?.attempts ?? null;
+}
+
+/** Takes a request for `ms`: true when it was free (or already ours to carry on) and still to be written. */
+export async function claimAudit(id: string, now: Date, ms: number, db?: Db): Promise<boolean> {
+  return (await claimAuditLease(id, now, ms, db)) !== null;
+}
+
+/** Only the run that holds generation `lease` (when given) may write; the rest of the predicate is the request itself. */
+const heldBy = (id: string, lease?: number) => and(eq(cardReceiptAudits.id, id), lease === undefined ? undefined : and(eq(cardReceiptAudits.attempts, lease), eq(cardReceiptAudits.status, 'working')));
+
+/** Pushes the lease on while a long ZIP is still being written. False when it is no longer this run's (taken over, finished or failed). */
+export async function renewAudit(id: string, lease: number, now: Date, ms: number, db?: Db): Promise<boolean> {
+  const d = db ?? await appDb();
+  const rows = await d.update(cardReceiptAudits).set({ leaseUntil: new Date(now.getTime() + ms), updatedAt: now })
+    .where(heldBy(id, lease)).returning({ id: cardReceiptAudits.id });
   return rows.length > 0;
 }
 
-/** One ZIP written: its parts list, the files done so far, and `ready` (with the day it expires) when it was the last. */
-export async function partDone(id: string, parts: AuditPartState[], now: Date, keepMs: number, db?: Db): Promise<void> {
+/**
+ * One ZIP written: its parts list, the files done so far, and `ready` (with the day it expires) when it was the last.
+ * With `lease`, false (and nothing written) when the run no longer holds it.
+ */
+export async function partDone(id: string, parts: AuditPartState[], now: Date, keepMs: number, lease?: number, db?: Db): Promise<boolean> {
   const d = db ?? await appDb();
   const doneFiles = parts.filter((p) => p.doneAt).reduce((s, p) => s + p.files, 0);
   const all = parts.every((p) => p.doneAt);
-  await d.update(cardReceiptAudits).set({
+  const rows = await d.update(cardReceiptAudits).set({
     parts, doneFiles, updatedAt: now,
     ...(all ? { status: 'ready', readyAt: now, expiresAt: new Date(now.getTime() + keepMs), leaseUntil: null, error: '' } : {})
-  }).where(eq(cardReceiptAudits.id, id));
+  }).where(heldBy(id, lease)).returning({ id: cardReceiptAudits.id });
+  return rows.length > 0;
 }
 
-/** Gives the lease back after a run that stopped early (out of time, or an error the next run may get past). */
-export async function releaseAudit(id: string, now: Date, error = '', db?: Db): Promise<void> {
+/** Gives the lease back after a run that stopped early (out of time, or an error the next run may get past). False when it was no longer this run's. */
+export async function releaseAudit(id: string, now: Date, error = '', lease?: number, db?: Db): Promise<boolean> {
   const d = db ?? await appDb();
-  await d.update(cardReceiptAudits).set({ leaseUntil: null, updatedAt: now, ...(error ? { error } : {}) }).where(eq(cardReceiptAudits.id, id));
+  const rows = await d.update(cardReceiptAudits).set({ leaseUntil: null, updatedAt: now, ...(error ? { error } : {}) })
+    .where(heldBy(id, lease)).returning({ id: cardReceiptAudits.id });
+  return rows.length > 0;
 }
 
-/** Gives up on a request (too many tries). */
-export async function failAudit(id: string, now: Date, error: string, db?: Db): Promise<void> {
+/** Gives up on a request (too many tries). False when it was no longer this run's. */
+export async function failAudit(id: string, now: Date, error: string, lease?: number, db?: Db): Promise<boolean> {
   const d = db ?? await appDb();
-  await d.update(cardReceiptAudits).set({ status: 'failed', error, leaseUntil: null, updatedAt: now }).where(eq(cardReceiptAudits.id, id));
+  const rows = await d.update(cardReceiptAudits).set({ status: 'failed', error, leaseUntil: null, updatedAt: now })
+    .where(heldBy(id, lease)).returning({ id: cardReceiptAudits.id });
+  return rows.length > 0;
 }

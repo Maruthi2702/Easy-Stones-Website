@@ -48,6 +48,8 @@ export async function runMissingReceiptReminders(now: Date = new Date(), deps: R
     const staff = staffIndex(await (deps.findStaff ?? (() => staffData.findUsers({}, { select: STAFF_FIELDS }) as Promise<Person[]>))());
     const mark = deps.markReminded ?? reminderData.markReminded;
     const items: ReminderItem[] = [];
+    // What each item stamped, so a receipt nobody could be reached about can be freed again.
+    const stamped = new Map<ReminderItem, { stamps: Record<string, string>; key: string; at: string }>();
     for (const d of due) {
       const who = missingRecipients(d, staff);
       if (!who.email.length && !who.push.length) continue;
@@ -57,15 +59,35 @@ export async function runMissingReceiptReminders(now: Date = new Date(), deps: R
       const marked = await mark(idOf(d.expense), d.stamps as Record<string, string>, { at: now, ...line },
         { key: d.stage === 'day3' ? 'missing3At' : 'missing2At' });
       if (!marked) continue;
-      items.push({ expense: d.expense, stage: d.stage, email: who.email, push: who.push });
+      const item: ReminderItem = { expense: d.expense, stage: d.stage, email: who.email, push: who.push };
+      const key = d.stage === 'day3' ? 'missing3At' : 'missing2At';
+      stamped.set(item, { stamps: d.stamps as Record<string, string>, key, at: String((d.stamps as Record<string, string>)[key]) });
+      items.push(item);
       out[d.stage]++;
     }
     out.reminded = items.length;
     const batches = groupByRecipient(items);
     out.people = batches.length;
-    const sent = await deliverReminders(items, staff, { senders: deps.senders });
+    const sent = await deliverReminders(items, staff, { senders: deps.senders })
+      .catch((err) => {
+        console.error('Missing-receipt reminders delivery failed:', (err as Error)?.message || err);
+        return { emails: 0, pushes: 0, copied: false, failed: items.flatMap((i) => [...i.email, ...i.push]) };
+      });
     out.emails = sent.emails;
     out.pushes = sent.pushes;
+    // A reminder nobody was reached with isn't "sent" (review 2026-12-12, R6): its stamps are taken back — only if they are still the
+    // ones this run wrote — so the next hourly run tries again. One person reached is enough to keep it stamped (at-most-once for them).
+    const failed = new Set(sent.failed);
+    for (const item of items) {
+      const targets = [...new Set([...item.email, ...item.push])];
+      if (targets.some((t) => !failed.has(t))) continue;
+      const mine = stamped.get(item)!;
+      const cleared = Object.fromEntries(Object.keys(mine.stamps).map((k) => [k, '']));
+      const freed = await mark(idOf(item.expense), cleared,
+        { at: now, by: AUTOMATIC_BY, action: 'reminder not delivered', changes: 'Could not be sent — it will be tried again' },
+        { key: mine.key, equals: mine.at }).catch(() => false);
+      if (freed) { out.reminded--; if (item.stage === 'day2' || item.stage === 'day3') out[item.stage]--; }
+    }
     return out;
   } catch (err) {
     console.error('Missing-receipt reminders failed:', (err as Error)?.message || err);

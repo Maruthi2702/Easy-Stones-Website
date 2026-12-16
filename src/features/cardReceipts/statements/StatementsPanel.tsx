@@ -8,20 +8,25 @@ import { usePagination } from '../../../components/shared/paginationConfig';
 import { formatMoney, monthLabel, usDate } from '../../../utils/cardReceipts';
 import { History } from 'lucide-react';
 import { groupByDay } from '../phoneList';
-import { LINE_STATUSES, lineStatusLabel, type Issuer, type LineStatus } from '../../../utils/amexStatement';
+import { lineStatusLabel, suggestHolder, type Issuer, type LineStatus } from '../../../utils/amexStatement';
 import type { LineStage } from '../../../utils/statementStage';
-import { checkAgainstSummary, statementMonthLabel, statementTotals, type BankSummary } from '../../../utils/statementMonth';
+import { checkAgainstSummary, cycleBadge, statementMonthLabel, statementTotals, type BankSummary } from '../../../utils/statementMonth';
 import StatementLedger from './StatementLedger';
 import { writeStatementExcel } from './statementExcel';
 import * as api from './statementsApi';
 import {
-  BANK_KEYS, BANK_NAMES, bandIndex, branchClass, categoryParts, holderOfLine, ledgerOf, linesOfBank, periodLabel, shortDay, statementPeriodOf, statusWord, unsetCardsNote, visibleLines
+  BANK_KEYS, BANK_NAMES, MATCH_FILTERS, type MatchFilter, type StatusFilter, bandIndex, statusChoicesOf, branchClass, categoryParts, holderOfLine, ledgerOf, linePeople, linesOfBank, periodLabel, shortDay, statementPeriodOf, statusWord, unsetCardsNote, visibleLines
 } from './statementsView';
 import AmexUploadForm from './AmexUploadForm';
 import UnknownCards from './UnknownCards';
 import FilterMenu from '../components/FilterMenu';
 import LocationFilter from '../../../components/shared/LocationFilter';
 import { FormPicker, FormSearchPicker, SegmentedToggle } from '../../../components/shared/form/FormControls';
+import PeopleField from '../../../components/shared/people/PeopleField';
+import usePeopleFilter from '../../../components/shared/people/usePeopleFilter';
+import { useStaffList } from '../../../api/salesRepOptions';
+import { savedPeopleKey } from '../savedFilters';
+import type { ReceiptsUser } from '../types';
 import type { StatementLine, StatementUpload, StatementsView, UploadResult } from './statementsApi';
 import './Statements.css';
 
@@ -44,8 +49,15 @@ const stageOf = (l: StatementLine): LineStage => l.stage ?? { tone: DOT[l.status
  * spacing. Rows carry no colour (every row is a statement line); the Status column says where the
  * receipt is in its approvals (statementStage.ts). Amex and Encore stay apart (one bank at a time, no "All").
  */
-export default function StatementsPanel({ month, today = '', isPhone, canCards, canExport = false, onOpenCards, onSaved, headSlot = null, tabSlot = null, onCount, onPeriod, bank: bankFollow, onBank, statusRequest, uploadRequest = 0 }: {
-  month: string; /** The branch's today, for the phone's day headings. */ today?: string; isPhone: boolean; canCards: boolean; onOpenCards: () => void; onSaved: (text: string) => void;
+const VIEW_FRESH_MS = 30_000;
+const viewCache = new Map<string, { view: StatementsView; at: number }>();
+/** For tests: forget every remembered answer. */
+export const clearStatementsCache = () => viewCache.clear();
+
+export default function StatementsPanel({ month, today = '', isPhone, canCards, canExport = false, onOpenCards, onAssignCard, onSaved, headSlot = null, tabSlot = null, onCount, onPeriod, bank: bankFollow, onBank, statusRequest, uploadRequest = 0, currentUser = null, viewerId = '', teamOnly = false }: {
+  month: string; /** The branch's today, for the phone's day headings. */ today?: string; isPhone: boolean; canCards: boolean; onOpenCards: () => void;
+  /** Opens Cards on one card with its Assign form ready (the page's `assignCard`); without it the notice sends you to Cards. */
+  onAssignCard?: (card: { id: string; label: string }) => void; onSaved: (text: string) => void;
   /** The page header's tools box: the search and Upload statement go there (desktop). */
   headSlot?: HTMLElement | null;
   /** The tab row's right side: the Bank, Status and Cardholder dropdowns go there (desktop). */
@@ -62,50 +74,73 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   statusRequest?: { status: string; n: number } | null;
   /** The strip's Upload statement: opens the upload form each time this goes up. */
   uploadRequest?: number;
+  /** Who is looking, for the Cardholder field (the same People field as Expenses). */
+  currentUser?: ReceiptsUser | null; viewerId?: string; teamOnly?: boolean;
 }) {
-  const [view, setView] = useState<StatementsView | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `${viewerId}|${month}`;
+  const [view, setView] = useState<StatementsView | null>(() => viewCache.get(cacheKey)?.view ?? null);
+  const [loading, setLoading] = useState(() => !viewCache.has(cacheKey));
   const [error, setError] = useState('');
   const [bank, setBank] = useState<Issuer>(savedBank);
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<LineStatus | 'all'>('all');
-  const [holder, setHolder] = useState('');
+  const [status, setStatus] = useState<StatusFilter>('all');
   const [category, setCategory] = useState('');
+  const [matched, setMatched] = useState<MatchFilter>('');
   const [uploading, setUploading] = useState(false);
   const pager = usePagination();
 
   // Review 2026-11-30: only the newest request may show its answer — a slow October reply must not replace November's.
   const latest = useRef(0);
-  const load = useCallback(async () => {
+  // Coming back to the tab shows the last answer for this month at once and only asks again when it is older than
+  // VIEW_FRESH_MS (owner, 2026-12-12: "statements are loading on every tab switch"); a save here always asks (`force`).
+  const load = useCallback(async (force = true) => {
+    const hit = viewCache.get(cacheKey);
+    if (hit) {
+      setView(hit.view); setLoading(false);
+      if (!force && Date.now() - hit.at < VIEW_FRESH_MS) return;
+    }
     const mine = ++latest.current;
-    setLoading(true);
+    if (!hit) setLoading(true);
     try {
       const next = await api.loadStatements(month);
       if (mine !== latest.current) return;
+      viewCache.set(cacheKey, { view: next, at: Date.now() });
       setView(next); setError('');
     } catch (e) {
       if (mine === latest.current) setError((e as Error).message);
     } finally {
       if (mine === latest.current) setLoading(false);
     }
-  }, [month]);
-  useEffect(() => { load(); }, [load]);
+  }, [month, cacheKey]);
+  useEffect(() => { load(false); }, [load]);
   const { resetPage } = pager;
-  useEffect(() => { resetPage(); }, [month, bank, search, status, holder, category, resetPage]);
 
+  // The People field is set up below (it needs the lines); resets reach it through this.
+  let peopleReset = () => {};
   const pickBank = (b: string) => {
     const next: Issuer = b === 'encore' ? 'encore' : 'amex';
-    setBank(next); setStatus('all'); setHolder(''); setCategory('');
+    setBank(next); setStatus('all'); peopleReset(); setCategory(''); setMatched('');
     try { window.localStorage.setItem(BANK_KEY, next); } catch { /* remembering is a convenience */ }
     onBank?.(next);
   };
   // Follow the bank of the statement picked in Period, and the strip's asks.
-  useEffect(() => { if (bankFollow && bankFollow !== bank) { setBank(bankFollow); setStatus('all'); setHolder(''); setCategory(''); } }, [bankFollow]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (statusRequest) { setSearch(''); setHolder(''); setCategory(''); setStatus(statusRequest.status as LineStatus); } }, [statusRequest]);
+  useEffect(() => { if (bankFollow && bankFollow !== bank) { setBank(bankFollow); setStatus('all'); peopleReset(); setCategory(''); setMatched(''); } }, [bankFollow]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (statusRequest) { setSearch(''); peopleReset(); setCategory(''); setMatched(''); setStatus(statusRequest.status as StatusFilter); } }, [statusRequest]);
   useEffect(() => { if (uploadRequest > 0) setUploading(true); }, [uploadRequest]);
 
   const bankLines = useMemo(() => linesOfBank(view?.lines || [], bank), [view?.lines, bank]);
-  const { base, rows, counts, holders, categories, categoryAll } = useMemo(() => visibleLines(bankLines, { search, status, holder, category }), [bankLines, search, status, holder, category]);
+  // One People field for the cardholder, the Expenses panel's own (owner, 2026-12-11): the holders of this bank's lines, with their branches.
+  const staff = useStaffList();
+  const peopleOptions = useMemo(() => linePeople(bankLines, staff, currentUser), [bankLines, staff, currentUser]);
+  const meId = peopleOptions.some((p) => p.value === viewerId) ? viewerId : '';
+  const peopleFilter = usePeopleFilter({
+    options: peopleOptions, me: meId, start: 'team', label: 'Cardholder', storageKey: savedPeopleKey(viewerId) ? `${savedPeopleKey(viewerId)}:statements` : undefined, storage: 'local',
+    teamLabel: teamOnly ? 'My team' : 'All cardholders', hideMe: !meId
+  });
+  peopleReset = peopleFilter.reset;
+  const people = peopleFilter.value;
+  const { base, rows, counts, categories, categoryAll, matches } = useMemo(() => visibleLines(bankLines, { search, status, people, category, matched }), [bankLines, search, status, people, category, matched]);
+  useEffect(() => { resetPage(); }, [month, bank, search, status, people, category, matched, resetPage]);
   useEffect(() => { onCount?.(view ? bankLines.length : null); }, [onCount, view, bankLines.length]);
   useEffect(() => () => onCount?.(null), [onCount]);
   const paged = rows.slice((pager.currentPage - 1) * pager.rowsPerPage, pager.currentPage * pager.rowsPerPage);
@@ -113,11 +148,8 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   const allImports = useMemo(() => linesOfBank(view?.imports || [], bank), [view?.imports, bank]);
   const unsetOf = (b: Issuer) => (view?.unknownCards || []).filter((c) => c.issuer === b);
   const unset = unsetOf(bank);
-  // The pill counts this statement month; what is missing on other months is a quiet line beside it (an older server sends only the all-months total).
-  const missingAll = view?.missingByBank?.[bank];
-  const missing = view?.missingMonthByBank?.[bank] ?? missingAll;
-  const missingElsewhere = missingAll && view?.missingMonthByBank?.[bank]
-    ? { count: missingAll.count - missing!.count, cents: missingAll.cents - missing!.cents } : null;
+  // Only the chosen statement month's missing receipts are shown (owner, 2026-12-11), never the other months' (an older server sends only the all-months total).
+  const missing = view?.missingMonthByBank?.[bank] ?? view?.missingByBank?.[bank];
   const name = BANK_NAMES[bank];
 
   // The statement month (2026-12-11, src/utils/statementMonth.ts): its uploads, its period, what it adds up to and the bank's own summary.
@@ -157,44 +189,36 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   };
 
   const statusChoices = [{ value: 'all', label: 'All', count: base.length },
-    ...LINE_STATUSES.filter((s) => counts[s.key].count || s.key === 'matched' || s.key === 'missing')
-      .map((s) => ({ value: s.key, label: statusWord(s.key, s.label), count: counts[s.key].count, dot: DOT[s.key] }))];
-  const holderChoices: { value: string; label: string; count?: number }[] = [{ value: '', label: 'Everyone' }, ...holders.map((h) => ({ value: h.name, label: h.name, count: h.count }))];
+    ...statusChoicesOf(counts).map((s) => ({ value: s.key as string, label: s.label, count: counts[s.key]?.count ?? 0 }))];
   const bankChoices = BANK_KEYS.map((b) => ({ value: b, label: BANK_NAMES[b], count: linesOfBank(view?.lines || [], b).length }));
 
   // The Bank dropdown stays on the tab row (a computer); every other narrowing is in the one round Filters icon, laid out
   // like Expenses' panel (owner, 2026-12-11, "keep the same filters from expenses"): Card (a phone only), Cardholder, Status, Category.
   const bankMenu = <FilterMenu label="Bank" value={bank} choices={bankChoices} onChange={pickBank} />;
-  const holderOptions = holderChoices.map((c) => ({ value: c.value, label: c.count != null ? `${c.label} · ${c.count}` : c.label }));
   const filterNode = (
     <LocationFilter
       options={[]} value="" onChange={() => {}} wide phoneSheet
-      active={status !== 'all' || Boolean(holder) || Boolean(category)}
-      activeCount={(status !== 'all' ? 1 : 0) + (holder ? 1 : 0) + (category ? 1 : 0)}
-      onClear={() => { setStatus('all'); setHolder(''); setCategory(''); }}
+      active={status !== 'all' || peopleFilter.active || Boolean(category) || Boolean(matched)}
+      activeCount={(status !== 'all' ? 1 : 0) + (peopleFilter.active ? 1 : 0) + (category ? 1 : 0) + (matched ? 1 : 0)}
+      onClear={() => { setStatus('all'); peopleReset(); setCategory(''); setMatched(''); }}
       doneLabel={rows.length ? `Show ${rows.length.toLocaleString()} line${rows.length === 1 ? '' : 's'}` : 'No lines match'}
     >
       <div className="fm-tokens ccr-fields">
-        {isPhone ? (
-          <div className="lf-group" role="group" aria-labelledby="ccr-s-bank">
-            <span className="lf-group-label" id="ccr-s-bank">Card</span>
-            <SegmentedToggle<string> label="Card" value={bank} onChange={pickBank}
-              options={bankChoices.map((b) => ({ value: b.value, label: `${b.label} · ${b.count}` }))} />
-          </div>
-        ) : null}
-        <div className="lf-group">
-          <label className="lf-group-label" htmlFor="ccr-s-holder">Cardholder</label>
-          {holders.length > 8 ? (
-            <FormSearchPicker id="ccr-s-holder" value={holder} onChange={setHolder} options={holderOptions}
-              searchPlaceholder="Search people" sheetTitle="Cardholder" maxResults={200} keepInForm />
-          ) : (
-            <FormPicker id="ccr-s-holder" value={holder} onChange={setHolder} options={holderOptions} sheetTitle="Cardholder" keepInForm />
-          )}
+        <div className="lf-group" role="group" aria-labelledby="ccr-s-bank">
+          <span className="lf-group-label" id="ccr-s-bank">Card</span>
+          <SegmentedToggle<string> label="Card" value={bank} onChange={pickBank}
+            options={bankChoices.map((b) => ({ value: b.value, label: `${b.label} · ${b.count}` }))} />
         </div>
+        {peopleOptions.length > 1 ? <PeopleField {...peopleFilter.field} /> : null}
         <div className="lf-group">
           <label className="lf-group-label" htmlFor="ccr-s-status">Status</label>
-          <FormPicker id="ccr-s-status" value={status} onChange={(v) => setStatus(v as LineStatus | 'all')}
+          <FormPicker id="ccr-s-status" value={status} onChange={(v) => setStatus(v as StatusFilter)}
             options={statusChoices.map((c) => ({ value: c.value, label: `${c.value === 'all' ? 'Every status' : c.label} · ${c.count}` }))} sheetTitle="Status" keepInForm />
+        </div>
+        <div className="lf-group">
+          <label className="lf-group-label" htmlFor="ccr-s-statement">Statement</label>
+          <FormPicker id="ccr-s-statement" value={matched} onChange={(v) => setMatched(v as MatchFilter)}
+            options={[{ value: '', label: `All · ${matches['']}` }, ...MATCH_FILTERS.map((m) => ({ value: m.key, label: `${m.label} · ${matches[m.key]}` }))]} sheetTitle="Statement" keepInForm />
         </div>
         <div className="lf-group">
           <label className="lf-group-label" htmlFor="ccr-s-category">Category</label>
@@ -227,6 +251,35 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
     )
   ) : null;
 
+  // Cards that are set up but nobody holds (2026-12-12): their charges get no Missing receipt row, so say so where the statement is read.
+  const unheld = (view?.unheldCards || []).filter((c) => c.issuer === bank);
+  const showUnheld = (c?: api.UnheldCard) => { setStatus('missing'); peopleReset(); setCategory(''); setSearch(c ? c.label : unheld.length === 1 ? unheld[0]!.label : ''); };
+  // Option B of the "Card nobody holds" canvas: a header, then one row per card (who Amex says it is, the closest staff match, Show / Assign).
+  const unheldNotice = unheld.length ? (
+    <section className="ccr-nh" role="status" aria-label="Cards nobody holds">
+      <header className="ccr-nh-head">
+        <i className="ccr-nh-dot" aria-hidden="true" />
+        <span><b>Cards nobody holds · {unheld.length}</b> <span className="ccr-nh-sub">Their charges read Missing receipt, but no row is made for anyone until a holder is assigned.</span></span>
+      </header>
+      {unheld.map((c) => {
+        const match = suggestHolder(view?.people || [], c.cardMember);
+        return (
+          <div key={c.cardId} className="ccr-nh-row">
+            <div className="ccr-nh-card"><b>{c.label}</b><span>{BANK_NAMES[c.issuer]}</span></div>
+            <div className="ccr-nh-what">
+              <span>{c.charges.toLocaleString()} {c.charges === 1 ? 'charge' : 'charges'} · {formatMoney(c.cents)} · {c.first === c.last ? shortDay(c.first) : `${shortDay(c.first)} – ${shortDay(c.last)}`}</span>
+              <span className="ccr-nh-note">{BANK_NAMES[c.issuer]} prints the Card Member as {c.cardMember || 'no name'} · {match ? `closest staff match: ${match.name}` : 'no staff match'}</span>
+            </div>
+            <div className="ccr-nh-acts">
+              <button type="button" className="ccr-btn" onClick={() => showUnheld(c)}>Show</button>
+              {canCards ? <button type="button" className="ccr-btn gold" onClick={() => (onAssignCard ? onAssignCard({ id: c.cardId, label: c.label }) : onOpenCards())}>Assign cardholder</button> : null}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  ) : null;
+
   const uploadsHeading = `${name} uploads${view?.monthImports ? ` · ${monthScoped ? `${statementMonthLabel(month)} statement` : 'all months'}` : ''} · ${bankImports.length.toLocaleString()}`;
   const scopeSwitch = view?.monthImports ? (
     <div className="ccr-st-scope" role="group" aria-label="Which uploads">
@@ -246,11 +299,15 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
     ok: summaryCheck.matches,
     text: summaryCheck.matches ? (isPhone ? `Matches ${name}` : `Matches ${name}’s summary`) : (isPhone ? `Doesn’t match ${name}` : `Doesn’t match ${name}’s summary`),
     title: summaryCheck.rows.map((r) => `${r.label}: the lines ${formatMoney(r.lines)}, ${name} says ${formatMoney(r.bank)}`).join('\n')
-  } : null;
+  } : (() => {
+    // Encore has no summary sheet: its badge is the statement cycle the file names and whether every line of it is here.
+    const c = bankLines.length ? cycleBadge(monthUploads, month, bankLines.length, name) : null;
+    return c ? { ok: c.ok, text: isPhone ? c.short : c.text, title: c.title } : null;
+  })();
   // The statement's figures: option B, the ledger (see StatementLedger.tsx). "Show them" turns the Status filter to what is still missing.
   const ledgerNode = bankLines.length ? (
-    <StatementLedger ledger={ledgerOf(totals)} uploaded={uploadedLine} match={match} missing={missing ?? null} elsewhere={missingElsewhere && missingElsewhere.count > 0 ? missingElsewhere : null} isPhone={isPhone} lines={bankLines.length}
-      onShowMissing={() => { setStatus('missing'); setHolder(''); setCategory(''); }}
+    <StatementLedger ledger={ledgerOf(totals)} uploaded={uploadedLine} match={match} missing={missing ?? null} isPhone={isPhone} lines={bankLines.length}
+      onShowMissing={() => { setStatus('missing'); peopleReset(); setCategory(''); setMatched(''); }}
       download={canExport ? { label: downloadLabel, busy: downloading, onClick: download } : null} />
   ) : <div className="ccr-st-meta"><span>{uploadedLine}</span></div>;
 
@@ -272,11 +329,12 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
       {ledgerNode}
       {error ? <div className="ccr-note is-error" role="alert">{error}</div> : null}
       {notice}
+      {unheldNotice}
 
       <div className={`ccr-box${loading ? ' is-loading' : ''}${isPhone && rows.length ? ' is-flat' : ''}`} aria-busy={loading}>
         {rows.length ? <Lines rows={paged} isPhone={isPhone} today={today} periodFrom={period?.from || ''} /> : (
           <div className="ccr-empty">
-            {loading ? <span>Loading…</span> : base.length || holder ? <><h3>Nothing matches</h3><span>Clear the search or the filters.</span></>
+            {loading ? <span>Loading…</span> : base.length || peopleFilter.active ? <><h3>Nothing matches</h3><span>Clear the search or the filters.</span></>
               : <><h3>No {name} lines on the {monthLabel(month)} statement</h3><span>Upload {bank === 'encore' ? 'Encore’s transactions export' : 'Amex’s activity export'} for it to check it against the receipts.</span></>}
           </div>
         )}
@@ -326,7 +384,7 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
         </div>
       ) : null}
 
-      {uploading ? <AmexUploadForm initialIssuer={bank} onDone={uploaded} onClose={() => setUploading(false)} /> : null}
+      {uploading ? <AmexUploadForm initialIssuer={bank} onDone={uploaded} onClose={() => setUploading(false)} onAssignCard={canCards ? (card) => (onAssignCard ? onAssignCard(card) : onOpenCards()) : undefined} /> : null}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { newVisitId } from '../../utils/visitForm';
 import { CARD_RECEIPTS, can, inRange, monthOf } from '../../utils/cardReceipts';
 import { parseSavedPeriod, savedPeriodKey } from './savedFilters';
 import { isTodo } from './cardReceiptsView';
+import { mayUseStatements } from '../../utils/receiptTabs';
 import { isStatementMonth } from '../../utils/statementMonth';
 import { scopeKey, isScopeBank, NOT_ON_STATEMENT, type StatementScope } from '../../utils/statementScope';
 import * as api from './cardReceiptsApi';
@@ -37,7 +38,7 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   // A custom From–To on the Expenses tab; null = the month.
   const [range, setRangeOnly] = useState<{ from: string; to: string } | null>(null);
   // "Statement month" (2026-12-11, Accounting / Admin): one bank's statement instead of a calendar period; null = the period.
-  const canStatements = can(user, CARD_RECEIPTS.STATEMENTS);
+  const canStatements = mayUseStatements(user);
   const [statement, setStatementOnly] = useState<StatementScope | null>(null);
   /** Picking a month leaves any custom range and any statement. */
   const setMonth = useCallback((m: string) => { setRangeOnly(null); setStatementOnly(null); setMonthOnly(m); }, []);
@@ -56,6 +57,14 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [waitingError, setWaitingError] = useState('');
+  const [todoError, setTodoError] = useState('');
+  /** The server's list stopped at its cap, so the totals and pages are of a slice (R8). */
+  const [truncated, setTruncated] = useState(false);
+  /** The newest Waiting for me / To do read: an older answer that comes in later is dropped (review 2026-12-12, R4 / R10). */
+  const waitingSeq = useRef(0);
+  const todoSeq = useRef(0);
+  /** The id the screen made for the receipt it is saving: kept for a retry of the same one, so a lost answer can't double it (R5). */
+  const pendingAdd = useRef<{ fingerprint: string; id: string } | null>(null);
   const asked = useRef('');
 
   useEffect(() => {
@@ -103,7 +112,7 @@ export function useCardReceipts(user: ReceiptsUser | null) {
     setError('');
     try {
       const res = await api.listExpenses(scope, month, range, picked);
-      if (asked.current === key) setExpenses(res.expenses);
+      if (asked.current === key) { setExpenses(res.expenses); setTruncated(Boolean(res.truncated)); }
     } catch (e) {
       if (asked.current === key) setError((e as Error).message);
     } finally {
@@ -116,16 +125,28 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   // Waiting for me: approvers' receipts, and questions asked of anyone (a manager without Approve may be
   // asked too), so everyone asks once; only an approver is told when it fails. (Read after the month's list, below.)
   const loadWaiting = useCallback(async () => {
+    const seq = ++waitingSeq.current;
     setWaitingError('');
-    try { setWaiting((await api.listExpenses('waiting', '', null, picked)).expenses); } catch (e) {
-      if (approver) setWaitingError((e as Error).message || 'Couldn’t load the receipts waiting for you.');
+    try {
+      const res = await api.listExpenses('waiting', '', null, picked);
+      if (seq === waitingSeq.current) setWaiting(res.expenses);
+    } catch (e) {
+      if (approver && seq === waitingSeq.current) setWaitingError((e as Error).message || 'Couldn’t load the receipts waiting for you.');
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `picked` is read through its key
   }, [approver, pickedKey]);
 
   const loadTodo = useCallback(async () => {
     if (!can(user, CARD_RECEIPTS.USE)) return;
-    try { setTodo((await api.listExpenses('todo', '')).expenses || []); } catch { /* the month's own list still shows them */ }
+    const seq = ++todoSeq.current;
+    setTodoError('');
+    try {
+      const res = await api.listExpenses('todo', '');
+      if (seq === todoSeq.current) setTodo(res.expenses || []);
+    } catch (e) {
+      // Earlier months' Missing / Sent-back rows come only from this read, so a failure is said, not hidden (R10).
+      if (seq === todoSeq.current) setTodoError((e as Error).message || 'Couldn’t load the receipts you still have to finish.');
+    }
   }, [user]);
 
   // Everyone with a card in view (the Cardholder filter) and who a receipt can be added for (Add for others).
@@ -218,7 +239,13 @@ export function useCardReceipts(user: ReceiptsUser | null) {
     setTodo((list) => list.filter((x) => x.id !== id));
   };
   const add = async (body: ExpenseBody) => {
-    const r = await api.addExpense(newVisitId(), body);
+    // One id per receipt being saved (R5): a retry of the same body after a lost answer carries the id the first try did, so the
+    // server answers `alreadySaved` instead of a duplicate warning. "Save anyway" doesn't make it a different receipt.
+    const { confirmRepeat: _again, ...same } = body as ExpenseBody & { confirmRepeat?: unknown };
+    const fingerprint = JSON.stringify(same);
+    if (pendingAdd.current?.fingerprint !== fingerprint) pendingAdd.current = { fingerprint, id: newVisitId() };
+    const r = await api.addExpense(pendingAdd.current.id, body);
+    pendingAdd.current = null;
     dropMissing(r.replacedMissing);
     place(r.expense);
     return r.expense;
@@ -266,7 +293,7 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   };
 
   return {
-    me, month, setMonth, range, setRange, statement: picked, setStatement, canStatements, expenses, waiting, todo, waitingError, holders, addHolders, loading: loading || !me, error, viewAll, teamOnly, approver,
+    me, month, setMonth, range, setRange, statement: picked, setStatement, canStatements, expenses, waiting, todo, waitingError, todoError, truncated, holders, addHolders, loading: loading || !me, error, viewAll, teamOnly, approver,
     reload, add, addOne, mergeOne, edit, matchToCharge, nearReceipts: api.nearReceipts, approve, sendBack, ask, withdrawAsk, answer, returnToAccounting, reopen, fillDetails, markNoReceipt, unmarkNoReceipt, voidOne, deleteOne, remind,
     askTargets: api.askTargets, upload: api.uploadReceipt, scan: api.scanReceipt
   };

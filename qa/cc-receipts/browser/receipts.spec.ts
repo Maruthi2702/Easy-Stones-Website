@@ -43,10 +43,9 @@ test('failed save retains entered receipt details and permits retry', async ({ p
   await page.goto('/sales?tab=card_receipts');
   await page.getByLabel('Add receipt', { exact: true }).click();
   await page.getByRole('button', { name: /Lost receipt/i }).click();
-  await page.getByLabel('Edit bill details', { exact: true }).click();
-  await page.locator('#ccr-merchant').fill('Retry Shop');
-  await page.locator('#ccr-total').fill('10.01');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  // The bill is edited in place since 2026-12-09 (no separate "Edit bill details" screen).
+  await page.getByRole('textbox', { name: 'Merchant', exact: true }).fill('Retry Shop');
+  await page.getByRole('textbox', { name: 'Total', exact: true }).fill('10.01');
   await page.locator('#ccr-lost').fill('Printer failed');
   // No drafts since 2026-11-26: the one button sends it for approval, so the receipt needs its category.
   await page.locator('#ccr-category').click();
@@ -54,7 +53,7 @@ test('failed save retains entered receipt details and permits retry', async ({ p
   await page.getByRole('button', { name: 'Send for approval', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('temporarily unavailable');
   await expect(page.locator('#ccr-lost')).toHaveValue('Printer failed');
-  await expect(page.getByText('Retry Shop', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Merchant Retry Shop. Change it', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Send for approval', exact: true })).toBeEnabled();
   expect(saves).toHaveLength(1);
   expect(saves[0]).toMatchObject({ merchant: 'Retry Shop', total: '10.01', lostReason: 'Printer failed' });

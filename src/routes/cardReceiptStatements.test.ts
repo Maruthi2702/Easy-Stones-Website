@@ -292,12 +292,15 @@ describe('approving a month from before the check started', () => {
     expect(res.status).toBe(200);
     expect(res.body.counts).toMatchObject({ missing: { count: 1, cents: 4000 }, no_card: { count: 0 } });
     expect(res.body.unknownCards).toEqual([]);
+    // The upload names the card nobody holds, so it isn't missed (it is set up, so it isn't an unknown card).
+    expect(res.body.unheldCards).toEqual([expect.objectContaining({ issuer: 'amex', cardId: orphan, label: 'THIV95555', charges: 1, cents: 4000 })]);
     expect(await placeholders()).toHaveLength(before);
     const [l] = await db.select().from(cardStatementLines).where(eq(cardStatementLines.reference, 'ref-orphan'));
     expect(l).toMatchObject({ cardId: orphan, expenseId: null });
     const view = await request(app).get('/api/card-receipts/statements?month=2026-11');
     expect(view.body.lines.find((x: { reference: string }) => x.reference === 'ref-orphan')).toMatchObject({ status: 'missing', cardLabel: 'THIV95555', holderName: '' });
     expect(view.body.missingNow).toMatchObject({ count: 1, cents: 4000 });
+    expect(view.body.unheldCards).toEqual([expect.objectContaining({ cardId: orphan, label: 'THIV95555', charges: 1, cents: 4000 })]);
 
     // Assigning the card to a login (Cards → Edit) asks that person for the receipt.
     who = { ...ACCOUNTANT, permissions: ['check_amex_statements', 'manage_company_cards'] };
@@ -306,6 +309,8 @@ describe('approving a month from before the check started', () => {
     expect(assign.body.card).toMatchObject({ userId: ACCT, label: 'THIV95555' });
     const made = (await placeholders()).filter((p) => p.userId === ACCT);
     expect(made).toEqual([expect.objectContaining({ day: '2026-11-12', cents: 4000, cardLabel: 'THIV95555', merchant: 'FUEL STOP' })]);
+    // Once it has a holder it is no longer flagged.
+    expect((await request(app).get('/api/card-receipts/statements?month=2026-11')).body.unheldCards).toEqual([]);
     // An unassigned card can be deactivated without a holder.
     const loose = hex(301);
     await db.insert(companyCards).values({ id: loose, userId: null, label: 'LOOS95556', lastDigits: '95556' });
@@ -476,7 +481,11 @@ describe('review B9: a refunded charge needs no receipt', () => {
     const [refundRow] = await db.select().from(cardExpenses).where(eq(cardExpenses.id, refundLine!.expenseId!));
     expect(refundRow).toMatchObject({ status: 'waiting', statementKind: 'refund', cents: -20000 });
     const view = (await request(app).get('/api/card-receipts/statements?month=2026-11')).body;
-    expect(view.lines.find((x: { reference: string }) => x.reference === 'ref-bb').status).toBe('refunded');
+    // The charge now has a row of its own (waiting for Accounting), so Statements reads it like Expenses does (2026-12-12), and so does the refund.
+    const chargeLine = view.lines.find((x: { reference: string }) => x.reference === 'ref-bb');
+    expect(chargeLine).toMatchObject({ status: 'matched', expenseStatus: 'waiting' });
+    expect(chargeLine.stage).toMatchObject({ label: 'Waiting for Accounting' });
+    expect(view.lines.find((x: { reference: string }) => x.reference === 'ref-bb-refund')).toMatchObject({ status: 'matched', expenseStatus: 'waiting' });
     // Charge and refund in one file: no Missing row is ever made; both are rows, waiting for Accounting.
     const together = await post('import', [line('11/24/2026', 'LOWES', 80, 'ref-lw', '-92069'), line('11/25/2026', 'LOWES', -80, 'ref-lw-refund', '-92069')]);
     expect(together.body.check).toMatchObject({ created: 0, statementRows: 2 });

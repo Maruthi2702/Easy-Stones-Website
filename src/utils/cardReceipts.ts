@@ -33,6 +33,11 @@ export const CARD_RECEIPTS = Object.freeze({
   EXPORT_ALL: 'export_all_card_receipts',
   MANAGE_CARDS: 'manage_company_cards',
   /**
+   * The Cards tab (owner, 2026-12-12: "make statements and cards a button, whoever has that button can see them"): its own switch,
+   * so View all no longer opens it. Manage cards includes it. Given once to every role holding Manage cards (ACTION_MIGRATIONS).
+   */
+  VIEW_CARDS: 'view_company_cards',
+  /**
    * Send a reminder about one receipt or several (2026-11-23, src/utils/receiptReminders.ts): Accounting and Admins
    * for anyone, managers / directors for their team. Given once to every role holding Approve (ACTION_MIGRATIONS).
    */
@@ -74,8 +79,11 @@ export const CATEGORY_PERMISSIONS = Object.freeze([
 ]);
 /** What opens the Credit Card Receipts page. */
 export const PAGE_PERMISSIONS = Object.freeze([
-  CARD_RECEIPTS.USE, CARD_RECEIPTS.VIEW_ALL, CARD_RECEIPTS.VIEW_BRANCH, CARD_RECEIPTS.APPROVE, CARD_RECEIPTS.MANAGE_CARDS, CARD_RECEIPTS.STATEMENTS
+  CARD_RECEIPTS.USE, CARD_RECEIPTS.VIEW_ALL, CARD_RECEIPTS.VIEW_BRANCH, CARD_RECEIPTS.APPROVE, CARD_RECEIPTS.MANAGE_CARDS, CARD_RECEIPTS.VIEW_CARDS, CARD_RECEIPTS.STATEMENTS
 ]);
+
+/** Every role that manages cards sees the Cards tab, once (startupSeeds.ts ACTION_MIGRATIONS). */
+export const VIEW_CARDS_MIGRATION = Object.freeze([{ from: CARD_RECEIPTS.MANAGE_CARDS, grant: [CARD_RECEIPTS.VIEW_CARDS] }]);
 
 type PermUser = { permissions?: readonly string[] | null } | null | undefined;
 export const can = (user: PermUser, perm: string) => Boolean(user?.permissions?.includes(perm));
@@ -94,6 +102,12 @@ export const STATUSES = Object.freeze([
 export type StatusKey = typeof STATUSES[number]['key'];
 export const statusOf = (key: string) => STATUSES.find((s) => s.key === key);
 export const STATUS_KEYS: readonly string[] = STATUSES.map((s) => s.key);
+/**
+ * What the Status filters offer, on Expenses and on Statements (owner, 2026-12-11): there are no drafts any more (a receipt is
+ * sent complete or not saved, 2026-11-26), so Draft is not a choice. An old draft row still reads Draft and shows under every status.
+ */
+export const FILTER_STATUSES = STATUSES.filter((s) => s.key !== 'draft');
+export const FILTER_STATUS_KEYS: readonly string[] = FILTER_STATUSES.map((s) => s.key);
 
 // ── Categories ──────────────────────────────────────────────────────────────
 

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   isStatementMonth, defaultStatementMonth, statementMonthLabel, shiftStatementMonth, entryTypeOf, statementTotals, readBankSummary,
   checkAgainstSummary, elsewhereOf, elsewhereWords, earlyLines, statementExportRows, statementExportFooter, statementFileName,
-  cyclesOf, defaultMonthFor, targetMonthOf, cycleCheck, cycleNotice, closingDayLabel
+  cyclesOf, defaultMonthFor, targetMonthOf, cycleCheck, cycleNotice, closingDayLabel, cycleBadge
 } from './statementMonth.ts';
 
 const l = (cents: number, description = 'SHOP', amexCategory = '') => ({ cents, description, amexCategory });
@@ -146,5 +146,34 @@ describe('Encore’s Statement Cycle', () => {
       text: 'This file holds 2 Encore statements, closing Oct 16, 2026 (1 line), Nov 16, 2026 (2 lines). 1 line doesn’t say and goes on the month picked.'
     });
     expect(cycleNotice(null, '2026-11')).toBeNull();
+  });
+});
+
+describe('Encore’s badge from its statement cycle', () => {
+  const up = (cycles: { day: string; month: string; count: number }[]) => ({ summary: { cycles } });
+  const nov = { day: '2026-11-16', month: '2026-11', count: 575 };
+  it('says the statement closing and that every line of the file is here', () => {
+    const b = cycleBadge([up([nov])], '2026-11', 575)!;
+    expect(b.ok).toBe(true);
+    expect(b.text).toBe('Encore statement closing Nov 16 · all 575 lines here');
+    expect(b.short).toBe('Closing Nov 16 · all 575 here');
+    expect(b.title).toContain('no summary to add up against');
+  });
+  it('is not green when fewer lines are here than the file put on the statement', () => {
+    const b = cycleBadge([up([nov])], '2026-11', 560)!;
+    expect(b.ok).toBe(false);
+    expect(b.text).toBe('Encore statement closing Nov 16 · 560 of 575 lines here');
+  });
+  it('counts a statement once across re-uploads (the largest file) and only for the month on screen', () => {
+    const b = cycleBadge([up([{ ...nov, count: 300 }]), up([nov, { day: '2026-10-16', month: '2026-10', count: 40 }])], '2026-11', 575)!;
+    expect(b.text).toContain('all 575 lines');
+    expect(cycleBadge([up([nov])], '2026-12', 10)).toBeNull();
+  });
+  it('is nothing for an upload with no cycle (Amex, or Encore before the cycle was saved)', () => {
+    expect(cycleBadge([{ summary: {} }, { summary: null }, {}], '2026-11', 575)).toBeNull();
+  });
+  it('names the count when a month holds several statements', () => {
+    const b = cycleBadge([up([nov, { day: '2026-11-30', month: '2026-11', count: 5 }])], '2026-11', 580)!;
+    expect(b.text).toBe('Encore statement closing 2 statements · all 580 lines here');
   });
 });

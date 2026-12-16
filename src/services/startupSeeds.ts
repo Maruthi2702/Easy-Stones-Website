@@ -28,7 +28,7 @@ import { CHECKIN_MIGRATION } from '../utils/checkInAccess.ts';
 import { CUSTOMER_MIGRATION, CUSTOMER_ADMIN_GRANTS } from '../utils/customerAccess.ts';
 import { ALL_PROJECT_LEAD_PERMISSIONS } from '../utils/projectLeadAccess.ts';
 import { ALL_SUPPLIER_PERMISSIONS, DIRECTOR_SUPPLIER_GRANTS } from '../utils/supplierAccess.ts';
-import { CARD_RECEIPTS } from '../utils/cardReceipts.ts';
+import { CARD_RECEIPTS, VIEW_CARDS_MIGRATION } from '../utils/cardReceipts.ts';
 import { ALL_ACCOUNTING_PERMISSIONS } from '../accounting/permissions.ts';
 import { ALL_HOLD_PERMISSIONS } from '../holds/permissions.ts';
 import { ALL_PERMIT_PERMISSIONS } from '../permits/permissions.ts';
@@ -465,7 +465,9 @@ export async function runStartupSeeds({ log: out = console, mongoReady = mongoos
       ...TEAM_FILES_MIGRATION,
       // Card receipt reminders (2026-11-23, src/utils/receiptReminders.ts):
       // every role that approves receipts can send reminders, once.
-      ...RECEIPT_REMINDER_MIGRATION
+      ...RECEIPT_REMINDER_MIGRATION,
+      // Cards tab (2026-12-12): its own switch; every role that manages cards keeps seeing it. View all no longer opens it.
+      ...VIEW_CARDS_MIGRATION
     ];
     const migratedPerms = [...new Set(ACTION_MIGRATIONS.flatMap(m => m.grant))];
     for (const role of await staffData.roleDocsFor({})) {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { tieOutOf, reasonText } from './statementTieOut.ts';
+import { tieOutOf, reasonText, actionFor, LEFT_OUT_LISTED } from './statementTieOut.ts';
 import { parseScope, scopeLabel, scopeKey, isNoStatement } from './statementScope.ts';
 
 const line = (cents: number, status: string, expenseId: string | null = null, description = 'SHOP') => ({ cents, description, expenseId, status });
@@ -59,5 +59,36 @@ describe('what a statement month adds up to against its expenses', () => {
   it('words the start day by the bank', () => {
     expect(reasonText('before_start', 'amex')).toMatch(/Oct 26/);
     expect(reasonText('before_start', 'encore')).toMatch(/Oct 13/);
+  });
+});
+
+describe('flagging the left-out lines so accounting can act (2026-12-11)', () => {
+  const held = (cents: number, status: string, o: Record<string, unknown> = {}) => ({ cents, description: 'APPLE.COM/BILL', expenseId: null, status, reference: `r${cents}`, date: '2026-11-23', cardId: 'c1', cardLabel: 'CHRI91608', holderId: '', ...o });
+  it('a charge on a card nobody holds is “assign”, one on a card with no set-up is “setup”, the rest are “show”', () => {
+    expect(actionFor({ status: 'missing', cardId: 'c1', holderId: '' })).toBe('assign');
+    expect(actionFor({ status: 'unassigned', cardId: 'c1', holderId: '' })).toBe('assign');
+    expect(actionFor({ status: 'no_card', cardId: null, holderId: '' })).toBe('setup');
+    expect(actionFor({ status: 'missing', cardId: 'c1', holderId: 'u1' })).toBe('show');
+    expect(actionFor({ status: 'dismissed', cardId: 'c1', holderId: '' })).toBe('show');
+    expect(actionFor({ status: 'before_start', cardId: 'c1', holderId: '' })).toBe('show');
+  });
+  it('lists each left-out line with its card and action, oldest first, never the matched ones or the payments', () => {
+    const t = tieOutOf([
+      held(99, 'missing', { date: '2026-11-23' }), held(500, 'missing', { date: '2026-11-02', holderId: 'u9', cardLabel: 'MARU92069' }),
+      { cents: 4000, description: 'SHOP', expenseId: 'e1', status: 'matched' }, { cents: -300, description: 'ONLINE PAYMENT - THANK YOU', expenseId: null, status: 'no_receipt' }
+    ], 'amex');
+    expect(t.leftOutLines.map((l) => [l.date, l.cents, l.cardLabel, l.action])).toEqual([['2026-11-02', 500, 'MARU92069', 'show'], ['2026-11-23', 99, 'CHRI91608', 'assign']]);
+  });
+  it('splits “nobody holds the card” from “it has a holder” in the reasons', () => {
+    const t = tieOutOf([held(99, 'missing'), held(500, 'missing', { holderId: 'u9' })], 'amex');
+    expect(t.reasons).toHaveLength(2);
+    expect(t.reasons.find((r) => r.noHolder)!.text).toMatch(/nobody holds/);
+    expect(t.reasons.find((r) => !r.noHolder)!.text).toMatch(/has a holder/);
+  });
+  it('lists at most LEFT_OUT_LISTED lines', () => {
+    const many = Array.from({ length: LEFT_OUT_LISTED + 7 }, (_, i) => held(100 + i, 'missing'));
+    const t = tieOutOf(many, 'amex');
+    expect(t.leftOut.count).toBe(LEFT_OUT_LISTED + 7);
+    expect(t.leftOutLines).toHaveLength(LEFT_OUT_LISTED);
   });
 });

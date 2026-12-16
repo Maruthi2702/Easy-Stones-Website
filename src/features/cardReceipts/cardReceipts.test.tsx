@@ -4,6 +4,8 @@
 // be approved without a comment, a cardholder adding a receipt, and a login
 // with no card. The API is a fake keyed on the URL.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { clearCardsCache } from './components/CardsPanel';
+import { clearStatementsCache } from './statements/StatementsPanel';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 
 const CATEGORIES = [
@@ -103,7 +105,7 @@ const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => {
 const show = async (permissions: string[]) => { render(<CardReceiptsPage currentUser={{ _id: 'u1', displayName: 'Maruthi Ponugupati', permissions }} />); await settle(); };
 const text = () => document.body.textContent || '';
 
-beforeEach(() => { fake.card = true; fake.posted = []; fake.asked = []; fake.waiting = [WAITING_LOST]; fake.conflict = false; fake.todo = null; fake.duplicate = null; fake.near = { charge: null, receipts: [] }; Element.prototype.scrollIntoView = () => {}; localStorage.clear(); sessionStorage.clear(); });
+beforeEach(() => { clearStatementsCache(); clearCardsCache(); fake.card = true; fake.posted = []; fake.asked = []; fake.waiting = [WAITING_LOST]; fake.conflict = false; fake.todo = null; fake.duplicate = null; fake.near = { charge: null, receipts: [] }; Element.prototype.scrollIntoView = () => {}; localStorage.clear(); sessionStorage.clear(); });
 afterEach(cleanup);
 
 /** The one round Filters button (every screen size): opens the panel Queue, Card, Status, Statement, Category and People live in. */
@@ -126,10 +128,14 @@ describe('the Credit Card Receipts page', () => {
     expect(document.querySelector('.ccr-pg-totals .is-total b')?.textContent).toBe('$273.82');
     expect(screen.getByText('Staples')).toBeTruthy();
     expect(text()).toContain('“Pick a category” · Dee');
-    pick('status', 'Draft');
-    expect(screen.queryByText('Staples')).toBeNull();
-    expect(screen.getByText('Kashish Cuisine of India')).toBeTruthy();
-    expect(document.getElementById('ccr-f-status')!.textContent).toContain('Draft');
+    // There are no drafts any more, so Draft is not a Status choice (an old draft row still shows under Every status).
+    field('status');
+    expect(optionTexts().some((o) => o.startsWith('Draft'))).toBe(false);
+    expect(optionTexts().map((o) => o.replace(/ · \d+$/, ''))).toEqual(['Every status', 'Missing receipt', 'Waiting for approval', 'Sent back', 'Approved']);
+    fireEvent.click([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('Sent back'))!);
+    expect(screen.queryByText('Kashish Cuisine of India')).toBeNull();
+    expect(screen.getByText('Staples')).toBeTruthy();
+    expect(document.getElementById('ccr-f-status')!.textContent).toContain('Sent back');
     expect(screen.queryByLabelText('Add receipt')).toBeNull();
   });
 

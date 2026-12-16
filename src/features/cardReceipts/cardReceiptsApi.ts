@@ -51,7 +51,7 @@ export const loadMe = () => call<Me>('/me');
 /** `statement` (Accounting / Admin, 2026-12-11) lists what one bank's statement answers instead, on Expenses and on Waiting for me. */
 export const listExpenses = (scope: 'mine' | 'all' | 'waiting' | 'todo', month: string, range?: { from: string; to: string } | null, statement?: StatementScope | null) => {
   const pick = statement && scope !== 'todo' ? { statementMonth: statement.month, bank: statement.issuer } : null;
-  return call<{ expenses: Expense[] }>('/expenses', {
+  return call<{ expenses: Expense[]; /** The server stopped at its cap: older receipts are not in this answer. */ truncated?: boolean }>('/expenses', {
     query: scope === 'waiting' || scope === 'todo' ? { scope, ...pick } : pick ? { scope, ...pick } : range ? { scope, from: range.from, to: range.to } : { scope, month }
   });
 };

@@ -250,8 +250,14 @@ export function lineStatus(l: { kind: LineKind; date: string; cardId: string | n
   /** The linked expense has a receipt or a lost-receipt reason (default true: older callers don't say). */ hasReceipt?: boolean;
   /** A later refund returned this charge (pairRefunds): no receipt is asked for unless one is already on it. */ refunded?: boolean;
   /** A person voided or deleted its Missing receipt row (`isDismissed`): it reads Removed, not Missing. */ dismissed?: boolean;
-  /** The line's bank: each bank has its own start (`missingFromFor`) unless `missingFrom` is passed. */ issuer?: string },
+  /** The line's bank: each bank has its own start (`missingFromFor`) unless `missingFrom` is passed. */ issuer?: string;
+  /** The linked expense is a row the statement itself made (a fee, a refund, a refunded charge): it takes its own status like any expense. */ statementRow?: boolean },
   missingFrom?: string): LineStatus {
+  // One rule for every line (2026-12-12): a line with a live expense linked to it reads as that expense, whatever kind of line it is
+  // (matched → the Status filter shows the expense's own status), so Statements and Expenses count the same rows the same way. A fee,
+  // refund or refunded charge has a row of its own since 2026-11-25; an approved $2,767.97 interest fee used to read "No receipt needed"
+  // here. Only a line with no live expense falls back to what kind of line it is. (A Missing row on a charge keeps its own branch below.)
+  if (l.expenseStatus && !l.expenseVoided && l.expenseStatus !== 'missing' && (l.statementRow || l.kind !== 'charge')) return 'matched';
   if (l.kind !== 'charge') return 'no_receipt';
   if (l.expenseStatus && !l.expenseVoided) {
     if (l.expenseStatus === 'missing') return l.refunded ? 'refunded' : 'missing';
@@ -325,6 +331,27 @@ export function unknownCards(lines: readonly { digits: string; cardMember: strin
   return [...by.values()].filter((r) => r.charges > 0).map((r) => ({
     issuer: r.issuer, digits: r.digits, cardMember: [...r.names.entries()].sort((a, b) => b[1] - a[1])[0]![0], charges: r.charges, cents: r.cents, first: r.first, last: r.last
   })).sort((a, b) => a.cardMember.localeCompare(b.cardMember));
+}
+
+/**
+ * The cards that exist but nobody holds, with the charges waiting on them: one row per card. Those lines read Missing receipt (the
+ * card identifies the charge, owner 2026-11-20) but no Missing receipt row is made until someone is assigned. `unknownCards` can't
+ * see them (the card is set up, so the line has a `cardId`), so the upload and the Statements tab name them (2026-12-12).
+ */
+export function unheldCards(list: readonly { status: string; kind: LineKind; cents: number; date: string; cardId: string | null; holderId?: string; cardLabel?: string; cardMember: string; issuer?: string }[]) {
+  const by = new Map<string, { issuer: Issuer; cardId: string; label: string; names: Map<string, number>; charges: number; cents: number; first: string; last: string }>();
+  for (const l of list) {
+    if (l.status !== 'missing' || l.kind !== 'charge' || !l.cardId || l.holderId) continue;
+    const row = by.get(l.cardId) || { issuer: (l.issuer === 'encore' ? 'encore' : 'amex') as Issuer, cardId: l.cardId, label: l.cardLabel || '', names: new Map(), charges: 0, cents: 0, first: l.date, last: l.date };
+    row.names.set(l.cardMember, (row.names.get(l.cardMember) || 0) + 1);
+    row.charges += 1; row.cents += l.cents;
+    if (l.date < row.first) row.first = l.date;
+    if (l.date > row.last) row.last = l.date;
+    by.set(l.cardId, row);
+  }
+  return [...by.values()].map((r) => ({
+    issuer: r.issuer, cardId: r.cardId, label: r.label, cardMember: [...r.names.entries()].sort((a, b) => b[1] - a[1])[0]![0], charges: r.charges, cents: r.cents, first: r.first, last: r.last
+  })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
 // ── Matching ────────────────────────────────────────────────────────────────

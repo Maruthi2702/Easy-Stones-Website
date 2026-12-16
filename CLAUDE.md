@@ -1531,6 +1531,13 @@ Frontend-only changes (`src/features/**` screens, CSS) don't need step 2. A chan
 (`src/lambda/modules.ts`, `src/jobs/registry.ts`) also needs `node scripts/lambda-infra-config.ts --write <aws-infra>`
 and a CDK deploy in aws-infra (`npx cdk deploy easy-surfaces-prod-api -c env=prod`; us-east-1 stacks are blocked by the
 organisation's policy). Job schedules stay paused (`api.workers.schedulesEnabled`) while Render's timers run the jobs.
+**After ANY aws-infra `cdk deploy` of the api stack — including one that fails and rolls back — check every module's `live`
+alias and redeploy** (2026-12-08: a rollback put the modules back on version 1, CloudFormation's placeholder, and every
+API call answered 503 "No code uploaded to easy-surfaces-prod-api-<module> yet", i.e. staff saw "Connection interrupted").
+Run `LAMBDA_ENV=prod node scripts/lambda-deploy.ts --all` from a clean checkout of the commit Render runs, never at the same
+time as the `cdk deploy`, then curl `/api/user/me` through Render (401 = real code, 503 = placeholder). Right after a deploy,
+auth and sales (warm instances) keep serving the old version for ~3 minutes (alias `AdditionalVersionWeights` on the old
+version until provisioned concurrency is READY) — wait, don't edit the alias. A `write EPIPE` from the script: rerun that module.
 The secret `easy-surfaces/prod/app` is rewritten whole by `scripts/lambda-secrets.ts` (export Render's env first; it
 reuses FORWARD_SECRET / RELAY_SECRET from the file), and a Lambda reads it only at a cold start.
 
@@ -2217,6 +2224,14 @@ month's count and money; what is missing on other months is a quiet line under i
 `elsewhere`), shown only when it isn't zero. Before this the pill said 569 under a November statement, which was every month since the
 bank's start day. "Show them" still sets Status to Missing for the month on screen. An older server sends no month figure and the pill falls back to the total.
 
+**Encore's badge is its statement cycle, not a summary** (2026-12-12, on `feat/encore-cycle-badge`, owner's pick): Encore's export is one sheet of
+transactions with no summary sheet and no totals (checked on a real file), so there is no bank figure to match and the ledger never says "Matches
+Encore's summary". `cycleBadge` (`statementMonth.ts`, tested) reads `summary.cycles` that the upload already saved, for the statement month on
+screen: "Encore statement closing Nov 16 · all 575 lines here" (green), or "560 of 575 lines here" (not green) when fewer lines are here than the file
+put on that statement; a statement counts once across re-uploads (the largest file's count). It checks that the lines are all here, never their
+dollars. An Encore upload from before 2026-12-11 saved no cycles, so it shows no badge until the file is uploaded again; Amex has none (its badge is
+the Transaction Summary one). If Encore ever offers a summary or statement file, read it into `summary.bank` and the existing check takes over.
+
 
 ## Statement month in Period, and the tie-out strip (2026-12-11, on `feat/statement-month-filter`)
 
@@ -2239,6 +2254,13 @@ until picked, kept for the browser session (`sessionStorage`), and a calendar mo
   Words are `features/cardReceipts/tieOutView.ts` (tested); `components/TieOutStrip.tsx` shows them: **Statements** gets the full strip (four
   tiles, "Why N?" reasons with Show in Statements →, the sum), **Waiting for me** a slim one line, **Expenses none** (owner: "no need of
   stats in expenses" — the pager's own totals are all it has). "Not on a statement yet" is worked from the list on screen.
+- **Left-out lines are flagged** (2026-12-11, owner: "left out expense need to be flagged so accounting can assign it"; the first real November
+  tie-out was 967 lines with one — a $0.99 Apple charge on a card nobody held): "Why N?" lists each left-out line (oldest first, up to 50,
+  `leftOutLines`) under its reason with a button by what accounting can do (`actionFor`): a charge on a card **nobody holds** → **Assign cardholder**
+  (opens Cards on that card's Assign form with Manage cards, else just finds it), **no card set up** → **Set up card** (Cards), anything else →
+  Show in Statements →. A charge on a card that *has* a holder but no Missing row is its own reason ("no Missing receipt row was made for it yet"):
+  that would be a bug, not a to-do. `scripts/statement-tie-out.ts YYYY-MM [amex|encore]` (read-only, Render shell) prints the strip's numbers and
+  every left-out line. A card with no holder reads **Missing**, never `unassigned`, on a statement line (`linesWhere` never passes `unassigned`).
 - Choosing a real statement also moves the Statements tab to that month and bank (and ‹ › there moves the pick); the Statements tab's
   Bank menu moves the pick's bank.
 - **Phase 2 — Export follows the pick** (same day): with a statement picked, Export…'s period is that statement and its Card is that
@@ -2249,6 +2271,16 @@ until picked, kept for the browser session (`sessionStorage`), and a calendar mo
   sent `statementMonth`, which it does **only for a login with the Amex check** (every export of theirs, not just a statement's), so nobody
   else's file changes. A failed lookup leaves the column out rather than blank. The audit ZIP's index has no such column. **Never opened in a real browser or with real logins** — check the calendar's two
   footer buttons, the list at phone width (the Filters sheet), and Accounting's real November Amex numbers against the strip.
+
+**A set-up card nobody holds is flagged at the upload and on the tab (2026-12-12, on `feat/card-no-holder`; owner: "why is it not flagged while we are importing the statement").**
+`unknownCards` only sees a card with no card record, and a card set up with no holder (`company_cards.user_id` null) has a `cardId`, so the upload
+said nothing while its charges read Missing receipt with no row behind them. `unheldCards` (`src/utils/amexStatement.ts`, tested) lists those cards
+(a charge with status `missing`, a card, no holder): `summaryOf` sends it with every upload / preview (`unheldCards`, the upload form's line "are on
+cards nobody holds yet · $… (CHRI91608)") and `statementView` sends it for the month on screen (**option B** of the claude.ai artifact **Card nobody holds — notice design**, https://claude.ai/artifact/1wxwZgsykkn2JtbsZ1kWk5, owner's pick
+2026-12-12: a "Cards nobody holds · N" card above the lines, one row per card with its charges, the name Amex prints and the closest staff match
+(`suggestHolder`), **Show** (Status → Missing, search = the card) and **Assign cardholder**, which opens Cards on that card; the Assign button needs Manage cards; the row stacks under 640px of its own width). The **upload step** names the card too, with an **Assign <card> now** button for Manage cards (it asks first, closes the upload — nothing is saved
+from the file yet — and opens Cards on that card; the file is uploaded again afterwards). The lines keep reading **Missing receipt** and still count in "still missing" (owner,
+2026-11-20); the `unassigned` line status stays unused (`linesWhere` never passes it) so the Status filter and the pill still agree.
 
 ## Download receipts for audit: every file of a period in ZIPs (2026-12-09, live: main ea320061, Render and every prod Lambda)
 

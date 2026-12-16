@@ -3,8 +3,10 @@
 // Amex check switch, shows the month's lines with their status and the cards not set up, and a
 // tile filters the list. The API is a fake keyed on the URL.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { clearCardsCache } from '../components/CardsPanel';
+import { clearStatementsCache } from './StatementsPanel';
 import { render, cleanup, fireEvent, act, screen, within } from '@testing-library/react';
-import { bandIndex, ledgerOf, periodLabel, personOptions, visibleLines } from './statementsView';
+import { bandIndex, ledgerOf, periodLabel, linePeople, personOptions, statusChoicesOf, visibleLines } from './statementsView';
 import { statementTotals } from '../../../utils/statementMonth';
 import type { StatementLine } from './statementsApi';
 
@@ -58,12 +60,12 @@ const { default: CardReceiptsPage } = await import('../CardReceiptsPage');
 const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const text = () => document.body.textContent || '';
 
-beforeEach(() => { extra = {}; posted.length = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
+beforeEach(() => { clearStatementsCache(); clearCardsCache(); extra = {}; posted.length = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
 afterEach(cleanup);
 
 describe('the Statements tab', () => {
   it('opens on Statements for the Amex check switch alone, with lines, statuses and the cards not set up', async () => {
-    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
     await settle();
     expect(document.querySelector('.ccr-tab.is-on')?.textContent).toBe('Statements');
     // Amex alone: its upload, its still-missing count, its four lines and its one unset card (no Cards tab to go to, so the box is here).
@@ -95,7 +97,7 @@ describe('the Statements tab', () => {
   });
 
   it('keeps Encore apart: its own lines, last upload, missing count and uploads', async () => {
-    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
     await settle();
     fireEvent.click([...document.querySelectorAll('.ccr-dd-btn')].find((b) => b.textContent?.startsWith('Bank'))!);
     fireEvent.click([...document.querySelectorAll('.ccr-opt')].find((o) => o.textContent?.startsWith('Encore'))!);
@@ -109,8 +111,28 @@ describe('the Statements tab', () => {
     expect(text()).toContain('THIVIKRAM VALLURU');
   });
 
+  it('Encore has no summary sheet: its badge is the statement cycle the file names and whether every line is here', async () => {
+    const encoreUpload = { id: 'i3', issuer: 'encore' as const, fileName: 'Transactions.xlsx', periodFrom: '2026-11-01', periodTo: '2026-11-16', statementMonth: '2026-11', lines: 2, added: 2, chargesCents: 12381, byName: 'Ann Count', at: '2026-11-20T17:00:00Z' };
+    const open = async () => {
+      render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
+      await settle();
+      fireEvent.click([...document.querySelectorAll('.ccr-dd-btn')].find((b) => b.textContent?.startsWith('Bank'))!);
+      fireEvent.click([...document.querySelectorAll('.ccr-opt')].find((o) => o.textContent?.startsWith('Encore'))!);
+    };
+    extra = { monthImports: [{ ...encoreUpload, summary: { cycles: [{ day: '2026-11-16', month: '2026-11', count: 2 }] } }] };
+    await open();
+    expect(document.querySelector('.ccr-stl .ccr-st-match.is-ok')?.textContent).toContain('Encore statement closing Nov 16 · all 2 lines here');
+    expect(document.querySelector('.ccr-stl')?.textContent).not.toContain('summary');
+    cleanup();
+    // An upload saved before the cycle was kept has nothing to show; Amex never gets one.
+    extra = { monthImports: [encoreUpload] };
+    clearStatementsCache();
+    await open();
+    expect(document.querySelector('.ccr-stl .ccr-st-match')).toBeNull();
+  });
+
   it('with the Cards tab, Statements only counts the unset cards and the Cards tab sets them up (both banks)', async () => {
-    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements', 'manage_company_cards'] }} />);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements', 'manage_company_cards'] }} />);
     await settle();
     expect(text()).toContain('1 Amex card not set up.');
     expect(text()).not.toContain('Cards not set up · ');
@@ -123,7 +145,7 @@ describe('the Statements tab', () => {
   });
 
   it('sets up a card with the suggested holder', async () => {
-    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
     await settle();
     const button = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Set up card')!;
     expect(button.disabled).toBe(false);
@@ -131,6 +153,31 @@ describe('the Statements tab', () => {
     await settle();
     expect(posted).toEqual([{ url: expect.stringContaining('/api/card-receipts/statements/cards'), body: { digits: '93018', userId: 'u2', replace: false, issuer: 'amex' } }]);
     expect(text()).toContain('Card set up · 1 Missing receipt row made');
+  });
+
+  it('flags a card that is set up but nobody holds, with an Assign button that goes to Cards', async () => {
+    extra = { unheldCards: [{ issuer: 'amex', cardId: 'c9', label: 'CHRI91608', cardMember: 'CHRISTINA X', charges: 1, cents: 99, first: '2026-11-23', last: '2026-11-23' },
+      { issuer: 'encore', cardId: 'c8', label: 'ENCO1234', cardMember: 'SOMEONE', charges: 2, cents: 500, first: '2026-11-02', last: '2026-11-03' }] };
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements', 'view_all_card_receipts', 'manage_company_cards'] }} />);
+    await settle();
+    fireEvent.click([...document.querySelectorAll('.ccr-tab')].find((t) => t.textContent === 'Statements')!);
+    await settle();
+    // Amex's tab names only Amex's card.
+    expect(text()).toContain('Cards nobody holds · 1');
+    expect(text()).toContain('prints the Card Member as CHRISTINA X');
+    expect(text()).toContain('CHRI91608');
+    expect(text()).not.toContain('ENCO1234');
+    const assign = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Assign cardholder')!;
+    expect(assign).toBeTruthy();
+    fireEvent.click(assign);
+    await settle();
+    expect(document.querySelector('.ccr-tab.is-on')?.textContent).toBe('Cards');
+  });
+
+  it('says nothing when every set-up card has a holder', async () => {
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
+    await settle();
+    expect(text()).not.toContain('nobody holds');
   });
 
   it('is not offered without the switch', async () => {
@@ -147,7 +194,7 @@ describe('the uploads log follows the statement month (2026-12-11)', () => {
     up('dec-a', { periodFrom: '2026-11-28', periodTo: '2026-12-29', statementMonth: '2026-12', added: 292, at: '2026-12-08T17:00:00Z' })
   ];
   const openIt = async () => {
-    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
     await settle();
   };
   const files = () => [...document.querySelectorAll('table.ccr-st-uploads tbody tr')].map((r) => r.querySelector('.ccr-st-file')?.textContent);
@@ -193,7 +240,7 @@ describe('the Statements tab on a phone (owner’s design, 2026-11-26)', () => {
   beforeEach(() => phone(true));
   afterEach(() => { delete (window as { matchMedia?: unknown }).matchMedia; });
   const open = async () => {
-    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', permissions: ['check_amex_statements'] }} />);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
     await settle();
   };
 
@@ -210,12 +257,12 @@ describe('the Statements tab on a phone (owner’s design, 2026-11-26)', () => {
     expect(text()).toContain('−$500.00');
   });
 
-  it('counts this month in the pill and says what is missing on other months beside it', async () => {
+  it('counts only this month in the pill and says nothing about other months', async () => {
     extra = { missingMonthByBank: { amex: { count: 2, cents: 3000 }, encore: { count: 0, cents: 0 } } };
     await open();
     const card = document.querySelector('.ccr-stl')?.textContent || '';
     expect(card).toContain('2 receipts missing · $30.00');
-    expect(card).toContain('+ 1 more on other statement months · $11.00');
+    expect(card).not.toContain('other statement months');
   });
 
   it('says what is missing in a card, and Show them filters to those lines', async () => {
@@ -279,7 +326,8 @@ describe('the Statements view rules', () => {
     expect(v.rows.map((l) => l.reference)).toEqual(['r4']);
     const m = visibleLines(LINES, { search: '', status: 'missing' });
     expect(m.rows.map((l) => l.reference)).toEqual(['r1']);
-    expect(m.counts.matched).toEqual({ count: 1, cents: 5040 });
+    // A line a receipt answers counts under its expense's status (r2 is waiting for approval), so Matched is no longer a Status.
+    expect(m.counts.waiting).toEqual({ count: 1, cents: 5040 });
   });
   it('filters by category, counting each choice against the others', () => {
     const lines = [line('c1', { amexCategory: 'Restaurant-Restaurant' }), line('c2', { amexCategory: 'Merchandise & Supplies-Groceries' }), line('c3', { amexCategory: 'Restaurant-Bar & Café', status: 'matched' })];
@@ -287,6 +335,44 @@ describe('the Statements view rules', () => {
     expect(v.rows.map((l) => l.reference)).toEqual(['c1', 'c3']);
     expect(v.categories).toEqual([{ name: 'Merchandise & Supplies', count: 1 }, { name: 'Restaurant', count: 2 }]);
     expect(visibleLines(lines, { search: '', status: 'matched' }).categories).toEqual([{ name: 'Restaurant', count: 1 }]);
+  });
+  it('uses Expenses\' Status values: a receipt-backed line takes its expense\'s status, every line counted once', () => {
+    const lines = [
+      line('s1'), // missing receipt
+      line('s2', { status: 'matched', expenseStatus: 'draft' }), line('s3', { status: 'matched', expenseStatus: 'waiting' }),
+      line('s4', { status: 'awaiting', expenseStatus: 'waiting' }), // an Admin's charge waiting for Accounting is still waiting for approval
+      line('s5', { status: 'matched', expenseStatus: 'sent_back' }), line('s6', { status: 'matched', expenseStatus: 'approved' }),
+      line('s7', { kind: 'credit', status: 'no_receipt', expenseId: null, expenseStatus: null })
+    ];
+    const v = visibleLines(lines, { search: '', status: 'all' });
+    expect(Object.fromEntries(Object.entries(v.counts).map(([k, c]) => [k, c!.count]))).toEqual({ missing: 1, draft: 1, waiting: 2, sent_back: 1, approved: 1, no_receipt: 1 });
+    expect(visibleLines(lines, { search: '', status: 'waiting' }).rows.map((l) => l.reference)).toEqual(['s3', 's4']);
+    // Expenses' four always (no Draft), in its order and words, then only the other kinds that have lines.
+    expect(statusChoicesOf(v.counts).map((c) => c.label)).toEqual(['Missing receipt', 'Waiting for approval', 'Sent back', 'Approved', 'No receipt needed']);
+    expect(statusChoicesOf({}).map((c) => c.label)).toEqual(['Missing receipt', 'Waiting for approval', 'Sent back', 'Approved']);
+  });
+  it('filters by the People field: ticked cardholders only, none = everyone, other filters counting against it', () => {
+    const lines = [...LINES.map((l) => (l.cardId ? l : { ...l, holderId: '' })), line('p1', { holderId: 'u9', holderName: 'Dana Whitfield', branch: 'Dallas', status: 'matched', expenseStatus: 'approved' })];
+    expect(visibleLines(lines, { search: '', status: 'all', people: [] }).rows).toHaveLength(5);
+    const one = visibleLines(lines, { search: '', status: 'all', people: ['u9'] });
+    expect(one.rows.map((l) => l.reference)).toEqual(['p1']);
+    expect(one.counts.approved?.count).toBe(1);
+    // A line on a card nobody holds has no person to tick, so it only shows for everyone.
+    expect(visibleLines(lines, { search: '', status: 'all', people: ['u1'] }).rows.map((l) => l.reference)).toEqual(['r1', 'r2', 'r3']);
+    // The options are the lines' holders (one entry each, A–Z), shaped like Expenses' People field.
+    expect(linePeople(lines, [], null).map((p) => [p.value, p.label, p.location])).toEqual([['u9', 'Dana Whitfield', 'Dallas'], ['u1', 'Maruthi Ponugupati', '']]);
+  });
+  it('filters by Statement: matched = a row in the Expenses tab, counting each choice against the others', () => {
+    // r1 / r2 have an expense row, r3 (a payment) and r4 (card not set up) have none; a removed Missing row doesn't count.
+    const lines = [...LINES, line('r5', { status: 'dismissed' })];
+    const on = visibleLines(lines, { search: '', status: 'all', matched: 'on' });
+    expect(on.rows.map((l) => l.reference)).toEqual(['r1', 'r2']);
+    expect(visibleLines(lines, { search: '', status: 'all', matched: 'off' }).rows.map((l) => l.reference)).toEqual(['r3', 'r4', 'r5']);
+    expect(on.matches).toEqual({ '': 5, on: 2, off: 3 });
+    // The choices count against the other filters (Status here), the Status counts against Statement.
+    const missing = visibleLines(lines, { search: '', status: 'missing', matched: 'off' });
+    expect(missing.matches).toEqual({ '': 1, on: 1, off: 0 });
+    expect(on.counts.missing?.count).toBe(1);
   });
   it('lays the ledger out as the bank does: charges + interest = total, credits and payments apart', () => {
     const t = statementTotals([{ cents: 6240, description: 'A' }, { cents: 700, description: 'Interest Charge on Pay Over Time' }, { cents: -5400, description: 'REFUND' }, { cents: -50000, description: 'ONLINE PAYMENT - THANK YOU' }]);

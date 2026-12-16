@@ -17,7 +17,7 @@ import { companyCardRowOf, receiptCategoryRowOf, cardExpenseRowsOf } from '../co
 import { referenceIndexOf } from '../customers/writes/coreSupport.postgres.ts';
 import { cardDoc, categoryDoc, expenseDoc } from './cardDocs.ts';
 import type { Loose } from '../../types/records.ts';
-import { StaleExpenseError, RepeatExpenseError, EXPENSE_LIST_CAP, TODO_STATUSES, isChargePlaceholder } from './types.ts';
+import { StaleExpenseError, MatchedExpenseError, RepeatExpenseError, EXPENSE_LIST_CAP, TODO_STATUSES, isChargePlaceholder } from './types.ts';
 import type { ExpenseFilter, ExpenseHistoryEntry } from './types.ts';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -280,16 +280,23 @@ export async function addExpense(db: Db, id: string, value: Loose): Promise<Loos
 }
 
 export async function changeExpense(db: Db, id: string, set: Loose, fullEntry: ExpenseHistoryEntry): Promise<Loose | null> {
-  const { expectedUpdatedAt, keepsMatch, ...entry } = fullEntry;
+  const { expectedUpdatedAt, keepsMatch, refusesLinked, ...entry } = fullEntry;
   return db.transaction(async tx => {
     const [found] = await tx.select().from(cardExpenses).where(eq(cardExpenses.id, lower(id))).for('update');
     if (!found) return null;
     // Checked under the row lock: a competing approve / edit / void that committed first has moved updatedAt.
     if (expectedUpdatedAt != null && new Date(expectedUpdatedAt).getTime() !== new Date(found.updatedAt).getTime()) throw new StaleExpenseError();
     const existing = (await findExpense(tx as unknown as Db, found.id))!;
-    if (keepsMatch && ((set.cents !== undefined && set.cents !== existing.cents) || (set.date !== undefined && set.date !== existing.date))) {
+    // The statement-match guards, under the row lock (review 2026-12-12, R1): a match committed after the route's own look has
+    // changed neither updatedAt nor anything the route read, so what it may no longer do is decided here, on what is stored now.
+    const movesMatchedField = (set.cents !== undefined && set.cents !== existing.cents) || (set.date !== undefined && set.date !== existing.date)
+      || (set.cardId !== undefined && String(set.cardId) !== String(existing.cardId));
+    if ((keepsMatch && movesMatchedField) || refusesLinked) {
       const [linked] = await tx.select({ reference: cardStatementLines.reference }).from(cardStatementLines).where(eq(cardStatementLines.expenseId, found.id));
-      if (linked) throw new StaleExpenseError();
+      if (linked) {
+        if (refusesLinked === 'unlessMissing' && !(keepsMatch && movesMatchedField) && existing.status === 'missing') { /* a Missing receipt row may be removed */ }
+        else throw new MatchedExpenseError();
+      }
     }
     const built = await rowsFor(tx, { ...existing, ...set, history: [...(existing.history as Loose[]), entry], updatedAt: new Date() });
     const { id: _id, createdAt: _created, ...columns } = built.expense;
@@ -332,6 +339,12 @@ export async function deleteExpense(db: Db, id: string, by: string, reason: stri
     const [found] = await tx.select({ id: cardExpenses.id }).from(cardExpenses).where(eq(cardExpenses.id, lower(id))).for('update');
     if (!found) return null;
     const existing = (await findExpense(tx as unknown as Db, found.id))!;
+    // A receipt a statement line answers can't be deleted (a Missing receipt row can). Checked under the row lock, so a match
+    // committed after the route looked still stops it, instead of leaving the line pointing at a deleted id (review 2026-12-12, R1).
+    if (existing.status !== 'missing') {
+      const [linked] = await tx.select({ reference: cardStatementLines.reference }).from(cardStatementLines).where(eq(cardStatementLines.expenseId, found.id));
+      if (linked) throw new MatchedExpenseError('This is a charge on a bank statement, so it can’t be deleted. Add the receipt, or say why it’s lost.');
+    }
     await tx.insert(cardExpenseDeletions).values({ expenseId: found.id, expense: JSON.parse(JSON.stringify(existing)), deletedBy: by, reason });
     await tx.delete(cardExpenses).where(eq(cardExpenses.id, found.id)); // its history lines go with it (cascade)
     return existing;
