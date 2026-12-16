@@ -12,6 +12,9 @@ body.light-theme-active .vc, .light-theme-active .vc {
   --vc-btn: #2563c9; --vc-btn-tx: #fff; --vc-gold: #8a6a0c; --vc-err: #c0392b; --vc-pop: #fff;
 }
 .vc--form { margin-top: 4px; }
+/* A card sits under the visit's own text (the profile's post, View visit), so it needs air above; in the Dashboard timeline the step already has it. */
+.vc--card { margin-top: 12px; }
+.dfx-step--comments .vc--card { margin-top: 0; }
 .vc--form .vc-bubble { background: none; border: 0; padding: 0; }
 .vc-title { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--vc-lab); }
 .vc--form .vc-title { color: var(--vc-mut); margin-bottom: 8px; }
