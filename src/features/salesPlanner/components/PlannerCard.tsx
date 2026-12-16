@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { Check, AlertTriangle, Ellipsis } from 'lucide-react';
 import type { PlannerItem } from '../plannerSchedule';
 import type { StopMove } from '../useMoveStop';
@@ -43,10 +43,22 @@ export default function PlannerCard({ item, move, onSelectCustomer, onViewDetail
     const viewDetails = onViewDetails && directionsId ? () => onViewDetails({ customerId: directionsId, company: customerName(item) }) : undefined;
     const { clock, period } = timeParts(item.startTime);
     const length = lengthOf(item);
+    // Clicking the card itself opens Edit schedule on your own stop, View details
+    // on someone else's (owner's pick, 2026-12-16). The name, ⋯, kebab and sheet keep
+    // their own actions; a click that bubbles from the portaled menu or sheet
+    // (React events cross portals, the DOM doesn't) is ignored.
+    const openCard = (e: MouseEvent<HTMLDivElement>) => {
+        const target = e.target as Node;
+        if (!e.currentTarget.contains(target)) return;
+        if ((target as Element).closest?.('button, a, input, select, textarea, [role="dialog"], [role="menu"]')) return;
+        if (canChange) onEdit(item);
+        else viewDetails?.();
+    };
     return (
         <div
-            className={`pl-item pl-item--${activityModifier(item.activityType)}${move.itemState(item)}${flag ? ` is-${flag}` : ''}${open ? ' is-open' : ''}${past ? ' is-past' : ''}${canChange ? '' : ' is-readonly'}`}
+            className={`pl-item pl-item--${activityModifier(item.activityType)}${move.itemState(item)}${flag ? ` is-${flag}` : ''}${open ? ' is-open' : ''}${past ? ' is-past' : ''}${canChange ? '' : ' is-readonly'}${canChange || viewDetails ? ' is-clickable' : ''}`}
             title={movable ? `${customerName(item)} — drag to another day, or press Space to move it with the arrow keys` : `${customerName(item)}${owner ? ` — ${owner}'s calendar` : ''}`}
+            onClick={openCard}
             {...drag}
         >
             <div className="pl-time">

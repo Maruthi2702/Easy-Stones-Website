@@ -138,6 +138,29 @@ describe('Sales Planner', () => {
         expect(JSON.parse(put!.body!)).toMatchObject({ customerId: 'c1', activityType: 'Visit', notes: 'Bring the Moda binder' });
     });
 
+    it('clicking your own stop opens Edit schedule; the name still opens the profile', async () => {
+        const onSelectCustomer = vi.fn();
+        await open({ onSelectCustomer });
+        const card = document.querySelector('.pl-item') as HTMLElement;
+        fireEvent.click(card.querySelector('.pl-name') as Element);
+        expect(onSelectCustomer).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText('Edit activity')).toBeNull();
+        fireEvent.click(card.querySelector('.pl-meta') as Element);
+        await settle();
+        expect(screen.getByText('Edit activity')).toBeTruthy();
+    });
+
+    it("clicking another person's stop opens View details, never Edit", async () => {
+        const onViewDetails = vi.fn();
+        schedule = [{ ...(today[1] as object), userId: 'u2', ownerName: 'Jesus B.' }];
+        await open({ viewing: '&scope=team', includesMe: true, justMe: false, onViewDetails });
+        const card = screen.getByText('Stone River').closest('.pl-item') as HTMLElement;
+        fireEvent.click(card.querySelector('.pl-meta') as Element);
+        await settle();
+        expect(onViewDetails).toHaveBeenCalledWith({ customerId: 'c2', company: 'Stone River' });
+        expect(screen.queryByText('Edit activity')).toBeNull();
+    });
+
     it('asks before deleting, and Escape closes the check', async () => {
         await open();
         pick(/Delete/);
