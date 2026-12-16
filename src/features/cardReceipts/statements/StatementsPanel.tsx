@@ -10,7 +10,7 @@ import { History } from 'lucide-react';
 import { groupByDay } from '../phoneList';
 import { lineStatusLabel, suggestHolder, type Issuer, type LineStatus } from '../../../utils/amexStatement';
 import type { LineStage } from '../../../utils/statementStage';
-import { checkAgainstSummary, cycleBadge, statementMonthLabel, statementTotals, type BankSummary } from '../../../utils/statementMonth';
+import { checkAgainstSummary, cycleBadge, statementMonthLabel, statementTotals, summaryBreakdown, type BankSummary } from '../../../utils/statementMonth';
 import StatementLedger from './StatementLedger';
 import { writeStatementExcel } from './statementExcel';
 import * as api from './statementsApi';
@@ -167,7 +167,9 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   const monthDays = useMemo(() => bankLines.map((l) => l.date), [bankLines]);
   const period = useMemo(() => monthPeriodOf(monthUploads, month, monthDays), [monthUploads, month, monthDays]);
   const totals = useMemo(() => statementTotals(bankLines), [bankLines]);
-  const bankSummary: BankSummary | null = monthUploads.find((u) => u.summary?.bank)?.summary?.bank ?? null;
+  // The bank's figures are one file's: the newest upload on this statement that carries a summary, while the lines add up across every upload.
+  const summaryUpload = monthUploads.find((u) => u.summary?.bank);
+  const bankSummary: BankSummary | null = summaryUpload?.summary?.bank ?? null;
   const summaryCheck = bankLines.length ? checkAgainstSummary(totals, bankSummary) : null;
   const periodText = period ? `${name} · ${periodLabel(period.from, period.to)}` : '';
   useEffect(() => { onPeriod?.(periodText); }, [onPeriod, periodText]);
@@ -304,7 +306,12 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   const match = summaryCheck ? {
     ok: summaryCheck.matches,
     text: summaryCheck.matches ? (isPhone ? `Matches ${name}` : `Matches ${name}’s summary`) : (isPhone ? `Doesn’t match ${name}` : `Doesn’t match ${name}’s summary`),
-    title: summaryCheck.rows.map((r) => `${r.label}: the lines ${formatMoney(r.lines)}, ${name} says ${formatMoney(r.bank)}`).join('\n')
+    title: summaryCheck.rows.map((r) => `${r.label}: the lines ${formatMoney(r.lines)}, ${name} says ${formatMoney(r.bank)}`).join('\n'),
+    breakdown: {
+      bank: name,
+      rows: summaryBreakdown(summaryCheck),
+      source: summaryUpload ? `${name}’s figures are from the ${shortDay(String(summaryUpload.at).slice(0, 10))} upload (${summaryUpload.fileName}, ${uploadPeriod(summaryUpload)}). The lines above add up across ${monthUploads.length === 1 ? 'that upload' : `all ${monthUploads.length} uploads`} on this statement.` : ''
+    }
   } : (() => {
     // Encore has no summary sheet: its badge is the statement cycle the file names and whether every line of it is here.
     const c = bankLines.length ? cycleBadge(monthUploads, month, bankLines.length, name) : null;

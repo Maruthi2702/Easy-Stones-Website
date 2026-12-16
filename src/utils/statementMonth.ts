@@ -218,6 +218,25 @@ export function checkAgainstSummary(totals: StatementTotals, summary: BankSummar
   return { rows, matches: moneyIn && rows[2]!.ok };
 }
 
+export type BreakdownRow = { key: string; label: string; lines: number; bank: number; diff: number; ok: boolean; /** Part of the pass / fail rule, as opposed to a figure the rule adds together first. */ decides: boolean };
+
+/**
+ * Why a statement doesn't match the bank's summary, row by row (2026-12-16): each figure's lines, the bank's and the difference
+ * (lines − bank). The rule is the one `checkAgainstSummary` applies: Charges + Interest together, and Payments & credits. Charges and
+ * Interest alone are shown too, but a split between them that adds up (a line read as interest that Amex counts as a charge)
+ * doesn't fail the check, so they aren't `decides`.
+ */
+export function summaryBreakdown(check: SummaryCheck): BreakdownRow[] {
+  const [charges, interest, pc] = check.rows as [SummaryRow, SummaryRow, SummaryRow];
+  const row = (key: string, label: string, lines: number, bank: number, decides: boolean): BreakdownRow => ({ key, label, lines, bank, diff: lines - bank, ok: lines === bank, decides });
+  return [
+    row('charges', 'Charges', charges.lines, charges.bank, false),
+    row('interest', 'Interest', interest.lines, interest.bank, false),
+    row('moneyIn', 'Charges + interest', charges.lines + interest.lines, charges.bank + interest.bank, true),
+    row('paymentsCredits', 'Payments & credits', pc.lines, pc.bank, true)
+  ];
+}
+
 // ── Lines already on another statement ──────────────────────────────────────
 
 /**

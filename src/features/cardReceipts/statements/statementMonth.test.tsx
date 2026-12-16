@@ -113,6 +113,32 @@ describe('the Statements tab by statement month', () => {
     expect(document.querySelector('.ccr-st-before')).toBeNull();
   });
 
+  it('opens the figures behind a summary that doesn’t match: lines, Amex’s, the difference and which upload they came from', async () => {
+    const bank = (VIEW.monthImports[0] as unknown as { summary: { bank: { charges: number; interest: number; paymentsCredits: number } } }).summary.bank;
+    const was = { ...bank };
+    bank.interest = 900; // Amex says $9.00 interest, the lines hold $7.00
+    try {
+      render(<CardReceiptsPage currentUser={ACCOUNTING} />);
+      await settle();
+      const pill = document.querySelector('.ccr-stl .ccr-st-match.is-off') as HTMLButtonElement;
+      expect(pill.textContent).toBe('Doesn’t match Amex’s summary');
+      expect(document.querySelector('.ccr-st-why')).toBeNull();
+      fireEvent.click(pill);
+      expect(pill.getAttribute('aria-expanded')).toBe('true');
+      const rows = [...document.querySelectorAll('.ccr-st-why tbody tr')].map((r) => [...r.children].map((c) => c.textContent));
+      expect(rows).toEqual([
+        ['Charges', '$62.40', '$62.40', '—'],
+        ['Interest', '$7.00', '$9.00', '−$2.00'],
+        ['Charges + interest', '$69.40', '$71.40', '−$2.00'],
+        ['Payments & credits', '−$500.00', '−$500.00', '—']
+      ]);
+      expect(document.querySelector('.ccr-st-why tr.is-off')?.textContent).toContain('Charges + interest');
+      expect(document.querySelector('.ccr-st-why')?.textContent).toContain('from the Dec 11 upload (activity.xlsx');
+      fireEvent.click(pill);
+      expect(document.querySelector('.ccr-st-why')).toBeNull();
+    } finally { Object.assign(bank, was); }
+  });
+
   it('downloads the statement for someone with an Export switch', async () => {
     render(<CardReceiptsPage currentUser={ACCOUNTING} />);
     await settle();

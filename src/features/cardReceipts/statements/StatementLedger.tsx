@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, ChevronDown, ChevronRight, ChevronUp, Download, TriangleAlert } from 'lucide-react';
 import { formatMoney } from '../../../utils/cardReceipts';
+import type { BreakdownRow } from '../../../utils/statementMonth';
 import type { ledgerOf } from './statementsView';
 
 const FOLD_KEY = 'ccr-statements-ledger';
@@ -12,7 +13,7 @@ type Props = {
   /** "Last uploaded Dec 11 by Karunakar". */
   uploaded: string;
   /** Whether the lines add up to the bank's own summary (null when the file had none). */
-  match: { ok: boolean; text: string; title: string } | null;
+  match: { ok: boolean; text: string; title: string; /** Amex's summary row by row; the pill opens it. Absent for Encore's cycle badge. */ breakdown?: { bank: string; rows: BreakdownRow[]; source: string } } | null;
   missing: { count: number; cents: number } | null;
   onShowMissing: () => void;
   /** The Download button, only for someone who may export. */
@@ -30,6 +31,7 @@ type Props = {
  */
 export default function StatementLedger({ ledger, uploaded, match, missing, onShowMissing, download, isPhone, lines }: Props) {
   const [open, setOpen] = useState(savedOpen);
+  const [showWhy, setShowWhy] = useState(false);
   const toggle = () => {
     const next = !open;
     setOpen(next);
@@ -45,8 +47,32 @@ export default function StatementLedger({ ledger, uploaded, match, missing, onSh
       <div className="is-muted"><dt>Card payments · {n(ledger.payments.count)}<small>Not in the P&amp;L</small></dt><dd>{formatMoney(ledger.payments.cents)}</dd></div>
     </dl>
   );
-  const matchPill = match ? (
-    <span className={`ccr-st-match${match.ok ? ' is-ok' : ' is-off'}`} title={match.title}>{match.ok ? <Check size={14} aria-hidden="true" /> : <TriangleAlert size={14} aria-hidden="true" />}{match.text}</span>
+  const pillBody = match ? <>{match.ok ? <Check size={14} aria-hidden="true" /> : <TriangleAlert size={14} aria-hidden="true" />}{match.text}</> : null;
+  const matchPill = match ? (match.breakdown ? (
+    <button type="button" className={`ccr-st-match ccr-st-match-btn${match.ok ? ' is-ok' : ' is-off'}`} aria-expanded={showWhy} aria-controls="ccr-st-why" onClick={() => setShowWhy((v) => !v)} title={showWhy ? 'Hide the figures' : 'See the figures'}>
+      {pillBody}<ChevronDown size={14} className="ccr-st-match-chev" aria-hidden="true" />
+    </button>
+  ) : (
+    <span className={`ccr-st-match${match.ok ? ' is-ok' : ' is-off'}`} title={match.title}>{pillBody}</span>
+  )) : null;
+  const why = match?.breakdown && showWhy ? (
+    <div className="ccr-st-why" id="ccr-st-why" role="region" aria-label={`${match.breakdown.bank}’s summary against the lines`}>
+      <table>
+        <thead><tr><th scope="col"><span className="ccr-sr">Figure</span></th><th scope="col">Lines</th><th scope="col">{match.breakdown.bank}</th><th scope="col">Difference</th></tr></thead>
+        <tbody>
+          {match.breakdown.rows.map((r) => (
+            <tr key={r.key} className={`${r.ok ? '' : r.decides ? 'is-off' : 'is-soft'}${r.decides ? ' is-rule' : ''}`}>
+              <th scope="row">{r.label}</th>
+              <td>{formatMoney(r.lines)}</td>
+              <td>{formatMoney(r.bank)}</td>
+              <td>{r.ok ? '—' : `${r.diff > 0 ? '+' : ''}${formatMoney(r.diff)}`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>{match.ok ? 'Both checked rows agree.' : 'The check fails when Charges + interest or Payments & credits differ. Difference = lines − the bank’s figure.'}</p>
+      {match.breakdown.source ? <p>{match.breakdown.source}</p> : null}
+    </div>
   ) : null;
   const missPill = missing ? (missing.count ? (
     <button type="button" className="ccr-stl-miss" onClick={onShowMissing} title={`Show the ${missing.count.toLocaleString()} receipts still missing`}>
@@ -62,6 +88,7 @@ export default function StatementLedger({ ledger, uploaded, match, missing, onSh
     return (
       <section className="ccr-stl is-phone" aria-label="Statement summary">
         <div className="ccr-stl-ptop"><span>Statement total · {n(lines)} {lines === 1 ? 'line' : 'lines'}</span>{matchPill}</div>
+        {why}
         <b className="ccr-stl-big">{formatMoney(ledger.total.cents)}</b>
         {open ? <>{rows}{up}</> : null}
         {missPill}
@@ -75,7 +102,7 @@ export default function StatementLedger({ ledger, uploaded, match, missing, onSh
   return (
     <div className="ccr-stl-wrap">
       <section className="ccr-stl" aria-label="Statement summary">
-        <div className="ccr-stl-side">{up}{matchPill}{missPill}{dl}</div>
+        <div className="ccr-stl-side">{up}{matchPill}{why}{missPill}{dl}</div>
         {rows}
       </section>
     </div>

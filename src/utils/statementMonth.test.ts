@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   isStatementMonth, defaultStatementMonth, statementMonthLabel, shiftStatementMonth, entryTypeOf, statementTotals, readBankSummary,
-  checkAgainstSummary, elsewhereOf, elsewhereWords, earlyLines, statementExportRows, statementExportFooter, statementFileName,
+  checkAgainstSummary, summaryBreakdown, elsewhereOf, elsewhereWords, earlyLines, statementExportRows, statementExportFooter, statementFileName,
   cyclesOf, defaultMonthFor, targetMonthOf, cycleCheck, cycleNotice, closingDayLabel, cycleBadge
 } from './statementMonth.ts';
 
@@ -64,6 +64,28 @@ describe('Amex’s own summary', () => {
     expect(moved!.rows.map((r) => r.ok)).toEqual([false, false, true]);
     expect(checkAgainstSummary({ ...totals, credits: { count: 10, cents: -90000 } }, readBankSummary(sheet))).toMatchObject({ matches: false });
     expect(checkAgainstSummary(totals, null)).toBeNull();
+  });
+});
+
+describe('summaryBreakdown', () => {
+  const totals = { charges: { count: 955, cents: 20411168 }, interest: { count: 1, cents: 276797 }, credits: { count: 11, cents: -90381 },
+    payments: { count: 4, cents: -23191697 }, total: { count: 971, cents: -2594113 }, pnl: { count: 967, cents: 20597584 } };
+  const bank = { charges: 20411168, interest: 276797, paymentsCredits: -23282078 };
+  it('shows each figure with its difference, and marks only Charges + interest and Payments & credits as the rule', () => {
+    const rows = summaryBreakdown(checkAgainstSummary(totals, bank)!);
+    expect(rows.map((r) => r.key)).toEqual(['charges', 'interest', 'moneyIn', 'paymentsCredits']);
+    expect(rows.every((r) => r.ok && r.diff === 0)).toBe(true);
+    expect(rows.filter((r) => r.decides).map((r) => r.key)).toEqual(['moneyIn', 'paymentsCredits']);
+  });
+  it('gives lines − bank, so a short file is negative', () => {
+    const rows = summaryBreakdown(checkAgainstSummary({ ...totals, credits: { count: 10, cents: -90381 + 5000 } }, bank)!);
+    const pc = rows.find((r) => r.key === 'paymentsCredits')!;
+    expect(pc).toMatchObject({ ok: false, diff: 5000 });
+    expect(rows.find((r) => r.key === 'moneyIn')!.ok).toBe(true);
+  });
+  it('lets a charge/interest split pass the rule while showing the split', () => {
+    const moved = summaryBreakdown(checkAgainstSummary({ ...totals, charges: { count: 956, cents: 20411168 + 276797 }, interest: { count: 0, cents: 0 } }, bank)!);
+    expect(moved.map((r) => r.ok)).toEqual([false, false, true, true]);
   });
 });
 

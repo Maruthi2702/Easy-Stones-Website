@@ -284,3 +284,18 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
   .ccr-tabs.has-month .ccr-tab-tools { order: 2; margin-left: 0; padding: 0 0 6px; flex: none; }
   .ccr-tabs.has-month .ccr-month { order: 3; flex: 1; margin-left: 0; justify-content: space-between; }
 }
+
+/* The summary badge opens the figures behind it (2026-12-16): lines vs the bank's own, row by row, with the difference. */
+.ccr-st-match-btn { border: 0; font-family: inherit; cursor: pointer; }
+.ccr-st-match-btn::before, .ccr-st-match-btn.is-off::before { content: none; }
+.ccr-st-match-chev { transition: transform 0.15s; }
+.ccr-st-match-btn[aria-expanded='true'] .ccr-st-match-chev { transform: rotate(180deg); }
+.ccr-st-why { display: grid; gap: 8px; max-width: 460px; padding: 12px 14px; border: 1px solid var(--ccr-line); border-radius: 12px; background: var(--ccr-hover); font-size: 13px; }
+.ccr-st-why table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ccr-st-why th, .ccr-st-why td { padding: 5px 0 5px 12px; text-align: right; font-weight: 500; white-space: nowrap; }
+.ccr-st-why thead th { font-size: 12px; color: var(--ccr-muted); }
+.ccr-st-why tbody th { padding-left: 0; text-align: left; white-space: normal; }
+.ccr-st-why tr.is-rule { border-top: 1px solid var(--ccr-line); font-weight: 600; }
+.ccr-st-why tr.is-off td:last-child { color: var(--ccr-miss, #b91c1c); font-weight: 700; }
+.ccr-st-why tr.is-soft td:last-child { color: var(--ccr-muted); }
+.ccr-st-why p { margin: 0; color: var(--ccr-muted); font-size: 12.5px; line-height: 1.4; }
