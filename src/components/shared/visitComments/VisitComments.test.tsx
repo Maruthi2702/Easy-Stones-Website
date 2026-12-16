@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import VisitComments from './VisitComments';
 import { authFetch } from '../../../api/authFetch';
+import { clearVisitComments } from '../../../api/visitComments';
 import type { VisitComment } from '../../../utils/visitComments';
 
 vi.mock('../../../api/authFetch', () => ({ authFetch: vi.fn() }));
@@ -16,6 +17,7 @@ let thread: VisitComment[]; let canComment: boolean; let failPost = false;
 const calls: { url: string; method: string; body?: string }[] = [];
 
 beforeEach(() => {
+  clearVisitComments();
   calls.length = 0; canComment = true; thread = []; failPost = false;
   vi.mocked(authFetch).mockImplementation(async (url: string, opts?: RequestInit) => {
     const method = opts?.method || 'GET';
@@ -30,6 +32,19 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('VisitComments', () => {
+  it('shows a thread it already read at once when the tab comes back, then refreshes quietly', async () => {
+    thread = [mk(1)];
+    const first = render(<VisitComments customerId="c1" visitId="v1" variant="form" />);
+    expect(await screen.findByText('Comment 1')).toBeTruthy();
+    first.unmount();
+    thread = [mk(1), mk(2)];
+    render(<VisitComments customerId="c1" visitId="v1" variant="form" />);
+    // the very first paint already has the comment: no "Loading comments…" in between
+    expect(screen.getByText('Comment 1')).toBeTruthy();
+    expect(screen.queryByText('Loading comments…')).toBeNull();
+    expect(await screen.findByText('Comment 2')).toBeTruthy();
+  });
+
   it('shows each comment with its writer, role chip and the "commenting as" line', async () => {
     thread = [mk(1)];
     render(<VisitComments customerId="c1" visitId="v1" variant="form" />);

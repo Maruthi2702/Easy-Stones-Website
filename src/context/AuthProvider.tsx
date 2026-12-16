@@ -6,6 +6,7 @@ import { unregisterPushDevice } from '../api/pushDevices';
 import { clearScheduleCache } from '../api/deliverySchedule';
 import { clearCustomers } from '../api/customerOptions';
 import { clearSalesGoalsCache } from '../api/salesGoals';
+import { clearVisitComments } from '../api/visitComments';
 import { clearAllCache } from '../utils/dataCache';
 import { clearListCache } from '../features/customers/list/listOptions';
 import AuthContext from './AuthContext';
@@ -16,7 +17,7 @@ import type { AuthUser, AuthContextValue, PasswordSetup } from './AuthContext';
 // to whoever loaded it. Dropped whenever that person goes, so the next login on
 // the same tab starts empty instead of briefly showing their branches.
 const forgetSessionData = () => {
-    for (const clear of [clearScheduleCache, clearCustomers, clearAllCache, clearListCache, clearSalesGoalsCache]) {
+    for (const clear of [clearScheduleCache, clearCustomers, clearAllCache, clearListCache, clearSalesGoalsCache, clearVisitComments]) {
         try { clear(); } catch (error) { console.error('Clearing session data:', error); }
     }
 };

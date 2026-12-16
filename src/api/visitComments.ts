@@ -17,6 +17,13 @@ const announce = (visitId: string) => window.dispatchEvent(new CustomEvent(CHANG
 export type CommentResult = { ok: true; comment: VisitComment } | { ok: false; message: string };
 export type ThreadState = { status: 'idle' | 'loading' | 'ready' | 'error'; comments: VisitComment[]; canComment: boolean; as: { name: string; role: string } | null };
 
+/*
+ * Threads already read are kept for the session, so coming back to a tab (Dashboard ↔ Customers, a profile's tabs) shows them at once
+ * and refreshes quietly behind them instead of blinking to "Loading comments…". Dropped at sign-out with the other session data.
+ */
+const threads = new Map<string, ThreadState>();
+export const clearVisitComments = () => { threads.clear(); counts.clear(); countsAskedAt.clear(); };
+
 const EMPTY: ThreadState = { status: 'idle', comments: [], canComment: false, as: null };
 const threadUrl = (customerId: string, visitId: string) => `${API_URL}/api/customers/${customerId}/visits/${visitId}/comments`;
 
@@ -32,10 +39,18 @@ async function answer(res: Response, fallback: string): Promise<{ ok: true; data
  * composer keeps one per draft) so a retry after a lost answer can't add it twice.
  */
 export function useVisitComments(customerId: string, visitId: string, enabled = true) {
-  const [state, setState] = useState<ThreadState>(EMPTY);
+  const key = `${customerId}/${visitId}`;
+  const [state, setStateRaw] = useState<ThreadState>(() => threads.get(key) ?? EMPTY);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const key = `${customerId}/${visitId}`;
+  // Every change goes to the screen and to what is kept for the next time this thread is opened.
+  const setState = useCallback((next: ThreadState | ((s: ThreadState) => ThreadState)) => {
+    setStateRaw((s) => {
+      const value = typeof next === 'function' ? next(s) : next;
+      if (value.status === 'ready') threads.set(key, value);
+      return value;
+    });
+  }, [key]);
 
   const load = useCallback(async (quiet = false) => {
     if (!customerId || !visitId) return;
@@ -44,10 +59,10 @@ export function useVisitComments(customerId: string, visitId: string, enabled = 
       const res = await authFetch(threadUrl(customerId, visitId));
       const got = await answer(res, 'Could not load the comments.');
       if (!alive.current) return;
-      if (!got.ok) { setState((s) => (quiet && s.status === 'ready' ? s : { ...EMPTY, status: 'error' })); return; }
+      if (!got.ok) { setState((s) => (s.status === 'ready' ? s : { ...EMPTY, status: 'error' })); return; }
       setState({ status: 'ready', comments: (got.data.comments as VisitComment[]) || [], canComment: got.data.canComment === true, as: (got.data.as as ThreadState['as']) || null });
     } catch {
-      if (alive.current) setState((s) => (quiet && s.status === 'ready' ? s : { ...EMPTY, status: 'error' }));
+      if (alive.current) setState((s) => (s.status === 'ready' ? s : { ...EMPTY, status: 'error' }));
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
@@ -99,6 +114,8 @@ export function useVisitComments(customerId: string, visitId: string, enabled = 
 
 /* ─── counts for lists ─── */
 const counts = new Map<string, number>();
+const countsAskedAt = new Map<string, number>();
+const COUNTS_FRESH_MS = 60_000;
 const CHUNK = 500;
 
 async function askCounts(visitIds: string[]): Promise<CommentCounts> {
@@ -114,7 +131,6 @@ async function askCounts(visitIds: string[]): Promise<CommentCounts> {
  */
 export function useVisitCommentCounts(visitIds: string[], enabled = true): CommentCounts {
   const [, bump] = useState(0);
-  const [asked] = useState(() => new Set<string>());
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const key = visitIds.join(',');
@@ -131,8 +147,9 @@ export function useVisitCommentCounts(visitIds: string[], enabled = true): Comme
 
   useEffect(() => {
     if (!enabled) return undefined;
-    const todo = visitIds.filter((id) => id && !asked.has(id));
-    if (todo.length) { todo.forEach((id) => asked.add(id)); void fetchIds(todo); }
+    const now = Date.now();
+    const todo = visitIds.filter((id) => id && now - (countsAskedAt.get(id) ?? 0) > COUNTS_FRESH_MS);
+    if (todo.length) { todo.forEach((id) => countsAskedAt.set(id, now)); void fetchIds(todo); }
     return undefined;
     // `key` stands for the list of ids.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -153,4 +170,4 @@ export function useVisitCommentCounts(visitIds: string[], enabled = true): Comme
 }
 
 /** Test hook: forget what was found. */
-export const clearVisitCommentCounts = () => counts.clear();
+export const clearVisitCommentCounts = () => { counts.clear(); countsAskedAt.clear(); };
