@@ -333,7 +333,7 @@ export function statementExportFooter(totals: StatementTotals) {
 /** "amex-statement-2026-11.xlsx" */
 export const statementFileName = (issuer: string, month: string) => `${issuer === 'encore' ? 'encore' : 'amex'}-statement-${month}.xlsx`;
 
-type PeriodUpload = { periodFrom: string | null; periodTo: string | null; summary?: { cycles?: { day: string; month: string }[] } | null };
+type PeriodUpload = { periodFrom: string | null; periodTo: string | null; summary?: { cycles?: { day: string }[] } | null };
 
 /** A statement's period from its uploads: the earliest first day and the latest last day (null with none). */
 export function statementPeriodOf(uploads: readonly { periodFrom: string | null; periodTo: string | null }[]) {
@@ -343,16 +343,15 @@ export function statementPeriodOf(uploads: readonly { periodFrom: string | null;
 }
 
 /**
- * A statement month's period (2026-12-16). An upload's own period is its whole file's range, which is the statement's only when the
- * file holds one statement. Encore's export can span several (Oct 13 – Dec 13 holds the November and December statements), and
- * each line is stored on its own statement, so then the period is this month's lines — first day to the statement's closing day
- * (the file's "Statement Cycle"), else its last line. `days` are the days of the lines on `month`.
+ * A statement month's period (2026-12-16). An upload's own period is its whole file's range, and an upload keeps the month it was
+ * filed under even after its lines move, so it is only the statement's when the file holds that one statement (Amex). Encore's file
+ * names its statements (the "Statement Cycle" column) and may hold several, so there the period is the lines now on the month — first
+ * day to last. No month is worked out from the cycle: the person picks the month, and this only reports what is on it.
+ * `days` are the days of the lines on `month`.
  */
-export function monthPeriodOf(uploads: readonly PeriodUpload[], month: string, days: readonly string[]) {
-  const spans = uploads.some((u) => (u.summary?.cycles?.length ?? 0) > 1);
-  if (!spans || !days.length) return statementPeriodOf(uploads);
+export function monthPeriodOf(uploads: readonly PeriodUpload[], days: readonly string[]) {
+  const named = uploads.some((u) => (u.summary?.cycles?.length ?? 0) > 0);
+  if (!named || !days.length) return statementPeriodOf(uploads);
   const sorted = [...days].sort();
-  const closing = uploads.flatMap((u) => u.summary?.cycles ?? []).filter((c) => c.month === month).map((c) => c.day).sort().at(-1);
-  const last = sorted.at(-1)!;
-  return { from: sorted[0]!, to: closing && closing > last ? closing : last };
+  return { from: sorted[0]!, to: sorted.at(-1)! };
 }

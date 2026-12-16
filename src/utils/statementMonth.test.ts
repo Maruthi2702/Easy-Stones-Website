@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   isStatementMonth, defaultStatementMonth, statementMonthLabel, shiftStatementMonth, entryTypeOf, statementTotals, readBankSummary,
   checkAgainstSummary, summaryBreakdown, elsewhereOf, elsewhereWords, earlyLines, statementExportRows, statementExportFooter, statementFileName,
-  cyclesOf, defaultMonthFor, targetMonthOf, cycleCheck, cycleNotice, closingDayLabel, cycleBadge
+  cyclesOf, defaultMonthFor, targetMonthOf, cycleCheck, cycleNotice, closingDayLabel, cycleBadge, monthPeriodOf
 } from './statementMonth.ts';
 
 const l = (cents: number, description = 'SHOP', amexCategory = '') => ({ cents, description, amexCategory });

@@ -790,7 +790,7 @@ export async function statementMonths(issuer: Issuer, db?: Db): Promise<{ month:
   const period = new Map<string, { from: string; to: string } | null>();
   for (const m of new Set(uploads.map(u => u.month!))) {
     const row = rows.find(r => r.month === m);
-    period.set(m, monthPeriodOf(uploads.filter(u => u.month === m).map(u => ({ ...u, summary: u.summary as { cycles?: { day: string; month: string }[] } | null })), m, row ? [row.from, row.to].filter((x): x is string => Boolean(x)) : []));
+    period.set(m, monthPeriodOf(uploads.filter(u => u.month === m).map(u => ({ ...u, summary: u.summary as { cycles?: { day: string }[] } | null })), row ? [row.from, row.to].filter((x): x is string => Boolean(x)) : []));
   }
   return rows.map(r => ({ month: r.month, lines: r.n, from: period.get(r.month)?.from ?? r.from, to: period.get(r.month)?.to ?? r.to }))
     .sort((a, b) => b.month.localeCompare(a.month));

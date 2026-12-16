@@ -114,12 +114,11 @@ describe('Encore’s Statement Cycle', () => {
     expect(Object.values(await monthsOf())).toEqual(['2026-11', '2026-11', '2026-11', '2026-11', '2026-11']);
   });
 
-  it('the month picker gives a statement its own days, not the whole file’s range', async () => {
-    // One file over November's statement (closing Nov 16) and December's, uploaded on November.
+  it('the month picker shows the lines on a statement month, not the whole file’s range', async () => {
+    // A file over November's and December's statements, uploaded on November; the person picks the month, nothing is worked out for them.
     const SPAN = [line('11/02/26', 'CAFE H', 20, 'D-a', '11/16/26'), line('12/10/26', 'CAFE I', 21, 'D-b', '12/16/26')];
-    expect((await post('import', SPAN, { statementMonth: '2026-11', byCycle: '1' })).status).toBe(200);
+    expect((await post('import', SPAN, { statementMonth: '2026-11', byCycle: '0' })).status).toBe(200);
     const { body } = await request(app).get('/api/card-receipts/statements/months?bank=encore');
-    expect(body.months.find((m: { month: string }) => m.month === '2026-11')).toMatchObject({ from: '2026-10-14', to: '2026-11-16' });
-    expect(body.months.find((m: { month: string }) => m.month === '2026-12')).toMatchObject({ from: '2026-12-10', to: '2026-12-10' });
+    expect(body.months.find((m: { month: string }) => m.month === '2026-11')).toMatchObject({ from: '2026-10-14', to: '2026-12-10' });
   });
 });

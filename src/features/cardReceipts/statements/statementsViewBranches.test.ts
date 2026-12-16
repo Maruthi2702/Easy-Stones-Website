@@ -57,12 +57,17 @@ describe('statementsView corners', () => {
 });
 
 describe('monthPeriodOf (an Encore file over two statements)', () => {
-  const file = { periodFrom: '2026-10-13', periodTo: '2026-12-13', summary: { cycles: [{ day: '2026-11-16', month: '2026-11' }, { day: '2026-12-16', month: '2026-12' }] } };
-  it('uses the statement’s own lines and its closing day, not the whole file’s range', () => {
-    expect(monthPeriodOf([file], '2026-11', ['2026-11-02', '2026-10-13', '2026-11-14'])).toEqual({ from: '2026-10-13', to: '2026-11-16' });
+  const file = { periodFrom: '2026-10-13', periodTo: '2026-12-13', summary: { cycles: [{ day: '2026-11-16' }, { day: '2026-12-14' }] } };
+  it('is the lines on the month, not the whole file’s range', () => {
+    expect(monthPeriodOf([file], ['2026-11-02', '2026-10-13', '2026-11-14'])).toEqual({ from: '2026-10-13', to: '2026-11-14' });
   });
-  it('falls back to the last line without a closing day, and to the upload’s period for a one-statement file', () => {
-    expect(monthPeriodOf([{ ...file, summary: { cycles: [{ day: '2026-12-16', month: '2026-12' }, { day: '2027-01-16', month: '2027-01' }] } }], '2026-11', ['2026-11-02', '2026-11-14'])).toEqual({ from: '2026-11-02', to: '2026-11-14' });
-    expect(monthPeriodOf([{ periodFrom: '2026-10-30', periodTo: '2026-11-27' }], '2026-11', ['2026-11-02'])).toEqual({ from: '2026-10-30', to: '2026-11-27' });
+  it('falls back to the upload’s period with no lines, and for a file that names no statements (Amex)', () => {
+    expect(monthPeriodOf([file], [])).toEqual({ from: '2026-10-13', to: '2026-12-13' });
+    expect(monthPeriodOf([{ periodFrom: '2026-10-30', periodTo: '2026-11-27' }], ['2026-11-02'])).toEqual({ from: '2026-10-30', to: '2026-11-27' });
+  });
+  it('is not the period of an upload whose lines were moved to another month', () => {
+    const moved = { periodFrom: '2026-11-15', periodTo: '2026-12-13', summary: { cycles: [{ day: '2026-12-14' }] } };
+    const kept = { periodFrom: '2026-10-13', periodTo: '2026-11-16', summary: { cycles: [{ day: '2026-11-16' }] } };
+    expect(monthPeriodOf([kept, moved], ['2026-10-13', '2026-11-16'])).toEqual({ from: '2026-10-13', to: '2026-11-16' });
   });
 });

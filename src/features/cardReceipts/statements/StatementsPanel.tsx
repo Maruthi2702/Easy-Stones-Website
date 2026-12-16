@@ -161,11 +161,11 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   const bankImports = monthScoped ? monthUploads : allImports;
   // An upload log row under one statement shows that statement's days; a file over several statements shows its whole range only under "All months".
   const uploadPeriod = (i: StatementUpload) => {
-    const p = monthScoped ? monthPeriodOf([i], month, monthDays) : null;
+    const p = monthScoped ? monthPeriodOf([i], monthDays) : null;
     return p ? periodLabel(p.from, p.to) : periodLabel(i.periodFrom, i.periodTo);
   };
   const monthDays = useMemo(() => bankLines.map((l) => l.date), [bankLines]);
-  const period = useMemo(() => monthPeriodOf(monthUploads, month, monthDays), [monthUploads, month, monthDays]);
+  const period = useMemo(() => monthPeriodOf(monthUploads, monthDays), [monthUploads, monthDays]);
   const totals = useMemo(() => statementTotals(bankLines), [bankLines]);
   // The bank's figures are one file's: the newest upload on this statement that carries a summary, while the lines add up across every upload.
   const summaryUpload = monthUploads.find((u) => u.summary?.bank);
