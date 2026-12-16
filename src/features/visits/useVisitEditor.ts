@@ -92,8 +92,6 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
                 outcome: visit.outcome || '',
                 followUp: visit.followUp || visit.nextAction || '',
                 followUpDate: visit.followUpDate ? formatForDateInput(visit.followUpDate) : '',
-                managerComment: visit.managerComment || '',
-                headquartersComment: visit.headquartersComment || '',
                 image: Array.isArray(visit.image) ? visit.image : (visit.image ? [visit.image] : []),
                 customerId: visit.customerId || selectedCustomerId || ''
             });
@@ -399,8 +397,6 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
             outcome: '',
             followUp: '',
             followUpDate: '',
-            managerComment: '',
-            headquartersComment: '',
             image: [],
             customerId: selectedCustomerId || '' // Default to selected customer if available
         });
@@ -420,8 +416,6 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
             outcome: prefill.outcome || '',
             followUp: prefill.followUp || '',
             followUpDate: prefill.followUpDate || '',
-            managerComment: '',
-            headquartersComment: '',
             image: [],
             customerId: prefill.customerId || selectedCustomerId || ''
         });
@@ -463,8 +457,6 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
             outcome: '',
             followUp: '',
             followUpDate: '',
-            managerComment: '',
-            headquartersComment: '',
             image: [],
             customerId: pin?._id || ''
         });

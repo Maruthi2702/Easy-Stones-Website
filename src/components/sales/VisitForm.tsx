@@ -13,6 +13,7 @@ import {
 } from '../../utils/visitForm';
 import { useVisitTypes, typeOptions as buildTypeOptions } from '../../api/typeLists';
 import './VisitForm.css';
+import VisitComments from '../shared/visitComments/VisitComments';
 import { DatePicker } from '../shared/calendar/Calendar';
 import AuthContext from '../../context/AuthContext';
 import { homeLocationOf } from '../../utils/locationFilter';
@@ -265,30 +266,9 @@ export default function VisitForm({
                 </div>
             </FormSection>
 
-            {isEdit && (
+            {isEdit && visit?._id && values.customerId && (
                 <FormSection>
-                    <FormRow>
-                        <FormField name="managerComment" id="vf-managerComment" label="Manager comment">
-                            <input
-                                id="vf-managerComment"
-                                className="fm-input"
-                                type="text"
-                                autoCapitalize="sentences"
-                                value={values.managerComment || ''}
-                                onChange={(e) => set({ managerComment: e.target.value })}
-                            />
-                        </FormField>
-                        <FormField name="headquartersComment" id="vf-headquartersComment" label="Headquarters comment">
-                            <input
-                                id="vf-headquartersComment"
-                                className="fm-input"
-                                type="text"
-                                autoCapitalize="sentences"
-                                value={values.headquartersComment || ''}
-                                onChange={(e) => set({ headquartersComment: e.target.value })}
-                            />
-                        </FormField>
-                    </FormRow>
+                    <VisitComments customerId={String(values.customerId)} visitId={String(visit._id)} variant="form" />
                 </FormSection>
             )}
             </>)}

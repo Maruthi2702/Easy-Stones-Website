@@ -204,11 +204,11 @@ const CHUNK = 500;
 /**
  * Tables that exist only in Postgres (no MongoDB copy) and point at customers: the Sales Report's
  * remembered name matches (migration 0015, "gone with the customer") and a customer's own visit
- * schedule override (migration 0045, gone with the customer too). Replacing the customers
+ * schedule override (migration 0045, gone with the customer too) and the comments on a visit (migration 0052, gone with the visit). Replacing the customers
  * replaces them too, as deleting a customer would; without this the TRUNCATE below refuses
  * ("Table customer_sales_links references customers") and every copy and parity test fails.
  */
-const POSTGRES_ONLY_CUSTOMER_TABLES = ['customer_sales_links', 'visit_cadence_overrides'];
+const POSTGRES_ONLY_CUSTOMER_TABLES = ['customer_sales_links', 'visit_cadence_overrides', 'visit_comments'];
 
 /** One TRUNCATE naming every table (and the Postgres-only ones that hang off customers), no CASCADE. */
 const truncateTables = (names: string[]) => {

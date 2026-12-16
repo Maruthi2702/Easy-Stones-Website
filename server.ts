@@ -183,6 +183,7 @@ import createCustomerSpsImportRouter from './src/routes/customerSpsImport.ts';
 import { resumeRunningImports } from './src/services/spsImportRunner.ts';
 import createVisitsRouter from './src/routes/visits.ts';
 import createVisitLocationsRouter from './src/routes/visitLocations.ts';
+import createVisitCommentsRouter, { createVisitCommentCountsRouter } from './src/routes/visitComments.ts';
 import createSalesGoalsRouter from './src/routes/salesGoals.ts';
 import createVisitCadenceRouter from './src/routes/visitCadence.ts';
 import createCustomerHistoryRouter, { customerHistoryResponse } from './src/routes/customerHistory.ts';
@@ -3300,6 +3301,10 @@ app.use('/api/customers', createVisitsRouter({
   processBase64Image, getPerformerInfo, getNowLocalISO,
   emitScheduleUpdate: (...args: Parameters<typeof emitScheduleUpdate>) => emitScheduleUpdate(...args)
 }));
+
+// Comments on a visit (src/routes/visitComments.ts, tested): replace the old Manager / Headquarters boxes; anyone who sees the visit reads them, the Comment switch writes.
+app.use('/api/customers', createVisitCommentsRouter({ authenticate, requireSalesPage }));
+app.use('/api/customers/visit-comments', createVisitCommentCountsRouter({ authenticate, requireSalesPage }));
 
 // Where visits and resources were logged (src/routes/visitLocations.ts, tested): only to who may see them.
 app.use('/api/visit-locations', createVisitLocationsRouter({ authenticate, requireSalesPage }));

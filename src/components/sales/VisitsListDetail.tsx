@@ -1,3 +1,4 @@
+import VisitComments from '../shared/visitComments/VisitComments';
 import type { Loose } from '../../types/records.ts';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, MapPin, Pencil, Trash2, Loader, FileText, ArrowRight } from 'lucide-react';
@@ -33,7 +34,7 @@ const resolveImageSrc = (img: string) => {
 const VisitsListDetail = ({ visits = [], dataVersion, loading = false, busyVisitId = null, canModify, canDelete, onOpenCustomer, onEdit, onDelete, onOpenGallery }: { visits?: Loose[]; dataVersion?: number; loading?: boolean; busyVisitId?: string | null; canModify: (visit: Loose) => boolean; canDelete: (visit: Loose) => boolean; onOpenCustomer: (visit: Loose) => void; onEdit: (visit: Loose) => void; onDelete: (visit: Loose) => void; onOpenGallery: (images: string[], index: number) => void }) => {
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [mobileOpen, setMobileOpen] = useState(false);
-    // visitId → { status, images, managerComment, headquartersComment } — the
+    // visitId → { status, images } — the
     // parts of a visit the dashboard list doesn't carry.
     const [details, setDetails] = useState<Record<string, Loose>>({});
     const rootRef = useRef<HTMLDivElement | null>(null);
@@ -72,9 +73,7 @@ const VisitsListDetail = ({ visits = [], dataVersion, loading = false, busyVisit
                     [id]: {
                         status: 'done',
                         token: listToken,
-                        images,
-                        managerComment: (visit.managerComment || '').trim(),
-                        headquartersComment: (visit.headquartersComment || '').trim()
+                        images
                     }
                 }));
             })
@@ -107,7 +106,6 @@ const VisitsListDetail = ({ visits = [], dataVersion, loading = false, busyVisit
     const selectedEditable = Boolean(selected) && (canModify ? canModify(selected) : true);
     const selectedDeletable = Boolean(selected) && (canDelete ? canDelete(selected) : true);
     const photoState = selected ? details[selected._id] : null;
-    const hasComments = Boolean(photoState?.managerComment || photoState?.headquartersComment);
 
     return (
         <div className="vld" data-open={mobileOpen ? 'true' : 'false'} ref={rootRef}>
@@ -215,25 +213,10 @@ const VisitsListDetail = ({ visits = [], dataVersion, loading = false, busyVisit
                         </div>
                     )}
 
-                    {/* Manager and HQ comments: someone else's words on this
-                        visit, so set apart from the rep's own notes above. */}
-                    {hasComments && (
+                    {/* Comments: a thread, each with its writer's name (src/components/shared/visitComments). */}
+                    {selected.customerId && (
                         <div className="vld-block">
-                            <h3>Comments</h3>
-                            <div className="vld-comments">
-                                {photoState!.managerComment && (
-                                    <div className="vld-comment vld-comment--manager">
-                                        <span className="vld-comment-who">Manager</span>
-                                        <p>{photoState!.managerComment}</p>
-                                    </div>
-                                )}
-                                {photoState!.headquartersComment && (
-                                    <div className="vld-comment vld-comment--hq">
-                                        <span className="vld-comment-who">HQ</span>
-                                        <p>{photoState!.headquartersComment}</p>
-                                    </div>
-                                )}
-                            </div>
+                            <VisitComments key={String(selected._id)} customerId={String(selected.customerId)} visitId={String(selected._id)} variant="card" />
                         </div>
                     )}
 

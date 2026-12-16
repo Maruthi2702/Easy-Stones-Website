@@ -168,6 +168,7 @@ export default function CustomerProfile(p: CustomerProfileProps) {
 
                     {activeTab === 'visits' && (
                         <VisitsTab
+                            customerId={p.customerId}
                             visits={customer.visits || []}
                             loading={p.historyLoading}
                             currentUser={currentUser}

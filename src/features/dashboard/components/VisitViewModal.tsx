@@ -1,3 +1,4 @@
+import VisitComments from '../../../components/shared/visitComments/VisitComments';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Pencil, Trash2, Loader, FileText, Handshake, StickyNote, Calendar } from 'lucide-react';
@@ -26,8 +27,8 @@ const resolveImageSrc = (img: string) => {
  * is given (view_customers); Edit / Delete only when allowed. A dialog on
  * wide screens, a bottom sheet under 640px (CSS).
  */
-/** The single-visit route's photos and comments, as VisitsFocusList reads them. */
-export type VisitDetails = { status: 'loading' | 'done' | 'error'; images: string[]; managerComment?: string; headquartersComment?: string };
+/** The single-visit route's photos, as VisitsFocusList reads them. */
+export type VisitDetails = { status: 'loading' | 'done' | 'error'; images: string[] };
 
 export type VisitViewModalProps = {
     visit: Loose;
@@ -68,7 +69,7 @@ const VisitViewModal = ({ visit, details, onClose, onOpenCustomer, onEdit, onDel
     const isResource = purpose.includes('resource');
     const isMeeting = purpose.includes('meeting') || purpose.includes('visit');
     const kind = isQuickNote ? 'quick-note' : (isResource ? 'resource' : 'meeting');
-    const rows = visitDetailRows(visit, details?.status === 'done' ? details : null);
+    const rows = visitDetailRows(visit);
     const note = visit.createdByName ? `Logged by ${visit.createdByName} · ${formatDate(visit.date as string, { month: 'short', day: 'numeric' })}` : '';
 
     return createPortal(
@@ -110,10 +111,11 @@ const VisitViewModal = ({ visit, details, onClose, onOpenCustomer, onEdit, onDel
                         </div>
                     )}
                     <LocationDetails location={location} day={String(visit.date || '')} />
+                    {Boolean(visit._id && visit.customerId) && <VisitComments customerId={String(visit.customerId)} visitId={String(visit._id)} variant="card" />}
                     {(!details || details.status === 'loading') && (
                         <div className="dfx-muted"><Loader size={14} className="animate-spin" /> Loading photos…</div>
                     )}
-                    {details?.status === 'error' && <div className="dfx-muted">Couldn&apos;t load photos or comments.</div>}
+                    {details?.status === 'error' && <div className="dfx-muted">Couldn&apos;t load the photos.</div>}
                     {images.length > 0 && (
                         <div>
                             <span className="dfx-label">Attachments</span>

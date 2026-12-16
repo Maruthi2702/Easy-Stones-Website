@@ -21,6 +21,7 @@ import {
   customers, customerLogins, customerContacts, customerLinks, visits, visitAttachments, visitReactions,
   visitFollowUpEvents, resources, resourceAttachments, schedules, activityLogs, customerMergeBackups
 } from '../../schema/customers.ts';
+import { visitComments } from '../../schema/visitComments.ts';
 import { locations, users, resourceTypes } from '../../schema/reference.ts';
 import { deliveries, paymentsReceived } from '../../schema/operations.ts';
 import { lostSales } from '../../schema/misc.ts';
@@ -71,6 +72,8 @@ export interface CustomerSnapshot {
   visitAttachments: Loose[];
   visitReactions: Loose[];
   visitFollowUpEvents: Loose[];
+  /** The comments on its visits (migration 0052). A backup saved before them has none, so read it as optional. */
+  visitComments?: Loose[];
   resources: Loose[];
   resourceAttachments: Loose[];
 }
@@ -88,6 +91,7 @@ export async function snapshotCustomer(tx: Db, id: string): Promise<CustomerSnap
     visitAttachments: vids.length ? await tx.select().from(visitAttachments).where(inArray(visitAttachments.visitId, vids)) : [],
     visitReactions: vids.length ? await tx.select().from(visitReactions).where(inArray(visitReactions.visitId, vids)) : [],
     visitFollowUpEvents: vids.length ? await tx.select().from(visitFollowUpEvents).where(inArray(visitFollowUpEvents.visitId, vids)) : [],
+    visitComments: vids.length ? await tx.select().from(visitComments).where(inArray(visitComments.visitId, vids)) : [],
     resourceAttachments: rids.length ? await tx.select().from(resourceAttachments).where(inArray(resourceAttachments.resourceId, rids)) : []
   };
 }
@@ -136,6 +140,17 @@ export async function restoreCustomer(tx: Db, s: CustomerSnapshot): Promise<void
   if (s.visitAttachments.length) await tx.insert(visitAttachments).values(s.visitAttachments as (typeof visitAttachments.$inferInsert)[]);
   if (s.visitReactions.length) await tx.insert(visitReactions).values(s.visitReactions as (typeof visitReactions.$inferInsert)[]);
   if (s.visitFollowUpEvents.length) await tx.insert(visitFollowUpEvents).values(s.visitFollowUpEvents as (typeof visitFollowUpEvents.$inferInsert)[]);
+
+  // The comments on its visits go back with them (each as it was, removed ones included); a snapshot from before comments has none.
+  const savedComments = (s.visitComments ?? []).map(c => revive(c, ['createdAt', 'editedAt', 'removedAt']));
+  if (keepVisits.length && savedComments.length) {
+    // A writer who has since been removed leaves the name on the comment and no link (the table's own rule for a deleted user).
+    const people = [...new Set(savedComments.flatMap(c => [c.authorId, c.removedById]).filter((x): x is string => typeof x === 'string'))];
+    const there = new Set(people.length ? (await tx.select({ id: users.id }).from(users).where(inArray(users.id, people))).map(u => u.id) : []);
+    for (const c of savedComments) for (const k of ['authorId', 'removedById']) if (c[k] && !there.has(c[k] as string)) c[k] = null;
+    await tx.delete(visitComments).where(inArray(visitComments.id, savedComments.map(c => c.id as string)));
+    await tx.insert(visitComments).values(savedComments as (typeof visitComments.$inferInsert)[]);
+  }
 
   for (const r of s.resources) {
     await tx.insert(resources).values(r as typeof resources.$inferInsert).onConflictDoUpdate({ target: resources.id, set: withoutKey(r, 'id') });

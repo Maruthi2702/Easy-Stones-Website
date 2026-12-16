@@ -6,6 +6,7 @@ import React from 'react';
 import { Smile, Edit2, Trash2, FileText, X, CheckCircle2, Handshake, Calendar, StickyNote } from 'lucide-react';
 import { API_URL } from '../../config/api';
 import { canModifyVisit, canDeleteVisit } from '../../utils/visitAccess';
+import VisitComments from '../shared/visitComments/VisitComments';
 import { formatDateNumeric } from '../shared/calendar/calendarDates';
 
 const getInitials = (name: string) => {
@@ -19,6 +20,7 @@ const getInitials = (name: string) => {
 
 const VisitPostCard = ({
     visit,
+    customerId,
     currentUser,
     currentUserId,
     handleReaction,
@@ -30,7 +32,7 @@ const VisitPostCard = ({
     canModify,
     canDelete,
     location
-}: { location?: LoggedFrom | null; visit: Loose; currentUser: Loose | null; currentUserId: string | null; handleReaction: (id: string, reaction: string) => void; activeReactionMessageId: string | null; setActiveReactionMessageId: (id: string | null) => void; handleEditVisit: (visit: Loose) => void; handleDeleteVisit: (id: string) => void; handleOpenGallery: (images: string[], index: number) => void; canModify?: boolean; canDelete?: boolean }) => {
+}: { customerId?: string; location?: LoggedFrom | null; visit: Loose; currentUser: Loose | null; currentUserId: string | null; handleReaction: (id: string, reaction: string) => void; activeReactionMessageId: string | null; setActiveReactionMessageId: (id: string | null) => void; handleEditVisit: (visit: Loose) => void; handleDeleteVisit: (id: string) => void; handleOpenGallery: (images: string[], index: number) => void; canModify?: boolean; canDelete?: boolean }) => {
     const isQuickNote = visit.purpose?.toLowerCase().includes('quick note');
     const isMeeting = visit.purpose?.toLowerCase().includes('meeting') || visit.purpose?.toLowerCase().includes('visit');
     const isResource = visit.purpose?.toLowerCase().includes('resource');
@@ -193,7 +195,7 @@ const VisitPostCard = ({
                     {/* Text Note */}
                     {visit.notes && <p className="post-text">{visit.notes}</p>}
 
-                    {(visit.outcome || visit.followUp || visit.nextAction || visit.managerComment || visit.headquartersComment) && (
+                    {(visit.outcome || visit.followUp || visit.nextAction) && (
                         <div className="post-details-ext">
                             {visit.outcome && !visit.purpose?.toLowerCase().match(/quick note|resource placement|resource update/i) && (
                                 <div className="post-detail-row outcome">
@@ -207,18 +209,6 @@ const VisitPostCard = ({
                                     <span className="detail-value">{visit.followUp}</span>
                                 </div>
                             )}
-                            {visit.managerComment && (
-                                <div className="post-detail-row manager-comment">
-                                    <span className="detail-label">MANAGER COMMENT:</span>
-                                    <span className="detail-value">{visit.managerComment}</span>
-                                </div>
-                            )}
-                            {visit.headquartersComment && (
-                                <div className="post-detail-row hq-comment">
-                                    <span className="detail-label">HQ COMMENT:</span>
-                                    <span className="detail-value">{visit.headquartersComment}</span>
-                                </div>
-                            )}
                             {visit.nextAction && (
                                 <div className="post-detail-row next-action">
                                     <span className="detail-label">NEXT STEPS:</span>
@@ -226,6 +216,9 @@ const VisitPostCard = ({
                                 </div>
                             )}
                         </div>
+                    )}
+                    {Boolean(visit._id && (customerId || visit.customerId)) && !visit._saving && (
+                        <VisitComments customerId={String(customerId || visit.customerId)} visitId={String(visit._id)} variant="card" />
                     )}
                 </div>
 

@@ -79,7 +79,7 @@ export const validateVisitValues = (values: Loose = {}) => {
     return errors;
 };
 
-const COMPARED = ['customerId', 'purpose', 'date', 'notes', 'outcome', 'followUpDate', 'followUp', 'managerComment', 'headquartersComment'];
+const COMPARED = ['customerId', 'purpose', 'date', 'notes', 'outcome', 'followUpDate', 'followUp'];
 const imagesOf = (v: Loose) => (Array.isArray(v) ? v : v ? [v] : []);
 
 /** How many fields differ from where the form started (the discard check's N). */

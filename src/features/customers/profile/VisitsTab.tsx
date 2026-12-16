@@ -9,6 +9,8 @@ import { useVisitLocations } from '../../../api/visitLocations';
 import type { Loose } from '../../../types/records';
 
 export type VisitsTabProps = {
+    /** The customer these visits belong to (the comments on each are asked for by it). */
+    customerId?: string;
     /** The customer's visits, oldest first (shown newest first). */
     visits: Loose[];
     /** Their history is still on its way. */
@@ -32,7 +34,7 @@ export type VisitsTabProps = {
  * Add visit button is the header's (2026-10-29); the empty tab holds its own.
  */
 export default function VisitsTab({
-    visits, loading, currentUser, currentUserId, canAddVisits, onAddVisit, onReaction,
+    customerId, visits, loading, currentUser, currentUserId, canAddVisits, onAddVisit, onReaction,
     onEditVisit, onDeleteVisit, onOpenGallery, activeReactionMessageId, setActiveReactionMessageId
 }: VisitsTabProps) {
     const team = useMyTeam(currentUser, currentUserId);
@@ -56,6 +58,7 @@ export default function VisitsTab({
                                 <VisitPostCard
                                     key={visit._id}
                                     visit={visit}
+                                    customerId={customerId}
                                     location={locations[String(visit._id)]}
                                     currentUser={currentUser}
                                     currentUserId={currentUserId}

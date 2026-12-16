@@ -18,3 +18,4 @@ export * from './salesGoals.ts';
 export * from './voiceAssistant.ts';
 export * from './visitCadence.ts';
 export * from './lambdaRuntime.ts';
+export * from './visitComments.ts';

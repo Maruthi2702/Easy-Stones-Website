@@ -296,7 +296,7 @@ dashboard, lists) still never select `logged_from`. Screens ask through `useVisi
 and show `LocationChip`: the dashboard's Visits list, the customer's Visits tab and both Resource lists (shared
 `ResourceTable` / `ResourceCards`, so Dashboard and profile change together), plus `LocationDetails` ("Where it was
 logged": mark, distance, time and accuracy, device, a Google Maps link, "Logged on …" when read on another day) in the Visit
-view and View resource. **Dashboard → Sales Visits rows carry no location or Voice chip at any size (owner, 2026-12-03; claude.ai artifact **Dashboard — current state with all changes**, https://claude.ai/artifact/91htHCTU4RJGAEkjNmc6zo):** they crowded the name on a phone, so the mark, Voice and the distance / time / device show only in **View visit** (`VisitViewModal`); the customer profile's Visits tab and both Resource lists still show `LocationChip` on the row. **The opened row is the "Story flow" card (owner, 2026-12-03, built from claude.ai artifact **Dashboard — current state with all changes**, https://claude.ai/artifact/91htHCTU4RJGAEkjNmc6zo; `VisitsFocusList.tsx`, `.dfx-open*` / `.dfx-tl` / `.dfx-step*` in `DashboardFocus.css`):** header tile with the type and "Logged by <rep>" (no date, the row has it), then a timeline Note → Outcome → Manager comment → HQ comment (red) → Next · follow-up (a date pill, only when set) → Next steps, each only when it has text, from `visitDetailRows`. View / Edit / ⋯ are round icons top right on a computer or tablet and a labelled row at the bottom on a phone; Edit only when `canModify`, and ⋯ (Delete, which asks first) only when `canDelete` — no empty ⋯. Rows in a team view already carry the rep pill. Checked in Chromium with a harness (dark, light, 1100 / 390px); never in the real app with real logins. Viewers with the switch also get Filters → **Where logged** (`WhereLoggedField`, `matchesWhere`;
+view and View resource. **Dashboard → Sales Visits rows carry no location or Voice chip at any size (owner, 2026-12-03; claude.ai artifact **Dashboard — current state with all changes**, https://claude.ai/artifact/91htHCTU4RJGAEkjNmc6zo):** they crowded the name on a phone, so the mark, Voice and the distance / time / device show only in **View visit** (`VisitViewModal`); the customer profile's Visits tab and both Resource lists still show `LocationChip` on the row. **The opened row is the "Story flow" card (owner, 2026-12-03, built from claude.ai artifact **Dashboard — current state with all changes**, https://claude.ai/artifact/91htHCTU4RJGAEkjNmc6zo; `VisitsFocusList.tsx`, `.dfx-open*` / `.dfx-tl` / `.dfx-step*` in `DashboardFocus.css`):** header tile with the type and "Logged by <rep>" (no date, the row has it), then a timeline Note → Outcome → **Comments** (blue, a thread with each writer's name — see "Comments on a visit") → Next · follow-up (a date pill, only when set) → Next steps, each only when it has text, from `visitDetailRows`. View / Edit / ⋯ are round icons top right on a computer or tablet and a labelled row at the bottom on a phone; Edit only when `canModify`, and ⋯ (Delete, which asks first) only when `canDelete` — no empty ⋯. Rows in a team view already carry the rep pill. Checked in Chromium with a harness (dark, light, 1100 / 390px); never in the real app with real logins. Viewers with the switch also get Filters → **Where logged** (`WhereLoggedField`, `matchesWhere`;
 needs every visible visit's mark, fetched in calls of 500), the visit and resource Excel exports' **Where Logged / Distance From Customer / Logged From** columns (`locationExportColumns`; only with the switch, so nobody else's file changes) and By rep's **On site** column ("13 of 16", `onSiteTally`: only
 in-person visits with a pin count). Nothing is built beyond this; a mark never changes after the save. `withoutLoggedFrom` stays on every
 visit answer apart from the add's. A new place that creates a visit or resource from
@@ -386,6 +386,38 @@ nobody could be reached. Email through `sendEmail`, push through `sendPushToUser
 **Never looked at in a real browser, and no real mail or phone push has been sent.** Not built: bulk override from the Customer
 List, a "Due for a visit" filter in the Customer List / Route Planner, weekly snapshots (a past week is worked out from today's
 rules), scaling a target for a partial week of time off, a time picker for reminders.
+
+## Comments on a visit: a named thread instead of Manager / HQ comment (2026-12-16, on `feat/visit-comments`)
+
+Design and the owner's picks: claude.ai artifact **Visit comments — named thread instead of Manager / HQ comment**
+(https://claude.ai/artifact/Wxz43p6rjqfYhPZJd6eiMV; blue on the Dashboard card, dark theme drawn, **fold option A**). The two fixed boxes
+(Manager comment, Headquarters comment) are gone from every screen; a visit has one **Comments** thread, each comment showing who wrote it,
+a role chip ("Seattle · Manager", stamped as it was when written) and the time. **Every rule is `src/utils/visitComments.ts` (tested); never
+re-implement one.** Anyone who can see the visit (the Visits view rule, `canSeeVisitComments`) reads its comments; **writing needs the
+`comment_on_visits` switch** (Users & Roles → Visits → Comment; given once to every role holding an Edit visits switch, `ACTION_MIGRATIONS`).
+The author edits (it then says "edited") and deletes their own; anyone with `delete_all_visits` may delete any. A deleted comment keeps its
+row (`removed_at`, who) and is never sent. 2,000 characters. **No notifications** (owner's call for v1).
+Data (Postgres only, migration **`0052_visit_comments`**, `src/db/schema/visitComments.ts`, data layer `src/db/visitComments/`, tested on PGlite):
+`visit_comments`, gone with its visit. The migration copies each non-empty old `manager_comment` / `headquarters_comment` as the first comments of
+its visit, written by "Manager" / "Headquarters" with the chip "Earlier comment · name not recorded", no time (`legacy` = manager / headquarters);
+**the old columns stay untouched** and nothing reads them any more. **Run `npm run pg:migrate -- --apply` on Render for `0052` BEFORE this reaches
+`main`** (the screens ask for a table that isn't there yet), then redeploy the Lambdas.
+Server: `src/routes/visitComments.ts` (tested) — `GET|POST /api/customers/:customerId/visits/:visitId/comments`, `PATCH|DELETE …/:commentId`
+(a visit the viewer can't see answers 404, writing without the switch 403, a repeat of the same `_id` answers `alreadySaved`; writes emit the
+scoped `customer_update` visit event), and the lists' counts `POST /api/customers/visit-comments/counts` (under `/api/customers` on purpose:
+a new top-level `/api` name needs a decision in `src/lambda/modules.ts`, i.e. an infra deploy). **A cached older app** still sends the two
+boxes with a visit's save: `saveOldBoxComments` turns a CHANGED box into an ordinary comment by the sender (never anonymous, never lost) and
+`visits.ts` no longer writes the old columns on Postgres. **Deleting a customer saves its visits' comments with it and Undo / merge-undo put them
+back** (`snapshotCustomer` / `restoreCustomer`, tested in `customerUndo.test.ts`; a saved copy from before comments has none).
+Screens: one component, `src/components/shared/visitComments/VisitComments.tsx` (+ `useVisitComments` in `src/api/visitComments.ts`), variants
+`form` (Edit visit, edit only — a new visit has no thread yet), `card` (View visit, the customer profile's Visits tab) and `story` (the Dashboard's
+opened row, after Outcome). It opens on the **latest two comments and the add box**, the rest behind "Show N earlier comments" (`foldComments`);
+comments post at once through their own endpoints, **not with Save changes**; Ctrl / ⌘ + Enter posts; a failed post keeps the words and the draft's
+`_id`. A comment's ⋯ (own: Edit comment / Delete comment, with an inline "Delete your comment?") sits inside the bubble, never portaled. The Dashboard's
+closed rows carry a blue comment count on a computer or tablet (`useVisitCommentCounts`). **Checked in Chromium in a harness** (dark, light, 900 / 390px,
+stubbed API); never in the real app with real logins — check Edit visit, View visit, the opened row and the profile's Visits tab with a login that holds
+Comment and one that doesn't, an old-box visit, and Undo after deleting a customer that has comments. Not built: notifications, mentions, replies,
+reactions, a "who commented" filter, and an audit view of deleted comments (the rows are kept).
 
 ## Locations: one dropdown, one order (2026-10-17)
 

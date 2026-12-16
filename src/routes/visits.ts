@@ -13,6 +13,8 @@ import { cleanVisitFields } from '../utils/visitForm.ts';
 import { followUpUpdate } from '../utils/followUpList.ts';
 import { parseReading, readingProblem, loggedFromFor, withoutLoggedFrom } from '../utils/visitLocation.ts';
 import { USE_VOICE_ASSISTANT } from '../utils/assistantContract.ts';
+import { areaOn } from '../db/appDb.ts';
+import { saveOldBoxComments } from './visitComments.ts';
 
 /**
  * Saving a visit (moved out of server.ts 2026-10-23):
@@ -143,6 +145,7 @@ export default function createVisitsRouter({
       if (stale) return res.status(400).json({ message: stale, code: 'location_stale' });
       const loggedFrom = loggedFromFor(reading, { purpose, pin: customerInfo.coordinates, readAt: getNowLocalISO() });
 
+      const commentsOn = areaOn('customers') === 'postgres';
       const byVoice = req.body.byVoice === true && Boolean(req.user?.permissions?.includes(USE_VOICE_ASSISTANT));
       const visitData = {
         _id: visitId,
@@ -152,8 +155,9 @@ export default function createVisitsRouter({
         outcome,
         followUp,
         followUpDate,
-        managerComment,
-        headquartersComment,
+        // On Postgres the old Manager / Headquarters boxes are comments now (src/utils/visitComments.ts): an older cached app that
+        // still sends them has them saved as comments by the sender after the visit, not written on the visit.
+        ...(commentsOn ? {} : { managerComment, headquartersComment }),
         image: await processImages(image),
         createdBy,
         createdByName,
@@ -182,6 +186,7 @@ export default function createVisitsRouter({
       }
 
       console.log(`[Add Visit] Success in ${Date.now() - updateStart}ms for customer ${customerId}`);
+      if (commentsOn) await saveOldBoxComments(req, visitId, { managerComment, headquartersComment });
       req.app.get('io').emit('visit_updated', { customerId });
       announceVisit(req, customerId, visitId);
       res.status(201).json({ success: true, visit: withByVoice(visitData) });
@@ -237,8 +242,12 @@ export default function createVisitsRouter({
       if (notes !== undefined) updateData.notes = notes;
       if (outcome !== undefined) updateData.outcome = outcome;
       if (clean.followUp !== undefined) updateData.followUp = clean.followUp;
-      if (managerComment !== undefined) updateData.managerComment = managerComment;
-      if (headquartersComment !== undefined) updateData.headquartersComment = headquartersComment;
+      // On Postgres the old boxes are comments now: a changed one is saved as a comment by the sender after the visit (see POST).
+      const commentsOn = areaOn('customers') === 'postgres';
+      if (!commentsOn) {
+        if (managerComment !== undefined) updateData.managerComment = managerComment;
+        if (headquartersComment !== undefined) updateData.headquartersComment = headquartersComment;
+      }
       if (image !== undefined) updateData.image = await processImages(image);
 
       updateData.updatedBy = updatedBy;
@@ -260,6 +269,7 @@ export default function createVisitsRouter({
 
       // The stored visit (image links and all), as POST answers — the screen
       // shows this, not a guess from what it sent.
+      if (commentsOn) await saveOldBoxComments(req, String(visitId), { managerComment, headquartersComment }, before);
       announceVisit(req, customerId, visitId);
       res.json({ success: true, message: 'Visit updated successfully', visit: withByVoice(withoutLoggedFrom(result.visit)) });
 

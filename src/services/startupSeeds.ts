@@ -448,6 +448,11 @@ export async function runStartupSeeds({ log: out = console, mongoReady = mongoos
       // role that sees others' visits; the team rule still limits whose.
       { from: 'view_branch_visits', grant: ['see_visit_locations'] },
       { from: 'view_all_visits', grant: ['see_visit_locations'] },
+      // Comments on a visit (2026-12-16, src/utils/visitComments.ts): they replace the Manager / Headquarters boxes, which
+      // anyone who could edit a visit could fill in, so every role that edits visits gets to comment, once.
+      { from: 'edit_own_visits', grant: ['comment_on_visits'] },
+      { from: 'edit_branch_visits', grant: ['comment_on_visits'] },
+      { from: 'edit_all_visits', grant: ['comment_on_visits'] },
       ...CHECKIN_MIGRATION,
       // Customers (2026-10-17): add and import split from manage_customers.
       ...CUSTOMER_MIGRATION,

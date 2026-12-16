@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, MapPin, Eye, Loader, User, Pencil, Trash2, Calendar, Handshake, Phone, Package, StickyNote } from 'lucide-react';
+import { ChevronDown, MapPin, MessageSquare, Eye, Loader, User, Pencil, Trash2, Calendar, Handshake, Phone, Package, StickyNote } from 'lucide-react';
 import RowMenu from '../../../components/shared/RowMenu';
 import { API_URL } from '../../../config/api';
 import { authFetch } from '../../../api/authFetch';
@@ -9,6 +9,8 @@ import VisitViewModal from './VisitViewModal';
 import type { VisitDetails } from './VisitViewModal';
 import { visitDetailRows } from './visitDetailRows';
 import { useVisitLocations } from '../../../api/visitLocations';
+import { useVisitCommentCounts } from '../../../api/visitComments';
+import VisitComments from '../../../components/shared/visitComments/VisitComments';
 import type { Loose } from '../../../types/records';
 import './DashboardFocus.css';
 
@@ -18,12 +20,11 @@ import './DashboardFocus.css';
  * as the "Story flow" card (owner, 2026-12-03; claude.ai artifact Dashboard —
  * current state with all changes, https://claude.ai/artifact/91htHCTU4RJGAEkjNmc6zo):
  * a header tile with the type and who logged it, then a timeline — Note,
- * Outcome, Manager / HQ comment (red), Next · Follow-up (date pill; only when
+ * Outcome, Comments (blue, each with its writer's name), Next · Follow-up (date pill; only when
  * set), Next steps — from visitDetailRows (shared with the pop-up). No date in
  * the card (the row has it). View / Edit / ⋯ are round icons top right on a
  * computer or tablet and a labelled row at the bottom on a phone; Delete is
- * only inside ⋯ (and asks first). The customer's name opens their card. View opens VisitViewModal, which reads the photos (and the comments
- * again, in case they changed) from the single-visit route. Edit / Delete / the name link are the page's own handlers.
+ * only inside ⋯ (and asks first). The customer's name opens their card. View opens VisitViewModal, which reads the photos from the single-visit route. Edit / Delete / the name link are the page's own handlers.
  * canModify / canDelete say whether to offer them per visit; canOpenCustomer
  * is view_customers.
  */
@@ -53,7 +54,7 @@ const typeIcon = (purpose: string) => {
 };
 
 /** Note → Outcome → comments → Next · Follow-up → Next steps, each only when it has something to say. */
-type Step = { key: string; label: string; value: string; tone?: 'red' | 'next'; date?: string };
+type Step = { key: string; label: string; value: string; tone?: 'next'; date?: string };
 const storySteps = (visit: Loose): Step[] => {
     const rows = visitDetailRows(visit);
     const by = (key: string) => rows.find(r => r.key === key)?.value || '';
@@ -61,12 +62,14 @@ const storySteps = (visit: Loose): Step[] => {
     const steps: Step[] = [];
     if (notes) steps.push({ key: 'note', label: 'Note', value: notes });
     if (by('outcome')) steps.push({ key: 'outcome', label: 'Outcome', value: by('outcome') });
-    if (by('manager')) steps.push({ key: 'manager', label: 'Manager comment', value: by('manager'), tone: 'red' });
-    if (by('hq')) steps.push({ key: 'hq', label: 'HQ comment', value: by('hq'), tone: 'red' });
     const due = visit.followUpDate ? formatDate(visit.followUpDate as string, { month: 'short', day: 'numeric' }) : '';
     if (by('follow-up') || due) steps.push({ key: 'follow-up', label: 'Next · follow-up', value: by('follow-up'), tone: 'next', date: due });
     if (by('next')) steps.push({ key: 'next', label: 'Next steps', value: by('next'), tone: 'next' });
     if (steps.length === 0) steps.push({ key: 'note', label: 'Note', value: 'No notes.' });
+    // The comments step sits after Outcome; it draws nothing when there are none and the viewer can't add one.
+    const at = steps.findIndex(st => st.key === 'outcome');
+    const noteEnd = steps.findIndex(st => st.key === 'follow-up' || st.key === 'next');
+    steps.splice(at >= 0 ? at + 1 : (noteEnd >= 0 ? noteEnd : steps.length), 0, { key: 'comments', label: 'Comments', value: '' });
     return steps;
 };
 
@@ -74,6 +77,8 @@ const VisitsFocusList = ({ visits = EMPTY_VISITS, loading = false, busyVisitId =
     const [openId, setOpenId] = useState<string | null>(visits[0]?._id ?? null);
     // Where each visit was logged, for the viewers who may see it (their own, or their team's with the switch).
     const locations = useVisitLocations(visits.filter((v) => !v._saving).map((v) => String(v._id)));
+    // How many comments each visit has (a chip on the closed row, computer and tablet).
+    const commentCounts = useVisitCommentCounts(visits.filter((v) => !v._saving && v.customerId).map((v) => String(v._id)));
     const [viewing, setViewing] = useState<Loose | null>(null);
     // The opened visit's photos and comments; cleared on every open so an edit
     // saved meanwhile is read again.
@@ -103,8 +108,6 @@ const VisitsFocusList = ({ visits = EMPTY_VISITS, loading = false, busyVisitId =
                 setDetails({
                     status: 'done',
                     images: Array.isArray(img) ? img.filter(Boolean) : (img ? [img as string] : []),
-                    managerComment: String(visit.managerComment || '').trim(),
-                    headquartersComment: String(visit.headquartersComment || '').trim()
                 });
             })
             .catch(() => { if (!cancelled) setDetails({ status: 'error', images: [] }); });
@@ -150,6 +153,7 @@ const VisitsFocusList = ({ visits = EMPTY_VISITS, loading = false, busyVisitId =
                                     <span className="dfx-row-contact">{contact || ' '}{Boolean(visit.location) && <span className="dfx-phone-only"> · {visit.location as string}</span>}{Boolean(by) && <span className="dfx-phone-only"> · by {by}</span>}</span>
                                 </span>
                                 {Boolean(visit._saving) && <span className="dfx-saving" role="status"><Loader size={12} className="animate-spin" aria-hidden="true" />Saving…</span>}
+                                {commentCounts[String(visit._id)] > 0 && <span className="dfx-pill dfx-pill--comments" title={`${commentCounts[String(visit._id)]} comment${commentCounts[String(visit._id)] === 1 ? '' : 's'}`}><MessageSquare size={11} aria-hidden="true" />{commentCounts[String(visit._id)]}</span>}
                                 {Boolean(by) && <span className="dfx-pill dfx-pill--rep" title={`Logged by ${by}`}><User size={11} aria-hidden="true" />{by}</span>}
                                 {Boolean(visit.location) && <span className="dfx-pill"><MapPin size={11} aria-hidden="true" />{visit.location as string}</span>}
                                 <button
@@ -177,7 +181,9 @@ const VisitsFocusList = ({ visits = EMPTY_VISITS, loading = false, busyVisitId =
                                                     </span>
                                                 </div>
                                                 <ol className="dfx-tl">
-                                                    {storySteps(visit).map(st => (
+                                                    {storySteps(visit).map(st => (st.key === 'comments' ? (
+                                                        visit.customerId && !saving ? <VisitComments key="comments" customerId={String(visit.customerId)} visitId={String(visit._id)} variant="story" /> : null
+                                                    ) : (
                                                         <li key={st.key} className={`dfx-step${st.tone ? ` dfx-step--${st.tone}` : ''}`}>
                                                             <div className="dfx-step-head">
                                                                 <b>{st.label}</b>
@@ -185,7 +191,7 @@ const VisitsFocusList = ({ visits = EMPTY_VISITS, loading = false, busyVisitId =
                                                             </div>
                                                             {Boolean(st.value) && <p>{st.value}</p>}
                                                         </li>
-                                                    ))}
+                                                    )))}
                                                 </ol>
                                                 <div className="dfx-ibs">
                                                     <button type="button" className="dfx-ib dfx-ib--view" title="View" aria-label="View visit" onClick={() => setViewing(visit)} disabled={saving}><Eye size={16} aria-hidden="true" /><span>View</span></button>

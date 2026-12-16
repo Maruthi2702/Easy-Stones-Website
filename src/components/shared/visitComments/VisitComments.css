@@ -1,0 +1,71 @@
+/* Comments on a visit. Self-contained colours (dark is the app's default, light follows body.light-theme-active); comments are blue
+   wherever they show outside a form, so they read apart from the visit's own notes. */
+.vc {
+  --vc-tx: #fff; --vc-mut: #999; --vc-bd: rgba(255, 255, 255, 0.14); --vc-in: #111113; --vc-hover: rgba(255, 255, 255, 0.07);
+  --vc-bub: rgba(96, 165, 250, 0.1); --vc-bub-bd: rgba(96, 165, 250, 0.28); --vc-lab: #8ab8ff; --vc-dot: #60a5fa;
+  --vc-btn: #7ab0ff; --vc-btn-tx: #06142e; --vc-gold: #d4af37; --vc-err: #f87171; --vc-pop: #232326;
+  color: var(--vc-tx); font-size: 14px; min-width: 0;
+}
+body.light-theme-active .vc, .light-theme-active .vc {
+  --vc-tx: #1a1a1a; --vc-mut: #667085; --vc-bd: #d6dbe3; --vc-in: #fff; --vc-hover: #eef1f6;
+  --vc-bub: #eaf2ff; --vc-bub-bd: #cfe0fb; --vc-lab: #1e4f9c; --vc-dot: #2563c9;
+  --vc-btn: #2563c9; --vc-btn-tx: #fff; --vc-gold: #8a6a0c; --vc-err: #c0392b; --vc-pop: #fff;
+}
+.vc--form { margin-top: 4px; }
+.vc--form .vc-bubble { background: none; border: 0; padding: 0; }
+.vc-title { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--vc-lab); }
+.vc--form .vc-title { color: var(--vc-mut); margin-bottom: 8px; }
+.vc-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; text-align: left; font: inherit; }
+.vc-head .vc-title { flex-shrink: 0; }
+.vc-preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vc-mut); font-size: 13px; }
+.vc-preview b { color: var(--vc-tx); font-weight: 600; }
+.vc-head .vc-chev { margin-left: auto; color: var(--vc-mut); transition: transform 0.15s; }
+.vc--card:not(.is-folded) .vc-chev { transform: rotate(180deg); }
+.vc-body { margin-top: 8px; }
+.vc-quiet { margin: 4px 0; color: var(--vc-mut); font-size: 13px; }
+.vc-link { padding: 4px 0; border: 0; background: none; color: var(--vc-lab); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.vc-earlier { display: block; margin-bottom: 6px; }
+.vc-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.vc-row { display: flex; align-items: flex-start; gap: 10px; }
+.vc-av { flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; background: #2a2a2c; color: #ddd; }
+.vc-av--me { background: var(--vc-gold); color: #1a1505; }
+.vc-av--old { background: #3a3a3c; color: #bbb; }
+.vc-bubble { position: relative; flex: 1; min-width: 0; padding: 8px 12px; border-radius: 10px; background: var(--vc-bub); border: 1px solid var(--vc-bub-bd); }
+.vc-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 22px; }
+.vc-name { font-size: 13px; font-weight: 700; color: var(--vc-tx); }
+.vc-chip { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: var(--vc-lab); border: 1px solid var(--vc-bub-bd); white-space: nowrap; }
+.vc-chip--old { color: var(--vc-mut); border-color: var(--vc-bd); font-weight: 500; }
+.vc-time { font-size: 12px; color: var(--vc-mut); }
+.vc-text { margin: 3px 0 0; font-size: 14.5px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.vc-bubble--menu .vc-meta { padding-right: 34px; }
+.vc-menu-wrap { position: absolute; top: 3px; right: 4px; }
+.vc-more { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: none; color: var(--vc-mut); cursor: pointer; }
+.vc-more:hover { background: var(--vc-hover); color: var(--vc-tx); }
+.vc-menu { position: absolute; right: 0; top: 100%; z-index: 5; min-width: 160px; padding: 4px; border-radius: 10px; background: var(--vc-pop); border: 1px solid var(--vc-bd); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3); display: flex; flex-direction: column; }
+.vc-menu button { min-height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--vc-tx); font: inherit; text-align: left; cursor: pointer; }
+.vc-menu button:hover { background: var(--vc-hover); }
+.vc-menu .vc-danger { color: var(--vc-err); }
+.vc-input { display: block; width: 100%; box-sizing: border-box; min-height: 64px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--vc-bd); background: var(--vc-in); color: var(--vc-tx); font: inherit; font-size: 16px; line-height: 1.45; resize: vertical; }
+.vc-input:focus { outline: 2px solid var(--vc-dot); outline-offset: 0; border-color: transparent; }
+.vc-composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.vc-as { min-width: 0; font-size: 12.5px; color: var(--vc-mut); overflow-wrap: anywhere; }
+.vc-as b { color: var(--vc-tx); font-weight: 600; }
+.vc-post, .vc-delete { min-height: 36px; padding: 0 16px; border: 0; border-radius: 9px; background: var(--vc-btn); color: var(--vc-btn-tx); font: inherit; font-weight: 700; cursor: pointer; }
+.vc-post:disabled, .vc-delete:disabled { opacity: 0.45; cursor: default; }
+.vc-delete { background: #ef4444; color: #fff; }
+.vc-ghost { min-height: 36px; padding: 0 14px; border: 1px solid var(--vc-bd); border-radius: 9px; background: none; color: var(--vc-tx); font: inherit; cursor: pointer; }
+.vc-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+.vc-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--vc-bd); }
+.vc-confirm .vc-actions { margin: 0; }
+.vc-error { margin: 6px 0 0; font-size: 13px; color: var(--vc-err); }
+@media (max-width: 639px) {
+  .vc-av { width: 26px; height: 26px; }
+  .vc-bubble { padding: 8px 10px; }
+  .vc-menu button { min-height: 44px; }
+  .vc-bubble--menu .vc-meta { padding-right: 40px; }
+  .vc-menu-wrap { top: 0; right: 0; }
+  .vc-more { width: 40px; height: 40px; }
+}
+/* Dashboard timeline step: the same grey step as its neighbours, with a blue dot, holding the blue comment bubbles. */
+li.dfx-step.dfx-step--comments::before { background: #60a5fa; }
+body.light-theme-active li.dfx-step.dfx-step--comments::before { background: #2563c9; }
