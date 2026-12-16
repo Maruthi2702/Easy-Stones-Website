@@ -84,8 +84,9 @@ body.light-theme-active .dfx-pill--comments svg { color: #2563c9; }
 .dfx-open-title small { font-size: 12.5px; color: var(--text-secondary); }
 .dfx-tl { list-style: none; margin: 0; padding: 0 0 0 22px; max-width: 680px; display: flex; flex-direction: column; gap: 6px; }
 .dfx-step { position: relative; padding: 8px 12px; border-radius: 8px; background: var(--dfx-soft); }
-/* Light theme: a neutral tint like dark's (4% of the text colour over the row), not the slate --dfx-soft, so only Comments is blue. */
-body.light-theme-active .dfx-step { background: rgba(21, 24, 29, 0.045); }
+/* Light theme: dark's steps are lighter than their row, so light's are too — a white veil over the cream row, not the slate --dfx-soft
+   (so only Comments is blue) and not a darker brown (which muddied the text). */
+body.light-theme-active .dfx-step { background: rgba(255, 255, 255, 0.72); }
 .dfx-step::before { content: ''; position: absolute; left: -22px; top: 13px; width: 10px; height: 10px; border-radius: 50%; background: var(--dfx-gold-text); box-shadow: 0 0 0 3px var(--dfx-hover); }
 .dfx-step:not(:last-child)::after { content: ''; position: absolute; left: -18px; top: 23px; bottom: -19px; width: 2px; background: var(--border-color); }
 .dfx-step--next::before { width: 6px; height: 6px; background: var(--dfx-hover); border: 2px solid var(--dfx-gold-text); box-sizing: content-box; }
