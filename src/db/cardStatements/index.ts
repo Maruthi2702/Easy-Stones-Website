@@ -27,7 +27,7 @@ import { isAdminRole, mayViewHolderReceipts } from '../../utils/receiptApproval.
 import { formatMoney, usDate, subLabel } from '../../utils/cardReceipts.ts';
 import { statementKindFor, statementRowWords, statementMatchWords, type StatementKind } from '../../utils/statementRows.ts';
 import { lineStage, pacificDay, type LineStage, type StageExpense } from '../../utils/statementStage.ts';
-import { elsewhereOf, statementTotals, defaultMonthFor, targetMonthOf, cyclesOf, type BankSummary, type ElsewhereChoice, type StatementExportLine } from '../../utils/statementMonth.ts';
+import { elsewhereOf, statementTotals, defaultMonthFor, targetMonthOf, cyclesOf, monthPeriodOf, type BankSummary, type ElsewhereChoice, type StatementExportLine } from '../../utils/statementMonth.ts';
 import {
   MISSING_FROM_BY_BANK, missingFromFor, MATCH_DAYS, kindOf, lineStatus, planMatches, cardForDigits, merchantOf, statusCounts, unknownCards, unheldCards, daysApart, issuerLabel,
   NEAR_DAYS, isNearMatch, nearMatches, pairRefunds, REFUND_DAYS, isDismissed,
@@ -784,9 +784,14 @@ export async function statementMonths(issuer: Issuer, db?: Db): Promise<{ month:
   const monthExpr = sql<string>`coalesce(${lines.statementMonth}, to_char(${lines.day}, 'YYYY-MM'))`;
   const rows = await d.select({ month: monthExpr, n: sql<number>`count(*)::int`, from: sql<string | null>`min(${lines.day})::text`, to: sql<string | null>`max(${lines.day})::text` })
     .from(lines).where(eq(lines.issuer, issuer)).groupBy(monthExpr);
-  const periods = await d.select({ month: imports.statementMonth, from: sql<string | null>`min(${imports.periodFrom})::text`, to: sql<string | null>`max(${imports.periodTo})::text` })
-    .from(imports).where(and(eq(imports.issuer, issuer), sql`${imports.statementMonth} is not null`)).groupBy(imports.statementMonth);
-  const period = new Map(periods.map(p => [p.month, p]));
+  // An upload over several statements (Encore) has a period wider than any one of them, so its month's period is its lines' (monthPeriodOf).
+  const uploads = await d.select({ month: imports.statementMonth, periodFrom: sql<string | null>`${imports.periodFrom}::text`, periodTo: sql<string | null>`${imports.periodTo}::text`, summary: imports.summary })
+    .from(imports).where(and(eq(imports.issuer, issuer), sql`${imports.statementMonth} is not null`));
+  const period = new Map<string, { from: string; to: string } | null>();
+  for (const m of new Set(uploads.map(u => u.month!))) {
+    const row = rows.find(r => r.month === m);
+    period.set(m, monthPeriodOf(uploads.filter(u => u.month === m).map(u => ({ ...u, summary: u.summary as { cycles?: { day: string; month: string }[] } | null })), m, row ? [row.from, row.to].filter((x): x is string => Boolean(x)) : []));
+  }
   return rows.map(r => ({ month: r.month, lines: r.n, from: period.get(r.month)?.from ?? r.from, to: period.get(r.month)?.to ?? r.to }))
     .sort((a, b) => b.month.localeCompare(a.month));
 }

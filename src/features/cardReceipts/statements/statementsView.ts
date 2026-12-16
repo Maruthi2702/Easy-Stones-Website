@@ -24,12 +24,7 @@ export function shortDayRange(from: string, to: string) {
   return from.slice(0, 7) === to.slice(0, 7) ? `${shortDay(from)} – ${Number(to.slice(8, 10))}` : `${shortDay(from)} – ${shortDay(to)}`;
 }
 
-/** A statement's period from its uploads: the earliest first day and the latest last day (null with none). */
-export function statementPeriodOf(uploads: readonly { periodFrom: string | null; periodTo: string | null }[]) {
-  const from = uploads.map((u) => u.periodFrom).filter((d): d is string => Boolean(d)).sort()[0];
-  const to = uploads.map((u) => u.periodTo).filter((d): d is string => Boolean(d)).sort().at(-1);
-  return from && to ? { from, to } : null;
-}
+export { monthPeriodOf, statementPeriodOf } from '../../../utils/statementMonth';
 
 export const BANK_NAMES: Record<Issuer, string> = { amex: 'Amex', encore: 'Encore' };
 export const BANK_KEYS: readonly Issuer[] = ['amex', 'encore'];

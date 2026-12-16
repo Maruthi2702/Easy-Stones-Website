@@ -313,3 +313,27 @@ export function statementExportFooter(totals: StatementTotals) {
 
 /** "amex-statement-2026-11.xlsx" */
 export const statementFileName = (issuer: string, month: string) => `${issuer === 'encore' ? 'encore' : 'amex'}-statement-${month}.xlsx`;
+
+type PeriodUpload = { periodFrom: string | null; periodTo: string | null; summary?: { cycles?: { day: string; month: string }[] } | null };
+
+/** A statement's period from its uploads: the earliest first day and the latest last day (null with none). */
+export function statementPeriodOf(uploads: readonly { periodFrom: string | null; periodTo: string | null }[]) {
+  const from = uploads.map((u) => u.periodFrom).filter((d): d is string => Boolean(d)).sort()[0];
+  const to = uploads.map((u) => u.periodTo).filter((d): d is string => Boolean(d)).sort().at(-1);
+  return from && to ? { from, to } : null;
+}
+
+/**
+ * A statement month's period (2026-12-16). An upload's own period is its whole file's range, which is the statement's only when the
+ * file holds one statement. Encore's export can span several (Oct 13 – Dec 13 holds the November and December statements), and
+ * each line is stored on its own statement, so then the period is this month's lines — first day to the statement's closing day
+ * (the file's "Statement Cycle"), else its last line. `days` are the days of the lines on `month`.
+ */
+export function monthPeriodOf(uploads: readonly PeriodUpload[], month: string, days: readonly string[]) {
+  const spans = uploads.some((u) => (u.summary?.cycles?.length ?? 0) > 1);
+  if (!spans || !days.length) return statementPeriodOf(uploads);
+  const sorted = [...days].sort();
+  const closing = uploads.flatMap((u) => u.summary?.cycles ?? []).filter((c) => c.month === month).map((c) => c.day).sort().at(-1);
+  const last = sorted.at(-1)!;
+  return { from: sorted[0]!, to: closing && closing > last ? closing : last };
+}

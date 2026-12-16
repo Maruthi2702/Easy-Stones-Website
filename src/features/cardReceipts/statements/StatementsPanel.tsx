@@ -15,7 +15,7 @@ import StatementLedger from './StatementLedger';
 import { writeStatementExcel } from './statementExcel';
 import * as api from './statementsApi';
 import {
-  BANK_KEYS, BANK_NAMES, MATCH_FILTERS, type MatchFilter, type StatusFilter, bandIndex, statusChoicesOf, branchClass, categoryParts, holderOfLine, ledgerOf, linePeople, linesOfBank, periodLabel, shortDay, statementPeriodOf, statusWord, unsetCardsNote, visibleLines
+  BANK_KEYS, BANK_NAMES, MATCH_FILTERS, type MatchFilter, type StatusFilter, bandIndex, statusChoicesOf, branchClass, categoryParts, holderOfLine, ledgerOf, linePeople, linesOfBank, monthPeriodOf, periodLabel, shortDay, statusWord, unsetCardsNote, visibleLines
 } from './statementsView';
 import AmexUploadForm from './AmexUploadForm';
 import UnknownCards from './UnknownCards';
@@ -159,7 +159,13 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   useEffect(() => { setUploadScope('month'); }, [month, bank]);
   const monthScoped = Boolean(view?.monthImports) && uploadScope === 'month';
   const bankImports = monthScoped ? monthUploads : allImports;
-  const period = useMemo(() => statementPeriodOf(monthUploads), [monthUploads]);
+  // An upload log row under one statement shows that statement's days; a file over several statements shows its whole range only under "All months".
+  const uploadPeriod = (i: StatementUpload) => {
+    const p = monthScoped ? monthPeriodOf([i], month, monthDays) : null;
+    return p ? periodLabel(p.from, p.to) : periodLabel(i.periodFrom, i.periodTo);
+  };
+  const monthDays = useMemo(() => bankLines.map((l) => l.date), [bankLines]);
+  const period = useMemo(() => monthPeriodOf(monthUploads, month, monthDays), [monthUploads, month, monthDays]);
   const totals = useMemo(() => statementTotals(bankLines), [bankLines]);
   const bankSummary: BankSummary | null = monthUploads.find((u) => u.summary?.bank)?.summary?.bank ?? null;
   const summaryCheck = bankLines.length ? checkAgainstSummary(totals, bankSummary) : null;
@@ -350,7 +356,7 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
             {bankImports.length ? bankImports.map((i) => (
               <div key={i.id} className={`ccr-st-up-row${i.added ? '' : ' is-nochange'}`}>
                 <b>{usDate(String(i.at).slice(0, 10))} · {i.byName}</b>
-                <span>{periodLabel(i.periodFrom, i.periodTo)} · {i.lines.toLocaleString()} lines, {i.added ? `${i.added.toLocaleString()} new` : 'no new lines'} · {formatMoney(i.chargesCents)}</span>
+                <span>{uploadPeriod(i)} · {i.lines.toLocaleString()} lines, {i.added ? `${i.added.toLocaleString()} new` : 'no new lines'} · {formatMoney(i.chargesCents)}</span>
               </div>
             )) : noUploads}
           </div>
@@ -368,7 +374,7 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
                   {bankImports.map((i) => (
                     <tr key={i.id} className={i.added ? '' : 'is-nochange'}>
                       <td>{usDate(String(i.at).slice(0, 10))}</td>
-                      <td>{periodLabel(i.periodFrom, i.periodTo)}</td>
+                      <td>{uploadPeriod(i)}</td>
                       {monthScoped ? null : <td>{i.statementMonth ? statementMonthLabel(i.statementMonth) : ''}</td>}
                       <td className="ccr-col-wide ccr-st-file">{i.fileName}</td>
                       <td className="ccr-num">{i.lines.toLocaleString()}</td>

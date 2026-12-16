@@ -1,6 +1,6 @@
 // The Statements tab's small word and list rules: the corners the screens' own tests don't walk through.
 import { describe, expect, it } from 'vitest';
-import { holderCounts, holderOfLine, personOptions, shortDayRange, statusKeyOf, unsetCardsNote, visibleLines } from './statementsView';
+import { holderCounts, holderOfLine, monthPeriodOf, personOptions, shortDayRange, statusKeyOf, unsetCardsNote, visibleLines } from './statementsView';
 
 describe('statementsView corners', () => {
   it('words a short day range for none, one day, one month and two months', () => {
@@ -53,5 +53,16 @@ describe('statementsView corners', () => {
     const encore = personOptions(people, 'encore');
     expect(encore[1].description).toBe('Has card AL2222: it is replaced');
     expect(encore[2].description).toBe('sales rep · Seattle');
+  });
+});
+
+describe('monthPeriodOf (an Encore file over two statements)', () => {
+  const file = { periodFrom: '2026-10-13', periodTo: '2026-12-13', summary: { cycles: [{ day: '2026-11-16', month: '2026-11' }, { day: '2026-12-16', month: '2026-12' }] } };
+  it('uses the statement’s own lines and its closing day, not the whole file’s range', () => {
+    expect(monthPeriodOf([file], '2026-11', ['2026-11-02', '2026-10-13', '2026-11-14'])).toEqual({ from: '2026-10-13', to: '2026-11-16' });
+  });
+  it('falls back to the last line without a closing day, and to the upload’s period for a one-statement file', () => {
+    expect(monthPeriodOf([{ ...file, summary: { cycles: [{ day: '2026-12-16', month: '2026-12' }, { day: '2027-01-16', month: '2027-01' }] } }], '2026-11', ['2026-11-02', '2026-11-14'])).toEqual({ from: '2026-11-02', to: '2026-11-14' });
+    expect(monthPeriodOf([{ periodFrom: '2026-10-30', periodTo: '2026-11-27' }], '2026-11', ['2026-11-02'])).toEqual({ from: '2026-10-30', to: '2026-11-27' });
   });
 });
