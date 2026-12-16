@@ -13,7 +13,7 @@ type Props = {
   /** "Last uploaded Dec 11 by Karunakar". */
   uploaded: string;
   /** Whether the lines add up to the bank's own summary (null when the file had none). */
-  match: { ok: boolean; text: string; title: string; /** Amex's summary row by row; the pill opens it. Absent for Encore's cycle badge. */ breakdown?: { bank: string; rows: BreakdownRow[]; source: string } } | null;
+  match: { ok: boolean; /** Not an exact match, but adjustment credits the bank's total leaves out explain all of the gap. */ adjusted?: boolean; text: string; title: string; /** Amex's summary row by row; the pill opens it. Absent for Encore's cycle badge. */ breakdown?: { bank: string; rows: BreakdownRow[]; source: string; adjustments?: { description: string; cents: number; day?: string }[] } } | null;
   missing: { count: number; cents: number } | null;
   onShowMissing: () => void;
   /** The Download button, only for someone who may export. */
@@ -47,13 +47,14 @@ export default function StatementLedger({ ledger, uploaded, match, missing, onSh
       <div className="is-muted"><dt>Card payments · {n(ledger.payments.count)}<small>Not in the P&amp;L</small></dt><dd>{formatMoney(ledger.payments.cents)}</dd></div>
     </dl>
   );
-  const pillBody = match ? <>{match.ok ? <Check size={14} aria-hidden="true" /> : <TriangleAlert size={14} aria-hidden="true" />}{match.text}</> : null;
+  const tone = match ? (match.ok ? ' is-ok' : match.adjusted ? ' is-adj' : ' is-off') : '';
+  const pillBody = match ? <>{match.ok || match.adjusted ? <Check size={14} aria-hidden="true" /> : <TriangleAlert size={14} aria-hidden="true" />}{match.text}</> : null;
   const matchPill = match ? (match.breakdown ? (
-    <button type="button" className={`ccr-st-match ccr-st-match-btn${match.ok ? ' is-ok' : ' is-off'}`} aria-expanded={showWhy} aria-controls="ccr-st-why" onClick={() => setShowWhy((v) => !v)} title={showWhy ? 'Hide the figures' : 'See the figures'}>
+    <button type="button" className={`ccr-st-match ccr-st-match-btn${tone}`} aria-expanded={showWhy} aria-controls="ccr-st-why" onClick={() => setShowWhy((v) => !v)} title={showWhy ? 'Hide the figures' : 'See the figures'}>
       {pillBody}<ChevronDown size={14} className="ccr-st-match-chev" aria-hidden="true" />
     </button>
   ) : (
-    <span className={`ccr-st-match${match.ok ? ' is-ok' : ' is-off'}`} title={match.title}>{pillBody}</span>
+    <span className={`ccr-st-match${tone}`} title={match.title}>{pillBody}</span>
   )) : null;
   const why = match?.breakdown && showWhy ? (
     <div className="ccr-st-why" id="ccr-st-why" role="region" aria-label={`${match.breakdown.bank}’s summary against the lines`}>
@@ -61,7 +62,7 @@ export default function StatementLedger({ ledger, uploaded, match, missing, onSh
         <thead><tr><th scope="col"><span className="ccr-sr">Figure</span></th><th scope="col">Lines</th><th scope="col">{match.breakdown.bank}</th><th scope="col">Difference</th></tr></thead>
         <tbody>
           {match.breakdown.rows.map((r) => (
-            <tr key={r.key} className={`${r.ok ? '' : r.decides ? 'is-off' : 'is-soft'}${r.decides ? ' is-rule' : ''}`}>
+            <tr key={r.key} className={`${r.ok ? '' : r.decides && !match.adjusted ? 'is-off' : r.decides ? 'is-adj' : 'is-soft'}${r.decides ? ' is-rule' : ''}`}>
               <th scope="row">{r.label}</th>
               <td>{formatMoney(r.lines)}</td>
               <td>{formatMoney(r.bank)}</td>
@@ -70,7 +71,12 @@ export default function StatementLedger({ ledger, uploaded, match, missing, onSh
           ))}
         </tbody>
       </table>
-      <p>{match.ok ? 'Both checked rows agree.' : 'The check fails when Charges + interest or Payments & credits differ. Difference = lines − the bank’s figure.'}</p>
+      <p>{match.ok ? 'Both checked rows agree.' : match.adjusted ? 'Payments & credits is off only by the adjustments below, which the bank’s total leaves out although its file lists them. Difference = lines − the bank’s figure.' : 'The check fails when Charges + interest or Payments & credits differ. Difference = lines − the bank’s figure.'}</p>
+      {match.breakdown.adjustments?.length && match.adjusted ? (
+        <ul className="ccr-st-why-adj" aria-label="Adjustments the bank's total leaves out">
+          {match.breakdown.adjustments.map((a, i) => <li key={i}><span>{a.day ? `${a.day.slice(5, 7)}-${a.day.slice(8, 10)}-${a.day.slice(0, 4)} · ` : ''}{a.description}</span><b>{formatMoney(a.cents)}</b></li>)}
+        </ul>
+      ) : null}
       {match.breakdown.source ? <p>{match.breakdown.source}</p> : null}
     </div>
   ) : null;

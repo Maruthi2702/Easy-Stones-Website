@@ -299,3 +299,11 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-st-why tr.is-off td:last-child { color: var(--ccr-miss, #b91c1c); font-weight: 700; }
 .ccr-st-why tr.is-soft td:last-child { color: var(--ccr-muted); }
 .ccr-st-why p { margin: 0; color: var(--ccr-muted); font-size: 12.5px; line-height: 1.4; }
+
+/* Adjustments the bank's Payments & credits leaves out (2026-12-16): matches, less a few named credits. Amber, not green and not red. */
+.ccr-st-match.is-adj { background: var(--ccr-warn-bg, rgba(217, 180, 90, 0.16)); color: var(--ccr-warn, #a16207); }
+.ccr-st-why tr.is-adj td:last-child { color: var(--ccr-warn, #a16207); font-weight: 700; }
+.ccr-st-why-adj { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.ccr-st-why-adj li { display: flex; justify-content: space-between; gap: 12px; }
+.ccr-st-why-adj span { min-width: 0; overflow-wrap: anywhere; }
+.ccr-st-why-adj b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }

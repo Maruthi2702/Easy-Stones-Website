@@ -237,6 +237,38 @@ export function summaryBreakdown(check: SummaryCheck): BreakdownRow[] {
   ];
 }
 
+/**
+ * Credits that are bank adjustments rather than refunds or payments: a finance-charge adjustment ("ADJ PURCHASE FIN CHG") and a
+ * statement credit ("AMEX Wireless Credit"). On the December 2026 Amex statement the bank's "Payments & Credits" total left exactly
+ * these two out ($1.26 + $10.00 = the $11.26 difference) while its file still lists them as rows (2026-12-16).
+ */
+export const ADJUSTMENT_PATTERN = /^ADJ\b|\bFIN(?:ANCE)? CHG\b|\bWIRELESS CREDIT\b/i;
+export const isAdjustmentCredit = (l: TotalLine) => l.cents < 0 && !isCardPayment(l) && ADJUSTMENT_PATTERN.test(l.description);
+
+export type AdjustmentExplanation = { cents: number; lines: { description: string; cents: number; day?: string }[] };
+
+/**
+ * When Charges + interest agree and only Payments & credits differs, say whether adjustment credits alone explain it: exactly ONE group of
+ * the statement's adjustment credits adds up to the difference (lines − bank). Two or more groups that would do, or none, explain
+ * nothing — the badge stays a plain mismatch rather than guess. Null when it matches, when money in differs, or when nothing explains it.
+ */
+export function explainByAdjustments(check: SummaryCheck | null, lines: readonly (TotalLine & { day?: string })[]): AdjustmentExplanation | null {
+  if (!check || check.matches) return null;
+  const [charges, interest, pc] = check.rows as [SummaryRow, SummaryRow, SummaryRow];
+  if (charges.lines + interest.lines !== charges.bank + interest.bank) return null;
+  const diff = pc.lines - pc.bank;
+  const candidates = lines.filter(isAdjustmentCredit);
+  if (!diff || !candidates.length || candidates.length > 14) return null;
+  let found: typeof candidates | null = null;
+  for (let mask = 1; mask < 1 << candidates.length; mask++) {
+    const pick = candidates.filter((_, i) => mask & (1 << i));
+    if (pick.reduce((sum, l) => sum + l.cents, 0) !== diff) continue;
+    if (found) return null;
+    found = pick;
+  }
+  return found ? { cents: diff, lines: found.map((l) => ({ description: l.description, cents: l.cents, day: l.day })) } : null;
+}
+
 // ── Lines already on another statement ──────────────────────────────────────
 
 /**

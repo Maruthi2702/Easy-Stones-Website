@@ -10,7 +10,7 @@ import { History } from 'lucide-react';
 import { groupByDay } from '../phoneList';
 import { lineStatusLabel, suggestHolder, type Issuer, type LineStatus } from '../../../utils/amexStatement';
 import type { LineStage } from '../../../utils/statementStage';
-import { checkAgainstSummary, cycleBadge, statementMonthLabel, statementTotals, summaryBreakdown, type BankSummary } from '../../../utils/statementMonth';
+import { checkAgainstSummary, cycleBadge, explainByAdjustments, statementMonthLabel, statementTotals, summaryBreakdown, type BankSummary } from '../../../utils/statementMonth';
 import StatementLedger from './StatementLedger';
 import { writeStatementExcel } from './statementExcel';
 import * as api from './statementsApi';
@@ -303,13 +303,19 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   );
   const newest = [...monthUploads].sort((x, y) => String(y.at).localeCompare(String(x.at)))[0] ?? last;
   const uploadedLine = newest ? `Last uploaded ${shortDay(String(newest.at).slice(0, 10))}${newest.byName ? ` by ${newest.byName}` : ''}` : `No ${name} statement uploaded yet`;
+  // The bank's Payments & Credits can leave out adjustment credits its own file still lists; when exactly those explain the gap, say so.
+  const adjusted = summaryCheck ? explainByAdjustments(summaryCheck, bankLines.map((l) => ({ ...l, day: l.date }))) : null;
   const match = summaryCheck ? {
     ok: summaryCheck.matches,
-    text: summaryCheck.matches ? (isPhone ? `Matches ${name}` : `Matches ${name}’s summary`) : (isPhone ? `Doesn’t match ${name}` : `Doesn’t match ${name}’s summary`),
+    adjusted: Boolean(adjusted),
+    text: summaryCheck.matches ? (isPhone ? `Matches ${name}` : `Matches ${name}’s summary`)
+      : adjusted ? (isPhone ? `Matches ${name}, less ${formatMoney(Math.abs(adjusted.cents))}` : `Matches ${name}’s summary, less ${formatMoney(Math.abs(adjusted.cents))} of adjustments`)
+      : (isPhone ? `Doesn’t match ${name}` : `Doesn’t match ${name}’s summary`),
     title: summaryCheck.rows.map((r) => `${r.label}: the lines ${formatMoney(r.lines)}, ${name} says ${formatMoney(r.bank)}`).join('\n'),
     breakdown: {
       bank: name,
       rows: summaryBreakdown(summaryCheck),
+      adjustments: adjusted ? adjusted.lines : undefined,
       source: summaryUpload ? `${name}’s figures are from the ${shortDay(String(summaryUpload.at).slice(0, 10))} upload (${summaryUpload.fileName}, ${uploadPeriod(summaryUpload)}). The lines above add up across ${monthUploads.length === 1 ? 'that upload' : `all ${monthUploads.length} uploads`} on this statement.` : ''
     }
   } : (() => {

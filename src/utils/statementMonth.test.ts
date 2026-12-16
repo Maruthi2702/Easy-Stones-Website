@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   isStatementMonth, defaultStatementMonth, statementMonthLabel, shiftStatementMonth, entryTypeOf, statementTotals, readBankSummary,
-  checkAgainstSummary, summaryBreakdown, elsewhereOf, elsewhereWords, earlyLines, statementExportRows, statementExportFooter, statementFileName,
+  checkAgainstSummary, summaryBreakdown, explainByAdjustments, isAdjustmentCredit, elsewhereOf, elsewhereWords, earlyLines, statementExportRows, statementExportFooter, statementFileName,
   cyclesOf, defaultMonthFor, targetMonthOf, cycleCheck, cycleNotice, closingDayLabel, cycleBadge, monthPeriodOf
 } from './statementMonth.ts';
 
@@ -86,6 +86,31 @@ describe('summaryBreakdown', () => {
   it('lets a charge/interest split pass the rule while showing the split', () => {
     const moved = summaryBreakdown(checkAgainstSummary({ ...totals, charges: { count: 956, cents: 20411168 + 276797 }, interest: { count: 0, cents: 0 } }, bank)!);
     expect(moved.map((r) => r.ok)).toEqual([false, false, true, true]);
+  });
+});
+
+describe('explainByAdjustments', () => {
+  const bank = { charges: 100000, interest: 0, paymentsCredits: -10000 };
+  const totalsOf = (extra: number) => ({ charges: { count: 3, cents: 100000 }, interest: { count: 0, cents: 0 }, credits: { count: 1, cents: -2000 + extra }, payments: { count: 1, cents: -8000 }, total: { count: 5, cents: 0 }, pnl: { count: 4, cents: 0 } });
+  const adj = (description: string, cents: number) => ({ description, cents, day: '2026-12-01' });
+  const lines = [adj('ADJ PURCHASE FIN CHG', -126), adj('AMEX Wireless Credit', -1000), adj('REFUND TARGET.COM', -2000), adj('ONLINE PAYMENT - THANK YOU', -8000)];
+
+  it('recognises the two kinds of adjustment credit, never a refund, a payment or a charge', () => {
+    expect(lines.map(isAdjustmentCredit)).toEqual([true, true, false, false]);
+    expect(isAdjustmentCredit({ description: 'ADJ PURCHASE FIN CHG', cents: 126 })).toBe(false);
+  });
+  it('explains a gap that exactly one group of adjustment credits adds up to', () => {
+    const check = checkAgainstSummary(totalsOf(-1126), bank);
+    expect(explainByAdjustments(check, lines)).toEqual({ cents: -1126, lines: [adj('ADJ PURCHASE FIN CHG', -126), adj('AMEX Wireless Credit', -1000)] });
+    expect(explainByAdjustments(checkAgainstSummary(totalsOf(-1000), bank), lines)?.lines.map((l) => l.description)).toEqual(['AMEX Wireless Credit']);
+  });
+  it('explains nothing when it matches, when money in differs, when nothing adds up, or when two groups would', () => {
+    expect(explainByAdjustments(checkAgainstSummary(totalsOf(0), bank), lines)).toBeNull();
+    expect(explainByAdjustments(checkAgainstSummary({ ...totalsOf(-1126), charges: { count: 3, cents: 100500 } }, bank), lines)).toBeNull();
+    expect(explainByAdjustments(checkAgainstSummary(totalsOf(-777), bank), lines)).toBeNull();
+    expect(explainByAdjustments(checkAgainstSummary(totalsOf(-1000), bank), [adj('AMEX Wireless Credit', -1000), adj('Wireless Credit', -1000)])).toBeNull();
+    expect(explainByAdjustments(null, lines)).toBeNull();
+    expect(explainByAdjustments(checkAgainstSummary(totalsOf(-1126), bank), [])).toBeNull();
   });
 });
 

@@ -2231,6 +2231,13 @@ screen: "Encore statement closing Nov 16 · all 575 lines here" (green), or "560
 put on that statement; a statement counts once across re-uploads (the largest file's count). It checks that the lines are all here, never their
 dollars. An Encore upload from before 2026-12-11 saved no cycles, so it shows no badge until the file is uploaded again; Amex has none (its badge is
 the Transaction Summary one). If Encore ever offers a summary or statement file, read it into `summary.bank` and the existing check takes over.
+**The Amex badge opens its figures, and names adjustments the bank's total leaves out** (2026-12-16): clicking "Doesn't match Amex's summary" shows
+Charges / Interest / Charges + interest / Payments & credits as lines, Amex and difference, plus which upload the summary came from
+(`summaryBreakdown`, `StatementLedger.tsx`). On the Dec 2026 Amex statement the only gap was −$11.26 = the −$1.26 "ADJ PURCHASE FIN CHG" and the −$10.00
+"AMEX Wireless Credit": Amex's Payments & Credits total left them out although its file lists them. `explainByAdjustments` (`statementMonth.ts`,
+`ADJUSTMENT_PATTERN`) shows an amber "Matches Amex's summary, less $11.26 of adjustments" with those lines named when Charges + interest agree and exactly
+ONE group of adjustment credits adds up to the gap; anything else stays a red mismatch. My inference from one statement, not confirmed against
+Amex's file. `scripts/statement-credits.ts YYYY-MM [amex]` (read-only, Render shell) lists a month's credits with the uploads that held them.
 
 
 ## Statement month in Period, and the tie-out strip (2026-12-11, on `feat/statement-month-filter`)

@@ -139,6 +139,20 @@ describe('the Statements tab by statement month', () => {
     } finally { Object.assign(bank, was); }
   });
 
+  it('says “less $1.26 of adjustments” when only a credit the bank’s total leaves out explains the gap, and names it', async () => {
+    LINES.push(line('adj1', { description: 'ADJ PURCHASE FIN CHG', cents: -126, kind: 'credit', status: 'no_receipt', expenseId: null, expenseStatus: null }));
+    try {
+      render(<CardReceiptsPage currentUser={ACCOUNTING} />);
+      await settle();
+      const pill = document.querySelector('.ccr-stl .ccr-st-match.is-adj') as HTMLButtonElement;
+      expect(pill.textContent).toBe('Matches Amex’s summary, less $1.26 of adjustments');
+      expect(document.querySelector('.ccr-stl .ccr-st-match.is-off')).toBeNull();
+      fireEvent.click(pill);
+      expect(document.querySelector('.ccr-st-why-adj')?.textContent).toBe('11-05-2026 · ADJ PURCHASE FIN CHG−$1.26');
+      expect(document.querySelector('.ccr-st-why tr.is-adj')?.textContent).toContain('Payments & credits');
+    } finally { LINES.pop(); }
+  });
+
   it('downloads the statement for someone with an Export switch', async () => {
     render(<CardReceiptsPage currentUser={ACCOUNTING} />);
     await settle();
