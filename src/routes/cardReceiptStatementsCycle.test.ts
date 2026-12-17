@@ -78,46 +78,45 @@ const post = (path: string, rows: unknown[][], fields: Record<string, string> = 
 };
 const monthsOf = async () => Object.fromEntries((await db.select().from(cardStatementLines)).map((l) => [l.reference.replace(/^ENC-/, '').split('-').slice(0, 2).join('-'), l.statementMonth]));
 
-describe('Encore’s Statement Cycle', () => {
-  it('a file on one statement starts on that statement’s month, and says so when another is picked (a warning, not a block)', async () => {
+describe('Encore’s Statement Cycle is kept for the badge, never used to pick the month', () => {
+  it('a preview with no month picked suggests none and says nothing about the cycle', async () => {
     const res = await post('preview', ONE);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ statementMonth: '2026-12', defaultMonth: '2026-12', byCycle: false, cycle: { mismatch: 0, unknown: 0, cycles: [{ day: '2026-12-16', count: 2 }] } });
-    const picked = await post('preview', ONE, { statementMonth: '2026-11' });
-    expect(picked.status).toBe(200);
-    expect(picked.body).toMatchObject({ statementMonth: '2026-11', defaultMonth: '2026-12', cycle: { mismatch: 2 } });
+    expect(res.body).toMatchObject({ dates: { from: expect.any(String) } });
+    for (const gone of ['defaultMonth', 'cycle', 'byCycle']) expect(res.body).not.toHaveProperty(gone);
   });
 
-  it('a file over several statements puts each line on its own, unless told to put them all on one', async () => {
-    const preview = await post('preview', TWO);
-    expect(preview.body).toMatchObject({ statementMonth: '2026-11', byCycle: true, cycle: { mismatch: 0, cycles: [{ month: '2026-10', count: 2 }, { month: '2026-11', count: 3 }] } });
-    const all = await post('preview', TWO, { byCycle: '0' });
-    expect(all.body).toMatchObject({ statementMonth: '2026-11', byCycle: false, cycle: { mismatch: 2 } });
-
-    const res = await post('import', TWO);
+  it('a real upload needs the month, and puts every line on it even when the file’s statement is another month', async () => {
+    expect((await post('import', ONE)).status).toBe(400);
+    // ONE's lines are on the statement closing Dec 16; the person picked November, so November it is — no warning, no block.
+    const res = await post('import', ONE, { statementMonth: '2026-11' });
     expect(res.status).toBe(200);
-    expect(await monthsOf()).toEqual({ 'C-a': '2026-10', 'C-b': '2026-10', 'C-c': '2026-11', 'C-d': '2026-11', 'C-e': '2026-11' });
-    const [upload] = await db.select().from(cardStatementImports);
-    expect(upload).toMatchObject({ statementMonth: '2026-11' });
-    expect(upload!.summary).toMatchObject({ byCycle: true, cycles: [{ month: '2026-10' }, { month: '2026-11' }] });
+    expect(Object.values(await monthsOf())).toEqual(['2026-11', '2026-11']);
   });
 
-  it('the same file again on its own statements changes nothing; all on November asks first about October’s two', async () => {
-    const again = await post('import', TWO);
+  it('a file over several statements goes wholly on the month picked, and its cycles are still saved for the Statements tab’s badge', async () => {
+    const res = await post('import', TWO, { statementMonth: '2026-11' });
+    expect(res.status).toBe(200);
+    expect(res.body).not.toHaveProperty('byCycle');
+    const uploads = await db.select().from(cardStatementImports);
+    const upload = uploads.at(-1)!;
+    expect(upload).toMatchObject({ statementMonth: '2026-11' });
+    expect(upload.summary).toMatchObject({ cycles: [{ month: '2026-10', count: 2 }, { month: '2026-11', count: 3 }] });
+    expect(upload.summary).not.toHaveProperty('byCycle');
+    expect(Object.values(await monthsOf()).every((m) => m === '2026-11')).toBe(true);
+  });
+
+  it('the same file again on the same month changes nothing and moves nothing', async () => {
+    const again = await post('import', TWO, { statementMonth: '2026-11' });
     expect(again.status).toBe(200);
-    expect(again.body.elsewhere).toEqual([]);
-    const allNov = await post('import', TWO, { byCycle: '0', statementMonth: '2026-11' });
-    expect(allNov.status).toBe(409);
-    expect(allNov.body).toMatchObject({ code: 'month_conflict', elsewhere: [{ month: '2026-10', count: 2 }] });
-    const moved = await post('import', TWO, { byCycle: '0', statementMonth: '2026-11', elsewhere: 'move' });
-    expect(moved.status).toBe(200);
-    expect(Object.values(await monthsOf())).toEqual(['2026-11', '2026-11', '2026-11', '2026-11', '2026-11']);
+    expect(again.body.moved).toEqual([]);
+    expect(again.body).toMatchObject({ added: 0, known: 5 });
   });
 
   it('the month picker shows the lines on a statement month, not the whole file’s range', async () => {
     // A file over November's and December's statements, uploaded on November; the person picks the month, nothing is worked out for them.
     const SPAN = [line('11/02/26', 'CAFE H', 20, 'D-a', '11/16/26'), line('12/10/26', 'CAFE I', 21, 'D-b', '12/16/26')];
-    expect((await post('import', SPAN, { statementMonth: '2026-11', byCycle: '0' })).status).toBe(200);
+    expect((await post('import', SPAN, { statementMonth: '2026-11' })).status).toBe(200);
     const { body } = await request(app).get('/api/card-receipts/statements/months?bank=encore');
     expect(body.months.find((m: { month: string }) => m.month === '2026-11')).toMatchObject({ from: '2026-10-14', to: '2026-12-10' });
   });

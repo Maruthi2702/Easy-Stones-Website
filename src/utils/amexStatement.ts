@@ -11,7 +11,7 @@
  *     "Account #", e.g. "-92069" = the card ID MARU92069), never by the name.
  *   - Amex's Reference names one charge: uploading a week twice, or weeks that
  *     overlap, never adds a line twice.
- *   - Match = the same card, the **exact** amount, dates at most 2 days apart,
+ *   - Match = the same card, the **exact** amount, dates at most 3 days apart (`MATCH_DAYS`),
  *     automatically. The cardholder enters the total with the tip.
  *   - Credits, payments and refunds, and interest and fees, need no receipt.
  *     Everything else does (freight and subscriptions included).
@@ -33,7 +33,7 @@ export const MISSING_FROM = MISSING_FROM_BY_BANK.amex;
 /** The start for a bank ('amex' when it isn't said). */
 export const missingFromFor = (issuer?: string): string => (issuer === 'encore' ? MISSING_FROM_BY_BANK.encore : MISSING_FROM_BY_BANK.amex);
 /** How many days a receipt's date may be from Amex's (owner, 2026-11-20). */
-export const MATCH_DAYS = 2;
+export const MATCH_DAYS = 3; // owner, 2026-12-16: was 2
 
 export type AmexLine = {
   reference: string;

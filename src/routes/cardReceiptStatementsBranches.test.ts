@@ -91,7 +91,7 @@ describe('who is asking, and who can hold a card', () => {
 });
 
 describe('the upload’s fields', () => {
-  it('reads each way of saying "by statement" and refuses a month that isn’t one', async () => {
+  it('refuses a month that isn’t one, and ignores the old keep / by-statement fields an older cached app may still send', async () => {
     for (const v of ['1', 'true', '0', 'false', 'maybe']) await upload('preview', { byCycle: v }).expect(200);
     expect((await upload('preview', { statementMonth: 'Nov' })).status).toBe(400);
     expect((await upload('preview', { statementMonth: '2026-11', elsewhere: 'keep' })).status).toBe(200);
@@ -132,7 +132,7 @@ describe('failures and the other reads', () => {
   it('an upload that fails says so without the cause, a preview that met a real upload says try again', async () => {
     quiet();
     state.fail = 'importStatement';
-    const real = await upload('import');
+    const real = await upload('import', { statementMonth: '2026-11' });
     expect(real.status).toBe(500);
     expect(real.body.message).toBe('The upload failed. Nothing was changed.');
     expect((await upload('preview')).body.message).toBe('Could not check the file.');

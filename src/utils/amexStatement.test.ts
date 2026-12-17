@@ -177,17 +177,25 @@ describe('planMatches', () => {
   const exp = (id: string, date: string, cents: number, over: Partial<MatchExpense> = {}): MatchExpense =>
     ({ id, date, cents, cardId: 'card1', status: 'waiting', voided: false, ...over });
 
-  it('matches the exact amount on the same card within 2 days, nearest first', () => {
+  it('matches the exact amount on the same card within 3 days, nearest first', () => {
     const plan = planMatches({
       lines: [line('r1', '2026-11-10', 5040)],
-      expenses: [exp('far', '2026-11-12', 5040), exp('near', '2026-11-09', 5040), exp('tipless', '2026-11-10', 4200), exp('other', '2026-11-10', 5040, { cardId: 'card2' })]
+      expenses: [exp('far', '2026-11-14', 5040), exp('near', '2026-11-09', 5040), exp('tipless', '2026-11-10', 4200), exp('other', '2026-11-10', 5040, { cardId: 'card2' })]
     });
     expect(plan).toEqual({ link: [{ reference: 'r1', expenseId: 'near' }], create: [], retire: [] });
   });
-  it('never matches 3 days apart, a voided upload or a different amount; makes a Missing receipt row instead', () => {
+  it('matches a receipt 3 days either side of the charge, and not 4', () => {
+    for (const day of ['2026-11-07', '2026-11-13']) {
+      expect(planMatches({ lines: [line('r1', '2026-11-10', 5040)], expenses: [exp('e', day, 5040)] }).link).toEqual([{ reference: 'r1', expenseId: 'e' }]);
+    }
+    for (const day of ['2026-11-06', '2026-11-14']) {
+      expect(planMatches({ lines: [line('r1', '2026-11-10', 5040)], expenses: [exp('e', day, 5040)] }).link).toEqual([]);
+    }
+  });
+  it('never matches 4 days apart, a voided upload or a different amount; makes a Missing receipt row instead', () => {
     const plan = planMatches({
       lines: [line('r1', '2026-11-10', 5040)],
-      expenses: [exp('a', '2026-11-13', 5040), exp('b', '2026-11-10', 5040, { voided: true }), exp('c', '2026-11-10', 5041)]
+      expenses: [exp('a', '2026-11-14', 5040), exp('b', '2026-11-10', 5040, { voided: true }), exp('c', '2026-11-10', 5041)]
     });
     expect(plan).toEqual({ link: [], create: ['r1'], retire: [] });
   });

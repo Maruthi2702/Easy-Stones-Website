@@ -5,7 +5,7 @@
  *    beside the same totals worked out from the Excel file.
  *  - `badLinks`: every line that points at an expense which doesn't fit it — a different amount, a day more than
  *    `MATCH_DAYS` apart, a voided expense, or a card that isn't the same card or the same holder. Each match the app makes
- *    needs the same card, the exact amount and at most 2 days, so this list should be empty.
+ *    needs the same card, the exact amount and at most `MATCH_DAYS`, so this list should be empty.
  *  - `unlinkedCharges`: charges with no expense, as `receiptCounts` lists them.
  */
 import { eq } from 'drizzle-orm';

@@ -85,8 +85,9 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(async () => { await client?.close(); });
 
+// A real upload needs the month the person picked (2026-12-16); these tests all upload November's file to November.
 const post = (path: string, rows = FILE_ROWS, cards?: unknown, issuer = 'encore') => {
-  const r = request(app).post(`/api/card-receipts/statements/${path}`).field('issuer', issuer).attach('file', xlsx(rows), 'encore.xlsx');
+  const r = request(app).post(`/api/card-receipts/statements/${path}`).field('issuer', issuer).field('statementMonth', '2026-11').attach('file', xlsx(rows), 'encore.xlsx');
   return cards ? r.field('cards', JSON.stringify(cards)) : r;
 };
 const placeholders = () => db.select().from(cardExpenses).where(eq(cardExpenses.status, 'missing'));

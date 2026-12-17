@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Statements by statement month (2026-12-11; src/utils/statementMonth.ts): the tab names the statement, adds it up (P&L without
 // card payments), says whether it matches Amex's summary, tags lines dated before the statement began and downloads it; the upload
-// names its statement month and won't upload lines already on another month until the person picks. The API is a fake.
+// goes to the statement month the person picks (nothing suggested, nothing asked about lines on other months). The API is a fake.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { clearCardsCache } from '../components/CardsPanel';
 import { clearStatementsCache } from './StatementsPanel';
@@ -9,6 +9,13 @@ import { render, cleanup, fireEvent, act } from '@testing-library/react';
 import type { StatementLine } from './statementsApi';
 
 const written: unknown[][] = [];
+// The upload's month field is a plain box here (the real calendar is tested in calendar/); every other month picker is the real one.
+vi.mock('../../../components/shared/calendar/Calendar', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../components/shared/calendar/Calendar')>();
+  return { ...(real as object), MonthPicker: (p: { id?: string; value: string; onChange: (v: string) => void }) => p.id === 'ccr-st-month'
+    ? <input id={p.id} aria-label="Statement month" value={p.value} onChange={(e) => p.onChange(e.target.value)} />
+    : <real.MonthPicker {...(p as { value: string; onChange: (v: string) => void })} /> };
+});
 vi.mock('./statementExcel', () => ({ writeStatementExcel: async (...args: unknown[]) => { written.push(args); } }));
 
 const line = (reference: string, o: Partial<StatementLine> = {}): StatementLine => ({
@@ -36,7 +43,7 @@ const PREVIEW = {
   preview: true, lines: 4, added: 0, known: 4, charges: 2, chargesCents: 6940,
   counts: Object.fromEntries(['missing', 'matched', 'awaiting', 'no_card', 'unassigned', 'before_start', 'no_receipt', 'refunded', 'dismissed'].map((k) => [k, { count: 0, cents: 0 }])),
   unknownCards: [], people: [], check: { linked: 0, created: 0, retired: 0, cardsFound: 0 }, period: { from: '2026-11-28', to: '2026-12-27' }, missingFrom: '2026-10-26',
-  defaultMonth: '2026-12', elsewhere: [{ month: '2026-11', count: 4 }],
+  statementMonth: '', moved: [], dates: { from: '2026-10-26', to: '2026-11-27' },
   totals: { charges: { count: 2, cents: 6240 }, interest: { count: 1, cents: 700 }, credits: { count: 0, cents: 0 }, payments: { count: 1, cents: -50000 },
     total: { count: 4, cents: -43060 }, pnl: { count: 3, cents: 6940 } },
   summaryCheck: null, early: { count: 0, from: '', to: '' }
@@ -49,18 +56,7 @@ const answer = (url: string, init?: RequestInit) => {
   if (init?.method === 'POST' && init.body instanceof FormData) {
     const fields = Object.fromEntries([...init.body.entries()].filter(([, v]) => typeof v === 'string')) as Record<string, string>;
     sent.push({ url: u, fields });
-    if (fields.issuer === 'encore') {
-      // Encore's Statement Cycle: "two.xlsx" spans October's and November's statements, "one.xlsx" is on November's only.
-      const two = (init.body.get('file') as File).name === 'two.xlsx';
-      const month = fields.statementMonth || ((init.body.get('file') as File).name === 'late.xlsx' ? '2026-12' : '2026-11');
-      const byCycle = two && fields.byCycle !== '0';
-      const cycles = two ? [{ day: '2026-10-16', month: '2026-10', count: 2 }, { day: '2026-11-16', month: '2026-11', count: 3 }] : [{ day: '2026-11-16', month: '2026-11', count: 5 }];
-      const mismatch = cycles.filter((c) => !byCycle && c.month !== month).reduce((n, c) => n + c.count, 0);
-      return ok({ ...PREVIEW, lines: 5, preview: /preview$/.test(u), statementMonth: month, defaultMonth: '2026-11', elsewhere: [], byCycle, cycle: { cycles, mismatch, unknown: 0 } });
-    }
-    const month = fields.statementMonth || PREVIEW.defaultMonth;
-    // Lines already on November are "elsewhere" for any other month.
-    return ok({ ...PREVIEW, ...previewExtra, preview: /preview$/.test(u), statementMonth: month, elsewhere: month === '2026-11' ? [] : PREVIEW.elsewhere });
+    return ok({ ...PREVIEW, ...previewExtra, preview: /preview$/.test(u), statementMonth: fields.statementMonth || '' });
   }
   if (/\/card-receipts\/cards$/.test(u)) return ok({ cards: [], people: [] });
   if (/\/statements\/export/.test(u)) return ok({ month: '2026-11', issuer: 'amex', lines: [] });
@@ -173,76 +169,56 @@ describe('the Statements tab by statement month', () => {
 });
 
 describe('uploading to a statement month', () => {
-  it('starts on the file’s month, and won’t upload lines already on another month until the person picks', async () => {
+  const open = async (bank = 'Amex', name = 'activity.xlsx') => {
     render(<CardReceiptsPage currentUser={ACCOUNTING} />);
     await settle();
     await clickUpload();
-    const input = document.querySelector('input[type=file]') as HTMLInputElement;
-    fireEvent.change(input, { target: { files: [new File(['x'], 'activity.xlsx')] } });
-    await settle();
-    expect(sent[0]!.fields.statementMonth).toBeUndefined();
-    expect(text()).toContain('December 2026 statement');
-    expect(text()).toContain('4 of these lines are on the November 2026 statement');
-    const submit = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Upload to December') as HTMLButtonElement;
-    expect(submit.disabled).toBe(true);
-    // "Move all 4 lines to December" lets it go, and the upload says so.
-    fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Move all 4 lines to December')!);
-    expect(submit.disabled).toBe(false);
-    // "Use November 2026" switches the month instead, and the warning goes.
-    fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Use November 2026')!);
-    await settle();
-    expect(sent.at(-1)!.fields.statementMonth).toBe('2026-11');
-    expect(text()).not.toContain('of these lines are on');
-    const toNovember = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Upload to November') as HTMLButtonElement;
-    expect(toNovember.disabled).toBe(false);
-    fireEvent.click(toNovember);
-    await settle();
-    const imported = sent.find((s) => /\/import$/.test(s.url))!;
-    expect(imported.fields).toMatchObject({ statementMonth: '2026-11', issuer: 'amex' });
-    expect(imported.fields.elsewhere).toBeUndefined();
-  });
-
-  const openEncore = async (name: string) => {
-    render(<CardReceiptsPage currentUser={ACCOUNTING} />);
-    await settle();
-    await clickUpload();
-    fireEvent.click([...document.querySelectorAll('[role=radio]')].find((b) => b.textContent === 'Encore')!);
+    if (bank !== 'Amex') fireEvent.click([...document.querySelectorAll('[role=radio]')].find((b) => b.textContent === bank)!);
     fireEvent.change(document.querySelector('input[type=file]') as HTMLInputElement, { target: { files: [new File(['x'], name)] } });
     await settle();
   };
   const button = (label: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement;
+  const pick = async (month: string) => { fireEvent.change(document.getElementById('ccr-st-month') as HTMLInputElement, { target: { value: month } }); await settle(); };
 
-  it('Encore: says which statement the file is on, and warns (never blocks) when the month is another', async () => {
-    await openEncore('one.xlsx');
-    expect(document.querySelector('.ccr-st-cycle.is-ok')?.textContent).toBe('Encore puts these lines on the statement closing Nov 16, 2026.');
-    cleanup();
-    // "late.xlsx": the fake answers as if December had been picked.
-    await openEncore('late.xlsx');
-    const warn = document.querySelector('.ccr-st-cycle.is-warn')!;
-    expect(warn.textContent).toContain('Encore puts these lines on the statement closing Nov 16, 2026, which is November 2026, not December 2026.');
-    expect(button('Upload to December').disabled).toBe(false);
-    fireEvent.click(button('Use November 2026'));
+  it('suggests no month, waits for the person’s pick, and uploads every line to it', async () => {
+    await open();
+    expect(sent[0]!.fields.statementMonth).toBeUndefined();
+    expect((document.getElementById('ccr-st-month') as HTMLInputElement).value).toBe('');
+    expect(text()).toContain('The file’s lines are dated');
+    expect(button('Upload and check').disabled).toBe(true);
+    await pick('2026-11');
+    // Picking a month doesn't read the file again, and asks nothing about lines on other months.
+    expect(sent.filter((x) => /\/preview$/.test(x.url))).toHaveLength(1);
+    expect(text()).toContain('November 2026 statement');
+    expect(text()).not.toMatch(/of these lines are on|Move all|Leave them where/);
+    expect(button('Upload to November').disabled).toBe(false);
+    fireEvent.click(button('Upload to November'));
     await settle();
-    expect(sent.at(-1)!.fields.statementMonth).toBe('2026-11');
-    expect(document.querySelector('.ccr-st-cycle.is-ok')).not.toBeNull();
+    const imported = sent.find((s) => /\/import$/.test(s.url))!;
+    expect(imported.fields).toMatchObject({ statementMonth: '2026-11', issuer: 'amex' });
+    expect(imported.fields.elsewhere).toBeUndefined();
+    expect(imported.fields.byCycle).toBeUndefined();
   });
 
-  it('Encore: a file over two statements puts each line on its own unless told otherwise', async () => {
-    await openEncore('two.xlsx');
-    expect(text()).toContain('This file holds 2 Encore statements, closing Oct 16, 2026 (2 lines), Nov 16, 2026 (3 lines).');
-    expect(button('Put each line on its own statement').getAttribute('aria-pressed')).toBe('true');
-    expect(text()).toContain('October 2026 and November 2026 statements');
-    expect(button('Upload to October and November').disabled).toBe(false);
-    fireEvent.click(button('Put them all on November'));
+  it('says afterwards how many lines moved from another month', async () => {
+    previewExtra = { moved: [{ month: '2026-10', count: 3 }] };
+    await open();
+    await pick('2026-11');
+    fireEvent.click(button('Upload to November'));
     await settle();
-    expect(sent.at(-1)!.fields.byCycle).toBe('0');
-    expect(button('Upload to November').disabled).toBe(false);
-    fireEvent.click(button('Put each line on its own statement'));
+    expect(text()).toContain('3 lines were on the October 2026 statement and moved to November 2026');
+  });
+
+  it('Encore: the statement the file says it is on is not mentioned, and the month is whatever is picked', async () => {
+    await open('Encore', 'one.xlsx');
+    expect(document.querySelector('.ccr-st-cycle')).toBeNull();
+    await pick('2026-12');
+    expect(document.querySelector('.ccr-st-cycle')).toBeNull();
+    expect(button('Upload to December').disabled).toBe(false);
+    fireEvent.click(button('Upload to December'));
     await settle();
-    expect(sent.at(-1)!.fields.byCycle).toBe('1');
-    fireEvent.click(button('Upload to October and November'));
-    await settle();
-    expect(sent.find((x) => /\/import$/.test(x.url))!.fields).toMatchObject({ issuer: 'encore', statementMonth: '2026-11', byCycle: '1' });
+    expect(sent.find((x) => /\/import$/.test(x.url))!.fields).toMatchObject({ issuer: 'encore', statementMonth: '2026-12' });
+    expect(sent.find((x) => /\/import$/.test(x.url))!.fields.byCycle).toBeUndefined();
   });
 });
 

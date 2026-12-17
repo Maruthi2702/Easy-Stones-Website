@@ -4,7 +4,7 @@ import FormModal from '../../../components/shared/form/FormModal';
 import { FormSection, FormField, FormSearchPicker } from '../../../components/shared/form/FormControls';
 import { MonthPicker } from '../../../components/shared/calendar/Calendar';
 import { formatMoney, usDate } from '../../../utils/cardReceipts';
-import { statementMonthLabel, elsewhereWords, cycleNotice, type ElsewhereChoice } from '../../../utils/statementMonth';
+import { statementMonthLabel, monthFitHint } from '../../../utils/statementMonth';
 import * as api from './statementsApi';
 import { periodLabel, personOptions, shortDayRange } from './statementsView';
 import type { UploadResult } from './statementsApi';
@@ -13,8 +13,6 @@ import type { Issuer } from '../../../utils/amexStatement';
 type Problem = Error & { problems?: string[]; more?: number; digits?: string; code?: string };
 /** "November" from '2026-11' (the button: "Upload to November"). */
 const monthWord = (m: string) => statementMonthLabel(m).split(' ')[0] || m;
-/** "October and November", "A, B and C". */
-const listWords = (xs: string[]) => (xs.length < 2 ? xs[0] ?? '' : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 
 const BANKS: { key: Issuer; label: string; file: string; hint: string }[] = [
   { key: 'amex', label: 'Amex', file: 'Amex activity export', hint: 'Amex → Statements & Activity → Download → Excel, with “Include all additional transaction details”' },
@@ -27,10 +25,11 @@ const BANKS: { key: Issuer; label: string; file: string; hint: string }[] = [
  * set up right here by picking its holder (the preview runs again with the pick). Upload and
  * check keeps it.
  *
- * Since 2026-12-11 it also names the **statement month** every line of the file goes on (claude.ai artifact "Statements by statement
- * month", https://claude.ai/artifact/M7JCgdnwUYq5UoS6bC9jvy; src/utils/statementMonth.ts): it starts on the month of the file's last
- * day, shows what the file adds up to against the bank's own summary, and — when some lines are already on another month — asks
- * whether to use that month, move them, or leave them there before it will upload.
+ * It also names the **statement month** every line of the file goes on (claude.ai artifact "Statements by statement month",
+ * https://claude.ai/artifact/M7JCgdnwUYq5UoS6bC9jvy; src/utils/statementMonth.ts). Since 2026-12-16 (owner: "just upload the expenses
+ * to the month the user selected") that is **the person's pick and nothing else**: the field starts empty, Upload waits for it, the
+ * file's own dates are one quiet line under it, and a line already stored on another month simply moves (the last upload wins; the
+ * result says how many moved). The form shows what the file adds up to against the bank's own summary.
  */
 export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex', onAssignCard }: { onDone: (r: UploadResult) => void; onClose: () => void; initialIssuer?: Issuer;
   /** Opens Cards on a card nobody holds (only given to someone with Manage cards): this window closes first. */ onAssignCard?: (card: { id: string; label: string }) => void }) {
@@ -44,12 +43,8 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
   const [problem, setProblem] = useState<Problem | null>(null);
   /** A card pick the server refused (its holder already has a card…): the pick is dropped, the reason stays. */
   const [cardNotes, setCardNotes] = useState<Record<string, string>>({});
-  /** The statement month the person picked ('' = the one the file starts on). */
-  const [monthPick, setMonthPick] = useState('');
-  /** What to do with lines already on another statement month ('' = not said yet). */
-  const [elsewhere, setElsewhere] = useState<ElsewhereChoice | ''>('');
-  /** Encore files that span several statements: each line on its own (true), all on the month picked (false), or the server's default (null). */
-  const [byCyclePick, setByCyclePick] = useState<boolean | null>(null);
+  /** The statement month the person picked ('' = not picked yet; nothing is suggested from the file). */
+  const [month, setMonth] = useState('');
   const asked = useRef(0);
 
   // Every change of file or pick checks again; only the newest answer counts.
@@ -58,7 +53,7 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
     const n = ++asked.current;
     setReading(true);
     setProblem(null);
-    api.previewUpload(file, picks, Object.keys(picks), issuer, { statementMonth: monthPick, byCycle: byCyclePick })
+    api.previewUpload(file, picks, Object.keys(picks), issuer)
       .then((r) => {
         if (n !== asked.current) return;
         setPreview(r);
@@ -80,7 +75,7 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
         setProblem(e);
       })
       .finally(() => { if (n === asked.current) setReading(false); });
-  }, [file, picks, issuer, monthPick, byCyclePick]);
+  }, [file, picks, issuer]);
 
   const bank = BANKS.find((b) => b.key === issuer)!;
   const people = useMemo(() => personOptions(preview?.people || [], issuer), [preview?.people, issuer]);
@@ -88,17 +83,10 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
   const nameOf = (id: string) => preview?.people.find((p) => p.id === id)?.name || '';
   const c = preview?.counts;
   const picked = Object.values(picks).filter(Boolean).length;
-  const month = monthPick || preview?.statementMonth || '';
-  const away = preview?.elsewhere || [];
-  const awayCount = away.reduce((n, x) => n + x.count, 0);
-  const pickMonth = (m: string) => { setMonthPick(m); setElsewhere(''); };
-  const pickByCycle = (v: boolean) => { setByCyclePick(v); setElsewhere(''); };
-  const newFile = (f: File | null) => { setFile(f); setPicks({}); setCardNotes({}); setPreview(null); setMonthPick(''); setElsewhere(''); setByCyclePick(null); };
-  // Encore says which statement each line is on (src/utils/statementMonth.ts `cycleNotice`).
-  const notice = preview ? cycleNotice(preview.cycle, month, bank.label) : null;
-  const byCycle = notice?.tone === 'several' && (byCyclePick ?? !!preview?.byCycle);
-  const targetMonths = byCycle && notice?.tone === 'several' ? notice.months : month ? [month] : [];
-  const targetWords = listWords(targetMonths.map(monthWord));
+  // A quiet word when the file's lines sit away from the month picked, by the bank's rough statement dates (never a block).
+  const fit = month && preview ? monthFitHint(issuer, month, preview.dates) : null;
+  // A new file keeps the month already picked (a week's files all go to the same month); a new bank starts over.
+  const newFile = (f: File | null) => { setFile(f); setPicks({}); setCardNotes({}); setPreview(null); };
 
   return (
     <FormModal
@@ -114,18 +102,18 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
         setSaving(true);
         setProblem(null);
         // Only the cards the person just agreed to replace are sent as replacements (review B8): a card that gained a holder meanwhile is refused, not swapped silently.
-        try { onDone(await api.importUpload(file, picks, replacing.map((r) => r.digits), issuer, { statementMonth: month, elsewhere, byCycle: notice?.tone === 'several' ? byCycle : null })); } catch (e) {
+        try { onDone(await api.importUpload(file, picks, replacing.map((r) => r.digits), issuer, { statementMonth: month })); } catch (e) {
           const err = e as Problem;
           if (err.digits) { setCardNotes((cur) => ({ ...cur, [err.digits!]: err.message })); setPicks((p) => ({ ...p, [err.digits!]: '' })); } else setProblem(err);
           setSaving(false);
         }
       }}
-      submitLabel={targetWords ? `Upload to ${targetWords}` : 'Upload and check'}
+      submitLabel={month ? `Upload to ${monthWord(month)}` : 'Upload and check'}
       savingLabel="Checking…"
       saving={saving}
-      submitDisabled={!preview || reading || !month || (away.length > 0 && !elsewhere)}
+      submitDisabled={!preview || reading || !month}
       dirtyCount={file ? 1 : 0}
-      footerNote={away.length && !elsewhere ? 'Pick one before uploading.' : file ? 'Nothing is kept until you upload.' : ''}
+      footerNote={file && !month ? 'Pick the statement month to upload.' : file ? 'Nothing is kept until you upload.' : ''}
     >
       {problem ? (
         <div className="ccr-form-error" role="alert">
@@ -140,32 +128,15 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
           <div className="ccr-seg" role="radiogroup" aria-label="Bank" id="ccr-st-bank">
             {BANKS.map((b) => (
               <button key={b.key} type="button" role="radio" aria-checked={issuer === b.key} className={issuer === b.key ? 'is-on' : ''} disabled={saving}
-                onClick={() => { if (b.key !== issuer) { setIssuer(b.key); newFile(null); setProblem(null); } }}>{b.label}</button>
+                onClick={() => { if (b.key !== issuer) { setIssuer(b.key); newFile(null); setProblem(null); setMonth(''); } }}>{b.label}</button>
             ))}
           </div>
         </FormField>
         <FormField name="statementMonth" id="ccr-st-month" label="Statement month" required>
-          <MonthPicker id="ccr-st-month" value={month} onChange={(m) => { if (m) pickMonth(m); }} disabled={saving}
-            placeholder={file ? 'Reading the file…' : 'From the file’s last day'} sheetTitle="Statement month" />
-          {notice?.tone === 'ok' ? <p className="ccr-st-cycle is-ok">{notice.text}</p> : null}
-          {notice?.tone === 'warn' ? (
-            <div className="ccr-st-cycle is-warn" role="status">
-              <span>{notice.text}</span>
-              <button type="button" className="ccr-btn" onClick={() => pickMonth(notice.useMonth)} disabled={saving}>Use {statementMonthLabel(notice.useMonth)}</button>
-            </div>
-          ) : null}
-          {notice?.tone === 'several' ? (
-            <div className="ccr-st-cycle" role="group" aria-label="Statements in the file">
-              <span>{notice.text}</span>
-              <div className="ccr-st-conflict-acts">
-                <button type="button" className={`ccr-btn${byCycle ? ' is-on' : ''}`} aria-pressed={byCycle} onClick={() => pickByCycle(true)} disabled={saving}>
-                  Put each line on its own statement
-                </button>
-                <button type="button" className={`ccr-btn${!byCycle ? ' is-on' : ''}`} aria-pressed={!byCycle} onClick={() => pickByCycle(false)} disabled={saving}>
-                  Put them all on {monthWord(month)}
-                </button>
-              </div>
-            </div>
+          <MonthPicker id="ccr-st-month" value={month} onChange={(m) => setMonth(m || '')} disabled={saving}
+            placeholder="Pick the month" sheetTitle="Statement month" />
+          {preview?.dates?.from ? (
+            <p className="ccr-st-hint">The file’s lines are dated {periodLabel(preview.dates.from, preview.dates.to)}.{fit ? <> <span className="is-off" role="status">{fit}</span></> : null}</p>
           ) : null}
         </FormField>
         <FormField name="file" id="ccr-st-file" label={bank.file} required>
@@ -179,30 +150,8 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
         </FormField>
       </FormSection>
 
-      {preview && away.length ? (
-        <div className="ccr-st-conflict" role="group" aria-label="Lines on another statement">
-          <b>{elsewhereWords(away)}</b>
-          <span>A charge is on one {bank.label} statement only.{away.length === 1 && awayCount === preview.lines ? ` Its last day says ${statementMonthLabel(preview.defaultMonth || month)}.` : ''}</span>
-          <div className="ccr-st-conflict-acts">
-            {away.length === 1 ? (
-              <button type="button" className="ccr-btn" onClick={() => pickMonth(away[0]!.month)}>Use {statementMonthLabel(away[0]!.month)}</button>
-            ) : null}
-            <button type="button" className={`ccr-btn${elsewhere === 'move' ? ' is-on' : ''}`} aria-pressed={elsewhere === 'move'} onClick={() => setElsewhere('move')}>
-              Move {awayCount === preview.lines ? `all ${awayCount.toLocaleString()}` : `the ${awayCount.toLocaleString()}`} {awayCount === 1 ? 'line' : 'lines'} to {byCycle ? 'their own statements' : monthWord(month)}
-            </button>
-            {awayCount < preview.lines ? (
-              <button type="button" className={`ccr-btn${elsewhere === 'keep' ? ' is-on' : ''}`} aria-pressed={elsewhere === 'keep'} onClick={() => setElsewhere('keep')}>
-                Leave them where they are
-              </button>
-            ) : null}
-          </div>
-          <small>{elsewhere === 'move' ? `Moving takes them off ${away.length === 1 ? `${monthWord(away[0]!.month)}’s statement` : 'those statements'} and ${away.length === 1 ? 'its' : 'their'} download.`
-            : elsewhere === 'keep' ? `Only the other ${(preview.lines - awayCount).toLocaleString()} go on ${targetWords}.` : 'Pick one before uploading.'}</small>
-        </div>
-      ) : null}
-
       {preview && c ? (
-        <FormSection title={targetMonths.length > 1 ? `${listWords(targetMonths.map(statementMonthLabel))} statements` : month ? `${statementMonthLabel(month)} statement` : 'What the file holds'}>
+        <FormSection title={month ? `${statementMonthLabel(month)} statement` : 'What the file holds'}>
           <p className="ccr-st-lead">
             <span className="ccr-st-period">{bank.label}{preview.period ? ` · ${periodLabel(preview.period.from, preview.period.to)}` : ''}</span>
             <b>{preview.lines.toLocaleString()}</b> lines · {preview.added.toLocaleString()} new

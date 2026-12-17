@@ -73,7 +73,7 @@ describe('importing', () => {
     await st.importStatement({ lines: [ln('a', '2026-11-05', 1000, '92069'), ln('b', '2026-11-06', 2000, '92069')], fileName: 'x.xlsx', period: null, by: BY, ...MISSING }, db);
     const before = await db.select().from(cardExpenses).where(eq(cardExpenses.status, 'missing'));
     expect(before).toHaveLength(1); // 'a' matched the receipt, 'b' got its row
-    await st.importStatement({ lines: [ln('a', '2026-11-05', 1500, '92069'), ln('b', '2026-11-06', 2500, '92069')], fileName: 'y.xlsx', period: { from: '2026-11-01', to: '2026-11-30' }, by: BY, ...MISSING, elsewhere: 'move' }, db);
+    await st.importStatement({ lines: [ln('a', '2026-11-05', 1500, '92069'), ln('b', '2026-11-06', 2500, '92069')], fileName: 'y.xlsx', period: { from: '2026-11-01', to: '2026-11-30' }, by: BY, ...MISSING, statementMonth: '2026-11' }, db);
     const voided = (await db.select().from(cardExpenses)).filter(r => r.voidedAt);
     expect(voided).toHaveLength(1);
     expect(voided[0]!.voidReason).toBe('Amex charge changed');

@@ -103,10 +103,14 @@ const post = (path: string, file: Buffer, fields: Record<string, string> = {}) =
 const monthsOf = async () => Object.fromEntries((await db.select().from(cardStatementLines)).map((l) => [l.reference, l.statementMonth]));
 
 describe('an upload names its statement month', () => {
-  it('previews the month it starts on, what the file adds up to and Amex’s own summary', async () => {
+  it('previews with no month picked: the days its lines are dated, what the file adds up to and Amex’s own summary', async () => {
     const res = await post('preview', xlsx(NOVEMBER));
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ defaultMonth: '2026-11', statementMonth: '2026-11', elsewhere: [], early: { count: 1, from: '2026-10-27', to: '2026-10-27' } });
+    expect(res.body).toMatchObject({ moved: [], dates: { from: '2026-10-27' }, early: { count: 1, from: '2026-10-27', to: '2026-10-27' } });
+    expect(res.body.dates.to >= '2026-11-05').toBe(true);
+    // Nothing is suggested from the file any more: the person picks the month.
+    expect(res.body).not.toHaveProperty('defaultMonth');
+    expect(res.body).not.toHaveProperty('cycle');
     expect(res.body.totals).toMatchObject({ charges: { count: 2, cents: 9040 }, interest: { count: 1, cents: 1234 }, credits: { count: 1, cents: -500 },
       payments: { count: 1, cents: -30000 }, total: { count: 5, cents: -20226 }, pnl: { count: 4, cents: 9774 } });
     expect(res.body.summaryCheck).toMatchObject({ matches: true });
@@ -124,9 +128,18 @@ describe('an upload names its statement month', () => {
     expect((await post('preview', xlsx(NOVEMBER), { statementMonth: '2026-13' })).status).toBe(400);
   });
 
-  it('stores every line of the file on the month, the Oct 27 one too, and lists them under November only', async () => {
+  it('refuses a real upload with no month picked, changing nothing; the preview needs none', async () => {
     const res = await post('import', xlsx(NOVEMBER));
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('Pick the statement month.');
+    expect(await db.select().from(cardStatementLines)).toHaveLength(0);
+    expect(await db.select().from(cardStatementImports)).toHaveLength(0);
+  });
+
+  it('stores every line of the file on the month picked, the Oct 27 one too, and lists them under November only', async () => {
+    const res = await post('import', xlsx(NOVEMBER), { statementMonth: '2026-11' });
     expect(res.status).toBe(200);
+    expect(res.body.moved).toEqual([]);
     expect(await monthsOf()).toEqual({ 'ref-oct27': '2026-11', 'ref-nov05': '2026-11', 'ref-pay': '2026-11', 'ref-refund': '2026-11', 'ref-int': '2026-11' });
     const [upload] = await db.select().from(cardStatementImports);
     expect(upload).toMatchObject({ statementMonth: '2026-11', periodFrom: '2026-10-30', periodTo: '2026-11-27' });
@@ -147,34 +160,35 @@ describe('an upload names its statement month', () => {
   });
 });
 
-describe('lines already on another statement month', () => {
+describe('the last upload decides a line’s month', () => {
   const DECEMBER = [...NOVEMBER, line('12/02/2026', 'OFFICE DEPOT', 25, 'ref-dec02')];
 
-  it('a preview says how many and where; the upload is refused until the person chooses, changing nothing', async () => {
-    const preview = await post('preview', xlsx(DECEMBER, 'Nov 28, 2026 to Dec 27, 2026'));
-    expect(preview.body).toMatchObject({ statementMonth: '2026-12', elsewhere: [{ month: '2026-11', count: 5 }] });
-    const refused = await post('import', xlsx(DECEMBER, 'Nov 28, 2026 to Dec 27, 2026'));
-    expect(refused.status).toBe(409);
-    expect(refused.body).toMatchObject({ code: 'month_conflict', elsewhere: [{ month: '2026-11', count: 5 }] });
-    expect(refused.body.message).toMatch(/November 2026 statement/);
+  it('a preview says how many would move, and changes nothing', async () => {
+    const preview = await post('preview', xlsx(DECEMBER, 'Nov 28, 2026 to Dec 27, 2026'), { statementMonth: '2026-12' });
+    expect(preview.body).toMatchObject({ moved: [{ month: '2026-11', count: 5 }] });
     expect(await db.select().from(cardStatementLines)).toHaveLength(5);
-    expect(await db.select().from(cardStatementImports)).toHaveLength(1);
+    expect(new Set(Object.values(await monthsOf()))).toEqual(new Set(['2026-11']));
   });
 
-  it('keep: the November lines stay on November, the new one goes on December', async () => {
-    const res = await post('import', xlsx(DECEMBER, 'Nov 28, 2026 to Dec 27, 2026'), { elsewhere: 'keep' });
+  it('every line of the file goes on the month picked, the ones on another month moved and counted — no question asked', async () => {
+    const res = await post('import', xlsx(DECEMBER, 'Nov 28, 2026 to Dec 27, 2026'), { statementMonth: '2026-12' });
     expect(res.status).toBe(200);
-    const months = await monthsOf();
-    expect(months['ref-dec02']).toBe('2026-12');
-    expect(months['ref-nov05']).toBe('2026-11');
-  });
-
-  it('move: every line of the file goes on the month picked', async () => {
-    const res = await post('import', xlsx(DECEMBER, 'Nov 28, 2026 to Dec 27, 2026'), { statementMonth: '2026-12', elsewhere: 'move' });
-    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ statementMonth: '2026-12', moved: [{ month: '2026-11', count: 5 }] });
     expect(new Set(Object.values(await monthsOf()))).toEqual(new Set(['2026-12']));
-    // And back, the same way: the person picks November for the November file.
-    expect((await post('import', xlsx(NOVEMBER), { statementMonth: '2026-11', elsewhere: 'move' })).status).toBe(200);
+    const uploads = await db.select().from(cardStatementImports);
+    expect(uploads.at(-1)!.summary).toMatchObject({ moved: [{ month: '2026-11', count: 5 }] });
+  });
+
+  it('an older cached app that still sends keep or a per-statement choice gets the same answer: the month picked', async () => {
+    const res = await post('import', xlsx(DECEMBER, 'Nov 28, 2026 to Dec 27, 2026'), { statementMonth: '2026-12', elsewhere: 'keep', byCycle: '1' });
+    expect(res.status).toBe(200);
+    expect(res.body.moved).toEqual([]);
+    expect(new Set(Object.values(await monthsOf()))).toEqual(new Set(['2026-12']));
+  });
+  it('and back, the same way: the person picks November for the November file', async () => {
+    const res = await post('import', xlsx(NOVEMBER), { statementMonth: '2026-11' });
+    expect(res.status).toBe(200);
+    expect(res.body.moved).toEqual([{ month: '2026-12', count: 5 }]);
     expect((await monthsOf())['ref-oct27']).toBe('2026-11');
   });
 });

@@ -7,7 +7,7 @@
  * The owner's calls (2026-11-21): Encore cards are **additional** to Amex (a person may hold one
  * of each, and there are new people too); a card is found by its **last 4 digits** (Encore masks
  * the rest), the Originating Account Name only suggests the holder; a receipt matches on the day
- * the purchase **Occurred**, within 2 days, exact amount.
+ * the purchase **Occurred**, within `MATCH_DAYS` (3), exact amount.
  *
  * Differences from Amex's file this reader absorbs:
  *   - dates are Excel day numbers or "10/15/26" (two-digit year);

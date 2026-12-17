@@ -27,7 +27,7 @@ import { isAdminRole, mayViewHolderReceipts } from '../../utils/receiptApproval.
 import { formatMoney, usDate, subLabel } from '../../utils/cardReceipts.ts';
 import { statementKindFor, statementRowWords, statementMatchWords, type StatementKind } from '../../utils/statementRows.ts';
 import { lineStage, pacificDay, type LineStage, type StageExpense } from '../../utils/statementStage.ts';
-import { elsewhereOf, statementTotals, defaultMonthFor, targetMonthOf, cyclesOf, monthPeriodOf, type BankSummary, type ElsewhereChoice, type StatementExportLine } from '../../utils/statementMonth.ts';
+import { elsewhereOf, statementTotals, defaultMonthFor, cyclesOf, monthPeriodOf, type BankSummary, type StatementExportLine } from '../../utils/statementMonth.ts';
 import {
   MISSING_FROM_BY_BANK, missingFromFor, MATCH_DAYS, kindOf, lineStatus, planMatches, cardForDigits, merchantOf, statusCounts, unknownCards, unheldCards, daysApart, issuerLabel,
   NEAR_DAYS, isNearMatch, nearMatches, pairRefunds, REFUND_DAYS, isDismissed,
@@ -330,37 +330,22 @@ export type StatementSummary = Awaited<ReturnType<typeof summaryOf>>;
  * Saves an upload's lines (new ones added, known ones refreshed with what Amex says now; the
  * card and the match are kept) and runs the check. `preview` does it all and rolls back.
  */
-/**
- * An upload whose lines are already on another statement month, and the person hasn't said whether to move them
- * (`elsewhere`, src/utils/statementMonth.ts): nothing is changed.
- */
-export class StatementMonthConflict extends Error {
-  elsewhere: { month: string; count: number }[];
-  constructor(elsewhere: { month: string; count: number }[]) { super('Some of these lines are on another statement month.'); this.elsewhere = elsewhere; }
-}
-
 export async function importStatement(input: {
   lines: AmexLine[]; fileName: string; period: { from: string; to: string } | null; by: Actor; issuer?: Issuer;
   missingFrom?: string; preview?: boolean; beforeCheck?: (tx: Db) => Promise<void>;
   /**
-   * The bank statement every line of the file is on ('YYYY-MM', 2026-12-11; src/utils/statementMonth.ts). Defaults to the month
-   * of the period's last day. `elsewhere` says what to do with lines already on another month: 'move' or 'keep'; without it a
-   * real upload that has any is refused (StatementMonthConflict), a preview reports them.
+   * The bank statement every line of the file is on ('YYYY-MM'): the month the person picked (2026-12-16, owner: "upload to the
+   * month the user selected", nothing guessed from the file). **Last upload wins**: a line already stored on another month moves
+   * to this one, and the answer says how many (`moved`). The route requires the month on a real upload; the fallback here (the
+   * period's last day) is for a preview, which stores nothing, and for scripts.
    */
-  statementMonth?: string; elsewhere?: ElsewhereChoice;
-  /**
-   * Put each line on its own bank statement's month when the file says which (Encore's "Statement Cycle", 2026-12-11), and only
-   * the lines that don't say on `statementMonth`.
-   */
-  byCycle?: boolean;
+  statementMonth?: string;
   /** The bank's own totals from the file (Amex's Transaction Summary), kept with the upload. */
   bankSummary?: BankSummary | null;
 }, db?: Db): Promise<StatementSummary & { importId: string; added: number; known: number; newlyMissing: NewMissing[];
-  statementMonth: string; elsewhere: { month: string; count: number }[] }> {
+  statementMonth: string; moved: { month: string; count: number }[] }> {
   const d = db ?? await appDb();
   const statementMonth = input.statementMonth || defaultMonthFor(input.period, input.lines) || defaultMonthFor({ to: input.lines.map(l => l.date).sort().at(-1) ?? '' });
-  const byCycle = !!input.byCycle && cyclesOf(input.lines).length > 0;
-  const monthOfLine = new Map(input.lines.map(l => [l.reference, targetMonthOf(l, statementMonth, byCycle)]));
   // Each bank has its own start day (missingFromFor); `input.missingFrom` overrides both (tests).
   const missingFrom = input.missingFrom;
   const importId = newId();
@@ -376,12 +361,12 @@ export async function importStatement(input: {
       for (let i = 0; i < references.length; i += 5000) {
         for (const r of await tx.select({ reference: lines.reference, statementMonth: lines.statementMonth }).from(lines).where(inArray(lines.reference, references.slice(i, i + 5000)))) {
           known.add(r.reference);
-          knownMonths.push({ statementMonth: r.statementMonth, target: monthOfLine.get(r.reference) });
+          knownMonths.push({ statementMonth: r.statementMonth });
         }
       }
-      // A charge is on one statement only: lines already on another month move only when the person said so.
-      const elsewhere = elsewhereOf(knownMonths, statementMonth);
-      if (elsewhere.length && !input.elsewhere && !input.preview) throw new StatementMonthConflict(elsewhere);
+      // A charge is on one statement only, and the last upload decides which: lines already on another month move to this one
+      // (reported as `moved`, so a wrong-month upload is seen at once).
+      const moved = elsewhereOf(knownMonths, statementMonth);
       const now = new Date();
       // A refreshed line whose amount, card or day no longer fits the receipt it was matched to is let go: the
       // check below matches it again (or makes it Missing) instead of keeping a match that no longer holds.
@@ -403,11 +388,9 @@ export async function importStatement(input: {
       const values = input.lines.map(l => ({
         reference: l.reference, issuer, day: l.date, description: l.description, cardMember: l.cardMember, digits: l.digits, cents: l.cents,
         kind: kindOf(l), amexCategory: l.amexCategory, extended: l.extended, appearsAs: l.appearsAs, address: l.address,
-        cityState: l.cityState, zip: l.zip, country: l.country, statementMonth: monthOfLine.get(l.reference) || null,
+        cityState: l.cityState, zip: l.zip, country: l.country, statementMonth: statementMonth || null,
         firstImportId: importId, lastImportId: importId, createdAt: now, updatedAt: now
       }));
-      // 'keep' leaves a line already on another month where it is (a line with no month yet always takes this one).
-      const monthSet = input.elsewhere === 'keep' ? sql`coalesce(${lines.statementMonth}, excluded.statement_month)` : sql`excluded.statement_month`;
       for (let i = 0; i < values.length; i += CHUNK) {
         await tx.insert(lines).values(values.slice(i, i + CHUNK)).onConflictDoUpdate({
           target: lines.reference,
@@ -415,7 +398,7 @@ export async function importStatement(input: {
             day: sql`excluded.day`, description: sql`excluded.description`, cardMember: sql`excluded.card_member`, digits: sql`excluded.digits`,
             cents: sql`excluded.cents`, kind: sql`excluded.kind`, amexCategory: sql`excluded.amex_category`, extended: sql`excluded.extended`,
             appearsAs: sql`excluded.appears_as`, address: sql`excluded.address`, cityState: sql`excluded.city_state`, zip: sql`excluded.zip`,
-            country: sql`excluded.country`, statementMonth: monthSet, lastImportId: sql`excluded.last_import_id`, updatedAt: sql`excluded.updated_at`
+            country: sql`excluded.country`, statementMonth: sql`excluded.statement_month`, lastImportId: sql`excluded.last_import_id`, updatedAt: sql`excluded.updated_at`
           }
         });
       }
@@ -427,7 +410,7 @@ export async function importStatement(input: {
       const newlyMissing: NewMissing[] = input.preview ? [] : (await tx.select({ userId: cardExpenses.userId, day: cardExpenses.day, merchant: cardExpenses.merchant, cents: cardExpenses.cents })
         .from(cardExpenses).where(and(eq(cardExpenses.status, 'missing'), isNull(cardExpenses.voidedAt), gte(cardExpenses.createdAt, now), sql`${cardExpenses.userId} is not null`)))
         .map(r => ({ userId: String(r.userId), date: r.day, merchant: r.merchant, cents: r.cents }));
-      const result = { ...summary, importId, added: references.length - known.size, known: known.size, newlyMissing, statementMonth, elsewhere };
+      const result = { ...summary, importId, added: references.length - known.size, known: known.size, newlyMissing, statementMonth, moved };
       if (input.preview) throw new Preview(result);
       await tx.insert(imports).values({
         id: importId, issuer, fileName: input.fileName.slice(0, 200), periodFrom: input.period?.from ?? null, periodTo: input.period?.to ?? null,
@@ -437,8 +420,9 @@ export async function importStatement(input: {
           counts: summary.counts, check: did, unknownCards: summary.unknownCards.length,
           // What the file adds up to and what the bank says it should (2026-12-11), for the Statements tab's "Matches Amex's summary".
           totals: statementTotals(input.lines), bank: input.bankSummary ?? null,
-          ...(input.elsewhere && elsewhere.length ? { elsewhere, elsewhereChoice: input.elsewhere } : {}),
-          ...(cyclesOf(input.lines).length ? { cycles: cyclesOf(input.lines), byCycle } : {})
+          ...(moved.length ? { moved } : {}),
+          // Encore's own statements in the file, kept for the Statements tab's cycle badge (never used to pick a month).
+          ...(cyclesOf(input.lines).length ? { cycles: cyclesOf(input.lines) } : {})
         },
         byId: input.by.id, byName: input.by.name, at: now
       });
@@ -462,7 +446,7 @@ export async function recheck(by: Actor, { missingFrom, beforeCheck, issuer }: {
 
 /**
  * A receipt just saved by its cardholder: if it's the upload a charge was waiting for (same
- * card, exact amount, at most 2 days apart, nearest first), the charge points at it and the
+ * card, exact amount, at most `MATCH_DAYS` apart, nearest first), the charge points at it and the
  * Missing receipt row made for that charge is voided. Returns that row's id, '' when there was
  * none to void, or null when it answers no charge.
  */

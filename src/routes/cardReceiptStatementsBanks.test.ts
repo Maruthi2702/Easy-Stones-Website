@@ -62,8 +62,8 @@ const encoreFile = (rows: unknown[][]) => {
   utils.book_append_sheet(wb, utils.aoa_to_sheet([ENCORE_HEADER, ...rows]), 'Sheet1');
   return write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
 };
-const uploadAmex = (rows: unknown[][]) => request(app).post('/api/card-receipts/statements/import').attach('file', amexFile(rows), 'amex.xlsx');
-const uploadEncore = (rows: unknown[][]) => request(app).post('/api/card-receipts/statements/import').field('issuer', 'encore').attach('file', encoreFile(rows), 'encore.xlsx');
+const uploadAmex = (rows: unknown[][]) => request(app).post('/api/card-receipts/statements/import').field('statementMonth', '2026-11').attach('file', amexFile(rows), 'amex.xlsx');
+const uploadEncore = (rows: unknown[][]) => request(app).post('/api/card-receipts/statements/import').field('issuer', 'encore').field('statementMonth', '2026-11').attach('file', encoreFile(rows), 'encore.xlsx');
 const linesOf = async (issuer: string) => (await db.select().from(cardStatementLines)).filter((l) => l.issuer === issuer);
 
 let client: PGlite, db: Db, app: express.Express;

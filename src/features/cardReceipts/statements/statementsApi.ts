@@ -5,7 +5,7 @@ import type { ErrorBody } from '../../../types/api';
 import type { Issuer, LineKind, LineStatus } from '../../../utils/amexStatement';
 import type { LineStage } from '../../../utils/statementStage';
 import type { TieOut } from '../../../utils/statementTieOut';
-import type { BankSummary, CycleCheck, ElsewhereChoice, StatementExportLine, StatementTotals, SummaryCheck } from '../../../utils/statementMonth';
+import type { BankSummary, StatementExportLine, StatementTotals, SummaryCheck } from '../../../utils/statementMonth';
 
 /** The Amex check's calls to /api/card-receipts/statements (src/routes/cardReceiptStatements.ts). */
 
@@ -44,14 +44,12 @@ export type UploadResult = {
   preview: boolean; lines: number; added: number; known: number; charges: number; chargesCents: number;
   counts: Record<LineStatus, { count: number; cents: number }>; unknownCards: UnknownCard[]; unheldCards?: UnheldCard[]; people: StaffPerson[];
   check: CheckResult; period: { from: string; to: string } | null; missingFrom: string;
-  /** The statement month every line goes on, the one the file starts on, and lines already on another month (2026-12-11). */
-  statementMonth: string; defaultMonth: string; elsewhere: { month: string; count: number }[];
+  /** The statement month every line goes on (the person's pick), lines that were on another month and moved to it (last upload wins, 2026-12-16), and the days the file's lines are dated. */
+  statementMonth: string; moved: { month: string; count: number }[]; dates: { from: string; to: string };
   totals: StatementTotals; summaryCheck: SummaryCheck | null; early: { count: number; from: string; to: string };
-  /** Encore's own statements in the file (its Statement Cycle) and whether each line goes on its own; null for Amex. */
-  cycle?: CycleCheck | null; byCycle?: boolean;
 };
-/** What an upload is told besides its file: the statement month and, for lines already on another, what to do with them. */
-export type UploadChoice = { statementMonth?: string; elsewhere?: ElsewhereChoice | ''; byCycle?: boolean | null };
+/** What an upload is told besides its file: the statement month the person picked. */
+export type UploadChoice = { statementMonth?: string };
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
@@ -60,10 +58,10 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw Object.assign(new Error('Couldn’t reach the server. Check your connection and try again.'), { status: 0 });
   }
-  const data: ErrorBody & { problems?: string[]; more?: number; digits?: string; code?: string; elsewhere?: { month: string; count: number }[] } = await res.json().catch(() => ({}));
+  const data: ErrorBody & { problems?: string[]; more?: number; digits?: string; code?: string } = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw Object.assign(new Error(data.message || data.error || `Something went wrong (${res.status}).`), {
-      status: res.status, problems: data.problems || [], more: data.more || 0, digits: data.digits || '', code: data.code || '', elsewhere: data.elsewhere || []
+      status: res.status, problems: data.problems || [], more: data.more || 0, digits: data.digits || '', code: data.code || ''
     });
   }
   return data as T;
@@ -76,8 +74,7 @@ const form = (file: File, picks: Record<string, string>, replace: string[] = [],
   // A big file goes straight to S3 and the request names it (src/api/stagedUpload.ts); a small one is the form it always was.
   return fileBody(file, 'statement', {
     issuer, ...(cards.length ? { cards: JSON.stringify(cards) } : {}),
-    ...(choice.statementMonth ? { statementMonth: choice.statementMonth } : {}), ...(choice.elsewhere ? { elsewhere: choice.elsewhere } : {}),
-    ...(choice.byCycle != null ? { byCycle: choice.byCycle ? '1' : '0' } : {})
+    ...(choice.statementMonth ? { statementMonth: choice.statementMonth } : {})
   });
 };
 export const previewUpload = async (file: File, picks: Record<string, string>, replace: string[] = [], issuer: Issuer = 'amex', choice: UploadChoice = {}) =>

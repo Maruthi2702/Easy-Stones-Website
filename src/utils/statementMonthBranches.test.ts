@@ -1,24 +1,24 @@
 // statementMonth.ts: the sentences and readers in the shapes the main tests leave out (one line vs several, no summary rows, an odd number).
 import { describe, expect, it } from 'vitest';
-import { closingDayLabel, cycleBadge, cycleNotice, elsewhereWords, readBankSummary, statementExportRows, statementMonthLabel } from './statementMonth.ts';
+import { closingDayLabel, cycleBadge, movedWords, readBankSummary, statementExportRows, statementMonthLabel } from './statementMonth.ts';
 
 describe('cycleBadge', () => {
   const up = (cycles: { day: string; month: string; count: number }[]) => ({ summary: { cycles } });
   it('one statement with one line says "1 line" and "all 1 here"', () => {
-    const b = cycleBadge([up([{ day: '2026-11-16', month: '2026-11', count: 1 }])], '2026-11', 1)!;
+    const b = cycleBadge([up([{ day: '2026-11-16', month: '2026-11', count: 1 }])], 1)!;
     expect(b.ok).toBe(true);
     expect(b.title).toContain('1 line of the file on the statement closing');
   });
   it('several statements say how many, and "of" when lines are missing', () => {
-    const b = cycleBadge([up([{ day: '2026-11-16', month: '2026-11', count: 5 }, { day: '2026-11-30', month: '2026-11', count: 5 }])], '2026-11', 4)!;
+    const b = cycleBadge([up([{ day: '2026-11-16', month: '2026-11', count: 5 }, { day: '2026-11-30', month: '2026-11', count: 5 }])], 4)!;
     expect(b.ok).toBe(false);
     expect(b.text).toContain('2 statements');
     expect(b.short).toContain('4 of 10');
     expect(b.title).toContain('statements closing');
   });
-  it('an upload with no summary, or none for this month, gives no badge', () => {
-    expect(cycleBadge([{ summary: null }, {}], '2026-11', 3)).toBeNull();
-    expect(cycleBadge([up([{ day: '2026-10-16', month: '2026-10', count: 5 }])], '2026-11', 3)).toBeNull();
+  it('an upload with no summary or no cycles gives no badge', () => {
+    expect(cycleBadge([{ summary: null }, {}], 3)).toBeNull();
+    expect(cycleBadge([{ summary: { cycles: [] } }], 3)).toBeNull();
   });
 });
 
@@ -27,20 +27,10 @@ describe('words', () => {
     expect(closingDayLabel('soon')).toBe('soon');
     expect(statementMonthLabel('soon')).toBe('soon');
   });
-  it('cycleNotice: one line that does not say, several that do not say, none at all', () => {
-    const one = { cycles: [{ day: '2026-11-16', month: '2026-11', count: 1 }], mismatch: 0, unknown: 1 } as never;
-    expect(cycleNotice(one, '2026-11')!.text).toContain('1 line doesn’t say and goes on the month picked.');
-    const many = { cycles: [{ day: '2026-11-16', month: '2026-11', count: 1 }], mismatch: 0, unknown: 3 } as never;
-    expect(cycleNotice(many, '2026-11')!.text).toContain('3 lines don’t say and go on the month picked.');
-    const two = { cycles: [{ day: '2026-10-16', month: '2026-10', count: 1 }, { day: '2026-11-16', month: '2026-11', count: 2 }], mismatch: 0, unknown: 0 } as never;
-    expect(cycleNotice(two, '2026-11')!).toMatchObject({ tone: 'several', months: ['2026-10', '2026-11'] });
-    expect(cycleNotice(null, '2026-11')).toBeNull();
-    expect(cycleNotice({ cycles: [], mismatch: 0, unknown: 0 } as never, '2026-11')).toBeNull();
-    expect(cycleNotice({ cycles: [{ day: '2026-10-16', month: '2026-10', count: 2 }], mismatch: 0, unknown: 0 } as never, '2026-11')!.tone).toBe('warn');
-  });
-  it('elsewhereWords: one line on one statement, many lines on several', () => {
-    expect(elsewhereWords([{ month: '2026-10', count: 1 }])).toBe('1 of these line is on the October 2026 statement');
-    expect(elsewhereWords([{ month: '2026-10', count: 2 }, { month: '2026-09', count: 3 }])).toBe('5 of these lines are on 2 other statements');
+  it('movedWords: one line from one statement, many from several, nothing when none moved', () => {
+    expect(movedWords([{ month: '2026-10', count: 1 }], '2026-11')).toBe('1 line was on the October 2026 statement and moved to November 2026');
+    expect(movedWords([{ month: '2026-10', count: 2 }, { month: '2026-09', count: 3 }], '2026-11')).toBe('5 lines were on 2 other statements and moved to November 2026');
+    expect(movedWords(null, '2026-11')).toBe('');
   });
 });
 

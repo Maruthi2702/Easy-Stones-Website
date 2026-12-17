@@ -8,6 +8,7 @@ import type { Db } from '../copy/plan.ts';
 import { cardStatementLines as lines } from '../schema/cardStatements.ts';
 import { cardExpenses, companyCards } from '../schema/cardsSuppliers.ts';
 import { reconcile } from './reconcile.ts';
+import { MATCH_DAYS } from '../../utils/amexStatement.ts';
 
 const hex = (n: number) => n.toString(16).padStart(24, '0');
 const A = hex(10), B = hex(11);
@@ -55,7 +56,7 @@ describe('reconcile', () => {
     ]);
     const r = await reconcile(db);
     expect(Object.fromEntries(r.badLinks.map(b => [b.reference, b.why]))).toEqual({
-      amount: 'amount differs', far: 'days apart > 2', void: 'expense is voided', card: 'different card and holder'
+      amount: 'amount differs', far: `days apart > ${MATCH_DAYS}`, void: 'expense is voided', card: 'different card and holder'
     });
   });
 

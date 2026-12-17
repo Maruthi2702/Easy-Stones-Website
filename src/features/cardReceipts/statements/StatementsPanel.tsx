@@ -10,7 +10,7 @@ import { History } from 'lucide-react';
 import { groupByDay } from '../phoneList';
 import { lineStatusLabel, suggestHolder, type Issuer, type LineStatus } from '../../../utils/amexStatement';
 import type { LineStage } from '../../../utils/statementStage';
-import { checkAgainstSummary, cycleBadge, explainByAdjustments, statementMonthLabel, statementTotals, summaryBreakdown, type BankSummary } from '../../../utils/statementMonth';
+import { checkAgainstSummary, cycleBadge, explainByAdjustments, movedWords, statementMonthLabel, statementTotals, summaryBreakdown, type BankSummary } from '../../../utils/statementMonth';
 import StatementLedger from './StatementLedger';
 import { writeStatementExcel } from './statementExcel';
 import * as api from './statementsApi';
@@ -192,7 +192,8 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
   const uploaded = (r: UploadResult) => {
     setUploading(false);
     const made = r.check.created;
-    onSaved(`Checked ${r.lines.toLocaleString()} lines${made ? ` · ${made} Missing receipt ${made === 1 ? 'row' : 'rows'} made` : ''}`);
+    const moved = movedWords(r.moved, r.statementMonth);
+    onSaved(`Checked ${r.lines.toLocaleString()} lines${made ? ` · ${made} Missing receipt ${made === 1 ? 'row' : 'rows'} made` : ''}${moved ? ` · ${moved}` : ''}`);
     load();
   };
 
@@ -320,7 +321,7 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
     }
   } : (() => {
     // Encore has no summary sheet: its badge is the statement cycle the file names and whether every line of it is here.
-    const c = bankLines.length ? cycleBadge(monthUploads, month, bankLines.length, name) : null;
+    const c = bankLines.length ? cycleBadge(monthUploads, bankLines.length, name) : null;
     return c ? { ok: c.ok, text: isPhone ? c.short : c.text, title: c.title } : null;
   })();
   // The statement's figures: option B, the ledger (see StatementLedger.tsx). "Show them" turns the Status filter to what is still missing.

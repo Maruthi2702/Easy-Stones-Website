@@ -154,6 +154,8 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-st-drop svg { color: var(--ccr-gold-ink, #c9a227); }
 .ccr-st-drop span { font-size: 13px; opacity: 0.75; }
 .ccr-st-drop:disabled { opacity: 0.5; cursor: not-allowed; }
+.ccr-st-hint { margin: 6px 0 0; color: var(--fm-mut); font-size: 12.5px; }
+.ccr-st-hint .is-off { color: var(--fm-tx); font-weight: 600; }
 .ccr-st-lead { margin: 0; font-size: 14px; }
 .ccr-st-outcomes { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; }
 .ccr-st-outcomes li { display: flex; align-items: center; gap: 8px; }
@@ -188,16 +190,7 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* The upload form's statement month: lines already on another month, and the sums */
-.ccr-st-conflict { display: grid; gap: 6px; margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; background: var(--fm-err-bg); border: 1px solid var(--fm-err-bd); color: var(--fm-label); font-size: 13.5px; }
-.ccr-st-conflict small { font-size: 12.5px; color: var(--fm-mut); }
-.ccr-st-conflict-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.ccr-st-conflict-acts .ccr-btn.is-on { border-color: var(--fm-gold); background: var(--fm-gold-soft); color: var(--fm-tx); }
 /* Encore's own statements in the file (its Statement Cycle, 2026-12-11): a quiet line, a warning with Use <month>, or the choice. */
-.ccr-st-cycle { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--fm-bd); color: var(--fm-label); font-size: 13px; }
-.ccr-st-cycle.is-ok { padding: 0; border: 0; margin-top: 6px; color: var(--fm-mut); font-size: 12.5px; }
-.ccr-st-cycle.is-warn { background: var(--fm-err-bg); border-color: var(--fm-err-bd); }
-.ccr-st-cycle.is-warn .ccr-btn { justify-self: start; }
-.ccr-st-cycle .ccr-btn.is-on { border-color: var(--fm-gold); background: var(--fm-gold-soft); color: var(--fm-tx); }
 .ccr-st-period { display: block; font-size: 13px; color: var(--fm-mut); margin-bottom: 2px; }
 .ccr-st-sums { display: grid; gap: 8px; margin: 4px 0 6px; }
 .ccr-st-sums .ccr-st-match { justify-self: start; }

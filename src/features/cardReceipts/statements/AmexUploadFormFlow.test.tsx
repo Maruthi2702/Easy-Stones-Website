@@ -8,13 +8,17 @@ import AmexUploadForm from './AmexUploadForm';
 import * as api from './statementsApi';
 
 vi.mock('./statementsApi', async (importOriginal) => ({ ...(await importOriginal<typeof import('./statementsApi')>()), previewUpload: vi.fn(), importUpload: vi.fn() }));
+vi.mock('../../../components/shared/calendar/Calendar', () => ({
+  MonthPicker: ({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) =>
+    <input id={id} aria-label="Statement month" value={value} onChange={(e) => onChange(e.target.value)} />
+}));
 const m = vi.mocked(api);
 
 const counts = Object.fromEntries(['missing', 'matched', 'awaiting', 'no_card', 'unassigned', 'before_start', 'no_receipt', 'refunded', 'dismissed'].map((k) => [k, { count: 0, cents: 0 }]));
 const preview = (over: Record<string, unknown> = {}) => ({
   preview: true, lines: 10, added: 8, known: 2, charges: 6, chargesCents: 6940, counts: { ...counts, matched: { count: 3, cents: 100 }, missing: { count: 4, cents: 4000 }, no_receipt: { count: 3, cents: 0 } },
   unknownCards: [], unheldCards: [], people: [], check: { linked: 0, created: 0, retired: 0, cardsFound: 0 }, period: { from: '2026-10-30', to: '2026-11-27' }, missingFrom: '2026-10-26',
-  statementMonth: '2026-11', defaultMonth: '2026-11', elsewhere: [],
+  statementMonth: '', moved: [], dates: { from: '2026-10-26', to: '2026-11-27' },
   totals: { charges: { count: 6, cents: 6240 }, interest: { count: 1, cents: 700 }, credits: { count: 1, cents: -100 }, payments: { count: 1, cents: -50000 }, total: { count: 9, cents: 0 }, pnl: { count: 8, cents: 6840 } },
   summaryCheck: null, early: { count: 0, from: '', to: '' }, ...over
 });
@@ -35,6 +39,8 @@ const choose = (name = 'activity.xlsx') => {
   fireEvent.change(input, { target: { files: [new File(['x'], name)] } });
 };
 const submitButton = () => document.querySelector('button[type="submit"]') as HTMLButtonElement;
+/** The person picks the statement month (nothing is suggested from the file). */
+const pickMonth = (month = '2026-11') => fireEvent.change(screen.getByLabelText('Statement month'), { target: { value: month } });
 
 beforeEach(() => { m.previewUpload.mockResolvedValue(preview() as never); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
@@ -45,8 +51,15 @@ describe('reading the file', () => {
     choose();
     expect(await screen.findByText(/uploaded before/)).toBeTruthy();
     expect(screen.getByText(/become Missing receipt for their cardholder/)).toBeTruthy();
+    // No month is suggested: the section waits for the person's pick, and Upload with it.
+    expect(screen.getByText('What the file holds')).toBeTruthy();
+    expect((screen.getByLabelText('Statement month') as HTMLInputElement).value).toBe('');
+    expect(submitButton().textContent).toBe('Upload and check');
+    expect(submitButton().disabled).toBe(true);
+    pickMonth();
     expect(screen.getByText('November 2026 statement')).toBeTruthy();
-    await waitFor(() => expect(submitButton().textContent).toBe('Upload to November'));
+    expect(submitButton().textContent).toBe('Upload to November');
+    expect(submitButton().disabled).toBe(false);
   });
 
   it('shows the reason a file is refused, and the further problems after the first', async () => {
@@ -124,6 +137,8 @@ describe('cards the file names that nobody has set up', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { onDone } = draw();
     choose();
+    await screen.findByText(/uploaded before/);
+    pickMonth();
     await waitFor(() => expect(submitButton().disabled).toBe(false));
     fireEvent.click(submitButton());
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Replace a card?'));
@@ -143,6 +158,8 @@ describe('uploading', () => {
     m.importUpload.mockResolvedValue(preview({ preview: false }) as never);
     const { onDone } = draw();
     choose('nov.xlsx');
+    await screen.findByText(/uploaded before/);
+    pickMonth();
     await waitFor(() => expect(submitButton().disabled).toBe(false));
     fireEvent.click(submitButton());
     await waitFor(() => expect(onDone).toHaveBeenCalled());
@@ -151,7 +168,7 @@ describe('uploading', () => {
     expect(picks).toEqual({});
     expect(replace).toEqual([]);
     expect(issuer).toBe('amex');
-    expect(choice).toMatchObject({ statementMonth: '2026-11', elsewhere: '', byCycle: null });
+    expect(choice).toEqual({ statementMonth: '2026-11' });
   });
 
   it('does nothing without a file, and shows why an upload failed so it can be tried again', async () => {
@@ -160,6 +177,8 @@ describe('uploading', () => {
     fireEvent.click(submitButton());
     expect(m.importUpload).not.toHaveBeenCalled();
     choose();
+    await screen.findByText(/uploaded before/);
+    pickMonth();
     await waitFor(() => expect(submitButton().disabled).toBe(false));
     fireEvent.click(submitButton());
     expect((await screen.findByRole('alert')).textContent).toMatch(/Server busy/);
@@ -172,6 +191,7 @@ describe('uploading', () => {
     draw();
     choose();
     await waitFor(() => expect(m.previewUpload).toHaveBeenCalledTimes(2));
+    pickMonth();
     await waitFor(() => expect(submitButton().disabled).toBe(false));
     fireEvent.click(submitButton());
     expect(await screen.findByText('Card …77777 gained a holder')).toBeTruthy();

@@ -66,13 +66,11 @@ describe('statementsApi: uploads', () => {
     expect(fileBody.mock.calls[0][2]).toEqual({ issuer: 'amex' });
   });
 
-  it('sends the statement month, where to put lines already elsewhere, and the per-cycle choice both ways', async () => {
-    await importUpload(file, {}, [], 'encore', { statementMonth: '2026-11', elsewhere: 'move', byCycle: true });
-    expect(fileBody.mock.calls[0][2]).toEqual({ issuer: 'encore', statementMonth: '2026-11', elsewhere: 'move', byCycle: '1' });
-    await importUpload(file, {}, [], 'encore', { elsewhere: '', byCycle: false });
-    expect(fileBody.mock.calls[1][2]).toEqual({ issuer: 'encore', byCycle: '0' });
-    await importUpload(file, {}, [], 'encore', { byCycle: null });
-    expect(fileBody.mock.calls[2][2]).toEqual({ issuer: 'encore' });
+  it('sends the statement month the person picked, and nothing else about it', async () => {
+    await importUpload(file, {}, [], 'encore', { statementMonth: '2026-11' });
+    expect(fileBody.mock.calls[0][2]).toEqual({ issuer: 'encore', statementMonth: '2026-11' });
+    await importUpload(file, {}, [], 'encore', {});
+    expect(fileBody.mock.calls[1][2]).toEqual({ issuer: 'encore' });
   });
 });
 
@@ -83,15 +81,15 @@ describe('statementsApi: failures', () => {
   });
 
   it('carries the server\'s message and its extras on the error', async () => {
-    authFetch.mockResolvedValue(bad(409, { message: 'Move them?', code: 'month_conflict', elsewhere: [{ month: '2026-10', count: 4 }], problems: ['p1'], more: 2, digits: '12345' }));
+    authFetch.mockResolvedValue(bad(409, { message: 'Try again.', code: 'busy', problems: ['p1'], more: 2, digits: '12345' }));
     await expect(importUpload(file, {})).rejects.toMatchObject({
-      message: 'Move them?', status: 409, code: 'month_conflict', elsewhere: [{ month: '2026-10', count: 4 }], problems: ['p1'], more: 2, digits: '12345'
+      message: 'Try again.', status: 409, code: 'busy', problems: ['p1'], more: 2, digits: '12345'
     });
   });
 
   it('falls back to the error field, then a status line, with empty extras', async () => {
     authFetch.mockResolvedValueOnce(bad(400, { error: 'Bad file' }));
-    await expect(loadStatements('x')).rejects.toMatchObject({ message: 'Bad file', problems: [], more: 0, digits: '', code: '', elsewhere: [] });
+    await expect(loadStatements('x')).rejects.toMatchObject({ message: 'Bad file', problems: [], more: 0, digits: '', code: '' });
     authFetch.mockResolvedValueOnce({ ok: false, status: 500, json: async () => { throw new Error('not json'); } });
     await expect(loadStatements('x')).rejects.toMatchObject({ message: 'Something went wrong (500).', status: 500 });
   });

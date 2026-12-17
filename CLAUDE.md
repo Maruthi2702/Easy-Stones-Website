@@ -2005,7 +2005,7 @@ the receipts router), data `src/db/cardStatements/`, tables `card_statement_line
 **Reference**, so a re-upload or overlapping week adds nothing) and `card_statement_imports`,
 migration `0023_card_statements` — **Postgres only** (the area was cut over and locked 2026-11-14).
 A charge's card is its **last 5 digits** (Amex's Account #), never the name; a match is the **same
-card, exact amount, at most 2 days apart**, automatic (the cardholder enters the total with the
+card, exact amount, at most 3 days apart** (`MATCH_DAYS`; was 2 until 2026-12-16, owner's call), automatic (the cardholder enters the total with the
 tip — no hand-linking). **Credits / payments / refunds and interest / fees need no receipt**
 (`kindOf`); freight and subscriptions do. A charge with no upload becomes a real `missing`
 expense for its holder (Amex's day, merchant, amount), which they finish like a draft; only charges
@@ -2085,7 +2085,7 @@ keep it private) is refused when another person's expense already holds it (`rec
 to Amex, a person may hold one of each, and some holders are new): Statements → **Upload statement** has a **Bank** choice
 (Amex | Encore). Encore's export is one sheet, one row per transaction (`src/utils/encoreStatement.ts`, tested; worker kind
 `encore-activity`): the card is only **…last 4** (`448462******3992`), the holder's name is a column, the day is **Occurred**
-(same 2-day / exact-amount match), Debit/Credit `C` rows are credits, and its **Reference Number is not unique** (a fee
+(same `MATCH_DAYS` / exact-amount match), Debit/Credit `C` rows are credits, and its **Reference Number is not unique** (a fee
 shares its charge's, the annual fee and the auto payment have none), so a line's key is `ENC-<reference>-<last4>-<cents>`,
 or `ENC-h-<hash of day, merchant, card, amount>` with no reference. The auto payment has no card and is stored with no
 digits. Everything else is shared with Amex through `issuer` (`amex` | `encore`) on `card_statement_lines` /
@@ -2191,6 +2191,17 @@ Lines (Statement, the card log's columns, Entry type, Category, Status, … , Re
 --apply` on Render for 0051 before this reaches `main`** (every statement read selects the column), then the script, and redeploy the Lambdas.
 The 0050 snapshot was re-chained to 0049 on this branch so drizzle-kit could generate 0051. **Never opened in a real browser** (jsdom tests only):
 check the upload's month field and conflict box, the statement card at 390px, dark and light, and a downloaded file in Excel.
+**The month is the person's pick, nothing more (2026-12-16, owner: "just upload the expenses to the month the user selected instead of making it too
+complex"; replaces the three paragraphs of this section that say otherwise: the month starting on the file's last day, the move / keep question and
+Encore's cycle warning / per-statement choice — all removed).** The Upload statement window's Statement month **starts empty** and Upload waits for it; one
+quiet line under it says the days the file's lines are dated (`datesOf`, `.ccr-st-hint`). Picking a month doesn't read the file again. **Last upload wins**:
+every line of the file is stored on the picked month, a line already on another month simply moves, and the answer / toast says how many ("3 lines were on
+the October 2026 statement and moved to November 2026", `movedWords`, `moved` on the upload and in its `summary`) so a wrong-month upload is seen at once.
+`POST /import` needs `statementMonth` (400 "Pick the statement month."); `POST /preview` needs none. The server still accepts and ignores an older cached
+app's `elsewhere` / `byCycle`; `409 month_conflict`, `StatementMonthConflict`, `cycleNotice`, `cycleCheck`, `targetMonthOf` and `ElsewhereChoice` are gone.
+**Encore's Statement Cycle is still read and saved** (`summary.cycles`) for the Statements tab's badge and the month picker's period, never to choose a month:
+a file on the statement closing Dec 14 filed under November goes on November. **Not built / the risk:** nothing warns when the month picked isn't the
+file's statement (an Encore file whose cycle closes Dec 14, filed under November, gets no hint beyond the dates line).
 **Encore's Statement Cycle (2026-12-11, on `feat/encore-cycle`):** Encore's export says which statement each row is on (column "Statement
 Cycle", the statement's closing day, text or an Excel day number; read as `AmexLine.cycle`, optional — an export without it reads as before).
 The month field then **starts on that statement's month** (`defaultMonthFor`: the cycle most lines are on), a quiet line says "Encore puts these

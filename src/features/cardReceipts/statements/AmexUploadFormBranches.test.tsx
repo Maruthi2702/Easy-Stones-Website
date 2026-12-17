@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// The Upload statement window's corners: a card refused while reading or uploading, a late answer, lines already on other months
-// (one month or several, move / keep / use), Encore's statements (each line on its own or all on one), replacing an Encore card,
-// every line of "what the file holds", and the month field that can't be emptied. The API is a fake; the month calendar is a plain box.
+// The Upload statement window's corners: a card refused while reading or uploading, a late answer, the month the person must pick
+// (nothing is suggested, nothing is asked about lines on other months or Encore's statements), replacing an Encore card, every line
+// of "what the file holds", and the month field that can't be emptied. The API is a fake; the month calendar is a plain box.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import AmexUploadForm from './AmexUploadForm';
@@ -17,7 +17,7 @@ const m = vi.mocked(api);
 const counts = Object.fromEntries(['missing', 'matched', 'awaiting', 'no_card', 'unassigned', 'before_start', 'no_receipt', 'refunded', 'dismissed'].map((k) => [k, { count: 0, cents: 0 }]));
 const preview = (over: Record<string, unknown> = {}) => ({
   preview: true, lines: 10, added: 8, known: 0, charges: 6, chargesCents: 6940, counts: { ...counts }, unknownCards: [], unheldCards: [], people: [],
-  check: { linked: 0, created: 0, retired: 0, cardsFound: 0 }, period: null, missingFrom: '2026-10-26', statementMonth: '2026-11', defaultMonth: '2026-11', elsewhere: [],
+  check: { linked: 0, created: 0, retired: 0, cardsFound: 0 }, period: null, missingFrom: '2026-10-26', statementMonth: '', moved: [], dates: { from: '', to: '' },
   totals: { charges: { count: 6, cents: 6240 }, interest: { count: 0, cents: 0 }, credits: { count: 1, cents: -100 }, payments: { count: 1, cents: -50000 }, total: { count: 9, cents: 0 }, pnl: { count: 8, cents: 6840 } },
   summaryCheck: null, early: { count: 0, from: '', to: '' }, ...over
 });
@@ -30,6 +30,7 @@ const draw = (props: Record<string, unknown> = {}) => { const onDone = vi.fn(); 
 const choose = (name = 'activity.xlsx') => fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(['x'], name)] } });
 const submit = () => document.querySelector('button[type="submit"]') as HTMLButtonElement;
 const btn = (label: RegExp | string) => screen.getByRole('button', { name: label });
+const pickMonth = (month = '2026-11') => fireEvent.change(screen.getByLabelText('Statement month'), { target: { value: month } });
 
 beforeEach(() => { m.previewUpload.mockResolvedValue(preview() as never); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
@@ -71,18 +72,71 @@ describe('reading', () => {
     expect(screen.queryByText('Old failure')).toBeNull();
   });
 
-  it('keeps Upload locked while reading and without a month, and ignores an emptied month field', async () => {
-    m.previewUpload.mockResolvedValue(preview({ statementMonth: '', defaultMonth: '' }) as never);
+  it('keeps Upload locked while reading and without a month, ignores an emptied month field, and does not read the file again for a month', async () => {
     draw();
     expect(submit().disabled).toBe(true);
     choose();
     await screen.findByText('What the file holds');
     expect(submit().textContent).toBe('Upload and check');
     expect(submit().disabled).toBe(true);
+    expect(document.body.textContent).toContain('Pick the statement month to upload.');
     fireEvent.change(screen.getByLabelText('Statement month'), { target: { value: '' } });
     expect(submit().disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Statement month'), { target: { value: '2026-10' } });
-    await waitFor(() => expect(m.previewUpload.mock.calls.at(-1)![4]).toMatchObject({ statementMonth: '2026-10' }));
+    pickMonth('2026-10');
+    expect(submit().textContent).toBe('Upload to October');
+    expect(submit().disabled).toBe(false);
+    expect(m.previewUpload).toHaveBeenCalledTimes(1);
+    expect(m.previewUpload.mock.calls[0]!.length).toBe(4);
+  });
+
+  it('keeps the month through another file of the same week, and starts over on another bank', async () => {
+    draw();
+    choose('one.xlsx');
+    await screen.findByText('What the file holds');
+    pickMonth('2026-11');
+    choose('two.xlsx');
+    await waitFor(() => expect(m.previewUpload).toHaveBeenCalledTimes(2));
+    expect((screen.getByLabelText('Statement month') as HTMLInputElement).value).toBe('2026-11');
+    fireEvent.click(screen.getByRole('radio', { name: 'Encore' }));
+    expect((screen.getByLabelText('Statement month') as HTMLInputElement).value).toBe('');
+  });
+
+  it('says the days the file’s lines are dated, once, under the month — nothing more about it', async () => {
+    m.previewUpload.mockResolvedValue(preview({ dates: { from: '2026-10-26', to: '2026-11-27' } }) as never);
+    draw();
+    expect(document.querySelector('.ccr-st-hint')).toBeNull();
+    choose();
+    await waitFor(() => expect(document.querySelector('.ccr-st-hint')?.textContent).toMatch(/^The file’s lines are dated .*Oct.*Nov/));
+    expect(document.querySelectorAll('.ccr-st-hint')).toHaveLength(1);
+  });
+});
+
+describe('the month against the bank’s rough dates', () => {
+  it('says nothing while the lines fit the month, and a quiet word — never a block — when they sit a month away', async () => {
+    m.previewUpload.mockResolvedValue(preview({ dates: { from: '2026-10-26', to: '2026-11-27' } }) as never);
+    m.importUpload.mockResolvedValue({ ok: true } as never);
+    const { onDone } = draw();
+    choose();
+    await screen.findByText('What the file holds');
+    pickMonth('2026-11');
+    expect(document.querySelector('.ccr-st-hint .is-off')).toBeNull();
+    pickMonth('2026-12');
+    expect(document.querySelector('.ccr-st-hint .is-off')?.textContent).toBe('Amex’s December 2026 statement usually runs about Nov 28 – Dec 27. These lines look like November 2026’s.');
+    expect(submit().disabled).toBe(false);
+    fireEvent.click(submit());
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(m.importUpload.mock.calls[0]![4]).toEqual({ statementMonth: '2026-12' });
+  });
+
+  it('Encore: November is Nov 14 – Dec 14, so a file of those dates fits November and not December', async () => {
+    m.previewUpload.mockResolvedValue(preview({ dates: { from: '2026-11-15', to: '2026-12-13' } }) as never);
+    draw({ initialIssuer: 'encore' });
+    choose();
+    await screen.findByText('What the file holds');
+    pickMonth('2026-11');
+    expect(document.querySelector('.ccr-st-hint .is-off')).toBeNull();
+    pickMonth('2026-12');
+    expect(document.querySelector('.ccr-st-hint .is-off')?.textContent).toContain('Encore’s December 2026 statement usually runs about Dec 14 – Jan 14. These lines look like November 2026’s.');
   });
 });
 
@@ -106,68 +160,35 @@ describe('what the file holds', () => {
   });
 });
 
-describe('lines already on other months', () => {
-  const away = (xs: { month: string; count: number }[], over = {}) => preview({ elsewhere: xs, defaultMonth: '2026-12', statementMonth: '2026-12', ...over }) as never;
-
-  it('all of them on one month: Use that month, or Move all, and nothing is Left where it is', async () => {
-    m.previewUpload.mockResolvedValue(away([{ month: '2026-11', count: 10 }]));
-    draw();
-    choose();
-    expect(await screen.findByText(/Its last day says December 2026/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Leave them where they are' })).toBeNull();
-    expect(submit().disabled).toBe(true);
-    fireEvent.click(btn(/Move all 10 lines to December/));
-    expect(screen.getByText(/Moving takes them off November’s statement and its download/)).toBeTruthy();
-    expect(submit().disabled).toBe(false);
-  });
-
-  it('some of them: Leave them says only the others go on the month, and several months have no Use button', async () => {
-    m.previewUpload.mockResolvedValue(away([{ month: '2026-10', count: 1 }, { month: '2026-11', count: 3 }]));
-    draw();
-    choose();
-    await screen.findByRole('button', { name: /Move the 4 lines to December/ });
-    expect(screen.queryByRole('button', { name: /^Use / })).toBeNull();
-    fireEvent.click(btn(/Move the 4 lines to December/));
-    expect(screen.getByText(/off those statements and their download/)).toBeTruthy();
-    fireEvent.click(btn('Leave them where they are'));
-    expect(screen.getByText('Only the other 6 go on December.')).toBeTruthy();
-    expect(submit().disabled).toBe(false);
-  });
-
-  it('one line is singular, and sends the choice with the upload', async () => {
-    m.previewUpload.mockResolvedValue(away([{ month: '2026-11', count: 1 }]));
+describe('no questions about the month', () => {
+  it('lines on other months or Encore’s own statements (an older server may still say so) ask nothing: pick the month and upload', async () => {
+    m.previewUpload.mockResolvedValue(preview({
+      moved: [{ month: '2026-11', count: 10 }], elsewhere: [{ month: '2026-11', count: 10 }],
+      cycle: { cycles: [{ day: '2026-10-16', month: '2026-10', count: 2 }, { day: '2026-11-16', month: '2026-11', count: 3 }], mismatch: 2, unknown: 1 }, byCycle: true
+    }) as never);
     m.importUpload.mockResolvedValue({ ok: true } as never);
-    const { onDone } = draw();
+    const { onDone } = draw({ initialIssuer: 'encore' });
     choose();
-    fireEvent.click(await screen.findByRole('button', { name: /Move the 1 line to December/ }));
+    await screen.findByText('What the file holds');
+    pickMonth('2026-12');
+    expect(document.body.textContent).not.toMatch(/of these lines are on|Move all|Move the|Leave them|This file holds|Put each line|Put them all|Use November/);
+    expect(document.querySelector('.ccr-st-cycle, .ccr-st-conflict')).toBeNull();
+    expect(submit().textContent).toBe('Upload to December');
+    expect(submit().disabled).toBe(false);
     fireEvent.click(submit());
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(m.importUpload.mock.calls[0]![4]).toMatchObject({ statementMonth: '2026-12', elsewhere: 'move', byCycle: null });
+    expect(m.importUpload.mock.calls[0]![4]).toEqual({ statementMonth: '2026-12' });
   });
 });
 
-describe('Encore’s statements', () => {
-  const several = { cycles: [{ day: '2026-10-16', month: '2026-10', count: 2 }, { day: '2026-11-16', month: '2026-11', count: 3 }], mismatch: 2, unknown: 1 };
-  it('puts each line on its own by default, says so on the move button, and the other choice puts them all on the month', async () => {
-    m.previewUpload.mockResolvedValue(preview({ cycle: several, byCycle: true, elsewhere: [{ month: '2026-10', count: 2 }] }) as never);
-    draw({ initialIssuer: 'encore' });
-    choose();
-    expect(await screen.findByText(/This file holds 2 Encore statements/)).toBeTruthy();
-    expect(screen.getByText(/1 line doesn’t say and goes on the month picked/)).toBeTruthy();
-    expect(btn('Put each line on its own statement').getAttribute('aria-pressed')).toBe('true');
-    expect(btn(/Move the 2 lines to their own statements/)).toBeTruthy();
-    expect(submit().textContent).toBe('Upload to October and November');
-    fireEvent.click(btn(/Put them all on November/));
-    await waitFor(() => expect(m.previewUpload.mock.calls.at(-1)![4]).toMatchObject({ byCycle: false }));
-    expect(btn(/Put them all on November/).getAttribute('aria-pressed')).toBe('true');
-  });
-
+describe('Encore’s cards', () => {
   it('a card replaced on Encore reads the Encore card, and declining the question stops the upload', async () => {
     m.previewUpload.mockResolvedValue(preview({ unknownCards: [unknown('8842', { issuer: 'encore', suggestedUserId: 'u1' })], people }) as never);
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     draw({ initialIssuer: 'encore' });
     choose();
     await screen.findByText(/1 of 1 picked/);
+    pickMonth();
     fireEvent.click(submit());
     await waitFor(() => expect(confirm).toHaveBeenCalled());
     expect(confirm.mock.calls[0]![0]).toMatch(/Replace a card\? Maria Lopez's card MARI2222 will be deactivated and …8842 set up instead/);
@@ -181,6 +202,7 @@ describe('Encore’s statements', () => {
     choose();
     await screen.findByText(/Cards not set up · 2/);
     for (const d of ['1', '2']) { fireEvent.click(document.getElementById(`ccr-st-card-${d}`) as HTMLElement); fireEvent.click(await screen.findByRole('option', { name: /Jeremy Ford/ })); }
+    pickMonth();
     await waitFor(() => expect(submit().disabled).toBe(false));
     fireEvent.click(submit());
     await waitFor(() => expect(confirm).toHaveBeenCalled());
@@ -193,6 +215,8 @@ describe('uploading', () => {
     m.importUpload.mockRejectedValueOnce(new Error('Month is locked'));
     draw();
     choose();
+    await screen.findByText('What the file holds');
+    pickMonth();
     await waitFor(() => expect(submit().disabled).toBe(false));
     fireEvent.click(submit());
     expect(await screen.findByText('Month is locked')).toBeTruthy();

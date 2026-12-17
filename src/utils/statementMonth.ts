@@ -2,9 +2,9 @@
  * Credit Card Receipts → Statements, by **statement month** (2026-12-11, owner; claude.ai artifact "Statements by statement
  * month", https://claude.ai/artifact/M7JCgdnwUYq5UoS6bC9jvy). Accounting does the P&L by bank statement: Amex's Oct 30 – Nov 27
  * statement and Encore's Oct 14 – Nov 14 one are both **November**, with every line the file holds — a line Amex dated Oct 26
- * that posted in that period is November's too. So an upload names its statement month (it starts on the month of the
- * file's last day), every line of the file is stored with it, and the Statements tab and its download list a statement
- * month's lines whatever their own day. Expenses and every other tab keep going by the receipt's own day.
+ * that posted in that period is November's too. So an upload names its statement month (the person's pick, 2026-12-16: nothing is
+ * suggested from the file and the last upload wins), every line of the file is stored with it, and the Statements tab and its
+ * download list a statement month's lines whatever their own day. Expenses and every other tab keep going by the receipt's own day.
  *
  * Shared by the server (src/db/cardStatements/, src/routes/cardReceiptStatements.ts) and the screen
  * (src/features/cardReceipts/statements/). Nothing here reads a database.
@@ -31,8 +31,9 @@ export function cyclesOf(lines: readonly { cycle?: string }[]): { day: string; m
 }
 
 /**
- * The month an upload starts on: the bank's own statement when the file says (the cycle most of its lines are on, the later one
- * on a tie), else the month of the period's last day.
+ * A month worked out from the file (the cycle most of its lines are on, the later one on a tie, else the month of the period's
+ * last day). **The upload form no longer suggests it** (2026-12-16, owner: the person picks the month); the server only uses it
+ * to have somewhere to put a preview's lines, and scripts use it.
  */
 export function defaultMonthFor(period: { from?: string | null; to?: string | null } | null | undefined, lines: readonly { cycle?: string }[] = []) {
   const months = new Map<string, number>();
@@ -41,40 +42,18 @@ export function defaultMonthFor(period: { from?: string | null; to?: string | nu
   return best ? best[0] : defaultStatementMonth(period);
 }
 
-/** The month a line is stored on: its own statement's when `byCycle` and the file says, else the month picked. */
-export const targetMonthOf = (l: { cycle?: string }, month: string, byCycle = false) => (byCycle && l.cycle ? l.cycle.slice(0, 7) : month);
-
-export type CycleCheck = {
-  cycles: { day: string; month: string; count: number }[];
-  /** Lines whose own statement is on another month than the one they'd be stored on. */
-  mismatch: number;
-  /** Lines the file gives no statement for. */
-  unknown: number;
-};
-/**
- * The bank's statements against the month picked (null when the file names none): which statements the lines are on, and how
- * many would be stored on a month other than their own statement's.
- */
-export function cycleCheck(lines: readonly { cycle?: string }[], month: string, byCycle = false): CycleCheck | null {
-  const cycles = cyclesOf(lines);
-  if (!cycles.length) return null;
-  return {
-    cycles,
-    mismatch: lines.filter((l) => l.cycle && l.cycle.slice(0, 7) !== targetMonthOf(l, month, byCycle)).length,
-    unknown: lines.filter((l) => !l.cycle).length
-  };
-}
-
 export type CycleBadge = { ok: boolean; text: string; short: string; title: string };
 /**
  * Encore's badge on the Statements tab (2026-12-12, owner's pick): its export has no summary sheet, so there is no bank figure to
  * match. What the file does say is which statement each line is on, and how many (`summary.cycles`, saved with the upload). For the
- * statement month on screen: the statement closing day(s) it names, and whether this many lines are here. Never worded as matching
+ * statement month on screen (the uploads filed on it): the statement closing day(s) it names, and whether this many lines are here. Never worded as matching
  * the bank's summary. Null when no upload on the month carries a cycle (an Amex month, or an Encore upload from before 2026-12-11).
  */
-export function cycleBadge(uploads: readonly { summary?: { cycles?: readonly { day: string; month: string; count: number }[] } | null }[], month: string, linesHere: number, bank = 'Encore'): CycleBadge | null {
+export function cycleBadge(uploads: readonly { summary?: { cycles?: readonly { day: string; month: string; count: number }[] } | null }[], linesHere: number, bank = 'Encore'): CycleBadge | null {
+  // `uploads` are the ones filed on the statement month on screen, so every statement they name counts — whatever month its closing day is in
+  // (Encore's "November" closes Dec 14: 2026-12-16, owner).
   const byDay = new Map<string, number>();
-  for (const u of uploads) for (const c of u.summary?.cycles ?? []) if (c.month === month) byDay.set(c.day, Math.max(byDay.get(c.day) ?? 0, c.count));
+  for (const u of uploads) for (const c of u.summary?.cycles ?? []) byDay.set(c.day, Math.max(byDay.get(c.day) ?? 0, c.count));
   if (!byDay.size) return null;
   const days = [...byDay.keys()].sort();
   const inFile = [...byDay.values()].reduce((a, b) => a + b, 0);
@@ -93,28 +72,44 @@ export function cycleBadge(uploads: readonly { summary?: { cycles?: readonly { d
 export const closingDayLabel = (day: string) =>
   (/^\d{4}-\d{2}-\d{2}$/.test(day) ? `${MONTHS[Number(day.slice(5, 7)) - 1]!.slice(0, 3)} ${Number(day.slice(8, 10))}, ${day.slice(0, 4)}` : day);
 
-export type CycleNotice =
-  | { tone: 'ok'; text: string }
-  | { tone: 'warn'; text: string; useMonth: string }
-  | { tone: 'several'; text: string; months: string[] };
+// ── Rough statement windows (2026-12-16, owner: "not fixed dates but rough dates") ────────────────────────────────────────────
+
+const dayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / 86_400_000;
+const dayOf = (n: number) => new Date(n * 86_400_000).toISOString().slice(0, 10);
+const ymd = (year: number, monthIndex: number, day: number) => dayOf(Date.UTC(year, monthIndex, day) / 86_400_000);
+/** 'Nov 14' from '2026-11-14'. */
+const shortDay = (day: string) => `${MONTHS[Number(day.slice(5, 7)) - 1]!.slice(0, 3)} ${Number(day.slice(8, 10))}`;
+
 /**
- * What the upload form says about the bank's own statements (2026-12-11): one statement that is the month picked → a quiet line;
- * one statement on another month → a warning with that month to switch to (never a block: the person may know better); several
- * statements → the list, and the form offers each line on its own statement or all on the month picked.
+ * About when a bank's statement for a month runs, as the owner described it: **Amex** closes about the 27th and runs from about the
+ * 28th before ("Nov 27 – Dec 27" is December's); **Encore** closes about the 14th and is named for the month it starts in ("Nov 14 –
+ * Dec 14" is November's, "Dec 14 – Jan 14" December's). Rough: it is only used to say a quiet word, never to refuse or to pick.
  */
-export function cycleNotice(check: CycleCheck | null | undefined, month: string, bank = 'Encore'): CycleNotice | null {
-  if (!check || !check.cycles.length) return null;
-  const unsaid = check.unknown ? ` ${check.unknown.toLocaleString()} ${check.unknown === 1 ? 'line doesn’t say and goes' : 'lines don’t say and go'} on the month picked.` : '';
-  if (check.cycles.length > 1) {
-    const list = check.cycles.map((c) => `${closingDayLabel(c.day)} (${c.count.toLocaleString()} ${c.count === 1 ? 'line' : 'lines'})`).join(', ');
-    return { tone: 'several', text: `This file holds ${check.cycles.length} ${bank} statements, closing ${list}.${unsaid}`, months: [...new Set(check.cycles.map((c) => c.month))] };
-  }
-  const only = check.cycles[0]!;
-  if (only.month === month) return { tone: 'ok', text: `${bank} puts these lines on the statement closing ${closingDayLabel(only.day)}.${unsaid}` };
-  return {
-    tone: 'warn', useMonth: only.month,
-    text: `${bank} puts these lines on the statement closing ${closingDayLabel(only.day)}, which is ${statementMonthLabel(only.month)}, not ${statementMonthLabel(month)}.${unsaid}`
-  };
+export function roughWindow(bank: string, month: string): { from: string; to: string } | null {
+  if (!isStatementMonth(month)) return null;
+  const y = Number(month.slice(0, 4)), m = Number(month.slice(5, 7)) - 1;
+  return bank === 'Encore' || bank === 'encore'
+    ? { from: ymd(y, m, 14), to: ymd(y, m + 1, 14) }
+    : { from: ymd(y, m - 1, 28), to: ymd(y, m, 27) };
+}
+
+/** How many days either side of a rough window still count as inside it. */
+export const WINDOW_SLACK_DAYS = 5;
+
+/**
+ * A quiet word when a file's lines don't sit near the statement month picked: the middle of the days they are dated against the
+ * bank's rough window for that month (± `WINDOW_SLACK_DAYS`). Null when they fit, when nothing is picked, or when the file has no dates;
+ * never a block. Names the month they do look like when one fits (the one before or after the pick).
+ */
+export function monthFitHint(bank: string, month: string, dates: { from?: string; to?: string } | null | undefined): string | null {
+  const win = roughWindow(bank, month);
+  if (!win || !dates?.from || !dates.to) return null;
+  const mid = (dayNumber(dates.from) + dayNumber(dates.to)) / 2;
+  const inside = (w: { from: string; to: string }) => mid >= dayNumber(w.from) - WINDOW_SLACK_DAYS && mid <= dayNumber(w.to) + WINDOW_SLACK_DAYS;
+  if (inside(win)) return null;
+  const name = bank === 'encore' ? 'Encore' : bank === 'amex' ? 'Amex' : bank;
+  const looksLike = [-1, 1].map((by) => shiftStatementMonth(month, by)).find((m) => { const w = roughWindow(bank, m); return w && inside(w); });
+  return `${name}’s ${statementMonthLabel(month)} statement usually runs about ${shortDay(win.from)} – ${shortDay(win.to)}.${looksLike ? ` These lines look like ${statementMonthLabel(looksLike)}’s.` : ''}`;
 }
 
 /** '2026-11' → 'November 2026'. */
@@ -272,27 +267,30 @@ export function explainByAdjustments(check: SummaryCheck | null, lines: readonly
 // ── Lines already on another statement ──────────────────────────────────────
 
 /**
- * How many of an upload's lines are already stored on another statement month than the one they'd go on now (`target`, else
- * `month`), by month (oldest first).
+ * How many of an upload's lines are already stored on another statement month than the one they go on now, by month (oldest
+ * first). A line with no month yet isn't counted.
  */
-export function elsewhereOf(stored: readonly { statementMonth: string | null; target?: string }[], month: string): { month: string; count: number }[] {
+export function elsewhereOf(stored: readonly { statementMonth: string | null }[], month: string): { month: string; count: number }[] {
   const by = new Map<string, number>();
-  for (const s of stored) if (s.statementMonth && s.statementMonth !== (s.target ?? month)) by.set(s.statementMonth, (by.get(s.statementMonth) ?? 0) + 1);
+  for (const s of stored) if (s.statementMonth && s.statementMonth !== month) by.set(s.statementMonth, (by.get(s.statementMonth) ?? 0) + 1);
   return [...by.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([m, count]) => ({ month: m, count }));
 }
 
 /**
- * What to do with lines already on another month (`elsewhere`): `move` puts them on this upload's month, `keep` leaves
- * them where they are. A charge is on one statement only, so an upload with any such line must say which.
+ * "3 lines were on the October 2026 statement and moved to November 2026" (2026-12-16: the last upload decides which month a
+ * line is on, and says so). Empty when nothing moved.
  */
-export type ElsewhereChoice = 'move' | 'keep';
-export const isElsewhereChoice = (v: unknown): v is ElsewhereChoice => v === 'move' || v === 'keep';
+export function movedWords(list: readonly { month: string; count: number }[] | null | undefined, to: string) {
+  const n = (list ?? []).reduce((sum, x) => sum + x.count, 0);
+  if (!n) return '';
+  const from = list!.length === 1 ? `the ${statementMonthLabel(list![0]!.month)} statement` : `${list!.length} other statements`;
+  return `${n.toLocaleString()} ${n === 1 ? 'line was' : 'lines were'} on ${from} and moved to ${statementMonthLabel(to)}`;
+}
 
-/** "967 of these lines are on the November 2026 statement" / "… on 2 other statements". */
-export function elsewhereWords(list: readonly { month: string; count: number }[]) {
-  const n = list.reduce((s, x) => s + x.count, 0);
-  const lines = `${n.toLocaleString()} of these ${n === 1 ? 'line is' : 'lines are'}`;
-  return list.length === 1 ? `${lines} on the ${statementMonthLabel(list[0]!.month)} statement` : `${lines} on ${list.length} other statements`;
+/** The first and last day a file's lines are dated ('' for both with no lines): the one hint the upload form gives under the month. */
+export function datesOf(list: readonly { date: string }[]) {
+  const days = list.map((l) => l.date).filter(Boolean).sort();
+  return { from: days[0] ?? '', to: days.at(-1) ?? '' };
 }
 
 /** Lines dated before the statement's first day ("50 dated Oct 26 – 29 stay on this statement"). */

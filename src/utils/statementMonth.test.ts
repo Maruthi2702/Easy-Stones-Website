@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   isStatementMonth, defaultStatementMonth, statementMonthLabel, shiftStatementMonth, entryTypeOf, statementTotals, readBankSummary,
-  checkAgainstSummary, summaryBreakdown, explainByAdjustments, isAdjustmentCredit, elsewhereOf, elsewhereWords, earlyLines, statementExportRows, statementExportFooter, statementFileName,
-  cyclesOf, defaultMonthFor, targetMonthOf, cycleCheck, cycleNotice, closingDayLabel, cycleBadge, monthPeriodOf
+  checkAgainstSummary, summaryBreakdown, explainByAdjustments, isAdjustmentCredit, elsewhereOf, movedWords, datesOf, earlyLines, statementExportRows, statementExportFooter, statementFileName,
+  cyclesOf, defaultMonthFor, closingDayLabel, cycleBadge, monthPeriodOf, roughWindow, monthFitHint
 } from './statementMonth.ts';
 
 const l = (cents: number, description = 'SHOP', amexCategory = '') => ({ cents, description, amexCategory });
@@ -118,13 +118,19 @@ describe('lines already on another statement', () => {
   it('counts them by month, never the month picked or a line with none', () => {
     const stored = [{ statementMonth: '2026-11' }, { statementMonth: '2026-11' }, { statementMonth: '2026-12' }, { statementMonth: null }, { statementMonth: '2026-10' }];
     expect(elsewhereOf(stored, '2026-12')).toEqual([{ month: '2026-10', count: 1 }, { month: '2026-11', count: 2 }]);
-    expect(elsewhereWords([{ month: '2026-11', count: 967 }])).toBe('967 of these lines are on the November 2026 statement');
-    expect(elsewhereWords([{ month: '2026-10', count: 1 }, { month: '2026-11', count: 2 }])).toBe('3 of these lines are on 2 other statements');
   });
 
-  it('compares each line with the month it would go on now, when that is its own', () => {
-    const stored = [{ statementMonth: '2026-10', target: '2026-10' }, { statementMonth: '2026-10', target: '2026-11' }, { statementMonth: '2026-11' }];
-    expect(elsewhereOf(stored, '2026-12')).toEqual([{ month: '2026-10', count: 1 }, { month: '2026-11', count: 1 }]);
+  it('says how many moved, from which statement, once the last upload has put them on its month', () => {
+    expect(movedWords([{ month: '2026-10', count: 3 }], '2026-11')).toBe('3 lines were on the October 2026 statement and moved to November 2026');
+    expect(movedWords([{ month: '2026-10', count: 1 }], '2026-11')).toBe('1 line was on the October 2026 statement and moved to November 2026');
+    expect(movedWords([{ month: '2026-10', count: 1 }, { month: '2026-09', count: 2 }], '2026-11')).toBe('3 lines were on 2 other statements and moved to November 2026');
+    expect(movedWords([], '2026-11')).toBe('');
+    expect(movedWords(undefined, '2026-11')).toBe('');
+  });
+
+  it('gives the first and last day a file’s lines are dated', () => {
+    expect(datesOf([{ date: '2026-11-27' }, { date: '2026-10-26' }, { date: '2026-11-02' }])).toEqual({ from: '2026-10-26', to: '2026-11-27' });
+    expect(datesOf([])).toEqual({ from: '', to: '' });
   });
 
   it('names the lines dated before the statement began', () => {
@@ -168,31 +174,8 @@ describe('Encore’s Statement Cycle', () => {
     expect(defaultMonthFor({ to: '2026-12-02' }, [none])).toBe('2026-12');
   });
 
-  it('a line goes on its own statement only when asked to and the file says', () => {
-    expect(targetMonthOf(oct, '2026-11', true)).toBe('2026-10');
-    expect(targetMonthOf(oct, '2026-11', false)).toBe('2026-11');
-    expect(targetMonthOf(none, '2026-11', true)).toBe('2026-11');
-  });
-
-  it('counts the lines that would land on another month than their own statement', () => {
-    expect(cycleCheck([nov, nov, none], '2026-11')).toMatchObject({ mismatch: 0, unknown: 1 });
-    expect(cycleCheck([nov, nov], '2026-12')).toMatchObject({ mismatch: 2 });
-    expect(cycleCheck([oct, nov], '2026-11')).toMatchObject({ mismatch: 1 });
-    expect(cycleCheck([oct, nov], '2026-11', true)).toMatchObject({ mismatch: 0 });
-    expect(cycleCheck([none], '2026-11')).toBeNull();
-  });
-
-  it('says it quietly when it agrees, warns with the month to use when not, and lists several', () => {
+  it('names a closing day', () => {
     expect(closingDayLabel('2026-11-16')).toBe('Nov 16, 2026');
-    expect(cycleNotice(cycleCheck([nov, nov], '2026-11'), '2026-11')).toEqual({ tone: 'ok', text: 'Encore puts these lines on the statement closing Nov 16, 2026.' });
-    expect(cycleNotice(cycleCheck([nov], '2026-12'), '2026-12')).toEqual({
-      tone: 'warn', useMonth: '2026-11', text: 'Encore puts these lines on the statement closing Nov 16, 2026, which is November 2026, not December 2026.'
-    });
-    expect(cycleNotice(cycleCheck([oct, nov, nov, none], '2026-11', true), '2026-11')).toEqual({
-      tone: 'several', months: ['2026-10', '2026-11'],
-      text: 'This file holds 2 Encore statements, closing Oct 16, 2026 (1 line), Nov 16, 2026 (2 lines). 1 line doesn’t say and goes on the month picked.'
-    });
-    expect(cycleNotice(null, '2026-11')).toBeNull();
   });
 });
 
@@ -200,27 +183,67 @@ describe('Encore’s badge from its statement cycle', () => {
   const up = (cycles: { day: string; month: string; count: number }[]) => ({ summary: { cycles } });
   const nov = { day: '2026-11-16', month: '2026-11', count: 575 };
   it('says the statement closing and that every line of the file is here', () => {
-    const b = cycleBadge([up([nov])], '2026-11', 575)!;
+    const b = cycleBadge([up([nov])], 575)!;
     expect(b.ok).toBe(true);
     expect(b.text).toBe('Encore statement closing Nov 16 · all 575 lines here');
     expect(b.short).toBe('Closing Nov 16 · all 575 here');
     expect(b.title).toContain('no summary to add up against');
   });
   it('is not green when fewer lines are here than the file put on the statement', () => {
-    const b = cycleBadge([up([nov])], '2026-11', 560)!;
+    const b = cycleBadge([up([nov])], 560)!;
     expect(b.ok).toBe(false);
     expect(b.text).toBe('Encore statement closing Nov 16 · 560 of 575 lines here');
   });
-  it('counts a statement once across re-uploads (the largest file) and only for the month on screen', () => {
-    const b = cycleBadge([up([{ ...nov, count: 300 }]), up([nov, { day: '2026-10-16', month: '2026-10', count: 40 }])], '2026-11', 575)!;
-    expect(b.text).toContain('all 575 lines');
-    expect(cycleBadge([up([nov])], '2026-12', 10)).toBeNull();
+  it('counts a statement once across re-uploads (the largest file), and every statement a file filed on the month names', () => {
+    const b = cycleBadge([up([{ ...nov, count: 300 }]), up([nov])], 575)!;
+    expect(b.text).toBe('Encore statement closing Nov 16 · all 575 lines here');
+    expect(cycleBadge([up([nov, { day: '2026-10-16', month: '2026-10', count: 40 }])], 615)!.text).toBe('Encore statement closing 2 statements · all 615 lines here');
+  });
+  it('does not care which month the closing day is in: Encore’s November closes Dec 14 (owner, 2026-12-16)', () => {
+    const b = cycleBadge([up([{ day: '2026-12-14', month: '2026-12', count: 542 }])], 542)!;
+    expect(b.ok).toBe(true);
+    expect(b.text).toBe('Encore statement closing Dec 14 · all 542 lines here');
   });
   it('is nothing for an upload with no cycle (Amex, or Encore before the cycle was saved)', () => {
-    expect(cycleBadge([{ summary: {} }, { summary: null }, {}], '2026-11', 575)).toBeNull();
+    expect(cycleBadge([{ summary: {} }, { summary: null }, {}], 575)).toBeNull();
   });
   it('names the count when a month holds several statements', () => {
-    const b = cycleBadge([up([nov, { day: '2026-11-30', month: '2026-11', count: 5 }])], '2026-11', 580)!;
+    const b = cycleBadge([up([nov, { day: '2026-11-30', month: '2026-11', count: 5 }])], 580)!;
     expect(b.text).toBe('Encore statement closing 2 statements · all 580 lines here');
+  });
+});
+
+describe('rough statement windows (owner, 2026-12-16: "not fixed dates but rough dates")', () => {
+  it('Amex closes about the 27th and runs from about the 28th before', () => {
+    expect(roughWindow('amex', '2026-12')).toEqual({ from: '2026-11-28', to: '2026-12-27' });
+    expect(roughWindow('Amex', '2027-01')).toEqual({ from: '2026-12-28', to: '2027-01-27' });
+  });
+  it('Encore is named for the month it starts in: Nov 14 – Dec 14 is November, Dec 14 – Jan 14 is December', () => {
+    expect(roughWindow('encore', '2026-11')).toEqual({ from: '2026-11-14', to: '2026-12-14' });
+    expect(roughWindow('Encore', '2026-12')).toEqual({ from: '2026-12-14', to: '2027-01-14' });
+    expect(roughWindow('encore', 'soon')).toBeNull();
+  });
+
+  it('says nothing when the lines sit near the month picked, a whole statement or a day’s upload', () => {
+    expect(monthFitHint('encore', '2026-11', { from: '2026-11-15', to: '2026-12-13' })).toBeNull();
+    expect(monthFitHint('amex', '2026-11', { from: '2026-10-26', to: '2026-11-27' })).toBeNull();
+    expect(monthFitHint('amex', '2026-12', { from: '2026-12-22', to: '2026-12-22' })).toBeNull();
+    expect(monthFitHint('amex', '2026-12', { from: '2026-11-30', to: '2026-12-29' })).toBeNull(); // a few days either side is fine
+  });
+  it('says nothing with no month picked or no dates', () => {
+    expect(monthFitHint('amex', '', { from: '2026-11-15', to: '2026-12-13' })).toBeNull();
+    expect(monthFitHint('amex', '2026-11', { from: '', to: '' })).toBeNull();
+    expect(monthFitHint('amex', '2026-11', null)).toBeNull();
+  });
+  it('says what the statement usually runs and which month the lines look like, never blocking', () => {
+    // Encore's "Final Nov'26" file (Nov 15 – Dec 13) filed under December:
+    expect(monthFitHint('encore', '2026-12', { from: '2026-11-15', to: '2026-12-13' }))
+      .toBe('Encore’s December 2026 statement usually runs about Dec 14 – Jan 14. These lines look like November 2026’s.');
+    // Amex's November file filed under December:
+    expect(monthFitHint('amex', '2026-12', { from: '2026-10-26', to: '2026-11-27' }))
+      .toBe('Amex’s December 2026 statement usually runs about Nov 28 – Dec 27. These lines look like November 2026’s.');
+  });
+  it('names no month when the lines look like neither neighbour', () => {
+    expect(monthFitHint('amex', '2026-12', { from: '2026-06-01', to: '2026-06-30' })).toBe('Amex’s December 2026 statement usually runs about Nov 28 – Dec 27.');
   });
 });
