@@ -49,7 +49,7 @@ repeat the rules; if the two ever disagree, `CLAUDE.md` wins and this file is fi
 
 | Area | Section(s) in CLAUDE.md | The one thing to reuse |
 |---|---|---|
-| Customers list / profile / import | Customers; Customer profile header and tabs; Network; Details tab; SPS customer import; Sales Report tab | `/api/customers` only, `useCustomerOptions`, `customerRecord.ts`, shared `Pagination` |
+| Customers (list, Add / Edit, drawer, profile tabs Visits · Resources · Contacts · Network · Sales Report · Details, imports) | **`docs/CUSTOMERS_RULES.md`: one heading per screen / tab** (read it first); dated history in CLAUDE.md → Customers; Customer profile header and tabs; Network; Details tab; Sales Report tab; SPS customer import | `/api/customers` only, `useCustomerOptions`, `customerRecord.ts`, `customerAccess.ts`, shared `Pagination` |
 | Dashboard (Visits, Resources, Follow-ups, Calendar) | **`docs/DASHBOARD_RULES.md`: one heading per tab** (read it first); history and owner quotes in `docs/DASHBOARD_HISTORY.md`; short summary in CLAUDE.md → Dashboard | `DashboardHeader`, `DashboardAddButton`, `DashboardSearch`, `followUpList.ts`, `teamScope.ts`, `visitCadence.ts`, `salesGoals.ts` |
 | Visits, resources, comments, location stamp | `docs/DASHBOARD_RULES.md` (location stamp, comments, goals, schedule; history in `docs/DASHBOARD_HISTORY.md`); CLAUDE.md → Saving a visit; Visit types and Resource types; Moda counts; Resources and Team Files | `routes/visits.ts`, `useLocationReading` (+ `loggedFrom`), `visitComments.ts`, `useVisitTypes`, `recountModa` on every resource write |
 | Calendar / scheduling | Scheduling; Sales Planner on a phone | `ScheduleActivityForm`, `visitSlots.ts` |
