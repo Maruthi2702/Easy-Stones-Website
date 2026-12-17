@@ -4,6 +4,15 @@ Live app with real users (sales/delivery/admin staff). Regressions in shared
 components silently break screens far from the one being worked on — this
 file exists to stop that class of bug from recurring.
 
+## Before adding, changing or removing anything: follow `RULES_INDEX.md`
+
+[`RULES_INDEX.md`](RULES_INDEX.md) maps every module to its section below and the shared
+piece it must reuse. For any add / change / remove: find the area there, read its section,
+reuse the shared piece, grep every user before removing something, and update the rule's
+section (and the index) in the same commit when a rule or module changes. In the answer,
+name the rules checked and what could not be verified. A new module gets a section here and
+a row there.
+
 ## Known open issues live in `KNOWN_ISSUES.md`
 
 Bugs that have been found but not fixed yet are tracked in

@@ -1,0 +1,73 @@
+# Rules index: check this before adding, changing or removing anything
+
+`CLAUDE.md` holds the full rules for every module (one section each). This file is the
+short route into it: **what to check, per area, before and after a change.** It does not
+repeat the rules; if the two ever disagree, `CLAUDE.md` wins and this file is fixed.
+
+## The routine (every add / change / remove)
+
+1. **Find the area** below and read its `CLAUDE.md` section in full (grep the heading).
+   A change spanning two areas follows both.
+2. **Find the shared piece** the area says to use (component, rules file, route, hook)
+   and use it. Never hand-roll what one of them already does.
+3. **Removing** something: grep every user of it first (`grep -rn "<Name" src/`),
+   including other modules, CSS, tests, scripts, the Excel / PDF exports and the phone
+   layouts. A rule that names it in `CLAUDE.md` is edited in the same change.
+4. **Server code?** Check the permission (no route answers "any login"), the migration
+   (Postgres tables / columns reach RDS only via `npm run pg:migrate -- --apply`, before
+   the push) and the Lambda deploy (a push to `main` deploys Render only).
+5. **A rule changed or a module added / removed?** Update its `CLAUDE.md` section (and this
+   index) in the same commit, and move anything superseded out instead of stacking a
+   second paragraph on top.
+6. **Say it in the answer**: which rules were checked, and which part could not be
+   verified (nothing here has been opened in a real browser or on a real phone unless the
+   section says so).
+7. Standing owner rules: push to `main` only when told; no reminder emails until told;
+   ≥ 90 % coverage for every source file pushed; never keep a live-site login;
+   `KNOWN_ISSUES.md` entries are not fixed unless asked.
+
+## Rules that apply to every change
+
+| If the change touches… | Check (CLAUDE.md section) |
+|---|---|
+| A shared component (`src/components/shared/**`): render, position, z-index, overflow, portal, click-outside | Shared components: audit every usage; CustomSelect incident |
+| Any list with pages | Pagination |
+| Any form or pop-up | Forms: one template (`FORM_TEMPLATE.md`); Phones: pop-ups, sheets and the iPhone keyboard |
+| A date / month / year field, a week | Dates: one calendar |
+| A location field or filter | Locations: one dropdown |
+| A customer dropdown, a rep dropdown or filter | Customers; Sales reps |
+| A staff screen's top offset | No site header on the staff screens (`--app-header-h`) |
+| A new route | No route answers "any login"; Deploying server code |
+| A new table or column | Postgres on AWS RDS (schema + `src/db/copy/` line + drizzle migration) |
+| An upload or delete of a file | File storage (`fileStore.ts`) |
+| An email | Email (`sendEmail` only) |
+| A password or sign-in | Passwords; Staff sign-in |
+| A server `.ts` file or import | TypeScript and Node 24 (`.ts` in every import, erasable syntax only) |
+| A new screen or file | Code layout: one folder per module |
+
+## By module
+
+| Area | Section(s) in CLAUDE.md | The one thing to reuse |
+|---|---|---|
+| Customers list / profile / import | Customers; Customer profile header and tabs; Network; Details tab; SPS customer import; Sales Report tab | `/api/customers` only, `useCustomerOptions`, `customerRecord.ts`, shared `Pagination` |
+| Dashboard (Visits, Resources, Follow-ups, Calendar) | Dashboard: one header; Follow-ups; Team view; Visit schedule; Sales goals | `DashboardHeader`, `DashboardAddButton`, `DashboardSearch`, `followUpList.ts`, `teamScope.ts`, `visitCadence.ts`, `salesGoals.ts` |
+| Visits, resources, comments, location stamp | Saving a visit; Where a visit was logged; Comments on a visit; Visit types and Resource types; Moda counts; Resources and Team Files | `routes/visits.ts`, `useLocationReading` (+ `loggedFrom`), `visitComments.ts`, `useVisitTypes`, `recountModa` on every resource write |
+| Calendar / scheduling | Scheduling; Sales Planner on a phone | `ScheduleActivityForm`, `visitSlots.ts` |
+| Route Planner | Route Planner; Find new leads on a phone | `routePlannerScope.ts`, `RepFilterPicker` |
+| Check In, Selection Sheet | Check In permissions; Selection Sheet | `checkInAccess.ts`, `sheetDoc` (print and email change together) |
+| Users, roles, locations, team access, presence | Users, Roles & Permissions; Who is online; Send Notification | `usersAccess.ts` (one switch per action), `teamAccess.ts` |
+| Location tracking, iOS / Android / RN app | iOS app and Team Location; Location tracking v2; Phones | `locationTracking.ts`, `CONSENT_VERSION`, `mobile/README.md` |
+| Credit Card Receipts (Expenses, Waiting for me, **Statements**, Cards, Receipt Categories, approvals, reminders, audit) | **`docs/CC_RECEIPTS_RULES.md`: one heading per tab** (read it first); the full history is in CLAUDE.md → Credit Card Receipts, Statement month in Period, Download receipts for audit, Card receipt reminders as one digest | `cardReceipts.ts`, `receiptApproval.ts`, `chargeChange.ts`, `statementMonth.ts`, `amexStatement.ts`; reminder emails stay off |
+| Payments, Daily Report | Payments; Daily Report; Incident: Daily Work Report | `paymentsReceived.ts`, `dailyReportPayments.ts`, `dailyReportLog.ts` |
+| Deliveries / transfers | Resources and Team Files (incoming transfers); `src/features/delivery/README.md`; `KNOWN_ISSUES.md` | `transferAccess.ts`, `transferDirection.ts` |
+| Cart & Holds, Inventory, Purchasing | Cart ticks are instant; Inventory stock imports; Supplier POs and the supplier portal | `cartStore.ts`, `inventoryStockImport.ts`, `supplierBlocks.ts`, `supplierAccess.ts` |
+| Permits | Permits: sources and the accuracy rules | one rules file + one reader per source, `rules.test.js` contract |
+| Multifamily Leads | Multifamily Leads | `projectLeads.ts`, `projectLeadAccess.ts` |
+| Voice assistant | Voice assistant | `assistantContract.ts` first, then the rest |
+| Deploy / infra | Deploying server code; Postgres on AWS RDS; File storage; Email | `lambda:verify`, then `lambda-deploy.ts --all` from a clean checkout |
+
+## Checking what a change did to these rules
+
+Before saying a change is done: re-read the area's section, confirm each "never / always /
+one …" line in it still holds for the diff, and run `npm run typecheck` plus the area's tests.
+If the diff makes a sentence in `CLAUDE.md` false, fix the sentence in the same commit.
