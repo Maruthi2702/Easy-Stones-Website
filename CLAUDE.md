@@ -2172,12 +2172,10 @@ it used to name the cardholder on rows the statement upload made, before they ha
 
 **Statements go by statement month** (2026-12-11, on `feat/statement-month`; claude.ai artifact **Statements by statement month**,
 https://claude.ai/artifact/M7JCgdnwUYq5UoS6bC9jvy; owner: accounting does the P&L by bank statement). **Only the Statements tab changed — Expenses
-and every other tab still go by the receipt's own day.** Upload statement asks for a **Statement month** (the shared `MonthPicker`), which starts on the
-month of the file's last day (Amex Oct 30 – Nov 27 → November, Encore Oct 14 – Nov 14 → November); **every line of the file is stored on it**
+and every other tab still go by the receipt's own day.** Upload statement asks for a **Statement month** (the shared `MonthPicker`; what it starts as
+and what happens to a line already on another month is the 2026-12-16 paragraph below); **every line of the file is stored on it**
 (`card_statement_lines.statement_month`, `card_statement_imports.statement_month`, migration **0051**), whatever its own day, so the 50 lines Amex
-dated Oct 26 – 29 in the November file are November's ("Before Oct 30" tag on the row / day heading). A line already on another month is moved only
-when the person says so: the preview lists them (`elsewhere`), and the upload asks **Use <that month>** / **Move all N lines to <picked month>** /
-**Leave them where they are** (`elsewhere: move | keep`); without a choice `POST /import` answers 409 `month_conflict` and changes nothing. The
+dated Oct 26 – 29 in the November file are November's ("Before Oct 30" tag on the row / day heading). The
 preview also shows what the file adds up to against **Amex's own "Transaction Summary" sheet** (`readBankSummary`, read in the parse worker;
 Charges / Interest / Payments & credits; `matches` when money in and out agree; Encore's export has no summary), kept on the upload's `summary`
 (`totals`, `bank`). The tab: "‹ November 2026 statement ›" with the period under it, a card with the uploads ("Uploaded Nov 28 by … · again Dec 11
@@ -2190,19 +2188,19 @@ Lines (Statement, the card log's columns, Entry type, Category, Status, … , Re
 `--apply`; `src/db/cardStatements/statementMonths.ts`, tested) puts each on the month of the **last upload that held it**. **Run `npm run pg:migrate --
 --apply` on Render for 0051 before this reaches `main`** (every statement read selects the column), then the script, and redeploy the Lambdas.
 The 0050 snapshot was re-chained to 0049 on this branch so drizzle-kit could generate 0051. **Never opened in a real browser** (jsdom tests only):
-check the upload's month field and conflict box, the statement card at 390px, dark and light, and a downloaded file in Excel.
+check the upload's month field, the statement card at 390px, dark and light, and a downloaded file in Excel.
 **The month is the person's pick, nothing more (2026-12-16, owner: "just upload the expenses to the month the user selected instead of making it too
-complex"; replaces the three paragraphs of this section that say otherwise: the month starting on the file's last day, the move / keep question and
-Encore's cycle warning / per-statement choice — all removed).** The Upload statement window's Statement month **starts empty** and Upload waits for it; one
+complex"; it replaced a default taken from the file's last day, a move / keep question and an Encore cycle warning, all removed).** The Upload statement window's Statement month **starts empty** and Upload waits for it; one
 quiet line under it says the days the file's lines are dated (`datesOf`, `.ccr-st-hint`). Picking a month doesn't read the file again. **Last upload wins**:
 every line of the file is stored on the picked month, a line already on another month simply moves, and the answer / toast says how many ("3 lines were on
 the October 2026 statement and moved to November 2026", `movedWords`, `moved` on the upload and in its `summary`) so a wrong-month upload is seen at once.
 `POST /import` needs `statementMonth` (400 "Pick the statement month."); `POST /preview` needs none. The server still accepts and ignores an older cached
-app's `elsewhere` / `byCycle`; `409 month_conflict`, `StatementMonthConflict`, `cycleNotice`, `cycleCheck`, `targetMonthOf` and `ElsewhereChoice` are gone.
-**Encore's Statement Cycle is still read and saved** (`summary.cycles`) for the Statements tab's badge and the month picker's period, never to choose a month:
-a file on the statement closing Dec 14 filed under November goes on November. **Not built / the risk:** nothing warns when the month picked isn't the
+app's `elsewhere` / `byCycle`; there is no `month_conflict` answer any more.
+**Encore's Statement Cycle** (2026-12-11; column "Statement Cycle", the statement's closing day, text or an Excel day number; read as `AmexLine.cycle`,
+optional — an export without it reads as before; Amex's export has none) **is still read and saved** (`summary.cycles`, `cyclesOf` in `statementMonth.ts`) for the
+Statements tab's badge and the month picker's period, never to choose a month: a file on the statement closing Dec 14 filed under November goes on November. **Not built / the risk:** nothing warns when the month picked isn't the
 file's statement (an Encore file whose cycle closes Dec 14, filed under November, gets no hint beyond the dates line).
-**Charge changed, please verify (2026-12-17, on `main`, not yet deployed; owner: "while updating old expenses it needs to request the user to verify and get
+**Charge changed, please verify (2026-12-17, on `main` 6c8b5ab3, Render and every Lambda; owner: "while updating old expenses it needs to request the user to verify and get
 their approval").** A bank file uploaded again can change a charge a receipt already answers. Before this, a changed amount, day or card let the link go in
 silence and the charge got a new Missing row beside the old receipt. **Every rule is `src/utils/chargeChange.ts` (tested); never re-implement one.** In
 `importStatement` (`src/db/cardStatements/index.ts`), for each line already matched: a **Missing receipt row** is still voided and remade (it only ever stood for
@@ -2218,19 +2216,10 @@ check runs for that bank at once, so the charge is a Missing row for its holder 
 `isTodo`), shows a "Charge changed" tag on its row, a banner with the two buttons at the top of the opened receipt, and "Charge changed · <first name> to verify" in the
 Statements tab's Status column (`statementStage.ts`). **The notification** (`notifyChangedCharges`, one email + one push per holder, `changedChargesNoticeWords`) goes out
 **only while the automatic-reminders switch is on**, the same one as every other reminder (off by default; owner's standing rule: no reminder emails until told).
-**Run `npm run pg:migrate -- --apply` on Render for `0053` BEFORE this reaches `main`** (every expense read selects the column), then redeploy the Lambdas. **Never opened in a real
+Migration `0053` is applied on Render (every expense read selects its column). **Never opened in a real
 browser or with real logins** (jsdom + PGlite tests only): check the banner at 390px and on a laptop, Accept on an Approved receipt, "This isn't that charge", and a real re-upload
 where one amount changed. Not built: a preview of what accepting would clear, bulk accept, a flag for a change to the merchant or description alone, and a line that disappears
 from a later file (nothing flags it).
-**Encore's Statement Cycle (2026-12-11, on `feat/encore-cycle`):** Encore's export says which statement each row is on (column "Statement
-Cycle", the statement's closing day, text or an Excel day number; read as `AmexLine.cycle`, optional — an export without it reads as before).
-The month field then **starts on that statement's month** (`defaultMonthFor`: the cycle most lines are on), a quiet line says "Encore puts these
-lines on the statement closing Nov 16, 2026", and picking another month **warns with Use <month>, never blocks** (`cycleNotice`). A file over
-**several** statements offers **Put each line on its own statement** (the default: `byCycle`, each line stored on its cycle's month — lines with
-no cycle on the month picked) or **Put them all on <month>**; the upload row keeps the month picked plus `cycles` / `byCycle` in its `summary`, so
-an upload over two statements is listed under one month's uploads only. `elsewhereOf` compares a stored line with the month it would go on now.
-Rules `cyclesOf` / `defaultMonthFor` / `targetMonthOf` / `cycleCheck` / `cycleNotice` in `src/utils/statementMonth.ts`; route test
-`cardReceiptStatementsCycle.test.ts`. Amex's export has no such column. Not browser-checked.
 **The uploads log follows the month** (2026-12-11, on `feat/statement-month-uploads`; owner: "when month is selected show that months uploads only"):
 the table under the lines (a single row on a phone) lists the selected bank's uploads **on that statement month** (`monthImports` from the server, which
 places an upload with no month by the month its period ends); heading "Amex uploads · November 2026 statement · 6". A **This statement | All months** switch
