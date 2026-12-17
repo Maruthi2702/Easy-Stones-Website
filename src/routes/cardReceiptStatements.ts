@@ -9,7 +9,7 @@ import * as statements from '../db/cardStatements/index.ts';
 import { appDb, areaOn } from '../db/appDb.ts';
 import type { Db } from '../db/copy/plan.ts';
 import { newId } from '../db/ids.ts';
-import { notifyNewMissingReceipts } from '../services/statementNotice.ts';
+import { notifyNewMissingReceipts, notifyChangedCharges } from '../services/statementNotice.ts';
 import { runWorkbookParse } from '../utils/runWorkbookParse.ts';
 import { CARD_RECEIPTS, isMonth, suggestCardLabel } from '../utils/cardReceipts.ts';
 import { missingFromFor, suggestHolder, issuerLabel, type Issuer } from '../utils/amexStatement.ts';
@@ -194,10 +194,15 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
           }),
           peopleList()
         ]);
-        const { newlyMissing, ...shown } = result;
+        const { newlyMissing, changed, ...shown } = result;
+        // What the file changed on receipts that were already matched (2026-12-17): the ones that now wait for their cardholder, or
+        // were let go (the card changed). A Missing receipt row made again and a flag a file cleared are not asked about.
+        const toVerify = changed.filter((c) => c.outcome === 'verify' || c.outcome === 'released');
         const totals = statementTotals(read.lines);
         res.json({
           ...shown,
+          changed: toVerify.slice(0, 200),
+          changedCount: toVerify.length,
           period: read.period,
           // The days the file's lines are dated (the form's one quiet hint under the month), what it adds up to, and the bank's own totals.
           dates: datesOf(read.lines),
@@ -211,6 +216,7 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
         });
         // After the answer, and only with the automatic-reminders switch on: tell each holder their new Missing receipts.
         if (!preview && newlyMissing.length) void track(notifyNewMissingReceipts(newlyMissing));
+        if (!preview && toVerify.length) void track(notifyChangedCharges(toVerify));
       } catch (err) {
         if (cardError(res, err)) return;
         // A preview that met a real upload mid-write (lock_timeout): nothing is wrong, look again in a moment.

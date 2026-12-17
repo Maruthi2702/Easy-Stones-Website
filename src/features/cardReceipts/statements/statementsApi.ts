@@ -47,6 +47,12 @@ export type UploadResult = {
   /** The statement month every line goes on (the person's pick), lines that were on another month and moved to it (last upload wins, 2026-12-16), and the days the file's lines are dated. */
   statementMonth: string; moved: { month: string; count: number }[]; dates: { from: string; to: string };
   totals: StatementTotals; summaryCheck: SummaryCheck | null; early: { count: number; from: string; to: string };
+  /** Charges this file changed on receipts that were already matched (2026-12-17): `verify` waits for the cardholder, `released` was let go (the card changed). First 200 of `changedCount`. */
+  changed?: ChangedCharge[]; changedCount?: number;
+};
+export type ChangedCharge = {
+  reference: string; issuer: string; expenseId: string; userId: string; holder: string; merchant: string; outcome: 'verify' | 'released';
+  receipt: { date: string; cents: number }; was: { date: string; cents: number }; now: { date: string; cents: number };
 };
 /** What an upload is told besides its file: the statement month the person picked. */
 export type UploadChoice = { statementMonth?: string };

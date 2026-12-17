@@ -300,3 +300,9 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-st-why-adj li { display: flex; justify-content: space-between; gap: 12px; }
 .ccr-st-why-adj span { min-width: 0; overflow-wrap: anywhere; }
 .ccr-st-why-adj b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The upload's "N charges changed" line (2026-12-17). */
+.ccr-st-changed-list { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12.5px; color: var(--fm-mut); }
+.ccr-st-changed-list li { padding: 2px 0; }
+.ccr-st-outcomes li.ccr-st-changed { align-items: flex-start; }
+.ccr-st-outcomes .ccr-st-changed-list li { display: block; }

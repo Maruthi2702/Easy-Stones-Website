@@ -25,6 +25,7 @@ import { inStatementMonth } from './monthWhere.ts';
 import { tieOutOf } from '../../utils/statementTieOut.ts';
 import { isAdminRole, mayViewHolderReceipts } from '../../utils/receiptApproval.ts';
 import { formatMoney, usDate, subLabel } from '../../utils/cardReceipts.ts';
+import { judgeCharge, readChargeChange, chargeChangedWords, acceptedPatch, type DayAndTotal } from '../../utils/chargeChange.ts';
 import { statementKindFor, statementRowWords, statementMatchWords, type StatementKind } from '../../utils/statementRows.ts';
 import { lineStage, pacificDay, type LineStage, type StageExpense } from '../../utils/statementStage.ts';
 import { elsewhereOf, statementTotals, defaultMonthFor, cyclesOf, monthPeriodOf, type BankSummary, type StatementExportLine } from '../../utils/statementMonth.ts';
@@ -322,6 +323,15 @@ async function summaryOf(tx: Conn, references: string[], missingFrom: string | u
     check: did
   };
 }
+/**
+ * A matched charge a later upload changed (2026-12-17), for the upload's answer: `verify` = the receipt stays linked and now waits for
+ * its cardholder; `cleared` = a later file put it back; `released` = the charge moved to another card, so the receipt is let go;
+ * `replaced` = a Missing receipt row was made again for the new figures.
+ */
+export type ChargeChangeNotice = {
+  reference: string; issuer: string; expenseId: string; userId: string; holder: string; merchant: string;
+  receipt: DayAndTotal; was: DayAndTotal; now: DayAndTotal; outcome: 'verify' | 'cleared' | 'released' | 'replaced';
+};
 /** A Missing receipt row an upload just made: who owes it, and the charge. */
 export type NewMissing = { userId: string; date: string; merchant: string; cents: number };
 export type StatementSummary = Awaited<ReturnType<typeof summaryOf>>;
@@ -343,7 +353,7 @@ export async function importStatement(input: {
   /** The bank's own totals from the file (Amex's Transaction Summary), kept with the upload. */
   bankSummary?: BankSummary | null;
 }, db?: Db): Promise<StatementSummary & { importId: string; added: number; known: number; newlyMissing: NewMissing[];
-  statementMonth: string; moved: { month: string; count: number }[] }> {
+  statementMonth: string; moved: { month: string; count: number }[]; changed: ChargeChangeNotice[] }> {
   const d = db ?? await appDb();
   const statementMonth = input.statementMonth || defaultMonthFor(input.period, input.lines) || defaultMonthFor({ to: input.lines.map(l => l.date).sort().at(-1) ?? '' });
   // Each bank has its own start day (missingFromFor); `input.missingFrom` overrides both (tests).
@@ -368,21 +378,54 @@ export async function importStatement(input: {
       // (reported as `moved`, so a wrong-month upload is seen at once).
       const moved = elsewhereOf(knownMonths, statementMonth);
       const now = new Date();
-      // A refreshed line whose amount, card or day no longer fits the receipt it was matched to is let go: the
-      // check below matches it again (or makes it Missing) instead of keeping a match that no longer holds.
-      const matched = await tx.select({ reference: lines.reference, digits: lines.digits, expenseId: lines.expenseId, expDay: cardExpenses.day, expCents: cardExpenses.cents, expStatus: cardExpenses.status, expVoided: cardExpenses.voidedAt, ...placeholderCols })
+      // A refreshed line whose amount or day no longer fits what it was matched to (2026-12-17, owner: "request the user to verify"):
+      //  - a **Missing receipt row** only ever stood for the charge as it was: it goes and the check makes a new one;
+      //  - a **real receipt** stays linked and carries "Charge changed, please verify" (src/utils/chargeChange.ts) — its cardholder
+      //    accepts the bank's figures or says it isn't this charge; nothing is dropped behind their back;
+      //  - a charge that moved to **another card** can't stay with this receipt's card: it is let go, with a line saying why.
+      const matched = await tx.select({ reference: lines.reference, digits: lines.digits, expenseId: lines.expenseId, lineDay: lines.day, lineCents: lines.cents,
+        expDay: cardExpenses.day, expCents: cardExpenses.cents, expStatus: cardExpenses.status, expVoided: cardExpenses.voidedAt, expMerchant: cardExpenses.merchant,
+        expUserId: cardExpenses.userId, expHolder: cardExpenses.holderName, expCharge: cardExpenses.chargeChange, ...placeholderCols })
         .from(lines).innerJoin(cardExpenses, eq(cardExpenses.id, lines.expenseId)).where(inArray(lines.reference, references));
       const incoming = new Map(input.lines.map(l => [l.reference, l]));
+      const changed: ChargeChangeNotice[] = [];
       for (const m of matched) {
         const next = incoming.get(m.reference);
         if (!next) continue;
-        const daysApart = Math.abs(Date.parse(`${next.date}T00:00:00Z`) - Date.parse(`${m.expDay}T00:00:00Z`)) / 86_400_000;
-        if (next.cents === m.expCents && next.digits === m.digits && daysApart <= MATCH_DAYS) continue;
+        const placeholder = isPlaceholder({ ...m, status: m.expStatus, voidedAt: m.expVoided });
+        const held = readChargeChange(m.expCharge);
+        const verdict = judgeCharge({
+          receipt: { date: m.expDay, cents: m.expCents }, charge: { date: next.date, cents: next.cents }, before: { date: m.lineDay, cents: m.lineCents },
+          sameCard: next.digits === m.digits, held, reference: m.reference, issuer, at: now, by: input.by.name
+        });
+        const notice = { reference: m.reference, issuer, expenseId: m.expenseId!, userId: m.expUserId ?? '', holder: m.expHolder, merchant: m.expMerchant,
+          receipt: { date: m.expDay, cents: m.expCents }, was: { date: m.lineDay, cents: m.lineCents }, now: { date: next.date, cents: next.cents } };
+        if (verdict.kind === 'fits') {
+          // Back to what it was (a later file corrected it): a flag it carried clears itself.
+          if (held && !placeholder && !m.expVoided) {
+            await changeExpense(q(tx), m.expenseId!, { chargeChange: null }, { at: now, by: input.by.name, action: 'edited', changes: `${issuerLabel(issuer)} charge ${m.reference} is back to matching this receipt` });
+            changed.push({ ...notice, outcome: 'cleared' });
+          }
+          continue;
+        }
+        if (verdict.kind === 'flag' && !placeholder && !m.expVoided) {
+          // The same file again (or a later one that says the same): nothing new to ask, nothing new to write.
+          if (held && held.now.date === next.date && held.now.cents === next.cents) continue;
+          await changeExpense(q(tx), m.expenseId!, { chargeChange: verdict.change },
+            { at: now, by: input.by.name, action: 'edited', changes: chargeChangedWords(verdict.change) });
+          changed.push({ ...notice, outcome: 'verify' });
+          continue;
+        }
         await tx.update(lines).set({ expenseId: null, cardId: null, updatedAt: now }).where(eq(lines.reference, m.reference));
-        // A Missing row only ever stood for this charge as it was: it goes, and the new one is made by the check.
-        if (isPlaceholder({ ...m, status: m.expStatus, voidedAt: m.expVoided })) {
+        if (placeholder) {
+          // A Missing row only ever stood for this charge as it was: it goes, and the new one is made by the check.
           await changeExpense(q(tx), m.expenseId!, { voidedAt: now, voidedBy: input.by.name, voidReason: 'Amex charge changed' },
             { at: now, by: input.by.name, action: 'voided', changes: `The Amex charge (${m.reference}) changed in a later upload` });
+          changed.push({ ...notice, outcome: 'replaced' });
+        } else if (!m.expVoided) {
+          await changeExpense(q(tx), m.expenseId!, { chargeChange: null },
+            { at: now, by: input.by.name, action: 'edited', changes: `${issuerLabel(issuer)} charge ${m.reference} moved to another card in a later upload, so it no longer answers this receipt` });
+          changed.push({ ...notice, outcome: 'released' });
         }
       }
       const values = input.lines.map(l => ({
@@ -410,7 +453,7 @@ export async function importStatement(input: {
       const newlyMissing: NewMissing[] = input.preview ? [] : (await tx.select({ userId: cardExpenses.userId, day: cardExpenses.day, merchant: cardExpenses.merchant, cents: cardExpenses.cents })
         .from(cardExpenses).where(and(eq(cardExpenses.status, 'missing'), isNull(cardExpenses.voidedAt), gte(cardExpenses.createdAt, now), sql`${cardExpenses.userId} is not null`)))
         .map(r => ({ userId: String(r.userId), date: r.day, merchant: r.merchant, cents: r.cents }));
-      const result = { ...summary, importId, added: references.length - known.size, known: known.size, newlyMissing, statementMonth, moved };
+      const result = { ...summary, importId, added: references.length - known.size, known: known.size, newlyMissing, statementMonth, moved, changed };
       if (input.preview) throw new Preview(result);
       await tx.insert(imports).values({
         id: importId, issuer, fileName: input.fileName.slice(0, 200), periodFrom: input.period?.from ?? null, periodTo: input.period?.to ?? null,
@@ -586,6 +629,72 @@ export async function matchReceiptToCharge(placeholderId: string, receiptId: str
   });
 }
 
+/** Why a verification was refused (the route answers 409 with it). */
+export class ChargeChangeError extends Error {}
+
+/** The receipt, its flag and the statement line it still answers; null when the expense doesn't exist. */
+async function flaggedReceipt(c: Conn, expenseId: string) {
+  const [row] = await q(c).select({
+    id: cardExpenses.id, userId: cardExpenses.userId, day: cardExpenses.day, cents: cardExpenses.cents, status: cardExpenses.status, cardId: cardExpenses.cardId,
+    cardLabel: cardExpenses.cardLabel, merchant: cardExpenses.merchant, voidedAt: cardExpenses.voidedAt, updatedAt: cardExpenses.updatedAt,
+    approvedById: cardExpenses.approvedById, secondApproval: cardExpenses.secondApproval, chargeChange: cardExpenses.chargeChange
+  }).from(cardExpenses).where(eq(cardExpenses.id, String(expenseId).toLowerCase())).for('update');
+  if (!row) return null;
+  const [line] = await q(c).select({ reference: lines.reference, issuer: lines.issuer, day: lines.day, cents: lines.cents, cardId: lines.cardId })
+    .from(lines).where(eq(lines.expenseId, row.id));
+  return { row, flag: readChargeChange(row.chargeChange), line: line ?? null };
+}
+
+/**
+ * "Charge changed, please verify" → **Accept the bank's figures** (2026-12-17): the receipt takes the line's day and total (and its
+ * card, if the holder's card was replaced), and a changed total takes back every approval given, so an Approved receipt waits for
+ * Accounting again. Decided on what the statement line says **now**, under the check's lock, not on what the flag recorded.
+ * `seen`: the `updatedAt` the caller read; a receipt that moved since is refused (StaleExpenseError).
+ */
+export async function acceptChargeChange(expenseId: string, by: Actor, seen?: Date | string | null, db?: Db): Promise<{ id: string; clearedApprovals: boolean }> {
+  const d = db ?? await appDb();
+  return d.transaction(async tx => {
+    await lock(tx);
+    const got = await flaggedReceipt(tx, expenseId);
+    if (!got || got.row.voidedAt || !got.flag) throw new ChargeChangeError('There is no changed charge to verify on this receipt.');
+    const now = new Date();
+    const { row, line, flag } = got;
+    // The line no longer points here (a person or a later check moved it): there is nothing left to accept, so the flag goes.
+    if (!line) {
+      await changeExpense(q(tx), row.id, { chargeChange: null }, { at: now, by: by.name, action: 'edited', expectedUpdatedAt: seen ?? null, changes: `${issuerLabel(flag.issuer)} charge ${flag.reference} no longer answers this receipt` });
+      return { id: row.id, clearedApprovals: false };
+    }
+    const charge = { date: line.day, cents: line.cents };
+    const patch = acceptedPatch({ date: row.day, cents: row.cents, status: row.status, hasApproval: Boolean(row.approvedById || (row.secondApproval != null && row.secondApproval !== 'null')) }, charge);
+    const card = line.cardId && line.cardId !== row.cardId
+      ? (await q(tx).select({ label: companyCards.label }).from(companyCards).where(eq(companyCards.id, line.cardId)))[0] : undefined;
+    await changeExpense(q(tx), row.id, { ...patch.set, ...(card ? { cardId: line.cardId, cardLabel: card.label } : {}) },
+      { at: now, by: by.name, action: 'edited', expectedUpdatedAt: seen ?? null, changes: `${patch.words}${card ? ` · card ${row.cardLabel} → ${card.label}` : ''} (${issuerLabel(line.issuer)} charge ${line.reference})` });
+    return { id: row.id, clearedApprovals: patch.clears };
+  });
+}
+
+/**
+ * "Charge changed, please verify" → **Not this charge** (2026-12-17): the receipt is let go of the line, the flag goes, and the
+ * check runs for that bank at once, so the charge is a Missing receipt row for its holder again (or another receipt answers it).
+ * The receipt itself is untouched — it is an ordinary one, free to answer another charge.
+ */
+export async function releaseChargeChange(expenseId: string, by: Actor, seen?: Date | string | null, db?: Db): Promise<{ id: string; reference: string }> {
+  const d = db ?? await appDb();
+  return d.transaction(async tx => {
+    await lock(tx);
+    const got = await flaggedReceipt(tx, expenseId);
+    if (!got || got.row.voidedAt || !got.flag) throw new ChargeChangeError('There is no changed charge to verify on this receipt.');
+    const now = new Date();
+    const { row, line, flag } = got;
+    if (line) await q(tx).update(lines).set({ expenseId: null, updatedAt: now }).where(eq(lines.reference, line.reference));
+    await changeExpense(q(tx), row.id, { chargeChange: null }, { at: now, by: by.name, action: 'edited', expectedUpdatedAt: seen ?? null,
+      changes: `Not the ${issuerLabel(flag.issuer)} charge ${flag.reference}: the receipt was let go of it` });
+    if (line) await check(tx, by, undefined, line.issuer as Issuer);
+    return { id: row.id, reference: flag.reference };
+  });
+}
+
 /**
  * Which of these expenses answer a line on a bank statement (an upload matched to its charge, or the Missing
  * receipt row made for it) — the Expenses tab's "matched with the statement" (2026-11-24). In chunks, so a long
@@ -654,7 +763,7 @@ async function linesWhere(c: Conn, where: ReturnType<typeof and>, missingFrom?: 
     l: lines, cardLabel: companyCards.label, cardLocation: companyCards.location, holderId: companyCards.userId,
     displayName: users.displayName, username: users.username, holderRole: users.role, homeLocation: locations.name,
     expenseStatus: cardExpenses.status, expenseStatementKind: cardExpenses.statementKind, expenseVoided: cardExpenses.voidedAt, expenseVoidReason: cardExpenses.voidReason, deletedId: cardExpenseDeletions.expenseId,
-    expenseReceipt: cardExpenses.receiptUrl, expenseLost: cardExpenses.lostReason, expenseNoReceipt: cardExpenses.noReceipt,
+    expenseReceipt: cardExpenses.receiptUrl, expenseLost: cardExpenses.lostReason, expenseNoReceipt: cardExpenses.noReceipt, expenseCharge: cardExpenses.chargeChange,
     expenseDay: cardExpenses.day, expenseCents: cardExpenses.cents, expenseHolder: cardExpenses.holderName,
     approvedByName: cardExpenses.approvedByName, approvedAt: cardExpenses.approvedAt, approvedById: cardExpenses.approvedById,
     secondApproval: cardExpenses.secondApproval, ask: cardExpenses.ask, sentBackAt: cardExpenses.sentBackAt
@@ -682,7 +791,7 @@ async function linesWhere(c: Conn, where: ReturnType<typeof and>, missingFrom?: 
       day: r.expenseDay ?? '', status: r.expenseStatus, cents: Number(r.expenseCents) || 0, holderRole: r.holderRole ?? '',
       holderName: r.expenseHolder || holderName,
       approval: r.approvedById == null ? null : { byName: r.approvedByName ?? '', at: r.approvedAt ?? '' },
-      secondApproval: decisionOf(r.secondApproval), ask: askOf(r.ask), sentBackAt: r.sentBackAt ?? null, statementKind: r.expenseStatementKind ?? ''
+      secondApproval: decisionOf(r.secondApproval), ask: askOf(r.ask), sentBackAt: r.sentBackAt ?? null, statementKind: r.expenseStatementKind ?? '', chargeChanged: readChargeChange(r.expenseCharge) != null
     } : null;
     return {
       reference: r.l.reference, issuer: r.l.issuer as Issuer, date: r.l.day, description: r.l.description, cardMember: r.l.cardMember, digits: r.l.digits, cents: r.l.cents,

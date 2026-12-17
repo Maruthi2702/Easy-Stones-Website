@@ -24,6 +24,8 @@ export type StageExpense = {
   sentBackAt: string | Date | null | undefined;
   /** A row the statement made (fee / refund / refunded charge): no receipt, so no "Receipt of …" line. */
   statementKind?: string | null;
+  /** A later upload changed this charge and its cardholder hasn't verified it yet (src/utils/chargeChange.ts). */
+  chargeChanged?: boolean;
 };
 
 /** A stored moment or a 'YYYY-MM-DD' day as the Pacific day it fell on. */
@@ -66,6 +68,8 @@ export function lineStage(status: LineStatus, line: { date: string }, expense: S
 function matchedStage(e: StageExpense | null): LineStage {
   if (!e) return { tone: 'wait', label: 'Receipt uploaded', detail: '' };
   const receipt = e.day && !e.statementKind ? `Receipt of ${shortDay(e.day)}` : '';
+  // The bank's figures moved after the match: nothing else matters until its cardholder (or Accounting) verifies.
+  if (e.chargeChanged) return { tone: 'back', label: 'Charge changed', detail: `${firstName(e.holderName)} to verify` };
   if (e.status === 'draft') return { tone: 'wait', label: 'Draft', detail: `${firstName(e.holderName)} is finishing it` };
   if (e.status === 'sent_back') {
     const on = shortDay(pacificDay(e.sentBackAt));

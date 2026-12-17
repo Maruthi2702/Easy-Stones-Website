@@ -203,7 +203,9 @@ export async function listExpenses(db: Db, filter: ExpenseFilter, limit = EXPENS
   const where = filter.kind === 'waiting'
     ? and(eq(cardExpenses.status, 'waiting'), isNull(cardExpenses.voidedAt), filter.statement ? onStatement(filter.statement) : undefined)
     : filter.kind === 'todo'
-      ? and(eq(cardExpenses.userId, lower(filter.userId)), inArray(cardExpenses.status, [...TODO_STATUSES]), isNull(cardExpenses.voidedAt))
+      ? and(eq(cardExpenses.userId, lower(filter.userId)), isNull(cardExpenses.voidedAt),
+        // A receipt whose charge changed in a later upload waits for its holder's decision whatever its status (2026-12-17).
+        or(inArray(cardExpenses.status, [...TODO_STATUSES]), sql`(${cardExpenses.chargeChange} is not null and ${cardExpenses.chargeChange} <> 'null'::jsonb)`))
       : and(filter.kind === 'month' ? eq(cardExpenses.month, filter.month) : filter.kind === 'statement' ? onStatement(filter.statement) : filter.kind === 'range' ? and(gte(cardExpenses.day, filter.from), lte(cardExpenses.day, filter.to)) : undefined, filter.userId ? eq(cardExpenses.userId, lower(filter.userId)) : undefined,
         filter.userIds ? (filter.userIds.length ? inArray(cardExpenses.userId, filter.userIds.map(lower)) : sql`false`) : undefined);
   const rows = await selectExpenses(db).where(where).orderBy(desc(cardExpenses.day), desc(cardExpenses.createdAt), desc(cardExpenses.id)).limit(limit);

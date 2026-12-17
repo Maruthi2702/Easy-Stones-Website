@@ -122,6 +122,12 @@ export const cardExpenses = pgTable('card_expenses', {
    * by, byName, at } or null. A row with it is not a charge placeholder: a later upload does not replace it.
    */
   noReceipt: jsonb('no_receipt'),
+  /**
+   * "Charge changed, please verify" (2026-12-17, src/utils/chargeChange.ts): a later bank upload changed the amount or day of the
+   * charge this receipt answers. { reference, issuer, at, by, was: { date, cents }, now: { date, cents } } or null. The receipt stays
+   * linked to its charge until its cardholder (or Accounting) accepts the bank's figures or says it isn't this charge.
+   */
+  chargeChange: jsonb('charge_change'),
   status: text('status').notNull(),
   approvedById: text('approved_by_id'),
   approvedByName: text('approved_by_name'),

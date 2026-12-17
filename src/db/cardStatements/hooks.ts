@@ -3,9 +3,9 @@
  * Both do nothing while Credit Card Receipts is on MongoDB (the check is Postgres only).
  */
 import { areaOn } from '../appDb.ts';
-import { claimUpload, linkedExpenseIds, statementMonthOfExpenses, linkedLine, recheck, amexNamesByDigits, nearReceiptsFor, matchReceiptToCharge, NearMatchError, type NearMatchList } from './index.ts';
+import { claimUpload, linkedExpenseIds, statementMonthOfExpenses, linkedLine, recheck, amexNamesByDigits, nearReceiptsFor, matchReceiptToCharge, NearMatchError, acceptChargeChange, releaseChargeChange, ChargeChangeError, type NearMatchList } from './index.ts';
 
-export { NearMatchError };
+export { NearMatchError, ChargeChangeError };
 
 const on = () => areaOn('card_receipts') === 'postgres';
 
@@ -109,4 +109,16 @@ export async function nearReceiptsOf(placeholderId: string): Promise<NearMatchLi
 export async function matchByHand(placeholderId: string, receiptId: string, holderId: string, by: { id: string; name: string }) {
   if (!on()) throw new NearMatchError('Statements aren’t checked here yet.');
   return matchReceiptToCharge(placeholderId, receiptId, holderId, by);
+}
+
+/** "Charge changed, please verify" → accept the bank's figures (see acceptChargeChange). Throws ChargeChangeError when refused. */
+export async function verifyAccept(expenseId: string, by: { id: string; name: string }, seen?: Date | string | null) {
+  if (!on()) throw new ChargeChangeError('Statements aren’t checked here yet.');
+  return acceptChargeChange(expenseId, by, seen);
+}
+
+/** "Charge changed, please verify" → not this charge (see releaseChargeChange). Throws ChargeChangeError when refused. */
+export async function verifyRelease(expenseId: string, by: { id: string; name: string }, seen?: Date | string | null) {
+  if (!on()) throw new ChargeChangeError('Statements aren’t checked here yet.');
+  return releaseChargeChange(expenseId, by, seen);
 }

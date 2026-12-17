@@ -102,7 +102,8 @@ export const byWaitFilter = (list: readonly Expense[], f: WaitFilter) => (f === 
 
 /** A reminder can be sent about a receipt that isn't finished: not approved, not voided. */
 /** Still the cardholder's to finish (the To-do list, review B1): a Missing receipt, a Draft, one Sent back. */
-export const isTodo = (e: Pick<Expense, 'status' | 'voided'>) => !e.voided && (e.status === 'missing' || e.status === 'draft' || e.status === 'sent_back');
+/** What its holder still has to do: finish it (Missing receipt, Draft, Sent back) or verify a charge that changed on the statement. */
+export const isTodo = (e: Pick<Expense, 'status' | 'voided'> & { chargeChange?: Expense['chargeChange'] }) => !e.voided && (e.status === 'missing' || e.status === 'draft' || e.status === 'sent_back' || Boolean(e.chargeChange));
 /** How many To-do cards show before "Show all". */
 export const TODO_SHOWN = 6;
 

@@ -574,6 +574,8 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           onFillDetails={async (body) => { await data.fillDetails(opened, body); say('Details saved'); }}
           onMarkNoReceipt={canMark ? () => setOpen({ kind: 'noreceipt', expenses: [opened] }) : undefined}
           onUnmarkNoReceipt={canMark ? async () => { await data.unmarkNoReceipt(opened); say('A receipt is needed again'); } : undefined}
+          onAcceptChange={async () => { const again = Boolean(opened.chargeChange && opened.chargeChange.now.cents !== opened.cents && (opened.approval || opened.secondApproval)); await data.acceptChange(opened); say(again ? 'Accepted — it needs approving again' : 'Accepted the bank’s change'); }}
+          onReleaseChange={async () => { await data.releaseChange(opened); say('Let go — the charge needs its own receipt'); }}
           nearReceipts={data.nearReceipts}
           onUseReceipt={async (receiptId) => {
             const saved = await data.matchToCharge(opened, receiptId);

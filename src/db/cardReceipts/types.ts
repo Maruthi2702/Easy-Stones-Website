@@ -55,7 +55,7 @@ export class MatchedExpenseError extends StaleExpenseError {
 export const EXPENSE_LIST_CAP = 20_000;
 /** A bank / accounting export reads further than the screen's list does (review 2026-11-30: it must not quietly stop at the list's cap). */
 export const EXPENSE_EXPORT_CAP = 200_000;
-/** What a cardholder still has to finish (the To-do list): a Missing receipt, a Draft, one Sent back. */
+/** What a cardholder still has to finish (the To-do list): a Missing receipt, a Draft, one Sent back — and any receipt whose charge changed (`chargeChange`, src/utils/chargeChange.ts). */
 export const TODO_STATUSES = ['missing', 'draft', 'sent_back'] as const;
 
 /**

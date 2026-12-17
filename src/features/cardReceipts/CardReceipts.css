@@ -1048,3 +1048,11 @@ body.light-theme-active .ccr-bank.is-encore { background: #f1e9ff; color: #5b21b
   .ccr-tie-rt { flex-basis: calc(100% - 60px); }
   .ccr-tie-big { font-size: 20px; }
 }
+
+/* "Charge changed, please verify" (2026-12-17): the tag on a row, and the banner at the top of an opened receipt. */
+.ccr-tag.is-changed { color: var(--ccr-warn); border-color: currentColor; }
+.ccr-changed { flex-direction: row; }
+.ccr-changed p { margin: 4px 0 0; }
+.ccr-changed .ccr-changed-parts { font-weight: 600; }
+.ccr-changed-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+@media (max-width: 639px) { .ccr-changed-actions .fm-btn { flex: 1 1 100%; min-height: 44px; } }

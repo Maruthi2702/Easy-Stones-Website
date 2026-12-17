@@ -17,6 +17,7 @@ import {
 } from '../utils/receiptApproval.ts';
 import { newId } from '../db/ids.ts';
 import { listReasons, addReason, changeReason, reorderReasons } from '../db/noReceiptReasons/index.ts';
+import { readChargeChange, mayVerifyChange } from '../utils/chargeChange.ts';
 import { MAX_NO_RECEIPT_REASONS, cleanReason, noReceiptProblems, markOf, markableState, mayUnmark, statusAfterUnmark, markHistoryText, type NoReceiptReason } from '../utils/noReceipt.ts';
 import * as audits from '../db/cardReceipts/audits.ts';
 import type { AuditRecord } from '../db/cardReceipts/audits.ts';
@@ -33,7 +34,7 @@ import { getFileStore, type FileStore } from '../services/fileStore.ts';
 import { teamOfRequest } from '../services/teamDirectory.ts';
 import { displayNameOf } from '../utils/salesReps.ts';
 import { ALL_PEOPLE } from '../utils/teamScope.ts';
-import { afterReceiptSaved, afterCardSaved, amexChargeOf, amexNameLookup, nearReceiptsOf, matchByHand, statementMatches, statementMonthsOf, NearMatchError } from '../db/cardStatements/hooks.ts';
+import { afterReceiptSaved, afterCardSaved, amexChargeOf, amexNameLookup, nearReceiptsOf, matchByHand, statementMatches, statementMonthsOf, NearMatchError, ChargeChangeError, verifyAccept, verifyRelease } from '../db/cardStatements/hooks.ts';
 import { missingFromFor } from '../utils/amexStatement.ts';
 import { parseScope } from '../utils/statementScope.ts';
 import { areaOn } from '../db/appDb.ts';
@@ -182,7 +183,10 @@ const expenseView = (e: Loose, viewer: ApprovalViewer, holderRole = '', issuer =
     answer: canAnswer(viewer, s), reopen: canReopen(viewer, s), fillDetails: canFillDetails(viewer, s),
     /** "No receipt needed" (the switch): mark it, or take the mark back while nobody has approved it. */
     markNoReceipt: canMarkNoReceipt(viewer, s) && markableState({ ...e, voided: e.voidedAt }),
-    unmarkNoReceipt: canMarkNoReceipt(viewer, s) && mayUnmark({ ...e, voided: e.voidedAt })
+    unmarkNoReceipt: canMarkNoReceipt(viewer, s) && mayUnmark({ ...e, voided: e.voidedAt }),
+    /** "Charge changed, please verify": accept the bank's figures, or say it isn't this charge (the cardholder, or anyone who may edit any receipt). */
+    verifyChange: mayVerifyChange({ id: viewer.id, canUse: (viewer.permissions || []).includes(CARD_RECEIPTS.USE), canEditAny: (viewer.permissions || []).includes(CARD_RECEIPTS.EDIT_ANY) },
+      { userId: String(e.userId ?? ''), voided: e.voidedAt, chargeChange: e.chargeChange })
   };
   return {
     id: String(e._id), userId: e.userId, holderName: e.holderName, holderRole, cardId: e.cardId, cardLabel: e.cardLabel, issuer: issuer || 'amex', location: e.location,
@@ -193,6 +197,8 @@ const expenseView = (e: Loose, viewer: ApprovalViewer, holderRole = '', issuer =
     statementKind: e.statementKind || '',
     /** Accounting's "No receipt needed" decision, or null — only people who may see receipts get it (every viewer of the receipt may read why). */
     noReceipt: markOf(e.noReceipt),
+    /** A later bank upload changed the charge this receipt answers: what it was and what it is now (src/utils/chargeChange.ts), or null. */
+    chargeChange: readChargeChange(e.chargeChange),
     status: e.status, approval: s.approval ?? null, secondApproval: s.secondApproval ?? null, ask: s.ask ?? null, sentBack: decisionView(e.sentBack, false),
     /** On a bank statement's line (true), not on one yet (false) or not known (null) — the Expenses list's green / amber rows. */
     onStatement,
@@ -1489,6 +1495,37 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       res.status(500).json({ message: 'Could not use that receipt. Try again.' });
     }
   });
+
+  /**
+   * "Charge changed, please verify" (2026-12-17, src/utils/chargeChange.ts): a later bank upload changed the amount or day of the
+   * charge this receipt answers. The cardholder — or anyone who may edit any receipt — **accepts** the bank's figures (the receipt
+   * takes them; a changed total takes back the approvals) or says **it isn't this charge** (the receipt is let go and the charge is
+   * a Missing receipt row again). Both read the statement line as it is now, under the check's lock.
+   */
+  const verifyChange = (kind: 'accept' | 'release') => guarded(`charge change ${kind}`, 'Could not save that. Try again.', async (req: Request, res: Response) => {
+    const { id } = scalarParams(req);
+    if (!mongoose.isValidObjectId(id)) return res.status(404).json({ message: 'Expense not found.' });
+    const expense = await db.findExpense(id);
+    const viewer = approvalViewerOf(req);
+    const mine = String(expense?.userId ?? '') === String(viewer.id);
+    // Someone else's receipt is invisible to a person who can neither edit any receipt nor hold it.
+    if (!expense || !(mine || has(req, CARD_RECEIPTS.EDIT_ANY))) return res.status(404).json({ message: 'Expense not found.' });
+    if (movedSince(req, expense)) return res.status(409).json({ message: CHANGED_MESSAGE, changed: true });
+    if (!mayVerifyChange({ id: viewer.id, canUse: has(req, CARD_RECEIPTS.USE), canEditAny: has(req, CARD_RECEIPTS.EDIT_ANY) }, { userId: String(expense.userId), voided: expense.voidedAt, chargeChange: expense.chargeChange })) {
+      return res.status(409).json({ message: expense.voidedAt ? 'A voided expense can’t be changed.' : 'There is no changed charge to verify on this receipt.' });
+    }
+    try {
+      const done = kind === 'accept' ? await verifyAccept(String(expense._id), actorOf(req), expense.updatedAt as Date) : await verifyRelease(String(expense._id), actorOf(req), expense.updatedAt as Date);
+      const saved = await db.findExpense(done.id);
+      if (!saved) return res.status(404).json({ message: 'Expense not found.' });
+      res.json({ expense: await viewOf(saved, viewer), ...(kind === 'accept' ? { clearedApprovals: (done as { clearedApprovals: boolean }).clearedApprovals } : {}) });
+    } catch (error) {
+      if (error instanceof ChargeChangeError) return res.status(409).json({ message: error.message });
+      throw error;
+    }
+  });
+  router.post('/expenses/:id/charge-change/accept', authenticate, anyOf(CARD_RECEIPTS.USE, CARD_RECEIPTS.EDIT_ANY), validateScalarRequest, verifyChange('accept'));
+  router.post('/expenses/:id/charge-change/release', authenticate, anyOf(CARD_RECEIPTS.USE, CARD_RECEIPTS.EDIT_ANY), validateScalarRequest, verifyChange('release'));
 
   router.post('/expenses/:id/void', authenticate, anyOf(CARD_RECEIPTS.USE, CARD_RECEIPTS.VOID_ANY), validateScalarRequest, async (req: Request, res: Response) => {
     const { id } = scalarParams(req);

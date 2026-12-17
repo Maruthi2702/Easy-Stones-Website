@@ -2202,6 +2202,26 @@ app's `elsewhere` / `byCycle`; `409 month_conflict`, `StatementMonthConflict`, `
 **Encore's Statement Cycle is still read and saved** (`summary.cycles`) for the Statements tab's badge and the month picker's period, never to choose a month:
 a file on the statement closing Dec 14 filed under November goes on November. **Not built / the risk:** nothing warns when the month picked isn't the
 file's statement (an Encore file whose cycle closes Dec 14, filed under November, gets no hint beyond the dates line).
+**Charge changed, please verify (2026-12-17, on `main`, not yet deployed; owner: "while updating old expenses it needs to request the user to verify and get
+their approval").** A bank file uploaded again can change a charge a receipt already answers. Before this, a changed amount, day or card let the link go in
+silence and the charge got a new Missing row beside the old receipt. **Every rule is `src/utils/chargeChange.ts` (tested); never re-implement one.** In
+`importStatement` (`src/db/cardStatements/index.ts`), for each line already matched: a **Missing receipt row** is still voided and remade (it only ever stood for
+the charge as it was); a **real receipt** whose amount differs, or whose day is more than `MATCH_DAYS` away, **stays linked** and gets `card_expenses.charge_change`
+(`{ reference, issuer, at, by, was, now }`, migration **`0053_charge_change`**, Postgres only; `was` is the charge when it was matched and never moves, `now` is the
+newest upload's word) plus a history line ("… changed in a later upload: $45.00 on 12-03-2026 → $48.50 on 12-04-2026 — please verify"); the same file again writes nothing;
+a later file that puts it back clears the flag; a charge that moves to **another card** lets the receipt go with a line saying why (`outcome: 'released'`). The upload's
+answer carries `changed` (first 200) and `changedCount`; the preview lists them first ("N charges changed since the last upload…"). **Two decisions**, both under the check's
+lock and on what the statement line says *now*: `POST /api/card-receipts/expenses/:id/charge-change/accept` (the receipt takes the bank's day and total and its card; a changed
+**total** takes back every approval, so an Approved receipt waits for Accounting again, a day alone keeps them) and `…/release` ("This isn't that charge": the line is let go and the
+check runs for that bank at once, so the charge is a Missing row for its holder again). Who: the cardholder with My receipts, or anyone with **Edit any receipt**
+(`mayVerifyChange`; sent per viewer as `actions.verifyChange`); no new switch. A flagged receipt is on its holder's **To do** whatever its status (`scope=todo`,
+`isTodo`), shows a "Charge changed" tag on its row, a banner with the two buttons at the top of the opened receipt, and "Charge changed · <first name> to verify" in the
+Statements tab's Status column (`statementStage.ts`). **The notification** (`notifyChangedCharges`, one email + one push per holder, `changedChargesNoticeWords`) goes out
+**only while the automatic-reminders switch is on**, the same one as every other reminder (off by default; owner's standing rule: no reminder emails until told).
+**Run `npm run pg:migrate -- --apply` on Render for `0053` BEFORE this reaches `main`** (every expense read selects the column), then redeploy the Lambdas. **Never opened in a real
+browser or with real logins** (jsdom + PGlite tests only): check the banner at 390px and on a laptop, Accept on an Approved receipt, "This isn't that charge", and a real re-upload
+where one amount changed. Not built: a preview of what accepting would clear, bulk accept, a flag for a change to the merchant or description alone, and a line that disappears
+from a later file (nothing flags it).
 **Encore's Statement Cycle (2026-12-11, on `feat/encore-cycle`):** Encore's export says which statement each row is on (column "Statement
 Cycle", the statement's closing day, text or an Excel day number; read as `AmexLine.cycle`, optional — an export without it reads as before).
 The month field then **starts on that statement's month** (`defaultMonthFor`: the cycle most lines are on), a quiet line says "Encore puts these

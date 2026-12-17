@@ -102,6 +102,8 @@ const cardExpenseSchema = new mongoose.Schema({
   lostReason: { type: String, default: '' },
   /** Accounting's "No receipt needed": { reason, label, detail, by, byName, at } (src/utils/noReceipt.ts). */
   noReceipt: { type: mongoose.Schema.Types.Mixed, default: null },
+  /** "Charge changed, please verify": { reference, issuer, at, by, was, now } (src/utils/chargeChange.ts). Set only by the Postgres statement check. */
+  chargeChange: { type: mongoose.Schema.Types.Mixed, default: null },
   status: { type: String, enum: ['missing', 'draft', 'waiting', 'sent_back', 'approved'], required: true },
   /** The Accounting approval (src/utils/receiptApproval.ts). */
   approval: { type: decisionSchema, default: null },

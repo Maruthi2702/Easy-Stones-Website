@@ -628,3 +628,30 @@ export function statementNoticeWords(charges: readonly NoticeCharge[]): { email:
   };
   return { email, push };
 }
+
+/**
+ * A later bank upload changed charges this person's receipts answer (2026-12-17, src/utils/chargeChange.ts): one email and one push
+ * asking them to verify. Sent only while the automatic-reminders switch is on (statementNotice.ts).
+ */
+export type ChangedCharge = { merchant: string; receiptDate: string; receiptCents: number; nowDate: string; nowCents: number };
+export function changedChargesNoticeWords(changes: readonly ChangedCharge[]): { email: EmailWords; push: { title: string; body: string; path: string } } {
+  const n = changes.length;
+  const first = changes[0]!;
+  const name = (c: ChangedCharge) => clip(c.merchant, 60) || 'A charge';
+  const was = (c: ChangedCharge) => `${formatMoney(Number(c.receiptCents) || 0)}${c.receiptDate ? ` on ${usDate(String(c.receiptDate))}` : ''}`;
+  const now = (c: ChangedCharge) => `${formatMoney(Number(c.nowCents) || 0)}${c.nowDate ? ` on ${usDate(String(c.nowDate))}` : ''}`;
+  const rows = changes.map((c) => ({ title: name(c), sub: `Your receipt: ${was(c)} · The bank now: ${now(c)}`, amount: formatMoney(Number(c.nowCents) || 0) }));
+  const email: EmailWords = {
+    subject: n === 1 ? `Please verify: ${name(first)} changed on the statement` : `Please verify: ${plural(n, 'card charge')} changed on the statement`,
+    headline: n === 1 ? 'A charge on your card changed' : `${plural(n, 'card charge')} on your card changed`,
+    intro: `The bank's latest statement shows ${n === 1 ? 'a different amount or day for a charge' : 'a different amount or day for these charges'} you already have a receipt for. Open ${n === 1 ? 'it' : 'each one'} in Credit Card Receipts and accept the bank's figures, or say it isn't that charge.`,
+    lines: changes.map((c) => `${name(c)} · your receipt ${was(c)} · bank now ${now(c)}`),
+    rows, total: '', message: '', button: 'Open Credit Card Receipts'
+  };
+  const push = {
+    title: 'Please verify a charge',
+    body: n === 1 ? clip(`${name(first)} changed on the statement: ${now(first)}`, 220) : `${plural(n, 'card charge')} changed on the statement`,
+    path: RECEIPTS_PATH
+  };
+  return { email, push };
+}

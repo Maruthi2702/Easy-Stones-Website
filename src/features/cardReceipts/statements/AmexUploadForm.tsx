@@ -4,6 +4,7 @@ import FormModal from '../../../components/shared/form/FormModal';
 import { FormSection, FormField, FormSearchPicker } from '../../../components/shared/form/FormControls';
 import { MonthPicker } from '../../../components/shared/calendar/Calendar';
 import { formatMoney, usDate } from '../../../utils/cardReceipts';
+import { chargeChangeParts } from '../../../utils/chargeChange';
 import { statementMonthLabel, monthFitHint } from '../../../utils/statementMonth';
 import * as api from './statementsApi';
 import { periodLabel, personOptions, shortDayRange } from './statementsView';
@@ -160,6 +161,24 @@ export default function AmexUploadForm({ onDone, onClose, initialIssuer = 'amex'
           </p>
           {preview.totals ? <StatementSums preview={preview} bank={bank.label} /> : null}
           <ul className="ccr-st-outcomes">
+            {preview.changedCount ? (
+              <li className="ccr-st-changed">
+                <span className="ccr-dot is-back" aria-hidden="true" />
+                <span>
+                  <b>{preview.changedCount.toLocaleString()}</b> {preview.changedCount === 1 ? 'charge' : 'charges'} changed since the last upload, on receipts already matched. Each stays with its cardholder to verify; a changed total takes back its approvals once they accept it.
+                  <ul className="ccr-st-changed-list">
+                    {(preview.changed ?? []).slice(0, 8).map((x) => (
+                      <li key={x.reference}>
+                        <b>{x.holder.split(' ')[0] || 'Someone'}</b> · {x.merchant} · {x.outcome === 'released'
+                          ? 'now on another card, so the receipt is let go'
+                          : chargeChangeParts(x.receipt, x.now).join(' · ') || 'changed'}
+                      </li>
+                    ))}
+                    {preview.changedCount > 8 ? <li>…and {(preview.changedCount - 8).toLocaleString()} more</li> : null}
+                  </ul>
+                </span>
+              </li>
+            ) : null}
             <li><span className="ccr-dot is-ok" aria-hidden="true" /><b>{c.matched.count.toLocaleString()}</b> have their receipt uploaded</li>
             <li><span className="ccr-dot is-miss" aria-hidden="true" /><b>{c.missing.count.toLocaleString()}</b> become Missing receipt for their cardholder · {formatMoney(c.missing.cents)}</li>
             {c.before_start.count ? (

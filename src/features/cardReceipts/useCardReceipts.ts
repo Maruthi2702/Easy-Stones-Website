@@ -271,6 +271,9 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   const returnToAccounting = (e: Expense, text: string) => run(() => api.returnAsk(e.id, text, e.updatedAt));
   const markNoReceipt = (e: Expense, body: api.NoReceiptBody) => run(() => api.markNoReceipt(e.id, body, e.updatedAt));
   const unmarkNoReceipt = (e: Expense) => run(() => api.unmarkNoReceipt(e.id, e.updatedAt));
+  /** "Charge changed, please verify": the receipt as the server left it replaces the one on screen; "Not this charge" also reloads, since the charge got a new Missing row. */
+  const acceptChange = (e: Expense) => run(() => api.acceptChargeChange(e.id, e.updatedAt));
+  const releaseChange = (e: Expense) => run(async () => { const r = await api.releaseChargeChange(e.id, e.updatedAt); reload(); return r; });
   const reopen = (e: Expense, reason: string) => run(() => api.reopenExpense(e.id, reason, e.updatedAt));
   const fillDetails = (e: Expense, body: DetailsBody) => run(() => api.fillExpenseDetails(e.id, body, e.updatedAt));
   /** Delete for good: the receipt leaves every list here at once. */
@@ -294,7 +297,7 @@ export function useCardReceipts(user: ReceiptsUser | null) {
 
   return {
     me, month, setMonth, range, setRange, statement: picked, setStatement, canStatements, expenses, waiting, todo, waitingError, todoError, truncated, holders, addHolders, loading: loading || !me, error, viewAll, teamOnly, approver,
-    reload, add, addOne, mergeOne, edit, matchToCharge, nearReceipts: api.nearReceipts, approve, sendBack, ask, withdrawAsk, answer, returnToAccounting, reopen, fillDetails, markNoReceipt, unmarkNoReceipt, voidOne, deleteOne, remind,
+    reload, add, addOne, mergeOne, edit, matchToCharge, nearReceipts: api.nearReceipts, approve, sendBack, ask, withdrawAsk, answer, returnToAccounting, reopen, fillDetails, markNoReceipt, unmarkNoReceipt, acceptChange, releaseChange, voidOne, deleteOne, remind,
     askTargets: api.askTargets, upload: api.uploadReceipt, scan: api.scanReceipt
   };
 }

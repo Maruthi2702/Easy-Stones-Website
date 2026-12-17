@@ -3,6 +3,7 @@ import type { RowMenuItem } from '../../../components/shared/RowMenu';
 import { formatMoney, isBigReceipt, statusOf, usDate } from '../../../utils/cardReceipts';
 import { statementKindLabel } from '../../../utils/statementRows';
 import { askAgeText } from '../../../utils/receiptApproval';
+import { chargeChangeLine } from '../../../utils/chargeChange';
 import { askIsOpen, categoryText, chipShort, chipText, chipsShown, firstName, isPdfUrl, statusLine } from '../cardReceiptsView';
 import { branchClass } from '../statements/statementsView';
 import PhoneRows, { type QuickActions } from './PhoneRows';
@@ -47,6 +48,7 @@ const toneTitle = (e: Expense) => (rowTone(e) ? (e.status === 'missing' ? 'On th
 const Tags = ({ e }: { e: Expense }) => (
   <>
     {e.lostReason ? <span className="ccr-tag">Lost receipt</span> : null}
+    {e.chargeChange && !e.voided ? <span className="ccr-tag is-changed" title={chargeChangeLine(e.chargeChange, { date: e.date, cents: e.cents })}>Charge changed</span> : null}
     {e.noReceipt ? <span className="ccr-tag" title={e.noReceipt.detail ? `${e.noReceipt.label}: ${e.noReceipt.detail}` : e.noReceipt.label}>No receipt · {e.noReceipt.label}</span> : null}
     {e.recurring ? <span className="ccr-tag">Recurring</span> : null}
     {askIsOpen(e) ? <span className="ccr-tag is-ask">Asked {firstName(e.ask!.toName)}{askAgeText(e.ask!.at) ? ` · ${askAgeText(e.ask!.at)}` : ''}</span> : null}

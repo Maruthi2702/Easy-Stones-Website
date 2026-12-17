@@ -99,6 +99,10 @@ export type NoReceiptBody = DetailsBody & { reason: string; detail: string };
 export const markNoReceipt = (id: string, body: NoReceiptBody, seen?: string) => write(`/expenses/${id}/no-receipt`, body, seen);
 /** "Require a receipt again": while nobody has approved it. */
 export const unmarkNoReceipt = (id: string, seen?: string) => write(`/expenses/${id}/no-receipt/undo`, {}, seen);
+/** "Charge changed, please verify": take the bank's day and total (a changed total takes back the approvals). */
+export const acceptChargeChange = (id: string, seen?: string) => write(`/expenses/${id}/charge-change/accept`, {}, seen);
+/** "Charge changed, please verify": it isn't this charge — the receipt is let go and the charge is a Missing receipt again. */
+export const releaseChargeChange = (id: string, seen?: string) => write(`/expenses/${id}/charge-change/release`, {}, seen);
 export const noReceiptReasons = () => call<{ reasons: NoReceiptReasonItem[] }>('/no-receipt-reasons');
 /** The list the form picks from (a stable function, so the form loads it once). */
 export const loadNoReceiptReasons = () => noReceiptReasons().then((r) => r.reasons);

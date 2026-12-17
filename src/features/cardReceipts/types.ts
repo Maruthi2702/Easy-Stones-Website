@@ -1,4 +1,5 @@
 import type { CategoryFields, SubcategoryLike } from '../../utils/cardReceipts';
+import type { ChargeChange } from '../../utils/chargeChange';
 
 /** A user as the shell hands it down. */
 export type ReceiptsUser = { id?: string; _id?: string; displayName?: string; username?: string; role?: string; permissions?: string[]; location?: string; assignedLocations?: string[] };
@@ -28,6 +29,8 @@ export type ExpenseActions = {
   answer: boolean; reopen: boolean; fillDetails: boolean;
   /** "No receipt needed" — Accounting's decision (the `mark_no_receipt` switch): mark it, or take the mark back before anyone approves. */
   markNoReceipt?: boolean; unmarkNoReceipt?: boolean;
+  /** "Charge changed, please verify": accept the bank's figures or say it isn't this charge — the cardholder, or anyone who may edit any receipt. */
+  verifyChange?: boolean;
 };
 /** Accounting's "No receipt needed" decision on an expense (src/utils/noReceipt.ts). */
 export type NoReceiptMark = { reason: string; label: string; detail: string; by: string; byName: string; at: string | null };
@@ -50,6 +53,8 @@ export type Expense = {
   statementKind?: string;
   /** Accounting marked it "No receipt needed" (no file is asked); null / missing otherwise. */
   noReceipt?: NoReceiptMark | null;
+  /** A later bank upload changed the charge this receipt answers (what it was, what it is now); it waits for its cardholder to accept or release it. */
+  chargeChange?: ChargeChange | null;
   /** The Accounting approval. */ approval: Decision | null;
   /** The second approval ($150 and up). */ secondApproval?: Decision | null;
   ask?: Ask | null;

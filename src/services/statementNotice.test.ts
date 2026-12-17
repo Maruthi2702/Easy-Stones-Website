@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { notifyNewMissingReceipts } from './statementNotice.ts';
-import { statementNoticeWords } from '../utils/receiptReminders.ts';
+import { notifyNewMissingReceipts, notifyChangedCharges } from './statementNotice.ts';
+import { statementNoticeWords, changedChargesNoticeWords } from '../utils/receiptReminders.ts';
 
 const MARU = 'a'.repeat(24), ANN = 'b'.repeat(24), GONE = 'c'.repeat(24);
 const staff = [
@@ -64,5 +64,61 @@ describe('statementNoticeWords', () => {
     expect(many.email.headline).toBe('2 card charges need your receipts');
     expect(many.email.total).toBe('$86.20');
     expect(many.push.body).toBe('2 card charges need a receipt');
+  });
+});
+
+const changed = (userId: string, o: Record<string, unknown> = {}) => ({
+  reference: `r-${userId.slice(0, 2)}`, issuer: 'amex', expenseId: 'e'.repeat(24), userId, holder: 'Someone', merchant: 'SHELL', outcome: 'verify',
+  receipt: { date: '2026-11-20', cents: 6120 }, was: { date: '2026-11-20', cents: 6120 }, now: { date: '2026-11-21', cents: 6500 }, ...o
+}) as never;
+
+describe('notice to holders whose matched charge changed', () => {
+  it('sends nothing while the automatic-reminders switch is off', async () => {
+    const r = rig(false);
+    expect(await notifyChangedCharges([changed(MARU)], r.deps)).toMatchObject({ skipped: 'switch off', emails: 0, pushes: 0 });
+    expect(r.sendEmail).not.toHaveBeenCalled();
+    expect(r.sendPush).not.toHaveBeenCalled();
+  });
+
+  it('with it on: one email and one push per active holder, saying what changed; no address = push only; deactivated skipped', async () => {
+    const r = rig(true);
+    const out = await notifyChangedCharges([changed(MARU), changed(MARU, { reference: 'second', merchant: 'HOME DEPOT' }), changed(ANN), changed(GONE)], r.deps);
+    expect(out).toMatchObject({ emails: 1, pushes: 2, people: 2 });
+    const mail = r.sendEmail.mock.calls[0] as unknown as [{ to: string; subject: string; html: string }];
+    expect(mail[0].to).toBe('maru@example.com');
+    expect(mail[0].subject).toBe('Please verify: 2 card charges changed on the statement');
+    expect(mail[0].html).toContain('SHELL');
+    expect(mail[0].html).toContain('HOME DEPOT');
+    expect(r.sendPush.mock.calls.map((c) => (c as unknown as [string[]])[0][0]).sort()).toEqual([MARU, ANN].sort());
+  });
+
+  it('only a charge that waits for its holder is told about: not one let go, put back or remade', async () => {
+    const r = rig(true);
+    for (const outcome of ['released', 'cleared', 'replaced']) expect(await notifyChangedCharges([changed(MARU, { outcome })], r.deps)).toMatchObject({ skipped: 'nothing to verify' });
+    expect(r.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('never throws when sending fails', async () => {
+    const r = rig(true);
+    r.sendEmail.mockRejectedValue(new Error('smtp down'));
+    r.sendPush.mockRejectedValue(new Error('apns down'));
+    await expect(notifyChangedCharges([changed(MARU)], r.deps)).resolves.toMatchObject({ emails: 0, pushes: 0 });
+  });
+});
+
+describe('changedChargesNoticeWords', () => {
+  it('names one charge with the receipt against the bank', () => {
+    const one = changedChargesNoticeWords([{ merchant: 'SHELL', receiptDate: '2026-11-20', receiptCents: 6120, nowDate: '2026-11-21', nowCents: 6500 }]);
+    expect(one.email.subject).toBe('Please verify: SHELL changed on the statement');
+    expect(one.email.lines[0]).toBe('SHELL · your receipt $61.20 on 11-20-2026 · bank now $65.00 on 11-21-2026');
+    expect(one.push).toMatchObject({ title: 'Please verify a charge', body: 'SHELL changed on the statement: $65.00 on 11-21-2026' });
+  });
+  it('counts several', () => {
+    const many = changedChargesNoticeWords([
+      { merchant: 'A', receiptDate: '2026-11-20', receiptCents: 100, nowDate: '2026-11-20', nowCents: 200 },
+      { merchant: 'B', receiptDate: '2026-11-20', receiptCents: 100, nowDate: '2026-11-20', nowCents: 300 }
+    ]);
+    expect(many.email.headline).toBe('2 card charges on your card changed');
+    expect(many.push.body).toBe('2 card charges changed on the statement');
   });
 });

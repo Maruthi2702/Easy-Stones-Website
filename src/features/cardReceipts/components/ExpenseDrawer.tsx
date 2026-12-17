@@ -7,6 +7,7 @@ import { FormSection, FormField } from '../../../components/shared/form/FormCont
 import { billMismatch, billMismatchLine, formatMoney, isBigReceipt, receiptFilesOf, usDate, fieldsOf } from '../../../utils/cardReceipts';
 import WarnLines from './WarnLines';
 import { approveProblem, askAgeText, holderKindOf } from '../../../utils/receiptApproval';
+import { chargeChangeLine, chargeChangeParts } from '../../../utils/chargeChange';
 import { actionsOf, askIsOpen, categoryText, isPdfUrl, reminderLine, remindable, statusBandOf } from '../cardReceiptsView';
 import type { StatusBand } from '../cardReceiptsView';
 import type { DetailsBody } from '../cardReceiptsApi';
@@ -51,6 +52,10 @@ export type ExpenseDrawerProps = {
   onMarkNoReceipt?: () => void;
   /** "Require a receipt again": takes the mark back while nobody has approved it. */
   onUnmarkNoReceipt?: () => Promise<unknown>;
+  /** "Charge changed, please verify": take the bank's day and total (only when `actions.verifyChange`). */
+  onAcceptChange?: () => Promise<unknown>;
+  /** "Charge changed, please verify": it isn't this charge — the receipt is let go (only when `actions.verifyChange`). */
+  onReleaseChange?: () => Promise<unknown>;
   /** A Missing receipt row's close receipts (review B2); with onUseReceipt, offered to its holder. */
   nearReceipts?: (missingId: string) => Promise<NearList>;
   /** "This is my receipt": the charge is answered by that receipt. */
@@ -122,11 +127,11 @@ function MoreMenu({ children }: { children: React.ReactNode }) {
  */
 export default function ExpenseDrawer({
   expense: e, categories, today = '', canEdit, canVoid, canDelete = false, canRemind = false,
-  onEdit, onUploadReceipt, onVoid, onDelete, onApprove, onAnswer, onSendBack, onReturn, onAsk, onWithdrawAsk, onReopen, onRemind, onFillDetails, onMarkNoReceipt, onUnmarkNoReceipt, nearReceipts, onUseReceipt, onClose, nav, navPaused = false
+  onEdit, onUploadReceipt, onVoid, onDelete, onApprove, onAnswer, onSendBack, onReturn, onAsk, onWithdrawAsk, onReopen, onRemind, onFillDetails, onMarkNoReceipt, onUnmarkNoReceipt, onAcceptChange, onReleaseChange, nearReceipts, onUseReceipt, onClose, nav, navPaused = false
 }: ExpenseDrawerProps) {
   const [comment, setComment] = useState('');
   const [answer, setAnswer] = useState('');
-  const [busy, setBusy] = useState<'' | 'approve' | 'answer' | 'return' | 'withdraw' | 'unmark'>('');
+  const [busy, setBusy] = useState<'' | 'approve' | 'answer' | 'return' | 'withdraw' | 'unmark' | 'accept' | 'release'>('');
   const [error, setError] = useState('');
   // "View full size": the big, zoomable receipt takes this same window's place until Back (or ✕ / Esc).
   const [viewing, setViewing] = useState(false);
@@ -298,6 +303,22 @@ export default function ExpenseDrawer({
         <div className={`ccr-ask${askIsOpen(e) ? ' is-open' : ''}`}>
           <p><b>{ask.byName} asked {ask.toName}:</b> {ask.question}{askIsOpen(e) && askAgeText(ask.at) ? <span className="ccr-muted"> · open {askAgeText(ask.at)}</span> : null}</p>
           {ask.answeredAt ? <p><b>{ask.toName} {ask.declined ? 'returned it without approving:' : 'answered:'}</b> {ask.answer}</p> : null}
+        </div>
+      ) : null}
+      {e.chargeChange && !e.voided ? (
+        <div className="ccr-note is-warn ccr-changed" role="status">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <div>
+            <b>Charge changed, please verify</b>
+            <p>{chargeChangeLine(e.chargeChange, { date: e.date, cents: e.cents })}</p>
+            <p className="ccr-changed-parts">{chargeChangeParts({ date: e.date, cents: e.cents }, e.chargeChange.now).join(' · ')}{e.approval || e.secondApproval ? (e.cents !== e.chargeChange.now.cents ? ' · accepting a new total takes back the approvals' : '') : ''}</p>
+            {act.verifyChange && onAcceptChange && onReleaseChange ? (
+              <div className="ccr-changed-actions">
+                <button type="button" className="fm-btn fm-btn-small fm-btn-primary" disabled={Boolean(busy)} onClick={() => run('accept', onAcceptChange)}>{busy === 'accept' ? 'Saving…' : 'Accept the bank’s change'}</button>
+                <button type="button" className="fm-btn fm-btn-small" disabled={Boolean(busy)} onClick={() => run('release', onReleaseChange)}>{busy === 'release' ? 'Saving…' : 'This isn’t that charge'}</button>
+              </div>
+            ) : <p className="ccr-muted">{e.holderName.split(' ')[0]} or Accounting needs to verify it.</p>}
+          </div>
         </div>
       ) : null}
       {needsCategory ? <div className="ccr-note is-warn"><AlertTriangle size={16} aria-hidden="true" /><span>{act.fillDetails ? 'Pick a category first — fill it in below, then approve.' : 'Pick a category first — Edit receipt (⋯) sets it, then approve.'}</span></div> : null}
