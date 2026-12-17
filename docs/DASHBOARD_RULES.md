@@ -9,12 +9,13 @@ and the heading of the tab you are touching, plus every window or flow it opens 
 check the change against each "never / always / only" line. If the diff makes a line false, fix the line
 in the same commit.
 
-**Source of truth.** This file is the by-tab reading of the Dashboard paragraphs of `CLAUDE.md`
-(Dashboard: one header · Team view · Follow-ups · Where a visit was logged · Sales goals · Visit schedule ·
-Comments on a visit · Saving a visit · Scheduling · Sales Planner on a phone · Visit types · Moda counts ·
-Resources and Team Files). `CLAUDE.md` has the dates, owner quotes and migration notes; search it for the
-names in backticks. If the two disagree, `CLAUDE.md` wins and this file is fixed. Design canvases are at
-the end.
+**Source of truth.** This file holds the rules. `docs/DASHBOARD_HISTORY.md` is the long form (dates, owner
+quotes, migration notes; the former Team view, Follow-ups, Dashboard: one header, Where a visit was logged,
+Sales goals, Visit schedule and Comments on a visit sections of `CLAUDE.md`, unchanged); search it for the
+names in backticks. `CLAUDE.md` keeps a short Dashboard section pointing here, and still holds Saving a visit,
+Scheduling, Sales Planner on a phone, Visit types, Moda counts and Resources and Team Files. If this file and
+the history disagree, the newer dated paragraph in the history wins and this file is fixed. Design canvases
+are at the end.
 
 Standing rules that apply here too: push to `main` only when told; migrations are applied on Render
 **before** the push and the Lambdas are deployed after; ≥ 90 % coverage per pushed source file; nothing
