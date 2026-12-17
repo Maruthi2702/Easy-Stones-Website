@@ -309,9 +309,10 @@ offers Show all months, never other months' rows; an upload that added nothing s
 - Files are kept as long as the upload row (a delete of a report, below, is the only thing that removes one). Not built: a
   retention limit, and re-checking a kept file against the lines.
 
-**Deleting a report and removing its expenses (RULES AGREED 2026-12-17, NOT BUILT: the screen, the route and the switch do not exist yet)**
-Owner's ask: when a report is deleted, take its expenses off Statements and Expenses. Defaults below are mine; the owner has not
-answered 1–4 yet, so build only after they do.
+**Deleting a report and removing its expenses (AGREED 2026-12-17, NOT BUILT: the screen, the route and the switch do not exist yet)**
+Owner's ask: when a report is deleted, take its expenses off Statements and Expenses. The owner accepted all four open choices as
+written below (whole statement month for one bank; approved or categorised rows block the delete; the uploads-log row is kept and
+marked deleted; Admin only until ticked) and said **build later, not now**: do not start it unless asked.
 1. **What is deleted: a whole statement month for one bank** (accounting thinks in statement months), not one upload. An upload
    can't be undone alone, because a line two uploads carry holds only the latest values and month.
 2. **What goes**: that month's statement lines; the **untouched Missing receipt rows** the check made for them; and the check's
@@ -500,7 +501,7 @@ Weekly Amex PDF check and closing a month; a per-role dollar limit for the $150 
 digest's sending job; reading a deleted receipt back or restoring one; HEIC conversion for desktop
 Chrome / Firefox; a "same payment or different payments" question in the Upload dialog; Add several
 for every cardholder; a bank-summary check for Encore; real-reader tests on real receipts.
-Deleting a report and its expenses (rules under Statements, not built). Never opened in a real browser with real logins: the Statements upload Download,  the ledger, the banner, the audit download, the
+Deleting a report and its expenses (agreed under Statements, build later). Never opened in a real browser with real logins: the Statements upload Download,  the ledger, the banner, the audit download, the
 Statements upload flow, light / dark on the newest screens.
 
 ## Design canvases (claude.ai artifacts)
