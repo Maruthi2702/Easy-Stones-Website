@@ -20,6 +20,8 @@ import { NOT_ON_STATEMENT } from '../utils/statementScope.ts';
 import type { Loose } from '../types/records.ts';
 import { track } from '../services/pendingWork.ts';
 import { adoptStaged } from '../services/stagedUploads.ts';
+import { getFileStore, type FileStore } from '../services/fileStore.ts';
+import { statementFileKey, statementDownloadName, isImportId } from '../utils/statementFile.ts';
 
 /**
  * Credit Card Receipts → Statements: the weekly Amex and Encore check (rules src/utils/amexStatement.ts and
@@ -41,6 +43,8 @@ import { adoptStaged } from '../services/stagedUploads.ts';
  *                          Nothing is worked out from the file (2026-12-16, owner); an older app's `elsewhere` / `byCycle`
  *                          are ignored.
  *   POST /cards            { digits, userId }: set up one card from the Statements tab, then check again
+ *   GET  /uploads/:id/file the .xlsx an upload brought, exactly as it was uploaded (2026-12-17): needs Export or Export all as well,
+ *                          404 when no copy was kept (an older upload, or the file store isn't S3)
  *
  *   app.use('/api/card-receipts/statements', createCardReceiptStatementsRouter({ authenticate }));
  *
@@ -127,7 +131,7 @@ const setUpCards = (picks: CardPick[], by: string, mayReplace: boolean, issuer: 
 const SET_UP_NEEDS_MANAGE = 'Setting up a card needs someone who manages company cards (accounting or an admin).';
 const canManageCards = (req: Request) => (userOf(req).permissions || []).includes(CARD_RECEIPTS.MANAGE_CARDS);
 
-export default function createCardReceiptStatementsRouter({ authenticate }: { authenticate: RequestHandler }) {
+export default function createCardReceiptStatementsRouter({ authenticate, fileStore = getFileStore }: { authenticate: RequestHandler; fileStore?: () => FileStore | null }) {
   const router = express.Router();
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE, files: 1 } });
   const allowed = (req: Request, res: Response, next: () => void) => {
@@ -156,6 +160,21 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
       res.status(500).json({ message: 'Could not load the Amex check.' });
     }
   });
+
+  const keepFile = async (importId: string, buffer: Buffer): Promise<boolean> => {
+    try {
+      const store = fileStore();
+      if (!store || store.backend !== 's3') return false;
+      const saved = await store.put(buffer, { key: statementFileKey(importId), kind: 'raw' });
+      const key = saved.id.startsWith('s3:') ? saved.id.slice(3) : '';
+      if (!key) return false;
+      await statements.setImportFile(importId, key);
+      return true;
+    } catch (err) {
+      console.error('[card-statements] could not keep the uploaded file:', err);
+      return false;
+    }
+  };
 
   const run = (preview: boolean) => (req: Request, res: Response) => {
     adoptStaged('statement', upload.single('file'))(req, res, async (uploadErr) => {
@@ -195,6 +214,9 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
           peopleList()
         ]);
         const { newlyMissing, changed, ...shown } = result;
+        // Keep the file itself (2026-12-17): only a real upload, only in S3 (anywhere else a "private" file would be public), and a
+        // copy that can't be saved never undoes the upload, it just has no Download.
+        const kept = preview ? false : await keepFile(result.importId, req.file.buffer);
         // What the file changed on receipts that were already matched (2026-12-17): the ones that now wait for their cardholder, or
         // were let go (the card changed). A Missing receipt row made again and a flag a file cleared are not asked about.
         const toVerify = changed.filter((c) => c.outcome === 'verify' || c.outcome === 'released');
@@ -204,6 +226,7 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
           changed: toVerify.slice(0, 200),
           changedCount: toVerify.length,
           period: read.period,
+          fileKept: kept,
           // The days the file's lines are dated (the form's one quiet hint under the month), what it adds up to, and the bank's own totals.
           dates: datesOf(read.lines),
           totals,
@@ -244,6 +267,33 @@ export default function createCardReceiptStatementsRouter({ authenticate }: { au
     } catch (error) {
       console.error('[card-statements] export failed:', error);
       res.status(500).json({ message: 'Could not build the statement download.' });
+    }
+  });
+
+  // The file an upload brought, as uploaded (2026-12-17). Like the month download it holds every cardholder's charges, so it needs an
+  // Export switch as well as the Amex check. Anything but a real upload with a kept copy is the same 404.
+  router.get('/uploads/:id/file', authenticate, allowed, async (req: Request, res: Response) => {
+    const perms = userOf(req).permissions || [];
+    if (!perms.includes(CARD_RECEIPTS.EXPORT) && !perms.includes(CARD_RECEIPTS.EXPORT_ALL)) {
+      return res.status(403).json({ message: 'Your role can’t download card receipts.' });
+    }
+    const id = req.params.id;
+    if (!isImportId(id)) return res.status(404).json({ message: 'That upload’s file isn’t kept.' });
+    try {
+      const kept = await statements.importFileOf(id);
+      const store = fileStore();
+      const file = kept && store ? await store.get(kept.fileKey) : null;
+      if (!kept || !file) return res.status(404).json({ message: 'That upload’s file isn’t kept.' });
+      console.info('[card-statements] file download', JSON.stringify({ by: actorOf(req).id, upload: id, issuer: kept.issuer }));
+      res.set({
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'
+      });
+      res.attachment(statementDownloadName(kept.fileName, kept.issuer));
+      res.send(file.body);
+    } catch (error) {
+      console.error('[card-statements] file download failed:', error);
+      res.status(500).json({ message: 'Could not download the file.' });
     }
   });
 

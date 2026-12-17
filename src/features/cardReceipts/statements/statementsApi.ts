@@ -27,6 +27,8 @@ export type StatementUpload = {
   chargesCents: number; byName: string; at: string;
   /** The statement month it was uploaded on (null before 2026-12-11). */
   statementMonth?: string | null;
+  /** The uploaded file itself is kept and can be downloaded (2026-12-17; older uploads and older servers send none). */
+  hasFile?: boolean;
   /** What the check found, and (since 2026-12-11) what the file added up to and the bank's own totals. */
   summary?: { totals?: StatementTotals; bank?: BankSummary | null; cycles?: { day: string; month: string; count: number }[] } | null;
 };
@@ -90,6 +92,23 @@ export const importUpload = async (file: File, picks: Record<string, string>, re
 /** One bank's statement month, each line with its receipt's details, for the download (needs an Export switch). */
 export const loadStatementExport = (month: string, bank: Issuer) =>
   call<{ month: string; issuer: Issuer; lines: StatementExportLine[] }>(`/export?month=${encodeURIComponent(month)}&bank=${bank}`);
+/** The file an upload brought, exactly as uploaded: the bytes and the name to save it as (needs an Export switch). */
+export async function downloadUploadFile(id: string): Promise<{ blob: Blob; name: string }> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_URL}/api/card-receipts/statements/uploads/${encodeURIComponent(id)}/file`);
+  } catch {
+    throw new Error('Couldn’t reach the server. Check your connection and try again.');
+  }
+  if (!res.ok) {
+    const data: ErrorBody = await res.json().catch(() => ({}));
+    throw new Error(data.message || data.error || `Something went wrong (${res.status}).`);
+  }
+  const named = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get('content-disposition') || '')?.[1];
+  let name = 'statement.xlsx';
+  try { if (named) name = decodeURIComponent(named); } catch { /* keep the plain name */ }
+  return { blob: await res.blob(), name };
+}
 export const setUpCard = (digits: string, userId: string, replace = false, issuer: Issuer = 'amex') =>
   call<{ check: CheckResult }>('/cards', { method: 'POST', body: JSON.stringify({ digits, userId, replace, issuer }) });
 

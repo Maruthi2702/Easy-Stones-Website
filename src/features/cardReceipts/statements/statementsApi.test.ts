@@ -5,7 +5,7 @@ vi.mock('../../../api/authFetch', () => ({ authFetch }));
 vi.mock('../../../api/stagedUpload', () => ({ fileBody }));
 vi.mock('../../../config/api', () => ({ API_URL: 'http://api.test' }));
 
-import { importUpload, loadStatementChoices, loadStatementExport, loadStatements, loadTieOut, previewUpload, setUpCard } from './statementsApi';
+import { downloadUploadFile, importUpload, loadStatementChoices, loadStatementExport, loadStatements, loadTieOut, previewUpload, setUpCard } from './statementsApi';
 
 const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
 const bad = (status: number, body: unknown) => ({ ok: false, status, json: async () => body });
@@ -97,5 +97,33 @@ describe('statementsApi: failures', () => {
   it('tolerates a good answer that is not JSON', async () => {
     authFetch.mockResolvedValue({ ok: true, status: 200, json: async () => { throw new Error('empty'); } });
     expect(await loadStatements('2026-11')).toEqual({});
+  });
+});
+
+describe('statementsApi: an upload’s own file', () => {
+  const fileRes = (disposition: string | null) => ({ ok: true, status: 200, headers: { get: () => disposition }, blob: async () => new Blob(['x']) });
+
+  it('asks for the upload’s file and takes its name from the answer', async () => {
+    authFetch.mockResolvedValue(fileRes(`attachment; filename="a b.xlsx"; filename*=UTF-8''Amex%20Nov%20%E2%80%93%20a.xlsx`));
+    const got = await downloadUploadFile('i 1');
+    expect(authFetch.mock.calls[0][0]).toBe('http://api.test/api/card-receipts/statements/uploads/i%201/file');
+    expect(got.name).toBe('Amex Nov – a.xlsx');
+    expect(await got.blob.text()).toBe('x');
+  });
+
+  it('falls back to a plain name when the answer names none or a broken one', async () => {
+    authFetch.mockResolvedValueOnce(fileRes(null));
+    expect((await downloadUploadFile('i1')).name).toBe('statement.xlsx');
+    authFetch.mockResolvedValueOnce(fileRes(`attachment; filename*=UTF-8''%E0%A4%A`));
+    expect((await downloadUploadFile('i1')).name).toBe('statement.xlsx');
+  });
+
+  it('says why when the server refuses, and when it can’t be reached', async () => {
+    authFetch.mockResolvedValueOnce(bad(404, { message: 'That upload’s file isn’t kept.' }));
+    await expect(downloadUploadFile('i1')).rejects.toThrow('That upload’s file isn’t kept.');
+    authFetch.mockResolvedValueOnce({ ok: false, status: 500, json: async () => { throw new Error('not json'); } });
+    await expect(downloadUploadFile('i1')).rejects.toThrow('Something went wrong (500).');
+    authFetch.mockRejectedValueOnce(new Error('offline'));
+    await expect(downloadUploadFile('i1')).rejects.toThrow(/Couldn’t reach the server/);
   });
 });

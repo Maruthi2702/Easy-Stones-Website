@@ -186,6 +186,29 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
       setDownloading(false);
     }
   };
+  // One upload's own file (2026-12-17): the uploads log's Download, for people who may export.
+  const [fetching, setFetching] = useState('');
+  const downloadFile = async (id: string) => {
+    setFetching(id);
+    try {
+      const { blob, name } = await api.downloadUploadFile(id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setFetching('');
+    }
+  };
+  const fileButton = (i: StatementUpload) => (canExport && i.hasFile ? (
+    <button type="button" className="ccr-st-dl" disabled={fetching === i.id} onClick={() => downloadFile(i.id)}
+      aria-label={`Download ${i.fileName || 'the uploaded file'}`}>
+      <Download size={14} aria-hidden="true" />{fetching === i.id ? 'Preparing…' : 'Download'}
+    </button>
+  ) : null);
   const monthName = statementMonthLabel(month).split(' ')[0];
   const downloadLabel = downloading ? 'Preparing…' : `Download ${monthName} statement`;
 
@@ -371,6 +394,7 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
               <div key={i.id} className={`ccr-st-up-row${i.added ? '' : ' is-nochange'}`}>
                 <b>{usDate(String(i.at).slice(0, 10))} · {i.byName}</b>
                 <span>{uploadPeriod(i)} · {i.lines.toLocaleString()} lines, {i.added ? `${i.added.toLocaleString()} new` : 'no new lines'} · {formatMoney(i.chargesCents)}</span>
+                {fileButton(i)}
               </div>
             )) : noUploads}
           </div>
@@ -383,7 +407,7 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
           {bankImports.length ? (
             <div className="ccr-table-wrap">
               <table className="ccr-table ccr-st-uploads">
-                <thead><tr><th>Uploaded</th><th>Period</th>{monthScoped ? null : <th>Statement</th>}<th className="ccr-col-wide">File</th><th className="ccr-num">Lines</th><th className="ccr-num">New</th><th className="ccr-num">Charges</th><th>By</th></tr></thead>
+                <thead><tr><th>Uploaded</th><th>Period</th>{monthScoped ? null : <th>Statement</th>}<th className="ccr-col-wide">File</th><th className="ccr-num">Lines</th><th className="ccr-num">New</th><th className="ccr-num">Charges</th><th>By</th>{canExport ? <th><span className="ccr-sr">File</span></th> : null}</tr></thead>
                 <tbody>
                   {bankImports.map((i) => (
                     <tr key={i.id} className={i.added ? '' : 'is-nochange'}>
@@ -395,6 +419,7 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
                       <td className="ccr-num">{i.added ? i.added.toLocaleString() : <span className="ccr-st-none">No new lines</span>}</td>
                       <td className="ccr-num">{formatMoney(i.chargesCents)}</td>
                       <td>{i.byName}</td>
+                      {canExport ? <td className="ccr-st-dlcell">{fileButton(i) ?? <span className="ccr-st-none" title="This upload's file wasn't kept">Not kept</span>}</td> : null}
                     </tr>
                   ))}
                 </tbody>

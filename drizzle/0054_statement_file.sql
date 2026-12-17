@@ -1,0 +1,1 @@
+ALTER TABLE "card_statement_imports" ADD COLUMN "file_key" text;

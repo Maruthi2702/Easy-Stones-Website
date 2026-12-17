@@ -306,3 +306,10 @@ body.light-theme-active .ccr-branch.is-dallas { background: rgba(154, 52, 18, 0.
 .ccr-st-changed-list li { padding: 2px 0; }
 .ccr-st-outcomes li.ccr-st-changed { align-items: flex-start; }
 .ccr-st-outcomes .ccr-st-changed-list li { display: block; }
+
+/* An upload's own file: the uploads log's Download (2026-12-17). */
+.ccr-st-dl { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border: 1px solid var(--ccr-line); border-radius: 8px; background: transparent; color: var(--ccr-gold-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.ccr-st-dl:hover:not(:disabled) { background: var(--ccr-line-soft); }
+.ccr-st-dl:disabled { opacity: .6; cursor: default; }
+.ccr-st-dlcell { text-align: right; }
+.ccr-st-up-row .ccr-st-dl { justify-self: start; margin-top: 6px; min-height: 40px; }

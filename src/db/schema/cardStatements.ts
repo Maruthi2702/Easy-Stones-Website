@@ -69,6 +69,12 @@ export const cardStatementImports = pgTable('card_statement_imports', {
   periodTo: day('period_to'),
   /** The statement month the person picked for this upload ('YYYY-MM'; null before 2026-12-11). */
   statementMonth: text('statement_month'),
+  /**
+   * Where the uploaded .xlsx itself is kept (2026-12-17, owner: "download the report"): an S3 key under `private/CardStatements/`,
+   * never sent to a screen (`hasFile` is). Null = no copy kept: an upload from before this column, one made while the file store
+   * wasn't S3, or one whose copy couldn't be saved (the upload itself still stands).
+   */
+  fileKey: text('file_key'),
   lines: integer('lines').notNull(),
   /** Lines this file was the first to bring. */
   added: integer('added').notNull(),

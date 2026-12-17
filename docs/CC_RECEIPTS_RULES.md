@@ -206,7 +206,7 @@ Shown to approvers, or while anything waits for the viewer (`showWaiting`).
 Needs `check_amex_statements` ("Amex check"). Accounting uploads the bank's export; the **check**
 matches charges to receipts. Never re-implement a rule; they are in `src/utils/amexStatement.ts`,
 `encoreStatement.ts`, `statementRows.ts`, `statementStage.ts`, `statementMonth.ts`,
-`statementTieOut.ts`, `chargeChange.ts`; data in `src/db/cardStatements/`; route
+`statementTieOut.ts`, `chargeChange.ts`, `statementFile.ts`; data in `src/db/cardStatements/`; route
 `/api/card-receipts/statements`.
 
 **Banks (one at a time)**
@@ -289,6 +289,44 @@ would repeat Status).
 **Uploads log** (under the lines): the selected bank's uploads **on that statement month**
 (`monthImports`); a **This statement | All months** switch; a month with no uploads says so and
 offers Show all months, never other months' rows; an upload that added nothing stays listed, faded.
+
+**The uploaded file is kept and can be downloaded** (2026-12-17, owner: "download the report"; BUILT)
+- A **real** upload saves the `.xlsx` exactly as it came, **privately**, at `private/CardStatements/<upload id>.xlsx`
+  (`statementFile.ts`; the CDN refuses `private/`) and records the key in `card_statement_imports.file_key`
+  (migration `0054`; **run `npm run pg:migrate -- --apply` on Render before this reaches `main`**, then redeploy
+  the Lambdas). A **preview keeps nothing.** The key never leaves the server: screens get `hasFile`.
+- Kept **only when the file store is S3** (`backend === 's3'`); on Cloudinary a "private" file would be public, so none
+  is kept. A copy that can't be saved never undoes the upload (it just has no Download; the answer says `fileKept`).
+- **Uploads from before 2026-12-17 have no file** and are never backfilled: their row says "Not kept".
+- **Download** is a button on each uploads-log row (computer table and phone rows) and
+  `GET /api/card-receipts/statements/uploads/:id/file`. It needs the Amex check **and** an Export switch
+  (`export_card_receipts` or `export_all_card_receipts`), the same as "Download <month> statement", because the file holds every
+  cardholder's charges. No file, unknown or malformed id, or a vanished object are all the same 404. Served as an attachment named
+  after the uploaded file (`statementDownloadName`: cleaned, always `.xlsx`), `Cache-Control: private, no-store`; each download
+  writes a server log line (who, which upload).
+- This is **not** the month download: "Download <month> statement" is built from the stored lines plus each receipt's details and
+  can differ from any one file (a later upload overwrites a shared line); the upload's Download is the bank's file untouched.
+- Files are kept as long as the upload row (a delete of a report, below, is the only thing that removes one). Not built: a
+  retention limit, and re-checking a kept file against the lines.
+
+**Deleting a report and removing its expenses (RULES AGREED 2026-12-17, NOT BUILT: the screen, the route and the switch do not exist yet)**
+Owner's ask: when a report is deleted, take its expenses off Statements and Expenses. Defaults below are mine; the owner has not
+answered 1–4 yet, so build only after they do.
+1. **What is deleted: a whole statement month for one bank** (accounting thinks in statement months), not one upload. An upload
+   can't be undone alone, because a line two uploads carry holds only the latest values and month.
+2. **What goes**: that month's statement lines; the **untouched Missing receipt rows** the check made for them; and the check's
+   own **statement rows** (refund / fee / refunded charge, `Waiting for Accounting`) that nobody has opened or categorised. Each
+   expense is saved whole to `card_expense_deletions` first and its line unlinked (the logic of `removeBefore.ts` / `purge.ts`).
+3. **What never goes**: a **real receipt** (one with a file or a lost-receipt reason) is **unlinked, never deleted**: it stays on
+   Expenses and reads "Not on a statement". A row a person edited, approved or categorised **blocks the delete** until it is
+   reopened (default; owner may choose to delete them), and the answer names each one.
+4. **Preview first, then a typed confirmation of the count** ("will remove 214 lines and 37 Missing rows, keep 12 receipts").
+   Takes the same `card_statement_check` lock as an upload; both banks are never touched together.
+5. The uploads-log rows are **kept and marked "Deleted by <name> on <date>"** (their kept files too, for the audit trail); a
+   removed Missing row made this way is **not** a person's removal (`isDismissed` stays false), so uploading the file again makes
+   it again. Undo = upload the file again (lines are not backed up; expenses are, in `card_expense_deletions`).
+6. **Who**: a new server-checked switch, Admin only until ticked; a menu item only mirrors it.
+7. Emails and pushes already sent for Missing rows can't be unsent. A delete never sends anything.
 
 **Tie-out strip** (`statementTieOut.ts`; `GET …/statements/tie-out`, `…/months`): the statement's
 non-payment lines = the ones an expense answers + the ones left out, with a reason each; card
@@ -462,7 +500,7 @@ Weekly Amex PDF check and closing a month; a per-role dollar limit for the $150 
 digest's sending job; reading a deleted receipt back or restoring one; HEIC conversion for desktop
 Chrome / Firefox; a "same payment or different payments" question in the Upload dialog; Add several
 for every cardholder; a bank-summary check for Encore; real-reader tests on real receipts.
-Never opened in a real browser with real logins: the ledger, the banner, the audit download, the
+Deleting a report and its expenses (rules under Statements, not built). Never opened in a real browser with real logins: the Statements upload Download,  the ledger, the banner, the audit download, the
 Statements upload flow, light / dark on the newest screens.
 
 ## Design canvases (claude.ai artifacts)

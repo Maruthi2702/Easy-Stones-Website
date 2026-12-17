@@ -820,8 +820,23 @@ const importsOfMonth = (month: string) => or(eq(imports.statementMonth, month), 
 
 const importView = (i: typeof imports.$inferSelect) => ({
   id: i.id, issuer: i.issuer as Issuer, fileName: i.fileName, periodFrom: i.periodFrom, periodTo: i.periodTo, statementMonth: i.statementMonth,
-  lines: i.lines, added: i.added, chargesCents: i.chargesCents, summary: i.summary, byName: i.byName, at: i.at
+  lines: i.lines, added: i.added, chargesCents: i.chargesCents, summary: i.summary, byName: i.byName, at: i.at,
+  /** Whether the uploaded file itself is kept (its key never leaves the server). */
+  hasFile: Boolean(i.fileKey)
 });
+
+/** Records where an upload's own file is kept (after the upload committed; a file that couldn't be saved leaves the upload as it is). */
+export async function setImportFile(importId: string, fileKey: string, db?: Db): Promise<void> {
+  const d = db ?? await appDb();
+  await d.update(imports).set({ fileKey }).where(eq(imports.id, importId));
+}
+
+/** One upload's kept file: where it is and what to call the download; null when no copy was kept (or no such upload). */
+export async function importFileOf(importId: string, db?: Db): Promise<{ fileKey: string; fileName: string; issuer: Issuer } | null> {
+  const d = db ?? await appDb();
+  const [row] = await d.select({ fileKey: imports.fileKey, fileName: imports.fileName, issuer: imports.issuer }).from(imports).where(eq(imports.id, importId)).limit(1);
+  return row?.fileKey ? { fileKey: row.fileKey, fileName: row.fileName, issuer: row.issuer as Issuer } : null;
+}
 
 /** One statement month's lines, the cards no line could be placed on, how many receipts are still missing, and the uploads. */
 export async function statementView(month: string, { missingFrom, viewer }: { missingFrom?: string; viewer?: ExportViewer | null } = {}, db?: Db) {
