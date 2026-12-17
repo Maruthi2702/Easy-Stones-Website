@@ -10,10 +10,11 @@ Tabs on the page, in order: **Expenses · Waiting for me · Statements · Cards*
 (last section). Then check the change against each "never / always / only" line. If the diff
 makes a line false, change the line in the same commit.
 
-**Source of truth.** This file is the by-tab reading of the "Credit Card Receipts" paragraphs of
-`CLAUDE.md` (it has the history, dates and owner quotes; search it for the names in backticks).
-If they disagree, `CLAUDE.md` wins and this file is fixed. Design canvases (claude.ai artifacts)
-are listed at the end.
+**Source of truth.** This file holds the rules. `docs/CC_RECEIPTS_HISTORY.md` is the long form
+(dates, owner quotes, migration notes, the former Credit Card Receipts text of `CLAUDE.md`, unchanged);
+search it for the names in backticks. `CLAUDE.md` keeps only a short section pointing here. If this file
+and the history disagree, the newer dated paragraph in the history wins and this file is fixed. Design
+canvases (claude.ai artifacts) are listed at the end.
 
 ---
 
