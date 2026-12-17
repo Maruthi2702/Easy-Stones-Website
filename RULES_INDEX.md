@@ -58,7 +58,8 @@ repeat the rules; if the two ever disagree, `CLAUDE.md` wins and this file is fi
 | Users, roles, locations, team access, presence | Users, Roles & Permissions; Who is online; Send Notification | `usersAccess.ts` (one switch per action), `teamAccess.ts` |
 | Location tracking, iOS / Android / RN app | iOS app and Team Location; Location tracking v2; Phones | `locationTracking.ts`, `CONSENT_VERSION`, `mobile/README.md` |
 | Credit Card Receipts (Expenses, Waiting for me, **Statements**, Cards, Receipt Categories, approvals, reminders, audit) | **`docs/CC_RECEIPTS_RULES.md`: one heading per tab** (read it first); history and owner quotes in `docs/CC_RECEIPTS_HISTORY.md`; short summary in CLAUDE.md → Credit Card Receipts; Card receipt reminders as one digest | `cardReceipts.ts`, `receiptApproval.ts`, `chargeChange.ts`, `statementMonth.ts`, `statementFile.ts`, `amexStatement.ts`; reminder emails stay off |
-| Payments, Daily Report | Payments; Daily Report; Incident: Daily Work Report | `paymentsReceived.ts`, `dailyReportPayments.ts`, `dailyReportLog.ts` |
+| Payments (Operations → Payments: one page, by screen and flow) | **`docs/PAYMENTS_RULES.md`** (read it first); dated text in CLAUDE.md → Payments: one entry per payment | `paymentsReceived.ts`, `dailyReportPayments.ts` |
+| Daily Report | Daily Report (log, More menu); Incident: Daily Work Report; no by-screen file yet | `dailyReportLog.ts`, `dailyReportPayments.ts` |
 | Deliveries / transfers | Resources and Team Files (incoming transfers); `src/features/delivery/README.md`; `KNOWN_ISSUES.md` | `transferAccess.ts`, `transferDirection.ts` |
 | Cart & Holds, Inventory, Purchasing | Cart ticks are instant; Inventory stock imports; Supplier POs and the supplier portal | `cartStore.ts`, `inventoryStockImport.ts`, `supplierBlocks.ts`, `supplierAccess.ts` |
 | Permits | Permits: sources and the accuracy rules | one rules file + one reader per source, `rules.test.js` contract |
