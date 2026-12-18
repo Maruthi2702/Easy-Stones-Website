@@ -175,6 +175,20 @@ describe('Sales Planner', () => {
         expect(onAddResource).toHaveBeenCalledWith({ _id: 'c1', company: 'Pacific Granite' });
     });
 
+    it('"Open in" is one compact field that lists the map apps when opened and remembers the pick', async () => {
+        await open();
+        fireEvent.click(screen.getAllByLabelText(/^More for/)[0]);
+        const field = screen.getByLabelText(/^Open directions in: /);
+        expect(field.getAttribute('aria-expanded')).toBe('false');
+        expect(screen.queryByRole('listbox')).toBeNull();
+        fireEvent.click(field);
+        const options = screen.getAllByRole('option').map((o) => o.textContent?.trim());
+        expect(options).toContain('Google Maps');
+        expect(options).toContain('Waze');
+        fireEvent.click(screen.getByRole('option', { name: /Waze/ }).querySelector('button') as Element);
+        expect(localStorage.length).toBeGreaterThan(0);
+    });
+
     it('a login that cannot add visits sees no Add visit / Add resource in the menu', async () => {
         await open();
         fireEvent.click(screen.getAllByLabelText(/^More for/)[0]);
