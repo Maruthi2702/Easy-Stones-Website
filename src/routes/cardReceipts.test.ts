@@ -1220,6 +1220,24 @@ describe('Accounting edits and voids any receipt; admins delete', () => {
     expect(saved.body.expense.history.at(-1).changes).toMatch(/on behalf of Maruthi/);
   });
 
+  it('puts an approved receipt back to waiting when Edit any raises its total to $150 or more, and leaves a small change alone', async () => {
+    const body = receipt({ total: '40.00' });
+    await as(REP).post('/expenses', body).expect(201);
+    await approve(ACCOUNTING, body.id).expect(200);
+    // Still under $150: approved stays approved.
+    const small = await as(EDITOR).put(`/expenses/${body.id}`, { ...body, total: '120.00' }).expect(200);
+    expect(small.body.expense.status).toBe('approved');
+    // $150 or more with no second approval ever given: it waits for it, and Accounting's approval is kept.
+    const raised = await as(EDITOR).put(`/expenses/${body.id}`, { ...body, total: '800.00' }).expect(200);
+    expect(raised.body.expense).toMatchObject({ status: 'waiting', cents: 80000 });
+    expect(raised.body.expense.approval).not.toBeNull();
+    expect(raised.body.expense.secondApproval).toBeNull();
+    expect(raised.body.expense.history.at(-1).changes).toMatch(/waiting for the second approval at the new total/);
+    // Changing the total again while it waits leaves it waiting, and no approval is taken back.
+    const again = await as(EDITOR).put(`/expenses/${body.id}`, { ...body, total: '900.00' }).expect(200);
+    expect(again.body.expense.status).toBe('waiting');
+  });
+
   it('keeps a waiting receipt waiting, finishes someone’s old draft the usual way, and never touches a voided one', async () => {
     // A draft left from before drafts were removed (nothing can make a new one now).
     const draft = receipt({ category: '', receiptUrl: '', total: '20.00' });

@@ -728,3 +728,10 @@ Credit Card Receipts page and the person looked for the receipt. Now a push or e
 new row's id (`newlyMissing` now selects it). `handleCrmTabChange` keeps `receipt` for the Credit Card Receipts tab only. Tests:
 `receiptLink.test.ts`, the push / reminder / ask / statement-notice suites, five route tests for who may open one, and
 `cardReceiptsPageLink.test.tsx`. Not sent anywhere: the automatic-reminders switch is still off.
+
+## 2026-12-17 — Edit any receipt can no longer skip the second approval
+
+Found in the module review: `editExpense` kept the status and approvals of a waiting / approved receipt for anyone with Edit any,
+so an approved $40 receipt could be edited to $5,000 and stay Approved with one approval. Now an approved receipt with no second
+approval whose new total needs one (`secondNeeded`: $150+, not an Admin's own, not a statement row) goes back to waiting; the
+history line says "waiting for the second approval at the new total". Test in `cardReceipts.test.ts` (Edit any section).

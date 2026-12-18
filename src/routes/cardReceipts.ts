@@ -1004,7 +1004,12 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       const changes = [...changeSummary(cleanOf(expense), value), ...(newCard ? [`card ${expense.cardLabel} → ${newCard.label}`] : [])];
       const complete = Object.keys(missing).length === 0;
       const hasProof = Boolean(value.receiptUrl || value.lostReason);
-      const status = !complete ? expense.status : any ? statusAfterAnyEdit(expense.status, complete, hasProof) : statusAfterSave(complete, expense.status, hasProof);
+      let status = !complete ? expense.status : any ? statusAfterAnyEdit(expense.status, complete, hasProof) : statusAfterSave(complete, expense.status, hasProof);
+      // Accounting's edit keeps the approvals already given, but a total raised to $150 or more is a receipt that now needs the second
+      // approval: an approved one that never had it goes back to waiting for it (its Accounting approval stays). Never the other way round.
+      const needsSecondNow = keepsState && status === 'approved' && !expense.secondApproval
+        && secondNeeded(stateOf({ ...expense, cents: value.cents }, (await holderRolesOf([expense])).get(holderId) ?? ''));
+      if (needsSecondNow) status = 'waiting';
       if (!changes.length && status === expense.status) return res.json({ expense: await viewOf(expense, approvalViewerOf(req)), unchanged: true });
       const by = actor(req);
       const sentForApproval = status === 'waiting' && expense.status !== 'waiting';
@@ -1013,7 +1018,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       const saved = await db.changeExpense(id, { ...value, ...(file.hash !== null ? { receiptHash: file.hash } : {}), moreReceipts: more.files, ...(newCard ? { cardId: String(newCard._id), cardLabel: newCard.label } : {}), month: monthOf(value.date), status, ...(clearsApprovals ? { approval: null, secondApproval: null } : {}),
         // A file (or a lost-receipt reason) now answers a charge Accounting had marked no receipt needed: the mark is no longer true.
         ...((value.receiptUrl || value.lostReason) && markOf(expense.noReceipt) ? { noReceipt: null } : {}) },
-        { at: new Date(), by, action: 'edited', expectedUpdatedAt: expense.updatedAt as Date, keepsMatch: true, changes: [changes.join(', '), onBehalf ? `on behalf of ${String(expense.holderName || '').split(' ')[0] || 'the cardholder'}` : '', note, clearsApprovals ? 'approvals cleared' : '', sentForApproval ? 'sent for approval' : ''].filter(Boolean).join(' · ') });
+        { at: new Date(), by, action: 'edited', expectedUpdatedAt: expense.updatedAt as Date, keepsMatch: true, changes: [changes.join(', '), onBehalf ? `on behalf of ${String(expense.holderName || '').split(' ')[0] || 'the cardholder'}` : '', note, clearsApprovals ? 'approvals cleared' : '', needsSecondNow ? 'waiting for the second approval at the new total' : sentForApproval ? 'sent for approval' : ''].filter(Boolean).join(' · ') });
       if (!saved) return res.status(404).json({ message: 'Expense not found.' });
       // A corrected day or total may now answer a charge that has a Missing receipt row: look again (no-op if it's already linked).
       const replacedMissing = changes.some((c) => c === 'date' || c === 'total') ? await afterReceiptSaved(saved, { id: me, name: by }) : null;
