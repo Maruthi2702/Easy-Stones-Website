@@ -42,13 +42,14 @@ const VIEW = {
   missingFrom: '2026-11-01'
 };
 const posted: { url: string; body: unknown }[] = [];
+let statementReads = 0;
 /** Extra fields the fake server adds to the Statements answer (a test's own `monthImports`). */
 let extra: Record<string, unknown> = {};
 const ok = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 const answer = (url: string, init?: RequestInit) => {
   const u = String(url);
   if (init?.method === 'POST') { posted.push({ url: u, body: JSON.parse(String(init.body || '{}')) }); return ok({ check: { linked: 0, created: 1, retired: 0, cardsFound: 1 } }); }
-  if (/\/statements\?month=/.test(u)) return ok({ ...VIEW, ...extra });
+  if (/\/statements\?month=/.test(u)) { statementReads += 1; return ok({ ...VIEW, ...extra }); }
   if (/\/card-receipts\/cards$/.test(u)) return ok({ cards: [], people: [] });
   if (/\/me$/.test(u)) return ok({ user: { id: 'a1', name: 'Ann Count', location: 'Seattle' }, card: null, categories: [], approverRoles: [], today: '2026-11-20' });
   if (/\/expenses/.test(u)) return ok({ expenses: [] });
@@ -60,7 +61,7 @@ const { default: CardReceiptsPage } = await import('../CardReceiptsPage');
 const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const text = () => document.body.textContent || '';
 
-beforeEach(() => { clearStatementsCache(); clearCardsCache(); extra = {}; posted.length = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
+beforeEach(() => { clearStatementsCache(); clearCardsCache(); extra = {}; posted.length = 0; statementReads = 0; Element.prototype.scrollIntoView = () => {}; window.localStorage.clear(); });
 afterEach(cleanup);
 
 describe('the Statements tab', () => {
@@ -390,5 +391,25 @@ describe('the Statements view rules', () => {
   it('offers active people after Leave it for now, saying whose card would be replaced', () => {
     expect(personOptions(VIEW.people).map((o) => o.label)).toEqual(['Leave it for now', 'Maruthi Ponugupati', 'Srini Manam']);
     expect(personOptions(VIEW.people)[1]!.description).toContain('MARU92069');
+  });
+});
+
+describe('coming back to the Statements tab', () => {
+  it('reads the month again after 30 seconds away, quietly (the lines stay), and not sooner', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(5_000_000);
+    render(<CardReceiptsPage currentUser={{ _id: 'a1', displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] }} />);
+    await settle();
+    const first = statementReads;
+    expect(first).toBeGreaterThan(0);
+    window.dispatchEvent(new Event('focus'));
+    await settle();
+    expect(statementReads).toBe(first);
+    now.mockReturnValue(5_000_000 + 31_000);
+    window.dispatchEvent(new Event('focus'));
+    expect(text()).toContain('OFFICE DEPOT');
+    await settle();
+    expect(statementReads).toBe(first + 1);
+    expect(text()).toContain('OFFICE DEPOT');
+    now.mockRestore();
   });
 });

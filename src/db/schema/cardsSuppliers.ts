@@ -165,6 +165,9 @@ export const cardExpenses = pgTable('card_expenses', {
   index('card_expenses_user_month_idx').on(t.userId, t.month),
   index('card_expenses_status_user_idx').on(t.status, t.userId),
   index('card_expenses_receipt_hash_idx').on(t.receiptHash),
+  // File lookups (2026-12-18): "which receipt holds this file" runs on every receipt opened (GET /files/:name) and every save that names a file.
+  index('card_expenses_receipt_url_idx').on(t.receiptUrl),
+  index('card_expenses_more_receipts_idx').using('gin', t.moreReceipts.op('jsonb_path_ops')),
   oneOf('card_expenses', 'status', CARD_EXPENSE_STATUSES)
 ]);
 

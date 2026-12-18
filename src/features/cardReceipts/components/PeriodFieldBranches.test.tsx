@@ -157,3 +157,42 @@ describe('PeriodField on Waiting for me', () => {
     expect(screen.getByRole('button', { name: /narrow to a statement/ })).toBeTruthy();
   });
 });
+
+describe('PeriodField statement list on return', () => {
+  const visible = (v: string) => Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+  afterEach(() => visible('visible'));
+
+  it('reads the list again when the person comes back (after 30 s), showing a statement uploaded meanwhile', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    mount({ statement: { issuer: '', month: '2026-11' } });
+    await waitFor(() => expect(api.loadStatementChoices).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('December 2026')).toBeNull();
+    api.loadStatementChoices.mockResolvedValue({ ...choices, months: [{ month: '2026-12', lines: 9, from: '2026-11-28', to: '2026-12-15' }, ...choices.months] });
+    window.dispatchEvent(new Event('focus'));
+    expect(api.loadStatementChoices).toHaveBeenCalledTimes(1); // too soon
+    now.mockReturnValue(1_000_000 + 30_000);
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(api.loadStatementChoices).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(/December 2026/)).toBeTruthy();
+  });
+
+  it('keeps the list on screen, with no error, when the re-read fails', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    mount({ statement: { issuer: '', month: '2026-11' } });
+    await screen.findByText(/November 2026/);
+    api.loadStatementChoices.mockRejectedValue(new Error('offline'));
+    now.mockReturnValue(1_000_000 + 30_000);
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(api.loadStatementChoices).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(/November 2026/)).toBeTruthy();
+  });
+
+  it('does not read it when the field is not showing statements', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    mount();
+    now.mockReturnValue(1_000_000 + 60_000);
+    window.dispatchEvent(new Event('focus'));
+    expect(api.loadStatementChoices).not.toHaveBeenCalled();
+  });
+});

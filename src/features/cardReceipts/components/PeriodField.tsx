@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DatePicker, MonthPicker } from '../../../components/shared/calendar/Calendar';
 import { statementMonthLabel } from '../../../utils/statementMonth';
 import { NOT_ON_STATEMENT, bankName, type StatementScope } from '../../../utils/statementScope';
 import { loadStatementChoices, type StatementChoice } from '../statements/statementsApi';
 import { shiftDay } from '../../../components/shared/calendar/calendarDates';
 import { MAX_RANGE_DAYS, monthOf, shiftMonth } from '../../../utils/cardReceipts';
+import { useRefreshOnReturn } from '../useRefreshOnReturn';
 
 export type Range = { from: string; to: string };
 
@@ -50,15 +51,22 @@ export default function PeriodField({ month, range, today, onMonth, onRange, can
   const custom = !stmt && (pending || Boolean(range));
   const [choices, setChoices] = useState<{ months: StatementChoice[]; none: number } | null>(null);
   const [choiceError, setChoiceError] = useState('');
+  // The list is read when the statement mode opens and again when the person comes back to the tab (2026-12-18: a statement
+  // uploaded meanwhile didn't show). A failed re-read keeps the list that is on screen and says nothing.
+  const live = useRef(true);
+  const readChoices = useCallback((background: boolean) => {
+    if (!background) setChoiceError('');
+    loadStatementChoices()
+      .then((r) => { if (live.current) { setChoices({ months: r.months, none: r.notOnStatement }); setChoiceError(''); } })
+      .catch((e: Error) => { if (live.current && !background) setChoiceError(e.message || 'Couldn’t list the statements.'); });
+  }, []);
   useEffect(() => {
     if (!stmt) return undefined;
-    let live = true;
-    setChoiceError('');
-    loadStatementChoices()
-      .then((r) => { if (live) setChoices({ months: r.months, none: r.notOnStatement }); })
-      .catch((e: Error) => { if (live) setChoiceError(e.message || 'Couldn’t list the statements.'); });
-    return () => { live = false; };
-  }, [stmt]);
+    live.current = true;
+    readChoices(false);
+    return () => { live.current = false; };
+  }, [stmt, readChoices]);
+  useRefreshOnReturn(() => readChoices(true), stmt);
   const shown = choices;
   // Opens on the month that was showing, never past today.
   const startFrom = range?.from ?? `${month}-01`;

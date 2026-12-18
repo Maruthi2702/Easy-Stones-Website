@@ -1,0 +1,2 @@
+CREATE INDEX "card_expenses_receipt_url_idx" ON "card_expenses" USING btree ("receipt_url");--> statement-breakpoint
+CREATE INDEX "card_expenses_more_receipts_idx" ON "card_expenses" USING gin ("more_receipts" jsonb_path_ops);

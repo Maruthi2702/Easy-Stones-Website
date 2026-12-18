@@ -18,6 +18,7 @@ import {
   BANK_KEYS, BANK_NAMES, MATCH_FILTERS, type MatchFilter, type StatusFilter, bandIndex, statusChoicesOf, branchClass, categoryParts, holderOfLine, ledgerOf, linePeople, linesOfBank, monthPeriodOf, periodLabel, shortDay, statusWord, unsetCardsNote, visibleLines
 } from './statementsView';
 import AmexUploadForm from './AmexUploadForm';
+import { useRefreshOnReturn } from '../useRefreshOnReturn';
 import UnknownCards from './UnknownCards';
 import FilterMenu from '../components/FilterMenu';
 import LocationFilter from '../../../components/shared/LocationFilter';
@@ -113,6 +114,8 @@ export default function StatementsPanel({ month, today = '', isPhone, canCards, 
     }
   }, [month, cacheKey]);
   useEffect(() => { load(false); }, [load]);
+  // Back on the tab: read the month again if what is on screen is older than VIEW_FRESH_MS (2026-12-18; no spinner, the lines stay).
+  useRefreshOnReturn(() => { load(false); });
   const { resetPage } = pager;
 
   // The People field is set up below (it needs the lines); resets reach it through this.

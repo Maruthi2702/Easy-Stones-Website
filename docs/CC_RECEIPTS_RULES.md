@@ -174,7 +174,14 @@ migration.
 - **⋯ menu**: Export…, Download receipts for audit…, bulk Void / Delete / Mark no receipt for ticked
   rows, Upload statement (Statements), Send reminder.
 - **Waiting for me and To do read again** when the page comes back into view, at most every 30 s
-  (`REFRESH_GAP_MS`); the month's list does not.
+  (`REFRESH_GAP_MS`); the month's list does not. **So do the Period field's statement-month list and the
+  Statements tab's month** (2026-12-18, `useRefreshOnReturn.ts`): same 30 s gap, only while that list is on
+  screen, no spinner (the lines stay), and a failed re-read keeps what is shown. A new list on this page that
+  other people's uploads change uses the same hook.
+- **File lookups are indexed** (2026-12-18, migration `0055`): `card_expenses.receipt_url` (btree) and
+  `more_receipts` (GIN `jsonb_path_ops`, for the `@>` containment). "Which receipt holds this file" runs on every
+  receipt opened (`GET /files/:name`) and every save naming a file; a new lookup by file keeps those two shapes
+  (`receipt_url = $1 OR more_receipts @> '[{"url":…}]'`) or it scans the table.
 - Phone and Filters sheet: see "On a phone" below.
 
 ---
