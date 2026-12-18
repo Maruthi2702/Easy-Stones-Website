@@ -8,7 +8,7 @@ import type { Db } from '../copy/plan.ts';
 import { cardStatementLines as lines, cardStatementImports as imports } from '../schema/cardStatements.ts';
 import { cardExpenses, cardExpenseHistory, companyCards, receiptCategories } from '../schema/cardsSuppliers.ts';
 import { BACKFILL_NOTE } from './removeBefore.ts';
-import { summariseBackfill, isUntouched, listBackfillRows, reopenBackfillRows, REOPEN_WORDS, listApprovedUncategorised, kindOfUncategorised, moveBackfillSentBackToMissing, listSentBackExpenses, SENT_BACK_TO_MISSING_WORDS, type BackfillRow } from './backfillRows.ts';
+import { summariseBackfill, isUntouched, listBackfillRows, reopenBackfillRows, REOPEN_WORDS, listApprovedUncategorised, kindOfUncategorised, listSentBackExpenses, type BackfillRow } from './backfillRows.ts';
 
 const row = (o: Partial<BackfillRow>): BackfillRow => ({
   id: 'x', holderName: 'Vishnu', cardLabel: 'VISH92465', location: 'Seattle', day: '2026-10-31', merchant: 'Burger King', cents: 5863,
@@ -143,7 +143,7 @@ describe('listing backfill rows from the database', () => {
     });
   });
 
-  describe('moving sent-back backfill rows to Missing receipt (one time)', () => {
+  describe('listing sent-back expenses', () => {
     beforeEach(async () => {
       const mk = (n: number, over: Record<string, unknown> = {}) => ({ id: hex(n), cardId: CARD, cardLabel: 'VISH92465', holderName: 'Vishnu', day: '2026-10-30', month: '2026-10', merchant: `S${n}`, cents: 100 * n, status: 'sent_back', sentBackByName: 'Ann', sentBackComment: 'Where is it?', ...over });
       await db.insert(receiptCategories).values({ id: hex(99), name: 'Meals', label: 'Meals' });
@@ -160,27 +160,6 @@ describe('listing backfill rows from the database', () => {
       ]));
     });
 
-    it('a dry run says what it would move and writes nothing', async () => {
-      const r = await moveBackfillSentBackToMissing(db);
-      expect(r).toMatchObject({ candidates: 3, moved: 0, skipped: [{ id: hex(43), why: 'marked no receipt needed' }] });
-      const rows = await db.select().from(cardExpenses).where(eq(cardExpenses.status, 'sent_back'));
-      expect(rows.map(x => x.id).sort()).toEqual([hex(40), hex(41), hex(42), hex(43), hex(44)].sort());
-    });
-
-    it('moves only the sent-back backfill rows with no receipt: sent-back details cleared, history says why', async () => {
-      const r = await moveBackfillSentBackToMissing(db, { apply: true, from: '2026-10-26', to: '2026-10-31' });
-      expect(r).toMatchObject({ candidates: 2, moved: 2 });
-      const status = async (n: number) => (await db.select().from(cardExpenses).where(eq(cardExpenses.id, hex(n))))[0]!;
-      expect(await status(40)).toMatchObject({ status: 'missing', sentBackByName: null, sentBackComment: null, approvedById: null });
-      expect(await status(44)).toMatchObject({ status: 'missing', category: 'Meals' });
-      expect((await status(41)).status).toBe('sent_back');           // outside the days
-      expect((await status(42)).status).toBe('sent_back');           // has a file
-      expect((await status(43)).status).toBe('sent_back');           // no receipt needed
-      const history = await db.select().from(cardExpenseHistory).where(eq(cardExpenseHistory.expenseId, hex(40)));
-      expect(history.map(h => h.action)).toEqual(['added', 'sent back', 'reopened']);
-      expect(history[2]!.changes).toBe(SENT_BACK_TO_MISSING_WORDS);
-    });
-
     it('lists every unvoided sent-back expense with what its first history line says', async () => {
       await db.insert(cardExpenses).values({ id: hex(45), cardId: CARD, cardLabel: 'VISH92465', holderName: 'Vishnu', day: '2026-11-02', month: '2026-11', merchant: 'Voided', cents: 1, status: 'sent_back', voidedAt: new Date() });
       const rows = await listSentBackExpenses(db);
@@ -188,15 +167,6 @@ describe('listing backfill rows from the database', () => {
       expect(rows.find(r => r.id === hex(40))).toMatchObject({ backfill: true, hasFile: false, noReceipt: false, sentBackBy: 'Ann', comment: 'Where is it?', firstAction: 'added', historyLines: 2 });
       expect(rows.find(r => r.id === hex(42))?.hasFile).toBe(true);
       expect(rows.find(r => r.id === hex(43))?.noReceipt).toBe(true);
-    });
-
-    it('skips a row that changed after it was listed or vanished, and lets any other error through', async () => {
-      const { StaleExpenseError } = await import('../cardReceipts/types.ts');
-      const change = (async (_db: unknown, id: string) => { if (id === hex(40)) throw new StaleExpenseError(); return null; }) as never;
-      const r = await moveBackfillSentBackToMissing(db, { apply: true, change });
-      expect(r.moved).toBe(0);
-      expect(r.skipped.map(s => s.why).sort()).toEqual(['changed since it was listed', 'marked no receipt needed', 'not found', 'not found'].sort());
-      await expect(moveBackfillSentBackToMissing(db, { apply: true, change: (async () => { throw new Error('db down'); }) as never })).rejects.toThrow('db down');
     });
   });
 
