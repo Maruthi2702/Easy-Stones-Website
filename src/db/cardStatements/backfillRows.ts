@@ -145,6 +145,32 @@ export async function moveBackfillSentBackToMissing(db: Db, { apply = false, fro
   return result;
 }
 
+export interface SentBackRow {
+  id: string; holderName: string; cardLabel: string; day: string; merchant: string; cents: number; hasFile: boolean; lostReason: string;
+  noReceipt: boolean; category: string; sentBackBy: string; sentBackAt: Date | null; comment: string; firstAction: string; firstChanges: string;
+  historyLines: number; lineReference: string; statementKind: string; backfill: boolean;
+}
+
+/** Read-only: every unvoided Sent back expense, with what its first history line says and whether a statement line answers it. */
+export async function listSentBackExpenses(db: Db): Promise<SentBackRow[]> {
+  const found = await db.select({
+    id: cardExpenses.id, holderName: cardExpenses.holderName, cardLabel: cardExpenses.cardLabel, day: cardExpenses.day, merchant: cardExpenses.merchant,
+    cents: cardExpenses.cents, receiptUrl: cardExpenses.receiptUrl, lostReason: cardExpenses.lostReason, noReceipt: cardExpenses.noReceipt, category: cardExpenses.category,
+    sentBackBy: cardExpenses.sentBackByName, sentBackAt: cardExpenses.sentBackAt, comment: cardExpenses.sentBackComment, statementKind: cardExpenses.statementKind,
+    firstAction: sql<string>`coalesce((select h.action from ${cardExpenseHistory} h where h.expense_id = ${cardExpenses.id} and h.position = 0), '')`,
+    firstChanges: sql<string>`coalesce((select h.changes from ${cardExpenseHistory} h where h.expense_id = ${cardExpenses.id} and h.position = 0), '')`,
+    historyLines: sql<number>`(select count(*)::int from ${cardExpenseHistory} h where h.expense_id = ${cardExpenses.id})`,
+    lineReference: sql<string>`coalesce((select l.reference from ${lines} l where l.expense_id = ${cardExpenses.id} limit 1), '')`
+  }).from(cardExpenses).where(and(eq(cardExpenses.status, 'sent_back'), isNull(cardExpenses.voidedAt)));
+  return found.map(r => ({
+    id: r.id, holderName: r.holderName, cardLabel: r.cardLabel, day: String(r.day), merchant: r.merchant, cents: Number(r.cents),
+    hasFile: Boolean(r.receiptUrl), lostReason: r.lostReason ?? '', noReceipt: r.noReceipt != null && r.noReceipt !== 'null', category: r.category ?? '',
+    sentBackBy: r.sentBackBy ?? '', sentBackAt: r.sentBackAt ?? null, comment: r.comment ?? '', firstAction: String(r.firstAction), firstChanges: String(r.firstChanges),
+    historyLines: Number(r.historyLines), lineReference: r.lineReference, statementKind: r.statementKind ?? '',
+    backfill: String(r.firstChanges).startsWith(BACKFILL_NOTE)
+  })).sort((a, b) => a.day.localeCompare(b.day) || a.holderName.localeCompare(b.holderName));
+}
+
 export interface UncategorisedRow {
   id: string; holderName: string; cardLabel: string; day: string; merchant: string; cents: number;
   statementKind: string; hasFile: boolean; lostReason: string; noReceipt: boolean; approvedBy: string; approvedAt: Date | null;

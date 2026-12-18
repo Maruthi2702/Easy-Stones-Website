@@ -8,7 +8,7 @@ import type { Db } from '../copy/plan.ts';
 import { cardStatementLines as lines, cardStatementImports as imports } from '../schema/cardStatements.ts';
 import { cardExpenses, cardExpenseHistory, companyCards, receiptCategories } from '../schema/cardsSuppliers.ts';
 import { BACKFILL_NOTE } from './removeBefore.ts';
-import { summariseBackfill, isUntouched, listBackfillRows, reopenBackfillRows, REOPEN_WORDS, listApprovedUncategorised, kindOfUncategorised, moveBackfillSentBackToMissing, SENT_BACK_TO_MISSING_WORDS, type BackfillRow } from './backfillRows.ts';
+import { summariseBackfill, isUntouched, listBackfillRows, reopenBackfillRows, REOPEN_WORDS, listApprovedUncategorised, kindOfUncategorised, moveBackfillSentBackToMissing, listSentBackExpenses, SENT_BACK_TO_MISSING_WORDS, type BackfillRow } from './backfillRows.ts';
 
 const row = (o: Partial<BackfillRow>): BackfillRow => ({
   id: 'x', holderName: 'Vishnu', cardLabel: 'VISH92465', location: 'Seattle', day: '2026-10-31', merchant: 'Burger King', cents: 5863,
@@ -179,6 +179,15 @@ describe('listing backfill rows from the database', () => {
       const history = await db.select().from(cardExpenseHistory).where(eq(cardExpenseHistory.expenseId, hex(40)));
       expect(history.map(h => h.action)).toEqual(['added', 'sent back', 'reopened']);
       expect(history[2]!.changes).toBe(SENT_BACK_TO_MISSING_WORDS);
+    });
+
+    it('lists every unvoided sent-back expense with what its first history line says', async () => {
+      await db.insert(cardExpenses).values({ id: hex(45), cardId: CARD, cardLabel: 'VISH92465', holderName: 'Vishnu', day: '2026-11-02', month: '2026-11', merchant: 'Voided', cents: 1, status: 'sent_back', voidedAt: new Date() });
+      const rows = await listSentBackExpenses(db);
+      expect(rows.map(r => r.id).sort()).toEqual([hex(40), hex(41), hex(42), hex(43), hex(44)].sort());
+      expect(rows.find(r => r.id === hex(40))).toMatchObject({ backfill: true, hasFile: false, noReceipt: false, sentBackBy: 'Ann', comment: 'Where is it?', firstAction: 'added', historyLines: 2 });
+      expect(rows.find(r => r.id === hex(42))?.hasFile).toBe(true);
+      expect(rows.find(r => r.id === hex(43))?.noReceipt).toBe(true);
     });
 
     it('skips a row that changed after it was listed or vanished, and lets any other error through', async () => {
