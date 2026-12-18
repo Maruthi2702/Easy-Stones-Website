@@ -102,7 +102,8 @@ describe('what it remembers', () => {
     sessionStorage.setItem('ccr-statement:u1', JSON.stringify({ issuer: 'encore', month: '2026-11' }));
     const { result } = await ready();
     expect(result.current.month).toBe('2026-10');
-    expect(result.current.statement).toEqual({ issuer: 'encore', month: '2026-11' });
+    // A pick saved with a bank before the Period calendar stopped asking for one is read as the month alone (both banks).
+    expect(result.current.statement).toEqual({ issuer: '', month: '2026-11' });
     act(() => result.current.setStatement(null));
     act(() => result.current.setMonth('2026-09'));
     await waitFor(() => expect(JSON.parse(localStorage.getItem('ccr-period:u1')!).month).toBe('2026-09'));
@@ -114,7 +115,7 @@ describe('what it remembers', () => {
     const { result } = await ready();
     expect(result.current.statement).toBeNull();
     cleanup();
-    sessionStorage.setItem('ccr-statement:u1', JSON.stringify({ issuer: 'visa', month: '2026-11' }));
+    sessionStorage.setItem('ccr-statement:u1', JSON.stringify({ issuer: 'amex', month: '2026-13' }));
     expect((await ready()).result.current.statement).toBeNull();
     cleanup();
     sessionStorage.setItem('ccr-statement:u1', JSON.stringify({ issuer: 'amex', month: '2026-11' }));

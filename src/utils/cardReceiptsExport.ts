@@ -47,13 +47,13 @@ export const exportPeriodKey = (month: string, range?: { from: string; to: strin
 
 /**
  * A statement picked in Period (2026-12-11, phase 2 of "Statement month"): Export… follows it — the period is that bank's statement, and
- * the card is that bank (one bank at a time), whatever the Card filter says. "November 2026 statement" · "Not on a statement yet".
+ * the card is that bank when the pick names one; with both banks (the Period calendar's way since 2026-12-18) the card is the pop-up's own. "November 2026 statement" · "Not on a statement yet".
  */
 export const statementPeriodText = (s: StatementScope) => (s.month === NOT_ON_STATEMENT ? 'Not on a statement yet' : `${statementMonthLabel(s.month)} statement`);
 /** The bank a file is for: the picked statement's own when it is the period exported, else the pop-up's Card. */
-export const exportBank = (choice: ExportChoice, statement?: StatementScope | null) => (statement && choice.months === 'month' ? statement.issuer : choice.bank);
-/** "Amex, November 2026 statement" for the pop-up's Period list. */
-export const statementOptionLabel = (s: StatementScope) => `${bankName(s.issuer)}, ${s.month === NOT_ON_STATEMENT ? 'not on a statement yet' : statementPeriodText(s)}`;
+export const exportBank = (choice: ExportChoice, statement?: StatementScope | null) => (statement && choice.months === 'month' ? statement.issuer || choice.bank : choice.bank);
+/** "November 2026 statement" (or "Amex, November 2026 statement" when the pick names a bank) for the pop-up's Period list. */
+export const statementOptionLabel = (s: StatementScope) => (s.issuer ? `${bankName(s.issuer)}, ${s.month === NOT_ON_STATEMENT ? 'not on a statement yet' : statementPeriodText(s)}` : statementPeriodText(s));
 
 /** card-receipts-2026-11-amex.pdf · card-receipts-2026-10-27_2026-11-27.xlsx · card-receipts-all.xlsx */
 export const exportFileName = (choice: ExportChoice, period: string) =>

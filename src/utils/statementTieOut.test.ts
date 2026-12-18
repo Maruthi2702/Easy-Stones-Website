@@ -10,13 +10,15 @@ describe('the statement scope', () => {
     expect(parseScope(undefined, undefined)).toEqual({ scope: null });
     expect(parseScope('2026-11', 'amex')).toEqual({ scope: { issuer: 'amex', month: '2026-11' } });
     expect(parseScope('none', 'encore')).toEqual({ scope: { issuer: 'encore', month: 'none' } });
-    expect(parseScope('2026-11', '').problem).toMatch(/Amex or Encore/);
+    expect(parseScope('2026-11', '')).toEqual({ scope: { issuer: '', month: '2026-11' } });
+    expect(parseScope('none', undefined)).toEqual({ scope: { issuer: '', month: 'none' } });
     expect(parseScope('2026-11', 'visa').problem).toMatch(/Amex or Encore/);
     expect(parseScope('2026-13', 'amex').problem).toMatch(/YYYY-MM/);
     expect(parseScope('', 'amex').problem).toMatch(/YYYY-MM/);
   });
   it('words and keys the pick', () => {
     expect(scopeLabel({ issuer: 'amex', month: '2026-11' })).toBe('Amex · November 2026 statement');
+    expect(scopeLabel({ issuer: '', month: 'none' })).toBe('Both banks · not on a statement yet');
     expect(scopeLabel({ issuer: 'encore', month: 'none' })).toBe('Encore · not on a statement yet');
     expect(scopeKey({ issuer: 'amex', month: '2026-11' })).toBe('amex:2026-11');
     expect(scopeKey(null)).toBe('');

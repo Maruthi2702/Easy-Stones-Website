@@ -779,3 +779,11 @@ with "Amex charge changed" / "The Amex charge (R) changed in a later upload". Th
 (`linkedIssuer` → `statementBankOf`, "Amex" when it can't be read) and `matchedChangeProblem` takes it; the void texts use
 `issuerLabel(issuer)`. Old history lines already written keep their words. The card form's "Amex card member" field is Amex's own
 name on its statements and is left as it is. Tests: route (both banks), `index.branches` (an Encore replacement), `hooks`.
+
+## 2026-12-18 — Statement month shows both banks (owner)
+
+The Period calendar's Statement month had an Amex | Encore switch and showed one bank's receipts. The owner asked to drop it ("I will
+select the statement month and we have the Card filter to show all banks or a particular bank"). `StatementScope.issuer` is now `''`
+for both banks; `parseScope` accepts a month with no bank; the months list merges both banks. A saved pick that named a bank is read as
+the month alone. Design artboard "6 · Proposal: both banks together" in the Statement month filter canvas was an earlier,
+different idea (a Both | Amex | Encore switch) and is NOT what was built.

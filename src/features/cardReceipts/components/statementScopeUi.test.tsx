@@ -44,7 +44,7 @@ describe('Period → Statement month…', () => {
     expect(screen.queryByRole('button', { name: 'Statement month…' })).toBeNull();
   });
 
-  it('lists the bank’s statements and receipts on none yet, and tells the page the pick', async () => {
+  it('lists the statements and receipts on none yet, and tells the page the pick (no bank: both)', async () => {
     const { onStatement } = field({ statement: { issuer: 'amex', month: '2026-11' } });
     expect(screen.getByText('Period · Statement month')).toBeTruthy();
     await screen.findByText('November 2026');
@@ -52,23 +52,15 @@ describe('Period → Statement month…', () => {
     expect(screen.getByText('971 lines')).toBeTruthy();
     expect(screen.getByText('23 receipts')).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: /October 2026/ }));
-    expect(onStatement).toHaveBeenCalledWith({ issuer: 'amex', month: '2026-10' });
+    expect(onStatement).toHaveBeenCalledWith({ issuer: '', month: '2026-10' });
     fireEvent.click(screen.getByRole('radio', { name: /Not on a statement yet/ }));
-    expect(onStatement).toHaveBeenLastCalledWith({ issuer: 'amex', month: 'none' });
+    expect(onStatement).toHaveBeenLastCalledWith({ issuer: '', month: 'none' });
   });
 
   it('“Pick a month” leaves the statement', async () => {
     const { onStatement } = field({ statement: { issuer: 'amex', month: '2026-11' } });
     fireEvent.click(screen.getByRole('button', { name: 'Pick a month' }));
     expect(onStatement).toHaveBeenCalledWith(null);
-  });
-
-  it('switching the bank asks for that bank’s statements and remembers it', async () => {
-    field({ statement: { issuer: 'amex', month: '2026-11' } });
-    await screen.findByText('November 2026');
-    fireEvent.click(screen.getByRole('radio', { name: 'Encore' }));
-    await waitFor(() => expect(api.loadStatementChoices).toHaveBeenLastCalledWith('encore'));
-    expect(localStorage.getItem('ccr-statements-bank')).toBe('encore');
   });
 });
 

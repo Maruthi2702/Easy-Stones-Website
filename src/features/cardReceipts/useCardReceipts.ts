@@ -5,7 +5,7 @@ import { parseSavedPeriod, savedPeriodKey } from './savedFilters';
 import { isTodo } from './cardReceiptsView';
 import { mayUseStatements } from '../../utils/receiptTabs';
 import { isStatementMonth } from '../../utils/statementMonth';
-import { scopeKey, isScopeBank, NOT_ON_STATEMENT, type StatementScope } from '../../utils/statementScope';
+import { scopeKey, NOT_ON_STATEMENT, type StatementScope } from '../../utils/statementScope';
 import * as api from './cardReceiptsApi';
 import type { DetailsBody, ExpenseBody } from './cardReceiptsApi';
 import { reasonOf } from './cardReceiptsView';
@@ -82,7 +82,8 @@ export function useCardReceipts(user: ReceiptsUser | null) {
         // The statement picked earlier in this session (not kept longer: a statement is something being closed right now).
         try {
           const s = res.user?.id ? JSON.parse(sessionStorage.getItem(statementKey(String(res.user.id))) || 'null') : null;
-          if (s && isScopeBank(s.issuer) && (s.month === NOT_ON_STATEMENT || isStatementMonth(s.month))) setStatementOnly({ issuer: s.issuer, month: s.month });
+          // Both banks (2026-12-18): a pick saved with one bank before then is read as the month alone; the Card filter narrows.
+          if (s && (s.month === NOT_ON_STATEMENT || isStatementMonth(s.month))) setStatementOnly({ issuer: '', month: s.month });
         } catch { /* private mode / junk: no statement */ }
       })
       .catch((e: Error) => { if (live) { setError(e.message); setLoading(false); } });

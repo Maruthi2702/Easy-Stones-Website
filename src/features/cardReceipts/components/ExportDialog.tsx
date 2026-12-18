@@ -14,8 +14,8 @@ import type { StatementScope } from '../../../utils/statementScope';
  * Pop-up". Which choices are open follows the login's two switches
  * (`cardReceiptsExport.ts`); the file's name shows under the fields.
  *
- * With a statement picked in Period (2026-12-11) the period exported is that statement and the card is its bank: Card is locked to it
- * until "All months" is chosen.
+ * With a statement picked in Period (2026-12-11) the period exported is that statement; Card is locked to its bank when the pick
+ * names one (an older saved pick), else it is the pop-up's own (2026-12-18).
  */
 export default function ExportDialog({ month, range, statement = null, canExport, canExportAll, startBank, onExport, onClose }: {
   /** The period on screen: the month, or the custom From–To (which replaces it). The export follows it. */
@@ -31,7 +31,7 @@ export default function ExportDialog({ month, range, statement = null, canExport
   onClose: () => void;
 }) {
   const perms = { canExport, canExportAll };
-  const [choice, setChoice] = useState<ExportChoice>(() => startingChoice(perms, statement?.issuer ?? startBank));
+  const [choice, setChoice] = useState<ExportChoice>(() => startingChoice(perms, statement?.issuer || startBank));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const periodText = statement ? statementOptionLabel(statement) : range ? rangeLabel(range.from, range.to) : month ? monthLabel(month) : 'this month';
@@ -64,7 +64,7 @@ export default function ExportDialog({ month, range, statement = null, canExport
         <FormField name="bank" id="ccr-ex-bank" label="Card">
           <FormPicker id="ccr-ex-bank" value={bank} onChange={(bank) => setChoice((c) => ({ ...c, bank }))}
             options={[{ value: '', label: 'Amex and Encore' }, ...BANK_FILTERS.map((b) => ({ value: b.key, label: b.label }))]}
-            sheetTitle="Card" keepInForm disabled={saving || Boolean(statement && choice.months === 'month')} />
+            sheetTitle="Card" keepInForm disabled={saving || Boolean(statement?.issuer && choice.months === 'month')} />
         </FormField>
         {showMonths(perms) ? (
           <FormField name="months" id="ccr-ex-months" label="Period">

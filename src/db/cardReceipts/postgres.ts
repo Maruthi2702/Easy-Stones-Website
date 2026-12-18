@@ -193,10 +193,11 @@ async function withHistory(c: Conn, rows: { e: typeof cardExpenses.$inferSelect;
  * day that no line answers (src/utils/statementScope.ts). A card with no bank known is Amex's, the original card.
  */
 const onStatement = (s: StatementScope) => {
-  const answered = sql`exists (select 1 from ${cardStatementLines} where ${cardStatementLines.expenseId} = ${cardExpenses.id}${isNoStatement(s) ? sql`` : sql` and ${cardStatementLines.issuer} = ${s.issuer} and ${inStatementMonth(s.month)}`})`;
-  return isNoStatement(s)
-    ? and(sql`not ${answered}`, isNull(cardExpenses.voidedAt), gte(cardExpenses.day, missingFromFor(s.issuer)), sql`coalesce(${companyCards.issuer}, 'amex') = ${s.issuer}`)
-    : answered;
+  const answered = sql`exists (select 1 from ${cardStatementLines} where ${cardStatementLines.expenseId} = ${cardExpenses.id}${isNoStatement(s) ? sql`` : sql` and ${s.issuer ? sql`${cardStatementLines.issuer} = ${s.issuer} and ` : sql``}${inStatementMonth(s.month)}`})`;
+  if (!isNoStatement(s)) return answered;
+  // Not on a statement yet: each bank from its own start day; with no bank picked, both banks' receipts.
+  const ofBank = (bank: 'amex' | 'encore') => and(sql`coalesce(${companyCards.issuer}, 'amex') = ${bank}`, gte(cardExpenses.day, missingFromFor(bank)));
+  return and(sql`not ${answered}`, isNull(cardExpenses.voidedAt), s.issuer ? ofBank(s.issuer) : or(ofBank('amex'), ofBank('encore')));
 };
 
 export async function listExpenses(db: Db, filter: ExpenseFilter, limit = EXPENSE_LIST_CAP): Promise<Loose[]> {

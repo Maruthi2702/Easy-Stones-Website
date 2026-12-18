@@ -50,7 +50,7 @@ export const loadMe = () => call<Me>('/me');
 /** `range` (a custom From–To) replaces `month` when given. */
 /** `statement` (Accounting / Admin, 2026-12-11) lists what one bank's statement answers instead, on Expenses and on Waiting for me. */
 export const listExpenses = (scope: 'mine' | 'all' | 'waiting' | 'todo', month: string, range?: { from: string; to: string } | null, statement?: StatementScope | null) => {
-  const pick = statement && scope !== 'todo' ? { statementMonth: statement.month, bank: statement.issuer } : null;
+  const pick = statement && scope !== 'todo' ? { statementMonth: statement.month, ...(statement.issuer ? { bank: statement.issuer } : {}) } : null;
   return call<{ expenses: Expense[]; /** The server stopped at its cap: older receipts are not in this answer. */ truncated?: boolean }>('/expenses', {
     query: scope === 'waiting' || scope === 'todo' ? { scope, ...pick } : pick ? { scope, ...pick } : range ? { scope, from: range.from, to: range.to } : { scope, month }
   });
@@ -61,7 +61,7 @@ export const listAllExpenses = (bank: string) =>
 /** Export: the period on screen — a month, or a custom From–To (`range` replaces `month`), or a bank's statement (`statement` replaces both) — for one bank or both. The server checks the Export switch and logs it (review S2). */
 export const listPeriodForExport = (month: string, bank: string, range?: { from: string; to: string } | null, statement?: StatementScope | null) =>
   call<{ expenses: Expense[]; truncated?: boolean }>('/expenses/export', {
-    query: statement ? { statementMonth: statement.month, bank: statement.issuer } : { ...(range ? { from: range.from, to: range.to } : { month }), ...(bank ? { bank } : {}) }
+    query: statement ? { statementMonth: statement.month, ...(statement.issuer || bank ? { bank: statement.issuer || bank } : {}) } : { ...(range ? { from: range.from, to: range.to } : { month }), ...(bank ? { bank } : {}) }
   });
 /** One receipt by id, for a link that names it (`?receipt=`): 404 when it doesn't exist or isn't the caller's to see. */
 export const getExpense = (id: string) => call<One>(`/expenses/${id}`);

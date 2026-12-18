@@ -105,7 +105,11 @@ describe('Expenses by statement month', () => {
     expect(r.status).toBe(200);
     expect(r.ids).toEqual([R.nov05, R.oct27]);
   });
-  it('is one bank at a time', async () => {
+  it('with no bank lists both banks’ receipts together, and a bank narrows it', async () => {
+    expect((await list('scope=all&statementMonth=2026-11')).ids).toEqual([R.encore, R.nov05, R.oct27]);
+    expect((await list('scope=all&statementMonth=none')).ids).toEqual([R.unmatched, R.encoreLoose]);
+  });
+  it('is one bank when a bank is named', async () => {
     expect((await list('scope=all&statementMonth=2026-11&bank=encore')).ids).toEqual([R.encore]);
   });
   it('is empty for a month with no upload', async () => {
@@ -138,8 +142,9 @@ describe('who may ask, and what is refused', () => {
     expect((await list('scope=all&month=2026-11')).status).toBe(200);
     who = ACCOUNTING;
   });
-  it('needs a bank and a real month', async () => {
-    expect((await list('scope=all&statementMonth=2026-11')).status).toBe(400);
+  it('needs a real month and a real bank, and takes no bank as both banks', async () => {
+    expect((await list('scope=all&statementMonth=2026-11')).status).toBe(200);
+    expect((await list('scope=all&bank=amex')).status).toBe(400);
     expect((await list('scope=all&statementMonth=2026-11&bank=visa')).status).toBe(400);
     expect((await list('scope=all&statementMonth=2026-13&bank=amex')).status).toBe(400);
   });
@@ -173,6 +178,12 @@ describe('the statements to pick', () => {
     const encore = await request(app).get('/api/card-receipts/statements/months?bank=encore');
     expect(encore.body.months).toEqual([expect.objectContaining({ month: '2026-11', lines: 1 })]);
     expect(encore.body.notOnStatement).toBe(1);
+  });
+  it('with no bank lists both banks, each month saying what each bank has, and the receipts on none yet for both', async () => {
+    const res = await request(app).get('/api/card-receipts/statements/months');
+    expect(res.status).toBe(200);
+    expect(res.body.months).toEqual([expect.objectContaining({ month: '2026-11', lines: 5, banks: [expect.objectContaining({ issuer: 'amex', lines: 4 }), expect.objectContaining({ issuer: 'encore', lines: 1 })] })]);
+    expect(res.body.notOnStatement).toBe(2);
   });
   it('needs the Amex check', async () => {
     who = NO_STATEMENTS;
@@ -212,9 +223,10 @@ describe('Export follows the statement', () => {
     expect(month.status).toBe(200);
     expect(month.body.expenses.every((e: Record<string, unknown>) => !('statementMonth' in e))).toBe(true);
   });
-  it('needs a bank and a real month with a statement', async () => {
+  it('needs a real month and a real bank with a statement; no bank is both banks', async () => {
     who = EXPORTER;
-    expect((await get('statementMonth=2026-11')).status).toBe(400);
+    expect((await get('statementMonth=2026-11')).status).toBe(200);
+    expect((await get('statementMonth=2026-11&bank=visa')).status).toBe(400);
     expect((await get('statementMonth=2026-13&bank=amex')).status).toBe(400);
     who = ACCOUNTING;
   });

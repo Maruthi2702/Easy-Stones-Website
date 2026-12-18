@@ -313,14 +313,29 @@ export default function createCardReceiptStatementsRouter({ authenticate, fileSt
     }
   });
 
-  // The statements the Period calendar's "Statement month" lists for one bank (2026-12-11), and how many receipts no statement answers yet.
+  // The statements the Period calendar's "Statement month" lists (2026-12-11 for one bank; 2026-12-18 for both, owner: pick the month and
+  // let the Card filter choose the bank): with no `?bank=` each month holds both banks' lines, and `banks` says what each one has. Also how
+  // many receipts no statement answers yet.
   router.get('/months', authenticate, allowed, async (req: Request, res: Response) => {
-    const issuer = issuerOf(req.query.bank);
+    const bank = req.query.bank === 'amex' || req.query.bank === 'encore' ? req.query.bank : '';
     try {
       const d = await appDb();
-      const months = await statements.statementMonths(issuer, d);
-      const none = await pgCards.listExpenses(d, { kind: 'statement', statement: { issuer, month: NOT_ON_STATEMENT } });
-      res.json({ issuer, months, notOnStatement: none.length });
+      const wanted: Issuer[] = bank ? [bank] : ['amex', 'encore'];
+      const perBank = await Promise.all(wanted.map(async (issuer) => ({ issuer, months: await statements.statementMonths(issuer, d) })));
+      const merged = new Map<string, { month: string; lines: number; from: string | null; to: string | null; banks: { issuer: Issuer; lines: number; from: string | null; to: string | null }[] }>();
+      for (const { issuer, months } of perBank) {
+        for (const m of months) {
+          const row = merged.get(m.month) ?? { month: m.month, lines: 0, from: null, to: null, banks: [] };
+          row.lines += m.lines;
+          if (m.from && (!row.from || m.from < row.from)) row.from = m.from;
+          if (m.to && (!row.to || m.to > row.to)) row.to = m.to;
+          row.banks.push({ issuer, lines: m.lines, from: m.from, to: m.to });
+          merged.set(m.month, row);
+        }
+      }
+      const months = [...merged.values()].sort((a, b) => b.month.localeCompare(a.month));
+      const none = await pgCards.listExpenses(d, { kind: 'statement', statement: { issuer: bank, month: NOT_ON_STATEMENT } });
+      res.json({ issuer: bank, months, notOnStatement: none.length });
     } catch (error) {
       console.error('[card-statements] months failed:', error);
       res.status(500).json({ message: 'Could not list the statements.' });

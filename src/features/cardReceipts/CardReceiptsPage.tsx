@@ -47,7 +47,7 @@ import CardsPanel from './components/CardsPanel';
 import StatementsPanel from './statements/StatementsPanel';
 import TieOutStrip from './components/TieOutStrip';
 import { statementMonthLabel } from '../../utils/statementMonth';
-import { bankName, isNoStatement } from '../../utils/statementScope';
+import { bankName, isNoStatement, SCOPE_BANKS } from '../../utils/statementScope';
 import type { Issuer } from '../../utils/amexStatement';
 import type { Expense, ReceiptsUser } from './types';
 import './CardReceipts.css';
@@ -313,8 +313,9 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   };
   // The period on screen: a custom range on the Expenses tab, else the month.
   const periodRange = tab === 'expenses' ? data.range : null;
-  // "Amex, November 2026 statement" / "Amex, not on a statement yet" while a statement is picked.
-  const statementName = data.statement ? `${bankName(data.statement.issuer)}, ${isNoStatement(data.statement) ? 'not on a statement yet' : `${statementMonthLabel(data.statement.month)} statement`}` : '';
+  // "November 2026 statement" / "Not on a statement yet" while a statement is picked (both banks; the Card filter narrows it). An older
+  // pick that names a bank says it first: "Amex, November 2026 statement".
+  const statementName = data.statement ? `${data.statement.issuer ? `${bankName(data.statement.issuer)}, ` : ''}${isNoStatement(data.statement) ? (data.statement.issuer ? 'not on a statement yet' : 'Not on a statement yet') : `${statementMonthLabel(data.statement.month)} statement`}` : '';
   const periodName = tab === 'expenses' && statementName ? statementName : periodRange ? rangeLabel(periodRange.from, periodRange.to) : data.month ? monthLabel(data.month) : '';
 
   // The header follows the Customers tab (2026-11-24, owner: "match whole page"): the title with a gold count,
@@ -472,7 +473,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
               {/* No tie-out strip here (owner, 2026-12-12: "we dont need this"): the ledger card below holds the totals. */}
               <StatementsPanel month={data.month} today={me?.today || ''} isPhone={isPhone} canCards={canCards} onOpenCards={() => setTab('cards')} onAssignCard={assignCard}
                 headSlot={headSlot} tabSlot={tabSlot} onCount={setStatementCount} onPeriod={setStatementPeriod} canExport={canExport || canExportAll}
-                bank={data.statement?.issuer} onBank={(b: Issuer) => { if (data.statement) data.setStatement({ issuer: b, month: data.statement.month }); }}
+                bank={data.statement?.issuer || undefined} onBank={(b: Issuer) => { if (data.statement?.issuer) data.setStatement({ issuer: b, month: data.statement.month }); }}
                 statusRequest={statusRequest} uploadRequest={uploadRequest} currentUser={currentUser} viewerId={viewerId} teamOnly={data.teamOnly}
                 onSaved={(text) => { say(text); data.reload(); }} />
             </>
@@ -503,9 +504,13 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
             ) : null}
 
             {tab === 'waiting' && data.statement ? (
-              <TieOutStrip scope={data.statement} variant="slim" expenses={data.expenses} refresh={data.expenses} waitingHere={data.waiting.length}
-                onShowLines={(status) => { setStatusRequest({ status, n: Date.now() }); setTab('statements'); }} onUpload={() => { setUploadRequest((n) => n + 1); setTab('statements'); }}
-                onAssignCard={assignCard} onSetUpCards={() => setTab('cards')} />
+              // One strip per bank, each tying to its own file: the picked bank's when the Card filter names one, else both banks'.
+              (data.statement.issuer ? [data.statement.issuer] : filters.bank ? [filters.bank] : [...SCOPE_BANKS]).map((b) => (
+                <TieOutStrip key={b} scope={{ issuer: b === 'encore' ? 'encore' : 'amex', month: data.statement!.month }} variant="slim" expenses={data.expenses.filter((e) => onBank(e, b))} refresh={data.expenses}
+                  waitingHere={data.waiting.filter((e) => onBank(e, b)).length}
+                  onShowLines={(status) => { setStatusRequest({ status, n: Date.now() }); setTab('statements'); }} onUpload={() => { setUploadRequest((n) => n + 1); setTab('statements'); }}
+                  onAssignCard={assignCard} onSetUpCards={() => setTab('cards')} />
+              ))
             ) : null}
 
             {remindRows.length && (ticked.length || (isPhone && selecting)) ? (

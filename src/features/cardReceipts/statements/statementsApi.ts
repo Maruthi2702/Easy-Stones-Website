@@ -115,7 +115,10 @@ export const setUpCard = (digits: string, userId: string, replace = false, issue
 /** One bank's statement month against its expenses (the tie-out strip, 2026-12-11). */
 export const loadTieOut = (month: string, bank: Issuer) =>
   call<TieOut & { month: string; issuer: Issuer; period: { from: string | null; to: string | null } | null }>(`/tie-out?month=${encodeURIComponent(month)}&bank=${bank}`);
-/** The statements the Period calendar's "Statement month" offers for one bank, and how many receipts are on none yet. */
-export type StatementChoice = { month: string; lines: number; from: string | null; to: string | null };
-export const loadStatementChoices = (bank: Issuer) =>
-  call<{ issuer: Issuer; months: StatementChoice[]; notOnStatement: number }>(`/months?bank=${bank}`);
+/**
+ * The statements the Period calendar's "Statement month" offers, and how many receipts are on none yet. With no bank (the calendar's
+ * way, 2026-12-18) a month holds both banks' lines and `banks` says what each has; the Card filter picks the bank afterwards.
+ */
+export type StatementChoice = { month: string; lines: number; from: string | null; to: string | null; banks?: { issuer: Issuer; lines: number; from: string | null; to: string | null }[] };
+export const loadStatementChoices = (bank?: Issuer) =>
+  call<{ issuer: Issuer | ''; months: StatementChoice[]; notOnStatement: number }>(bank ? `/months?bank=${bank}` : '/months');

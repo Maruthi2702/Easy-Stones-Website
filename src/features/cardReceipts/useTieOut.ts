@@ -16,7 +16,7 @@ export function useTieOut(scope: StatementScope | null, refresh: unknown) {
     if (!scope || !key) return undefined;
     let live = true;
     setError('');
-    loadTieOut(scope.month, scope.issuer)
+    loadTieOut(scope.month, scope.issuer === 'encore' ? 'encore' : 'amex') // a tie-out is one bank's file; the page passes one strip per bank
       .then((tie) => { if (live) setAnswer({ key, tie }); })
       .catch((e: Error) => { if (live) setError(e.message || 'Couldn’t work out the statement.'); });
     return () => { live = false; };

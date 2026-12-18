@@ -160,11 +160,17 @@ migration.
   The calendar's `min` / `max` are **days**, never `YYYY-MM`. A month other than this one, or a
   range, counts as a filter; Clear all goes back to this month. Server: `GET /expenses?scope=…&from=&to=`.
 - **Statement month in Period** (`check_amex_statements` only; the server answers 403 otherwise):
-  shows only the receipts **one bank's statement** answers, whatever their own day; one bank at a
-  time; off until picked; kept for the browser session; a calendar month / range / Clear all leaves
-  it. A receipt's statement month is its **linked line's** month, never copied onto the expense.
-  `GET /expenses?statementMonth=&bank=` (`scope=all|mine|waiting`; 400 bad pair, 503 on MongoDB).
-  Choosing a statement also moves the Statements tab to that month and bank.
+  shows the receipts **a statement answers**, whatever their own day. **No bank is asked for** (owner,
+  2026-12-18): the list holds each month once, with a line per bank that has a statement ("Amex · Oct 30 –
+  Nov 27", "Encore · Oct 14 – Nov 14"), and a pick shows both banks' receipts; the **Card filter** (All /
+  Amex / Encore) narrows it, as everywhere else. "Not on a statement yet" is both banks' receipts that no
+  line answers, each from its own start day. Off until picked; kept for the browser session; a calendar
+  month / range / Clear all leaves it. A receipt's statement month is its **linked line's** month, never
+  copied onto the expense. `GET /expenses?statementMonth=[&bank=]` (`scope=all|mine|waiting`; no `bank` =
+  both, a bad bank or month is 400, 503 on MongoDB); `GET /statements/months[?bank=]` lists the months
+  with `banks` per month. **The tie-out stays one bank's file**: Waiting for me shows one strip per bank
+  (the Card filter's bank, else both). Export's Card is the pop-up's own unless a pick names a bank.
+  Choosing a statement also moves the Statements tab to that month (its own bank switch is its own).
 - **⋯ menu**: Export…, Download receipts for audit…, bulk Void / Delete / Mark no receipt for ticked
   rows, Upload statement (Statements), Send reminder.
 - **Waiting for me and To do read again** when the page comes back into view, at most every 30 s

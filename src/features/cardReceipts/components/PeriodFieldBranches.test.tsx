@@ -106,11 +106,11 @@ describe('PeriodField statement month', () => {
     expect(screen.getByText('640 lines')).toBeTruthy();
   });
 
-  it('says so when there are no statements for the bank', async () => {
+  it('says so when there are no statements', async () => {
     api.loadStatementChoices.mockResolvedValue({ months: [], notOnStatement: 0 });
     mount();
     fireEvent.click(screen.getByRole('button', { name: 'Statement month…' }));
-    expect(await screen.findByText(/No Amex statement uploaded yet/)).toBeTruthy();
+    expect(await screen.findByText(/No statement uploaded yet/)).toBeTruthy();
     expect(screen.getByText('0 receipts')).toBeTruthy();
   });
 
@@ -126,34 +126,17 @@ describe('PeriodField statement month', () => {
     expect(await screen.findByText('Couldn’t list the statements.')).toBeTruthy();
   });
 
-  it('switching the bank remembers it, drops a picked statement and asks for the other bank’s list', async () => {
-    const { onStatement } = mount({ statement: { issuer: 'amex', month: '2026-11' } });
-    await screen.findByText('1 lines');
-    fireEvent.click(screen.getByRole('radio', { name: 'Encore' }));
-    expect(localStorage.getItem('ccr-statements-bank')).toBe('encore');
-    expect(onStatement).toHaveBeenCalledWith(null);
-    await waitFor(() => expect(api.loadStatementChoices).toHaveBeenCalledWith('encore'));
-  });
-
-  it('opens on the bank last used, and on the picked statement’s bank', async () => {
-    localStorage.setItem('ccr-statements-bank', 'encore');
-    mount();
+  it('asks for no bank: one list holds both banks, each month naming what each has', async () => {
+    api.loadStatementChoices.mockResolvedValue({ months: [{ month: '2026-11', lines: 1185, from: '2026-10-14', to: '2026-11-27', banks: [
+      { issuer: 'amex', lines: 971, from: '2026-10-30', to: '2026-11-27' }, { issuer: 'encore', lines: 214, from: '2026-10-14', to: '2026-11-14' }] }], notOnStatement: 0 });
+    const { onStatement } = mount();
     fireEvent.click(screen.getByRole('button', { name: 'Statement month…' }));
-    await waitFor(() => expect(api.loadStatementChoices).toHaveBeenCalledWith('encore'));
-    cleanup();
-    api.loadStatementChoices.mockClear();
-    mount({ statement: { issuer: 'amex', month: '2026-11' } });
-    await waitFor(() => expect(api.loadStatementChoices).toHaveBeenCalledWith('amex'));
-  });
-
-  it('still works when the device refuses to remember', async () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
-    mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Statement month…' }));
-    await screen.findByText('1 lines');
-    fireEvent.click(screen.getByRole('radio', { name: 'Encore' }));
-    await waitFor(() => expect(api.loadStatementChoices).toHaveBeenCalledWith('encore'));
+    expect(await screen.findByText('Amex · Oct 30 – Nov 27')).toBeTruthy();
+    expect(screen.getByText('Encore · Oct 14 – Nov 14')).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'Encore' })).toBeNull();
+    expect(api.loadStatementChoices).toHaveBeenCalledWith();
+    fireEvent.click(screen.getByRole('radio', { name: /November 2026/ }));
+    expect(onStatement).toHaveBeenCalledWith({ issuer: '', month: '2026-11' });
   });
 
   it('“Pick a month” unpicks the statement', async () => {
