@@ -735,3 +735,11 @@ Found in the module review: `editExpense` kept the status and approvals of a wai
 so an approved $40 receipt could be edited to $5,000 and stay Approved with one approval. Now an approved receipt with no second
 approval whose new total needs one (`secondNeeded`: $150+, not an Admin's own, not a statement row) goes back to waiting; the
 history line says "waiting for the second approval at the new total". Test in `cardReceipts.test.ts` (Edit any section).
+
+## 2026-12-18 — a waiting receipt lowered under $150 is no longer stuck
+
+The other half of the Edit any total rule. A $200 receipt Accounting had approved waits for its second approval; if Edit any then
+lowered the total to $100, it kept waiting with nobody able to approve it (Accounting's slot was full, the second no longer
+needed). Now an Edit any save that changes the total, on a waiting receipt that has Accounting's approval and needs nothing more at
+the new total, makes it Approved (`fullyApproved`); the history says "approved at the new total". No notice is sent (a normal
+approval sends none either). Test beside the raised-total one in `cardReceipts.test.ts`.

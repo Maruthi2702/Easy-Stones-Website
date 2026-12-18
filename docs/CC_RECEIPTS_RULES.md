@@ -57,7 +57,10 @@ canvases (claude.ai artifacts) are listed at the end.
   waiting / approved one **keeps its status and approvals** — **except** an approved one with no
   second approval whose total is edited to **$150 or more** (`secondNeeded`): it goes back to **waiting** for the
   second approval, Accounting's approval kept (2026-12-17; before, a $40 receipt could be raised to any amount
-  and stay Approved). A total lowered under $150 on a waiting receipt is not handled — see Not built. **Void any** (`void_any_card_receipt`,
+  and stay Approved). The other way round: a **waiting**
+  receipt that already has Accounting's approval and whose total is edited **under $150** is **Approved** at once
+  (the second approval is no longer needed, so nobody was left to approve it); an edit that doesn't change the
+  total never does this. **Void any** (`void_any_card_receipt`,
   reason required), **Delete** (`delete_card_receipts`, reason 5+ characters; the record is saved to
   `card_expense_deletions` first). A receipt that answers a bank charge can't be voided or deleted by
   the holder; a **Missing receipt row** can be voided / deleted by Void any / Delete.
@@ -523,7 +526,7 @@ Weekly Amex PDF check and closing a month; a per-role dollar limit for the $150 
 digest's sending job; reading a deleted receipt back or restoring one; HEIC conversion for desktop
 Chrome / Firefox; a "same payment or different payments" question in the Upload dialog; Add several
 for every cardholder; a bank-summary check for Encore; real-reader tests on real receipts.
-Deleting a report and its expenses (agreed under Statements, build later). A waiting receipt that already has Accounting's approval and is edited to under $150 stays waiting (nobody has a slot to fill) — not checked on real data. Never opened in a real browser with real logins: the Statements upload Download,  the ledger, the banner, the audit download, the
+Deleting a report and its expenses (agreed under Statements, build later). Never opened in a real browser with real logins: the Statements upload Download,  the ledger, the banner, the audit download, the
 Statements upload flow, light / dark on the newest screens.
 
 ## Design canvases (claude.ai artifacts)
