@@ -85,7 +85,13 @@ canvases (claude.ai artifacts) are listed at the end.
 - The screens read the server's per-viewer `actions` / `chips` / `waitingReason`, not the rules.
 - **An Admin's own receipts are seen only by Accounting, Admins and that Admin**
   (`mayViewHolderReceipts`): list, Export, the Cardholder filter, the receipt file and Cards (for View
-  all without Manage cards). The Statements tab is not filtered.
+  all without Manage cards). The Statements tab is not filtered. **Writes by id too** (2026-12-18): Edit,
+  Merge, Approve, Send back, Ask, Withdraw, Answer, Reopen, Details, No receipt (and undo), Charge-change
+  verify, Void, Delete and Send reminder (send and preview) answer **404, the same body as an id that doesn't
+  exist**, to anyone `mayViewHolderReceipts` rules out — asked **before** any 409 about its state or a
+  "changed" check, which would confirm it exists. (`holderHidden` in `cardReceipts.ts`; the reminder route
+  uses `mayViewHolderReceipts` on the staff list.) Holding Edit any / Void any / Delete does not widen this.
+  A new write route by id must call it.
 
 **Switches** (Users & Roles → Credit Card Receipts; Admin has all through `ALL_ACCOUNTING_PERMISSIONS`; nobody else until ticked)
 My receipts · View all (given once to Director) · View branch (team by where the person works) ·

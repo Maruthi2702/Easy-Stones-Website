@@ -1507,6 +1507,52 @@ describe('No receipt needed (Accounting\'s decision, the mark_no_receipt switch)
   });
 });
 
+// An Admin's own receipt on the WRITE routes (2026-12-18): the same rule as reading it — Accounting, Admins and that Admin only.
+describe('writes to an Admin’s own receipt', () => {
+  const save = async (u: Loose, over: Loose = {}) => (await as(u).post('/expenses', receipt(over)).expect(201)).body.expense as Loose;
+  // A director who was given every switch a write route looks at: they still can't see it, so nothing about it is theirs to change.
+  const POWER = { ...DIRECTOR, permissions: [...DIRECTOR.permissions, 'view_all_card_receipts', 'edit_any_card_receipt', 'void_any_card_receipt', 'delete_card_receipts', 'mark_no_receipt'] };
+  const ACCT_ALL = { ...ACCOUNTING, permissions: [...ACCOUNTING.permissions, 'edit_any_card_receipt', 'void_any_card_receipt', 'delete_card_receipts'] };
+
+  it('answers 404 — the same as an id that isn’t there — to every write by someone who may not see it, and leaves it untouched', async () => {
+    await CompanyCard.create({ userId: ids.admin1, label: 'ADAM11111', lastDigits: '11111' });
+    const theirs = await save(ADMIN1, { merchant: 'Costco', total: '412.00', category: 'office_supplies' });
+    const gone = newId();
+    const tries: [string, (id: string) => Promise<{ status: number; body: Loose }>][] = [
+      ['edit', (id) => as(POWER).put(`/expenses/${id}`, { ...receipt({ id }), note: 'x' })],
+      ['merge', (id) => as(POWER).post(`/expenses/${id}/merge`, receipt({ id }))],
+      ['approve', (id) => as(POWER).post(`/expenses/${id}/approve`, { comment: '' })],
+      ['send back', (id) => as(POWER).post(`/expenses/${id}/send-back`, { comment: 'no' })],
+      ['ask', (id) => as(POWER).post(`/expenses/${id}/ask`, { to: ids.acct, question: 'What was this?' })],
+      ['reopen', (id) => as(POWER).post(`/expenses/${id}/reopen`, { reason: 'check it again' })],
+      ['no receipt', (id) => as(POWER).post(`/expenses/${id}/no-receipt`, { reason: 'x' })],
+      ['void', (id) => as(POWER).post(`/expenses/${id}/void`, { reason: 'Not mine to void' })],
+      ['delete', (id) => as(POWER).del(`/expenses/${id}`, { reason: 'Not mine to delete' })],
+      ['charge change', (id) => as(POWER).post(`/expenses/${id}/charge-change/accept`, {})]
+    ];
+    for (const [what, go] of tries) {
+      const real = await go(theirs.id);
+      const missing = await go(gone);
+      expect([what, real.status]).toEqual([what, 404]);
+      expect([what, real.body]).toEqual([what, missing.body]);
+    }
+    const kept = await CardExpense.findById(theirs.id).lean() as Loose;
+    expect(kept).toMatchObject({ status: 'waiting', merchant: 'Costco' });
+    expect(kept.voidedAt ?? null).toBeNull();
+    // It is not hidden from the people it is meant for.
+    await as(ACCT_ALL).put(`/expenses/${theirs.id}`, { ...receipt({ id: theirs.id, merchant: 'Costco', total: '412.00', category: 'office_supplies' }), note: 'checked' }).expect(200);
+    await as(ACCT_ALL).post(`/expenses/${theirs.id}/void`, { reason: 'Uploaded twice' }).expect(200);
+  });
+
+  it('does not say what state it is in: an approved Admin receipt answers 404, not "someone has approved it"', async () => {
+    await CompanyCard.create({ userId: ids.admin1, label: 'ADAM11111', lastDigits: '11111' });
+    const theirs = await save(ADMIN1, { merchant: 'Costco', total: '412.00', category: 'office_supplies' });
+    await as(ACCOUNTING).post(`/expenses/${theirs.id}/approve`, { comment: '' }).expect(200);
+    await as(POWER).put(`/expenses/${theirs.id}`, { ...receipt({ id: theirs.id }), note: 'x' }).expect(404);
+    await as(POWER).post(`/expenses/${theirs.id}/void`, { reason: 'Not mine to void' }).expect(404);
+  });
+});
+
 describe('one receipt by id — what a push or an email link opens (2026-12-17)', () => {
   const save = async (u: Loose, over: Loose = {}) => (await as(u).post('/expenses', receipt(over)).expect(201)).body.expense as Loose;
 

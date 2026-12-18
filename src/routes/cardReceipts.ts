@@ -946,6 +946,13 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     return seen != null && new Date(String(seen)).getTime() !== new Date(expense.updatedAt as string).getTime();
   };
   const CHANGED_MESSAGE = 'This receipt changed after you opened it. Close it and open it again, then make your change.';
+  /**
+   * An Admin's own receipt is Accounting's, Admins' and that Admin's alone (`mayViewHolderReceipts`, owner 2026-11-25). Every write by id
+   * asks this FIRST and answers the same 404 as a receipt that isn't there — before any 409 about its state, which would tell a
+   * director with Edit any / Void any / Delete (or a branch manager with Approve) that it exists and what status it has (2026-12-18).
+   */
+  const holderHidden = async (req: Request, e: Loose) =>
+    !mayViewHolderReceipts(approvalViewerOf(req), (await holderRolesOf([e])).get(String(e.userId)) ?? '', e.userId);
 
   const editExpense = async (req: Request, res: Response, note = '') => {
     const { id } = scalarParams(req);
@@ -953,7 +960,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     if (!mongoose.isValidObjectId(id)) return res.status(404).json({ message: 'Expense not found.' });
     try {
       const expense = await db.findExpense(id);
-      if (!expense) return res.status(404).json({ message: 'Expense not found.' });
+      if (!expense || await holderHidden(req, expense)) return res.status(404).json({ message: 'Expense not found.' });
       if (movedSince(req, expense)) return res.status(409).json({ message: CHANGED_MESSAGE, changed: true });
       // "Edit any receipt" (Accounting): anyone's, approved ones too. "Manage cards": someone else's draft or sent-back one. Else the holder's own, until it is approved.
       const any = has(req, CARD_RECEIPTS.EDIT_ANY);
@@ -1051,7 +1058,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     if (!mongoose.isValidObjectId(id)) return res.status(404).json({ message: 'Expense not found.' });
     try {
       const expense = await db.findExpense(id);
-      if (!expense) return res.status(404).json({ message: 'Expense not found.' });
+      if (!expense || await holderHidden(req, expense)) return res.status(404).json({ message: 'Expense not found.' });
       if (!mergeableRepeat({ status: expense.status, voided: expense.voidedAt })) {
         return res.status(409).json({ message: expense.voidedAt ? 'A voided expense can’t be changed.' : 'Someone has approved it, so it can’t be changed. Ask for it to be sent back. Save this one as its own receipt instead.' });
       }
@@ -1081,7 +1088,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
   const loadForDecision = async (req: Request, res: Response): Promise<Loaded | null> => {
     const { id } = scalarParams(req);
     const expense = mongoose.isValidObjectId(id) ? await db.findExpense(id) : null;
-    if (!expense) { res.status(404).json({ message: 'Expense not found.' }); return null; }
+    if (!expense || await holderHidden(req, expense)) { res.status(404).json({ message: 'Expense not found.' }); return null; }
     if (movedSince(req, expense)) {
       res.status(409).json({ message: 'This receipt changed after you opened it. Look at it again, then decide.', changed: true });
       return null;
@@ -1543,7 +1550,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     const viewer = approvalViewerOf(req);
     const mine = String(expense?.userId ?? '') === String(viewer.id);
     // Someone else's receipt is invisible to a person who can neither edit any receipt nor hold it.
-    if (!expense || !(mine || has(req, CARD_RECEIPTS.EDIT_ANY))) return res.status(404).json({ message: 'Expense not found.' });
+    if (!expense || !(mine || has(req, CARD_RECEIPTS.EDIT_ANY)) || await holderHidden(req, expense)) return res.status(404).json({ message: 'Expense not found.' });
     if (movedSince(req, expense)) return res.status(409).json({ message: CHANGED_MESSAGE, changed: true });
     if (!mayVerifyChange({ id: viewer.id, canUse: has(req, CARD_RECEIPTS.USE), canEditAny: has(req, CARD_RECEIPTS.EDIT_ANY) }, { userId: String(expense.userId), voided: expense.voidedAt, chargeChange: expense.chargeChange })) {
       return res.status(409).json({ message: expense.voidedAt ? 'A voided expense can’t be changed.' : 'There is no changed charge to verify on this receipt.' });
@@ -1571,7 +1578,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       const expense = await db.findExpense(id);
       // "Void any receipt" (Accounting): anyone's, approved ones too. Otherwise only the holder's own, until it is approved.
       const any = has(req, CARD_RECEIPTS.VOID_ANY);
-      if (!expense || !((expense.userId === me && has(req, CARD_RECEIPTS.USE)) || any)) return res.status(404).json({ message: 'Expense not found.' });
+      if (!expense || !((expense.userId === me && has(req, CARD_RECEIPTS.USE)) || any) || await holderHidden(req, expense)) return res.status(404).json({ message: 'Expense not found.' });
       if (expense.voidedAt) return res.json({ expense: await viewOf(expense, approvalViewerOf(req)), alreadyVoided: true });
       // Review 2026-11-30: the holder's own void follows the edit rule — once anyone has approved it (Accounting's first approval
       // included, while it still waits for the second) it can't be voided; only Void any receipt can.
@@ -1608,7 +1615,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     if (why) return res.status(400).json({ message: why + '.', problems: { reason: why } });
     try {
       const expense = await db.findExpense(id);
-      if (!expense) return res.status(404).json({ message: 'Expense not found.' });
+      if (!expense || await holderHidden(req, expense)) return res.status(404).json({ message: 'Expense not found.' });
       // A receipt matched to a statement charge can't be deleted, but a Missing receipt row can (2026-11-25, owner): the copy kept
       // in card_expense_deletions is what tells the check not to make it again.
       if (expense.status !== 'missing' && await amexChargeOf(id)) return res.status(409).json({ message: 'This is a charge on a bank statement, so it can’t be deleted. Add the receipt, or say why it’s lost.' });

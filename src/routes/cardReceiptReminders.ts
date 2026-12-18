@@ -6,7 +6,7 @@ import * as reminderData from '../db/cardReceipts/reminders.ts';
 import { teamOfRequest } from '../services/teamDirectory.ts';
 import { deliverReminders, phoneSetOf, siteBase, type SharedEmailSenders } from '../services/receiptReminders.ts';
 import { CARD_RECEIPTS } from '../utils/cardReceipts.ts';
-import { isAccountingSide } from '../utils/receiptApproval.ts';
+import { isAccountingSide, mayViewHolderReceipts } from '../utils/receiptApproval.ts';
 import { displayNameOf } from '../utils/salesReps.ts';
 import {
   RECEIPTS_PATH, STAFF_FIELDS, cleanRemindBody, extraCandidates, groupByRecipient, idOf, nameOfPerson, nobodyReason, pacificDay, previewGroups, previewMeta, reachedLabel, remindProblem, reminderHistory, resolveGroups,
@@ -71,6 +71,8 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
       ]);
       const staff = staffIndex(staffList);
       const byId = new Map(found.map((e) => [idOf(e), e]));
+      // An Admin's own receipt is Accounting's, Admins' and that Admin's alone: for anyone else it isn't there (2026-12-18).
+      const hidden = (e: ReminderExpense) => !mayViewHolderReceipts({ id: me, role: sender.role }, staff.byId.get(String(e.userId ?? ''))?.role, e.userId);
       // People added by hand: only those the sender may add (a manager's team, never the sender or the shared admin); others are dropped.
       const mayAdd = new Set(extraCandidates(staff, me, team).map(idOf));
       const extra = body.extra.filter((pid) => mayAdd.has(pid));
@@ -80,7 +82,7 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
       const planned: { id: string; e: ReminderExpense; people: string[] }[] = [];
       for (const id of body.ids) {
         const e = byId.get(id);
-        if (!e) { skipped.push({ id, merchant: '', reason: 'Not found.' }); continue; }
+        if (!e || hidden(e)) { skipped.push({ id, merchant: '', reason: 'Not found.' }); continue; }
         const skip = (reason: string) => skipped.push({ id, merchant: String(e.merchant || ''), reason });
         const problem = remindProblem({ ...sender, id: me }, e, team, today);
         if (problem) { skip(problem); continue; }
@@ -184,16 +186,17 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
       const today = pacificDay(now());
       const team: Team = isAccountingSide(sender.role) ? '*' : await teamOfRequest(req) as Team;
       const byId = new Map(found.map((e) => [idOf(e), e]));
+      const staff = staffIndex(staffList);
+      const hiddenFrom = (e: ReminderExpense) => !mayViewHolderReceipts({ id: me, role: sender.role }, staff.byId.get(String(e.userId ?? ''))?.role, e.userId);
       const ok: ReminderExpense[] = [];
       const skipped: { id: string; merchant: string; reason: string }[] = [];
       for (const id of ids) {
         const e = byId.get(id);
-        if (!e) { skipped.push({ id, merchant: '', reason: 'Not found.' }); continue; }
+        if (!e || hiddenFrom(e)) { skipped.push({ id, merchant: '', reason: 'Not found.' }); continue; }
         const problem = remindProblem({ ...sender, id: me }, e, team, today);
         if (problem) skipped.push({ id, merchant: String(e.merchant || ''), reason: problem });
         else ok.push(e);
       }
-      const staff = staffIndex(staffList);
       const groups = previewGroups(ok, staff, me);
       // Who can be reached by email / phone, so the button's count is who would really get it.
       const everyone = [...new Set(Object.values(groups).flatMap((g) => g.ids))];

@@ -106,6 +106,23 @@ describe('POST /expenses/remind', () => {
     expect(Object.keys(res.body.problems)).toEqual(expect.arrayContaining(['ids', 'to', 'how']));
   });
 
+  it('treats an Admin’s own receipt as not found for a manager, in the send and in the preview, but not for Accounting', async () => {
+    const mine = oid();
+    await CardExpense.collection.insertOne({ _id: new mongoose.Types.ObjectId(mine), userId: P.admin, holderName: 'Ada Min', cardLabel: 'ADA11111', location: 'Seattle', date: '2026-11-18', month: '2026-11',
+      merchant: 'Costco', cents: 41200, category: '', receiptUrl: '', status: 'missing', approval: null, voidedAt: null, history: [], createdAt: OLD, updatedAt: OLD });
+    const MGR_ALL = { ...MGR, assignedLocations: ['Seattle', '*'] };
+    const sent = await as(MGR_ALL).remind(body([mine])).expect(200);
+    expect(sent.body.sent).toEqual({ people: 0, receipts: 0 });
+    expect(sent.body.skipped).toEqual([{ id: mine, merchant: '', reason: 'Not found.' }]);
+    const seen = await request(app).post('/api/card-receipts/expenses/remind/preview').set('x-test-user', JSON.stringify(MGR_ALL)).send({ ids: [mine] }).expect(200);
+    expect(JSON.stringify(seen.body)).not.toContain('Costco');
+    expect(JSON.stringify(seen.body)).toContain('Not found.');
+    await flush();
+    expect(emails).toHaveLength(0);
+    const acct = await as(ACCT).remind(body([mine])).expect(200);
+    expect(acct.body.skipped.map((x: Loose) => x.reason)).not.toContain('Not found.');
+  });
+
   it('sends one email to everyone and one push per person for all their receipts, and skips with reasons', async () => {
     const ids = [exp.missing, exp.missing2, exp.approved, exp.voided, exp.remindedToday, oid()];
     const res = await as(ACCT).remind(body(ids, { message: 'Please upload these today' })).expect(200);

@@ -753,3 +753,12 @@ could carries the fingerprint of the original, so the same file was missed. `POS
 `bytesHashOf`), counting each receipt once. A forged or random browser fingerprint still can't stop the bytes matching a receipt that
 holds the bytes' fingerprint, but a receipt saved WITH a forged one stays missable — closing that needs the server to keep its own
 hash beside the browser's (a column and a migration); not built, since the result is only a warning.
+
+## 2026-12-18 — an Admin's own receipt is hidden on the write routes too
+
+From the module review. Reads already hid an Admin's own receipt from everyone but Accounting, Admins and that Admin (2026-11-25), but the
+routes that change a receipt by id looked it up and went straight on: a director holding Edit any / Void any / Delete (or a branch
+manager with Approve) got a 409 about its status ("Someone has approved it…") — confirming it exists — and an edit / void / delete
+could go through. Now every such route answers the same 404 as a missing id before looking at anything else (`holderHidden`), and Send
+reminder (send and preview) treats it as "Not found". Tests: `writes to an Admin's own receipt` in `cardReceipts.test.ts` (ten routes,
+body equal to a missing id's; both fail on the old code) and a reminder test.
