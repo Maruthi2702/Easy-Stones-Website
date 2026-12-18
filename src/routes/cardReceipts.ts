@@ -1058,7 +1058,11 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     if (!mongoose.isValidObjectId(id)) return res.status(404).json({ message: 'Expense not found.' });
     try {
       const expense = await db.findExpense(id);
-      if (!expense || await holderHidden(req, expense)) return res.status(404).json({ message: 'Expense not found.' });
+      // The same people editExpense lets in, asked BEFORE the 409 about its state (2026-12-18): otherwise any cardholder could post a
+      // merge to someone else's receipt id and learn from "approved" / "voided" that it exists. Edit any: anyone's; Manage cards: for
+      // someone else's; else only the holder's own.
+      const touches = expense && (has(req, CARD_RECEIPTS.EDIT_ANY) || (String(expense.userId) === userIdOf(req) ? has(req, CARD_RECEIPTS.USE) : has(req, CARD_RECEIPTS.MANAGE_CARDS)));
+      if (!expense || !touches || await holderHidden(req, expense)) return res.status(404).json({ message: 'Expense not found.' });
       if (!mergeableRepeat({ status: expense.status, voided: expense.voidedAt })) {
         return res.status(409).json({ message: expense.voidedAt ? 'A voided expense can’t be changed.' : 'Someone has approved it, so it can’t be changed. Ask for it to be sent back. Save this one as its own receipt instead.' });
       }

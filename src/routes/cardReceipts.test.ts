@@ -1507,6 +1507,30 @@ describe('No receipt needed (Accounting\'s decision, the mark_no_receipt switch)
   });
 });
 
+// The merge route's 409 about a receipt's state is only for people who may change that receipt (2026-12-18).
+describe('merge does not confirm a receipt to someone who may not touch it', () => {
+  const STRANGER = { id: newId(), displayName: 'Sam Stranger', role: 'sales_rep', location: 'Seattle', permissions: [USE] };
+  const EDITOR = { ...ACCOUNTING, permissions: [...ACCOUNTING.permissions, 'edit_any_card_receipt'] };
+
+  it('answers a stranger 404 — the same as a missing id — for an approved, a voided and a waiting receipt alike', async () => {
+    const approved = receipt({ total: '30.00' });
+    const voided = receipt({ total: '31.00' });
+    const waiting = receipt({ total: '32.00' });
+    for (const b of [approved, voided, waiting]) await as(REP).post('/expenses', b).expect(201);
+    await as(ACCOUNTING).post(`/expenses/${approved.id}/approve`, { comment: '' }).expect(200);
+    await as(REP).post(`/expenses/${voided.id}/void`, { reason: 'Saved twice' }).expect(200);
+    const missing = await as(STRANGER).post(`/expenses/${newId()}/merge`, receipt()).expect(404);
+    for (const b of [approved, voided, waiting]) {
+      const res = await as(STRANGER).post(`/expenses/${b.id}/merge`, receipt({ total: '5.00' })).expect(404);
+      expect(res.body).toEqual(missing.body);
+    }
+    // Someone with Manage cards may touch another person's receipt, so they are told its state; and the holder and Edit any as before.
+    await as(REP).post(`/expenses/${approved.id}/merge`, receipt()).expect(409);
+    await as(EDITOR).post(`/expenses/${approved.id}/merge`, receipt()).expect(409);
+    await as(ACCOUNTING).post(`/expenses/${approved.id}/merge`, receipt()).expect(409);
+  });
+});
+
 // An Admin's own receipt on the WRITE routes (2026-12-18): the same rule as reading it — Accounting, Admins and that Admin only.
 describe('writes to an Admin’s own receipt', () => {
   const save = async (u: Loose, over: Loose = {}) => (await as(u).post('/expenses', receipt(over)).expect(201)).body.expense as Loose;

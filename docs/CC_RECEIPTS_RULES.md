@@ -91,7 +91,9 @@ canvases (claude.ai artifacts) are listed at the end.
   exist**, to anyone `mayViewHolderReceipts` rules out — asked **before** any 409 about its state or a
   "changed" check, which would confirm it exists. (`holderHidden` in `cardReceipts.ts`; the reminder route
   uses `mayViewHolderReceipts` on the staff list.) Holding Edit any / Void any / Delete does not widen this.
-  A new write route by id must call it.
+  A new write route by id must call it. **Merge** (an upload that repeats a receipt) also asks who may touch
+  the receipt (Edit any, Manage cards for someone else's, else the holder's own) **before** its 409 about the
+  receipt's state, so a cardholder can't probe another person's id (`approved` / `voided`).
 
 **Switches** (Users & Roles → Credit Card Receipts; Admin has all through `ALL_ACCOUNTING_PERMISSIONS`; nobody else until ticked)
 My receipts · View all (given once to Director) · View branch (team by where the person works) ·

@@ -762,3 +762,11 @@ manager with Approve) got a 409 about its status ("Someone has approved it…") 
 could go through. Now every such route answers the same 404 as a missing id before looking at anything else (`holderHidden`), and Send
 reminder (send and preview) treats it as "Not found". Tests: `writes to an Admin's own receipt` in `cardReceipts.test.ts` (ten routes,
 body equal to a missing id's; both fail on the old code) and a reminder test.
+
+## 2026-12-18 — merge no longer confirms a receipt to someone who may not touch it
+
+From the module review. `POST /expenses/:id/merge` answered its own 409 ("Someone has approved it…" / "A voided expense…") before the
+edit it hands over to made its access check, so any cardholder could post a merge to another person's receipt id and learn that it
+exists and whether it is approved or voided. It now answers the same 404 as a missing id unless the caller may change that receipt
+(Edit any; Manage cards for someone else's; else their own), then keeps the 409 for those who may. Test: `merge does not confirm…`
+in `cardReceipts.test.ts` (fails on the old code).
