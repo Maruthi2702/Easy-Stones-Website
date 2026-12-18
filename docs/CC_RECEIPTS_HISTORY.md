@@ -805,3 +805,14 @@ After 779fdd75 made the bank optional on a statement month, `cardReceiptsBranche
 expects the both-banks answer (503 on MongoDB), a 400 for a bank with no month and for a bank that doesn't exist.
 `StatementsPanelBranches` ("a card not set up…") was a timing race, not stale: it clicked "Set up card" straight after an async save
 while the panel reloaded, and failed only on a busy machine (also before 779fdd75); it now waits for the button.
+
+## 2026-12-18 — long lists read faster (review items 9 and 10; no behaviour change except one count)
+
+Measured on an in-memory Postgres with made-up receipts (real timings on RDS were not seen): attaching each receipt's history lines
+filtered all lines for every row, so a list grew quadratically (8,000 receipts took 6.1 s, nearly all of it there). `withHistory`
+(`src/db/cardReceipts/postgres.ts`) now groups the lines once by receipt: the Waiting list of 2,000 went from 390 ms to 130 ms, the
+same list of 8,000 from 6.1 s to 0.56 s. `GET /statements/months` only needed a number for "Not on a statement", so it now asks
+`countExpenses` (a `count(*)`, same filter through `whereOf`) instead of loading every receipt: 8 ms. That count is also exact now; the
+old one stopped at `EXPENSE_LIST_CAP` (20,000). The Waiting list still loads every waiting receipt and filters by the approval rules in
+code (they are `receiptApproval.ts`'s and are not copied into SQL); a SQL pre-filter or an index on `receipt_url` / `more_receipts`
+(review item 11, needs a migration) was left for when a real count says it is needed.

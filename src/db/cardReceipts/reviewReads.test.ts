@@ -6,8 +6,8 @@ import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../schema/index.ts';
 import { migrateDb } from '../client.ts';
 import type { Db } from '../copy/plan.ts';
-import { cardExpenses, companyCards, receiptCategories } from '../schema/cardsSuppliers.ts';
-import { finishedInCategory, expensesByReceipt, listExpenses } from './postgres.ts';
+import { cardExpenseHistory, cardExpenses, companyCards, receiptCategories } from '../schema/cardsSuppliers.ts';
+import { countExpenses, finishedInCategory, expensesByReceipt, listExpenses } from './postgres.ts';
 
 const hex = (n: number) => n.toString(16).padStart(24, '0');
 const CARD = hex(10);
@@ -45,5 +45,23 @@ describe('Postgres reads for the review fixes', () => {
   it('listExpenses stops at the limit it is given', async () => {
     expect(await listExpenses(db, { kind: 'all' })).toHaveLength(8);
     expect(await listExpenses(db, { kind: 'all' }, 3)).toHaveLength(3);
+  });
+  it('countExpenses counts what listExpenses lists, without loading the receipts', async () => {
+    for (const filter of [{ kind: 'all' }, { kind: 'waiting' }, { kind: 'month', month: '2026-11' }, { kind: 'month', month: '2026-10' }, { kind: 'range', from: '2026-11-01', to: '2026-11-30' }] as never[]) {
+      expect(await countExpenses(db, filter)).toBe((await listExpenses(db, filter)).length);
+    }
+    expect(await countExpenses(db, { kind: 'waiting' } as never)).toBe(4);
+  });
+
+  it('each receipt gets only its own history lines', async () => {
+    await db.insert(cardExpenseHistory).values([
+      { expenseId: hex(1), position: 0, at: new Date('2026-11-05'), by: 'Maria', action: 'added' },
+      { expenseId: hex(2), position: 0, at: new Date('2026-11-05'), by: 'Maria', action: 'added' },
+      { expenseId: hex(2), position: 1, at: new Date('2026-11-06'), by: 'Sam', action: 'approved' }
+    ]);
+    const lines = new Map((await listExpenses(db, { kind: 'all' })).map((e) => [String(e._id ?? e.id), (e.history as unknown[]).length]));
+    expect(lines.get(hex(1))).toBe(1);
+    expect(lines.get(hex(2))).toBe(2);
+    expect(lines.get(hex(3))).toBe(0);
   });
 });

@@ -185,7 +185,10 @@ const selectExpenses = (c: Conn) => q(c).select({ e: cardExpenses, locationName:
 async function withHistory(c: Conn, rows: { e: typeof cardExpenses.$inferSelect; locationName: string | null }[]): Promise<Loose[]> {
   if (!rows.length) return [];
   const lines = await q(c).select().from(cardExpenseHistory).where(inArray(cardExpenseHistory.expenseId, rows.map(r => r.e.id)));
-  return rows.map(r => expenseDoc(r.e, r.locationName, lines.filter(l => l.expenseId === r.e.id)));
+  // Grouped once by receipt (2026-12-18): a filter per row made a long list quadratic (10,000 receipts took 6 s, almost all of it here).
+  const byExpense = new Map<string, typeof lines>();
+  for (const l of lines) { const got = byExpense.get(l.expenseId); if (got) got.push(l); else byExpense.set(l.expenseId, [l]); }
+  return rows.map(r => expenseDoc(r.e, r.locationName, byExpense.get(r.e.id) ?? []));
 }
 
 /**
@@ -200,8 +203,9 @@ const onStatement = (s: StatementScope) => {
   return and(sql`not ${answered}`, isNull(cardExpenses.voidedAt), s.issuer ? ofBank(s.issuer) : or(ofBank('amex'), ofBank('encore')));
 };
 
-export async function listExpenses(db: Db, filter: ExpenseFilter, limit = EXPENSE_LIST_CAP): Promise<Loose[]> {
-  const where = filter.kind === 'waiting'
+/** The rows a filter picks (what listExpenses and countExpenses share). */
+function whereOf(filter: ExpenseFilter) {
+  return filter.kind === 'waiting'
     ? and(eq(cardExpenses.status, 'waiting'), isNull(cardExpenses.voidedAt), filter.statement ? onStatement(filter.statement) : undefined)
     : filter.kind === 'todo'
       ? and(eq(cardExpenses.userId, lower(filter.userId)), isNull(cardExpenses.voidedAt),
@@ -209,8 +213,17 @@ export async function listExpenses(db: Db, filter: ExpenseFilter, limit = EXPENS
         or(inArray(cardExpenses.status, [...TODO_STATUSES]), sql`(${cardExpenses.chargeChange} is not null and ${cardExpenses.chargeChange} <> 'null'::jsonb)`))
       : and(filter.kind === 'month' ? eq(cardExpenses.month, filter.month) : filter.kind === 'statement' ? onStatement(filter.statement) : filter.kind === 'range' ? and(gte(cardExpenses.day, filter.from), lte(cardExpenses.day, filter.to)) : undefined, filter.userId ? eq(cardExpenses.userId, lower(filter.userId)) : undefined,
         filter.userIds ? (filter.userIds.length ? inArray(cardExpenses.userId, filter.userIds.map(lower)) : sql`false`) : undefined);
-  const rows = await selectExpenses(db).where(where).orderBy(desc(cardExpenses.day), desc(cardExpenses.createdAt), desc(cardExpenses.id)).limit(limit);
+}
+
+export async function listExpenses(db: Db, filter: ExpenseFilter, limit = EXPENSE_LIST_CAP): Promise<Loose[]> {
+  const rows = await selectExpenses(db).where(whereOf(filter)).orderBy(desc(cardExpenses.day), desc(cardExpenses.createdAt), desc(cardExpenses.id)).limit(limit);
   return withHistory(db, rows);
+}
+
+/** How many receipts a filter picks, counted by the database: no rows, no history (the statement months only need a number). */
+export async function countExpenses(db: Db, filter: ExpenseFilter): Promise<number> {
+  const [row] = await q(db).select({ n: sql<number>`count(*)::int` }).from(cardExpenses).leftJoin(companyCards, eq(companyCards.id, cardExpenses.cardId)).where(whereOf(filter));
+  return Number(row?.n ?? 0);
 }
 
 /** Waiting and approved receipts in a category (not voided): the ones a category change must keep valid. */

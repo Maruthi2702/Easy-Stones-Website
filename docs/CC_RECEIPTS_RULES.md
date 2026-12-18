@@ -167,7 +167,7 @@ migration.
   line answers, each from its own start day. Off until picked; kept for the browser session; a calendar
   month / range / Clear all leaves it. A receipt's statement month is its **linked line's** month, never
   copied onto the expense. `GET /expenses?statementMonth=[&bank=]` (`scope=all|mine|waiting`; no `bank` =
-  both, a bad bank or month is 400, 503 on MongoDB); `GET /statements/months[?bank=]` lists the months
+  both, a bad bank or month is 400, 503 on MongoDB); `GET /statements/months[?bank=]` ("Not on a statement" is a database count, `countExpenses`) lists the months
   with `banks` per month. **The tie-out stays one bank's file**: Waiting for me shows one strip per bank
   (the Card filter's bank, else both). Export's Card is the pop-up's own unless a pick names a bank.
   Choosing a statement also moves the Statements tab to that month (its own bank switch is its own).

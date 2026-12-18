@@ -334,8 +334,9 @@ export default function createCardReceiptStatementsRouter({ authenticate, fileSt
         }
       }
       const months = [...merged.values()].sort((a, b) => b.month.localeCompare(a.month));
-      const none = await pgCards.listExpenses(d, { kind: 'statement', statement: { issuer: bank, month: NOT_ON_STATEMENT } });
-      res.json({ issuer: bank, months, notOnStatement: none.length });
+      // Only a number is wanted: counted in the database, not by loading every receipt (and its history) to take the length.
+      const notOnStatement = await pgCards.countExpenses(d, { kind: 'statement', statement: { issuer: bank, month: NOT_ON_STATEMENT } });
+      res.json({ issuer: bank, months, notOnStatement });
     } catch (error) {
       console.error('[card-statements] months failed:', error);
       res.status(500).json({ message: 'Could not list the statements.' });
