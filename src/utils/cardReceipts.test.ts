@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   CARD_RECEIPTS, canOpenReceipts, categoryKey, cleanCategory, parseCents, formatMoney, usDate, shiftMonth, monthLabel, rangeProblem, inRange, rangeLabel, shortDay, MAX_RANGE_DAYS,
   suggestCardLabel, cleanCard, cleanExpense, missingFor, missingLine, statusAfterSave, mayStayIncomplete, holderMayEdit, changeSummary,
-  possibleRepeat, mergeIntoSaved, mergeableRepeat, repeatInfoOf, decisionProblem, statusTotals, exportRows, billMismatch, typedBillMismatch, billMismatchLine, receiptFilesOf, storedReceiptFiles, type CategoryLike
+  OLDEST_DAYS, oldestDay, earliestDay, possibleRepeat, mergeIntoSaved, mergeableRepeat, repeatInfoOf, decisionProblem, statusTotals, exportRows, billMismatch, typedBillMismatch, billMismatchLine, receiptFilesOf, storedReceiptFiles, type CategoryLike
 } from './cardReceipts.ts';
 
 const CATS: CategoryLike[] = [
@@ -85,6 +85,27 @@ describe('an expense', () => {
   it('needs a date that has happened, a merchant and a total', () => {
     const { problems } = cleanExpense({ date: '2026-12-01', merchant: '', total: '0' }, { today: TODAY, categories: CATS });
     expect(Object.keys(problems).sort()).toEqual(['date', 'merchant', 'total']);
+  });
+  it('refuses a new or changed day more than a year back, and never one the receipt already carries', () => {
+    const day = (date: string, currentDate = '') => cleanExpense({ ...base, date }, { today: TODAY, categories: CATS, currentDate }).problems.date;
+    expect(oldestDay(TODAY)).toBe('2025-11-04');
+    expect(OLDEST_DAYS).toBe(366);
+    expect(day('2025-11-04')).toBeUndefined();                       // the oldest day still allowed
+    expect(day('2025-11-03')).toBe('That day is over a year ago. Check the year');
+    expect(day('2016-10-11')).toBe('That day is over a year ago. Check the year');
+    expect(day('0026-10-11')).toBe('That day is over a year ago. Check the year');
+    expect(day('2026-10-11')).toBeUndefined();
+    // A saved receipt keeps its own old day through any edit; changing it to another old day is refused.
+    expect(day('2024-03-02', '2024-03-02')).toBeUndefined();
+    expect(day('2024-03-03', '2024-03-02')).toBe('That day is over a year ago. Check the year');
+    // Future days still say so first.
+    expect(day('2026-12-01')).toBe('That day hasn’t happened yet');
+  });
+  it('offers a picker a year back, or the saved receipt’s own older day', () => {
+    expect(earliestDay(TODAY)).toBe('2025-11-04');
+    expect(earliestDay(TODAY, '2026-01-02')).toBe('2025-11-04');
+    expect(earliestDay(TODAY, '2024-03-02')).toBe('2024-03-02');
+    expect(earliestDay(TODAY, 'nonsense')).toBe('2025-11-04');
   });
   it('keeps a statement refund negative whether or not the minus is typed; nothing else may be negative', () => {
     const refund = (total: string) => cleanExpense({ ...base, total }, { today: TODAY, categories: CATS, refund: true });

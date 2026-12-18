@@ -439,7 +439,9 @@ Needs View all or Manage cards (View branch does **not** open it).
 
 **Add / Edit receipt form** (`ExpenseForm`; deliberately not FORM_TEMPLATE's field layout)
 - A **Bill details** card (`BillCard.tsx`): tall photo + "View receipt" on the left; merchant (name
-  with a pencil), **Date** (shared `DatePicker`, never after today), a **Total** row that opens to
+  with a pencil), **Date** (shared `DatePicker`, never after today and never more than a year back —
+  `OLDEST_DAYS` = 366, `cleanExpense`, the server's rule too; my default, owner unanswered. A saved receipt's own
+  day is never refused (`currentDate`), so old receipts and statement rows stay editable; only a new or changed day is checked), a **Total** row that opens to
   Total / Subtotal / **Fees** / Tax / Tip, all edited **in place**. Then Category (with what it
   asks for) and a Note. Replace photo, Add another file, I lost it, and a chip per extra file are the
   card's `children`.

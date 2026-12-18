@@ -3,7 +3,7 @@ import { AlertTriangle, Camera, Check, ChevronDown, FileText, Maximize2, Pencil 
 import { FormField } from '../../../components/shared/form/FormControls';
 import { goToField } from '../../../components/shared/form/formFocus';
 import { DatePicker } from '../../../components/shared/calendar/Calendar';
-import { billMismatchLine, formatMoney, parseCents, typedBillMismatch, usDate } from '../../../utils/cardReceipts';
+import { billMismatchLine, earliestDay, formatMoney, parseCents, typedBillMismatch, usDate } from '../../../utils/cardReceipts';
 import { isPdfUrl } from '../cardReceiptsView';
 import WarnLines from './WarnLines';
 
@@ -38,6 +38,8 @@ type Props = BillValues & {
   warnings?: readonly string[];
   /** The latest day a receipt can carry (the branch's today). */
   today: string;
+  /** The day the saved receipt already carries, so a picker for an older one still shows it (the lower bound is a year back). */
+  savedDate?: string;
   /** What is wrong with each field, shown once a save was tried. */
   errors?: Partial<Record<BillField, string>>;
   set: (patch: Partial<BillValues>) => void;
@@ -61,7 +63,7 @@ type Props = BillValues & {
  */
 export default function BillCard({
   merchant, date, total, subtotal, fees, tax, tip, receiptUrl, lost, uploading, reading = false, note, noteTone, viewingLarge,
-  warnings = [], today, errors = {}, set, fromBank = false, focusRequest = null, onPhoto, children
+  warnings = [], today, savedDate = '', errors = {}, set, fromBank = false, focusRequest = null, onPhoto, children
 }: Props) {
   const values: BillValues = { merchant, date, total, subtotal, fees, tax, tip };
   const busy = uploading || reading;
@@ -141,7 +143,7 @@ export default function BillCard({
 
             <FormField name="date" id="ccr-date" label="Date" required error={errors.date}>
               {fromBank ? <div className="ccr-ro" id="ccr-date">{usDate(date)}</div> : (
-                <DatePicker id="ccr-date" value={date} max={today} today={today} onChange={(d) => set({ date: d })} error={errors.date} sheetTitle="Date" />)}
+                <DatePicker id="ccr-date" value={date} min={earliestDay(today, savedDate)} max={today} today={today} onChange={(d) => set({ date: d })} error={errors.date} sheetTitle="Date" />)}
             </FormField>
             {fromBank ? <p className="ccr-sub" role="note">The date and total come from the bank’s statement, so they can’t be changed here.</p> : null}
 

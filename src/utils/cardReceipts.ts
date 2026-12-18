@@ -373,8 +373,10 @@ const isReceiptUrl = (v: string) => /^https:\/\//.test(v) || v.startsWith('/uplo
 /** A lost-receipt reason has to say something (review B11, 2026-11-24): one letter was enough to send a receipt on. */
 export const LOST_REASON_MIN = 10;
 
-export function cleanExpense(body: Partial<ExpenseInput> & Record<string, unknown>, { today, categories, currentSubcategory = '', currentLostReason = '', refund = false }: {
+export function cleanExpense(body: Partial<ExpenseInput> & Record<string, unknown>, { today, categories, currentSubcategory = '', currentLostReason = '', currentDate = '', refund = false }: {
   today: string; categories: readonly CategoryLike[]; currentCategory?: string; currentSubcategory?: string; currentLostReason?: string;
+  /** The day the saved receipt already carries: it is never refused for being old, only a day that is new or changed (OLDEST_DAYS). */
+  currentDate?: string;
   /** The row is a statement refund, saved negative: its total may be typed with or without a minus and is stored negative (like a Return on Payments). */
   refund?: boolean;
 }): { value?: CleanExpense; problems: ExpenseProblems; missing: ExpenseProblems } {
@@ -383,6 +385,7 @@ export function cleanExpense(body: Partial<ExpenseInput> & Record<string, unknow
   const date = String(body.date ?? '').trim();
   if (!isDay(date)) problems.date = 'Choose the day you paid';
   else if (date > nextDay(today)) problems.date = 'That day hasn’t happened yet';
+  else if (date !== currentDate && date < oldestDay(today)) problems.date = 'That day is over a year ago. Check the year';
   const merchant = text(body.merchant, 80);
   if (!merchant) problems.merchant = 'Enter where you paid';
   // A refund row's total is shown with its minus (−111.71); the size is what is checked, and it stays negative.
@@ -449,12 +452,23 @@ export function cleanExpense(body: Partial<ExpenseInput> & Record<string, unknow
   return Object.keys(problems).length ? { problems, missing } : { value, problems, missing };
 }
 
-const nextDay = (day: string) => {
+const shiftDay = (day: string, by: number) => {
   if (!isDay(day)) return day;
   const d = new Date(`${day}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
+  d.setUTCDate(d.getUTCDate() + by);
   return d.toISOString().slice(0, 10);
 };
+const nextDay = (day: string) => shiftDay(day, 1);
+
+/**
+ * How far back a new or changed day may go (2026-12-18, my default — owner unanswered): a day typed or picked for a receipt is no
+ * more than a year before the branch's today, so a slip like 2016 or 2025 for 2026 is caught where it is made. A day the saved
+ * receipt already carries is never refused (`currentDate`), so an old receipt or statement row stays editable.
+ */
+export const OLDEST_DAYS = 366;
+export const oldestDay = (today: string) => shiftDay(today, -OLDEST_DAYS);
+/** The first day a picker offers: a year back, or the saved receipt's own day when that is older. */
+export const earliestDay = (today: string, current = '') => (isDay(current) && current < oldestDay(today) ? current : oldestDay(today));
 
 /** What still stops an expense going to the approver. Empty = complete. */
 export function missingFor(e: Pick<CleanExpense, 'receiptUrl' | 'lostReason' | 'category' | 'customerId' | 'note'> & { subcategory?: string }, category: CategoryLike | null | undefined): ExpenseProblems {

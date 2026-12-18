@@ -1524,6 +1524,27 @@ describe('No receipt needed (Accounting\'s decision, the mark_no_receipt switch)
   });
 });
 
+// A day typed or picked is at most a year back; a receipt's own old day is never refused (2026-12-18).
+describe('how far back a receipt’s day may go', () => {
+  it('refuses a new receipt dated over a year back, and says which field', async () => {
+    const res = await as(REP).post('/expenses', receipt({ date: '2016-10-03' })).expect(400);
+    expect(res.body.problems).toEqual({ date: 'That day is over a year ago. Check the year' });
+    await as(REP).post('/expenses', receipt({ date: '0026-10-03' })).expect(400);
+    await as(REP).post('/expenses', receipt({ date: '2026-10-03' })).expect(201);
+  });
+
+  it('lets an old saved receipt be edited with its day untouched, but not moved to another old day', async () => {
+    const body = receipt();
+    await as(REP).post('/expenses', body).expect(201);
+    await CardExpense.collection.updateOne({ _id: new mongoose.Types.ObjectId(body.id) }, { $set: { date: '2024-03-02', month: '2024-03' } });
+    const kept = await as(REP).put(`/expenses/${body.id}`, { ...body, date: '2024-03-02', note: 'Still the same day' }).expect(200);
+    expect(kept.body.expense).toMatchObject({ date: '2024-03-02', note: 'Still the same day' });
+    const moved = await as(REP).put(`/expenses/${body.id}`, { ...body, date: '2024-03-03' }).expect(400);
+    expect(moved.body.problems.date).toBe('That day is over a year ago. Check the year');
+    await as(REP).put(`/expenses/${body.id}`, { ...body, date: '2026-10-03' }).expect(200);
+  });
+});
+
 // The merge route's 409 about a receipt's state is only for people who may change that receipt (2026-12-18).
 describe('merge does not confirm a receipt to someone who may not touch it', () => {
   const STRANGER = { id: newId(), displayName: 'Sam Stranger', role: 'sales_rep', location: 'Seattle', permissions: [USE] };

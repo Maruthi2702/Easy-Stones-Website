@@ -787,3 +787,14 @@ select the statement month and we have the Card filter to show all banks or a pa
 for both banks; `parseScope` accepts a month with no bank; the months list merges both banks. A saved pick that named a bank is read as
 the month alone. Design artboard "6 · Proposal: both banks together" in the Statement month filter canvas was an earlier,
 different idea (a Both | Amex | Encore switch) and is NOT what was built.
+
+## 2026-12-18 — a receipt's day can't be more than a year back
+
+From the module review: a day had only an upper limit (not after tomorrow on the branch clock), so a slip like 2016 or 0026 saved. The
+limit is now `OLDEST_DAYS` = 366 before the branch's today, checked in `cleanExpense` (server and form share it). It is **my default —
+the owner hasn't been asked** (the longest honest delay I could think of is a charge uploaded a few months late; receipts are kept 5
+years but nobody uploads one that old). Only a day that is new or changed is checked: the saved receipt's own day (`currentDate`, passed by
+the edit and "fill in details" routes and the form) is never refused, so an older receipt or a statement row keeps being editable. The
+form's picker starts a year back, or at the receipt's own older day. Statement-made Missing rows aren't touched (the check makes them
+without this check). Tests: `cardReceipts.test.ts` (utils and routes). `cardReceiptsBranches` and one `StatementsPanelBranches` test were
+already failing on `main` after commit 779fdd75 (bank optional on the statement-month export) — not part of this change.

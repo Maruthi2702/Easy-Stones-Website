@@ -985,7 +985,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       const categories = await categoriesForSave();
       // The category it already has stays valid even if it was hidden since.
       const allowed = categories.filter((c) => c.active || c.name === expense.category);
-      const { value, problems, missing } = cleanExpense(req.body || {}, { today: todayOf(), categories: allowed, currentSubcategory: expense.subcategory || '', currentLostReason: expense.lostReason || '', refund: (expense.cents ?? 0) < 0 });
+      const { value, problems, missing } = cleanExpense(req.body || {}, { today: todayOf(), categories: allowed, currentSubcategory: expense.subcategory || '', currentLostReason: expense.lostReason || '', currentDate: expense.date || '', refund: (expense.cents ?? 0) < 0 });
       if (!value) return res.status(400).json({ message: 'Some fields need attention.', problems });
       // No drafts (owner, 2026-11-26): an edit is complete too, except a statement row or an Admin's charge that needs no receipt.
       const stays = mayStayIncomplete(expense);
@@ -1301,7 +1301,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       date: before.date, merchant: before.merchant, total: centsText(before.cents), subtotal: centsText(before.subtotalCents), fees: centsText(before.feesCents), tax: centsText(before.taxCents),
       tip: centsText(before.tipCents), receiptUrl: before.receiptUrl, moreReceipts: before.moreReceipts, lostReason: before.lostReason, attendees: before.attendees, purpose: before.purpose,
       recurring: before.recurring, category: body.category, subcategory: body.subcategory, customerId: body.customerId, customerName: '', note: body.note
-    }, { today: todayOf(), categories: allowed, currentSubcategory: expense.subcategory || '', currentLostReason: expense.lostReason || '', refund: before.cents < 0 });
+    }, { today: todayOf(), categories: allowed, currentSubcategory: expense.subcategory || '', currentLostReason: expense.lostReason || '', currentDate: before.date, refund: before.cents < 0 });
     if (!value) return { refuse: { message: 'Some fields need attention.', problems } };
     if (value.customerId && value.customerId !== before.customerId) {
       const noCustomer = await customerProblem(value);
