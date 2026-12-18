@@ -508,9 +508,9 @@ export const mayStayIncomplete = (e: { status?: unknown; receiptUrl?: unknown; l
  * An expense that answers an Amex charge keeps Amex's day and amount (owner, 2026-11-20): what the
  * holder may still change is the category, customer, attendees, purpose, note and receipt.
  */
-export const matchedChangeProblem = (before: { date: string; cents: number }, after: { date: string; cents: number }) =>
+export const matchedChangeProblem = (before: { date: string; cents: number }, after: { date: string; cents: number }, bank = 'Amex') =>
   before.date !== after.date || before.cents !== after.cents
-    ? 'This is matched to a charge on the Amex statement, so its date and total can’t be changed.'
+    ? `This is matched to a charge on the ${bank} statement, so its date and total can’t be changed.`
     : '';
 
 /**

@@ -34,7 +34,7 @@ import { getFileStore, type FileStore } from '../services/fileStore.ts';
 import { teamOfRequest } from '../services/teamDirectory.ts';
 import { displayNameOf } from '../utils/salesReps.ts';
 import { ALL_PEOPLE } from '../utils/teamScope.ts';
-import { afterReceiptSaved, afterCardSaved, amexChargeOf, amexNameLookup, nearReceiptsOf, matchByHand, statementMatches, statementMonthsOf, NearMatchError, ChargeChangeError, verifyAccept, verifyRelease } from '../db/cardStatements/hooks.ts';
+import { afterReceiptSaved, afterCardSaved, amexChargeOf, statementBankOf, amexNameLookup, nearReceiptsOf, matchByHand, statementMatches, statementMonthsOf, NearMatchError, ChargeChangeError, verifyAccept, verifyRelease } from '../db/cardStatements/hooks.ts';
 import { missingFromFor } from '../utils/amexStatement.ts';
 import { parseScope } from '../utils/statementScope.ts';
 import { areaOn } from '../db/appDb.ts';
@@ -999,9 +999,10 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
         const noCustomer = await customerProblem(value);
         if (noCustomer) return res.status(400).json({ message: 'Some fields need attention.', problems: { customer: noCustomer } });
       }
-      // Matched to an Amex charge: Amex's day and amount stand.
+      // Matched to a bank's charge (Amex or Encore): the bank's day and amount stand, and the words name that bank.
       if ((value.date !== expense.date || value.cents !== expense.cents) && await amexChargeOf(id)) {
-        return res.status(409).json({ message: matchedChangeProblem({ date: expense.date, cents: expense.cents }, value), problems: { total: 'Matched to Amex' } });
+        const bank = await statementBankOf(id);
+        return res.status(409).json({ message: matchedChangeProblem({ date: expense.date, cents: expense.cents }, value, bank), problems: { total: `Matched to ${bank}` } });
       }
       // A different card: one of this person's own, and not once the charge on a statement has claimed it.
       let newCard: Loose | null = null;

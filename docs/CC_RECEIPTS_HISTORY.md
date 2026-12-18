@@ -770,3 +770,12 @@ edit it hands over to made its access check, so any cardholder could post a merg
 exists and whether it is approved or voided. It now answers the same 404 as a missing id unless the caller may change that receipt
 (Edit any; Manage cards for someone else's; else their own), then keeps the 409 for those who may. Test: `merge does not confirm…`
 in `cardReceipts.test.ts` (fails on the old code).
+
+## 2026-12-18 — Encore charges no longer read "Amex"
+
+From the module review. Editing the date or total of a receipt matched to an **Encore** charge answered "This is matched to a charge on
+the Amex statement…" with the field note `Matched to Amex`, and a Missing row replaced because its Encore charge changed was voided
+with "Amex charge changed" / "The Amex charge (R) changed in a later upload". The route now looks up the charge's bank
+(`linkedIssuer` → `statementBankOf`, "Amex" when it can't be read) and `matchedChangeProblem` takes it; the void texts use
+`issuerLabel(issuer)`. Old history lines already written keep their words. The card form's "Amex card member" field is Amex's own
+name on its statements and is left as it is. Tests: route (both banks), `index.branches` (an Encore replacement), `hooks`.

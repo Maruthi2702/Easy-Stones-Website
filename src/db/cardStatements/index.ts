@@ -419,8 +419,8 @@ export async function importStatement(input: {
         await tx.update(lines).set({ expenseId: null, cardId: null, updatedAt: now }).where(eq(lines.reference, m.reference));
         if (placeholder) {
           // A Missing row only ever stood for this charge as it was: it goes, and the new one is made by the check.
-          await changeExpense(q(tx), m.expenseId!, { voidedAt: now, voidedBy: input.by.name, voidReason: 'Amex charge changed' },
-            { at: now, by: input.by.name, action: 'voided', changes: `The Amex charge (${m.reference}) changed in a later upload` });
+          await changeExpense(q(tx), m.expenseId!, { voidedAt: now, voidedBy: input.by.name, voidReason: `${issuerLabel(issuer)} charge changed` },
+            { at: now, by: input.by.name, action: 'voided', changes: `The ${issuerLabel(issuer)} charge (${m.reference}) changed in a later upload` });
           changed.push({ ...notice, outcome: 'replaced' });
         } else if (!m.expVoided) {
           await changeExpense(q(tx), m.expenseId!, { chargeChange: null },
@@ -734,6 +734,13 @@ export async function linkedLine(expenseId: string, db?: Db): Promise<string | n
   const d = db ?? await appDb();
   const [row] = await d.select({ reference: lines.reference }).from(lines).where(eq(lines.expenseId, String(expenseId).toLowerCase()));
   return row?.reference ?? null;
+}
+
+/** The bank (issuer) of the statement charge an expense answers, if any: 'amex' or 'encore'. */
+export async function linkedIssuer(expenseId: string, db?: Db): Promise<string | null> {
+  const d = db ?? await appDb();
+  const [row] = await d.select({ issuer: lines.issuer }).from(lines).where(eq(lines.expenseId, String(expenseId).toLowerCase()));
+  return row?.issuer ?? null;
 }
 
 export type StatementLineView = {

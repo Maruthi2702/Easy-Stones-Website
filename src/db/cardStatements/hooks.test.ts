@@ -7,7 +7,7 @@ vi.mock('../appDb.ts', () => ({ areaOn: () => area.value }));
 
 class FakeNearMatchError extends Error {}
 const idx = vi.hoisted(() => ({
-  claimUpload: vi.fn(), linkedExpenseIds: vi.fn(), statementMonthOfExpenses: vi.fn(), linkedLine: vi.fn(), recheck: vi.fn(),
+  claimUpload: vi.fn(), linkedExpenseIds: vi.fn(), statementMonthOfExpenses: vi.fn(), linkedLine: vi.fn(), linkedIssuer: vi.fn(), recheck: vi.fn(),
   amexNamesByDigits: vi.fn(), nearReceiptsFor: vi.fn(), matchReceiptToCharge: vi.fn()
 }));
 vi.mock('./index.ts', () => ({ ...idx, NearMatchError: FakeNearMatchError }));
@@ -85,6 +85,21 @@ describe('amexNameLookup', () => {
     expect((await hooks.amexNameLookup())('92001')).toBe('');
     area.value = 'mongo';
     expect((await hooks.amexNameLookup())('92001')).toBe('');
+  });
+});
+
+describe('statementBankOf', () => {
+  it('names the bank of the charge an expense answers, and says Amex when it cannot tell', async () => {
+    idx.linkedIssuer.mockResolvedValue('encore');
+    expect(await hooks.statementBankOf('e1')).toBe('Encore');
+    idx.linkedIssuer.mockResolvedValue('amex');
+    expect(await hooks.statementBankOf('e1')).toBe('Amex');
+    idx.linkedIssuer.mockResolvedValue(null);
+    expect(await hooks.statementBankOf('e1')).toBe('Amex');
+    idx.linkedIssuer.mockRejectedValue(new Error('db down'));
+    expect(await hooks.statementBankOf('e1')).toBe('Amex');
+    area.value = 'mongo';
+    expect(await hooks.statementBankOf('e1')).toBe('Amex');
   });
 });
 

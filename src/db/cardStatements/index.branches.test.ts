@@ -78,6 +78,18 @@ describe('importing', () => {
     expect(voided).toHaveLength(1);
     expect(voided[0]!.voidReason).toBe('Amex charge changed');
   });
+  it('says Encore, not Amex, when an Encore charge changes in a later upload', async () => {
+    await db.insert(cardExpenses).values(expense(1, { cardId: C1ENC, cardLabel: 'MARU3992' }));
+    await st.importStatement({ lines: [ln('ENC-a', '2026-11-05', 1000, '3992'), ln('ENC-b', '2026-11-06', 2000, '3992')], issuer: 'encore', fileName: 'x.csv', period: null, by: BY, ...MISSING }, db);
+    await st.importStatement({ lines: [ln('ENC-a', '2026-11-05', 1500, '3992'), ln('ENC-b', '2026-11-06', 2500, '3992')], issuer: 'encore', fileName: 'y.csv', period: { from: '2026-11-01', to: '2026-11-30' }, by: BY, ...MISSING, statementMonth: '2026-11' }, db);
+    const voided = (await db.select().from(cardExpenses)).filter(r => r.voidedAt);
+    expect(voided).toHaveLength(1);
+    expect(voided[0]!.voidReason).toBe('Encore charge changed');
+    const said = await db.select().from(cardExpenseHistory).where(eq(cardExpenseHistory.expenseId, voided[0]!.id));
+    expect(said.map(h => h.changes).join(' | ')).toMatch(/The Encore charge \(ENC-b\) changed in a later upload/);
+    expect(await st.linkedIssuer(hex(101), db)).toBe('encore');
+    expect(await st.linkedIssuer(hex(999), db)).toBeNull();
+  });
   it('a refunded charge before the bank’s start day makes no row, and a recheck with no bank looks at every bank', async () => {
     await st.importStatement({ lines: [ln('o', '2026-09-10', 1000, '92069'), ln('r', '2026-09-12', -1000, '92069', { description: 'REFUND' })], fileName: 'old.xlsx', period: null, by: BY }, db);
     expect(await db.select().from(cardExpenses)).toEqual([]);

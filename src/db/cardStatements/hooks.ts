@@ -3,7 +3,9 @@
  * Both do nothing while Credit Card Receipts is on MongoDB (the check is Postgres only).
  */
 import { areaOn } from '../appDb.ts';
-import { claimUpload, linkedExpenseIds, statementMonthOfExpenses, linkedLine, recheck, amexNamesByDigits, nearReceiptsFor, matchReceiptToCharge, NearMatchError, acceptChargeChange, releaseChargeChange, ChargeChangeError, type NearMatchList } from './index.ts';
+import { claimUpload, linkedExpenseIds, statementMonthOfExpenses, linkedLine, linkedIssuer, recheck, amexNamesByDigits, nearReceiptsFor, matchReceiptToCharge, NearMatchError, acceptChargeChange, releaseChargeChange, ChargeChangeError, type NearMatchList } from './index.ts';
+
+import { issuerLabel } from '../../utils/amexStatement.ts';
 
 export { NearMatchError, ChargeChangeError };
 
@@ -70,6 +72,16 @@ export async function amexChargeOf(expenseId: string) {
   } catch (error) {
     console.error('[card-statements] reading an expense’s Amex charge failed:', error);
     throw error;
+  }
+}
+
+/** The bank's name ("Amex" / "Encore") for the statement charge an expense answers, for the words a refusal uses; 'Amex' when it can't be read. */
+export async function statementBankOf(expenseId: string): Promise<string> {
+  if (!on()) return 'Amex';
+  try {
+    return issuerLabel((await linkedIssuer(expenseId)) ?? 'amex');
+  } catch {
+    return 'Amex';
   }
 }
 

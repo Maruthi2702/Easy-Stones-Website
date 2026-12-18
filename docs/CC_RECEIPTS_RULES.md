@@ -65,7 +65,10 @@ canvases (claude.ai artifacts) are listed at the end.
   `card_expense_deletions` first). A receipt that answers a bank charge can't be voided or deleted by
   the holder; a **Missing receipt row** can be voided / deleted by Void any / Delete.
 - An expense that answers a statement charge keeps the **bank's date and total**
-  (`matchedChangeProblem`); the rest stays editable.
+  (`matchedChangeProblem`); the rest stays editable. Every line of words about a matched charge **names its own
+  bank** (2026-12-18): the 409 says "…on the Encore statement" and `Matched to Encore` for an Encore charge
+  (`statementBankOf`), and the history lines a changed charge writes ("The Encore charge R changed…", the void
+  reason) use `issuerLabel`. Never type "Amex" into text that can be about either bank.
 - **Add receipts for others** (`add_receipts_for_others`): the receipt is the cardholder's; only the
   history says who typed it. **The person who added it can't approve it** (`addedById`).
 
