@@ -387,11 +387,34 @@ describe('words', () => {
     expect(words.intro).toMatch(/Dana Whitfield/);
     expect(words.message).toBe('Please look today');
     expect(reminderPushWords({ readerId: P.acct, items: [item], senderName: 'Dana Whitfield' }))
-      .toEqual({ title: 'Receipt reminder', body: 'Shell · $61.20 on 11-20-2026 — Maria Lopez’s receipt is waiting for approval (from Dana Whitfield)', path: '/sales?tab=card_receipts' });
+      .toEqual({ title: 'Receipt reminder', body: 'Shell · $61.20 on 11-20-2026 — Maria Lopez’s receipt is waiting for approval (from Dana Whitfield)', path: '/sales?tab=card_receipts&receipt=000000000000000000000064' });
     expect(reminderPushWords({ readerId: P.rep, items: [{ ...item, expense: missing(), stage: 'day2' }, { ...item, expense: missing(), stage: 'day2' }] }).body)
       .toBe('2 charges need a receipt');
   });
   it('Approve holders get Send reminders once', () => {
     expect(RECEIPT_REMINDER_MIGRATION).toEqual([{ from: 'approve_card_receipts', grant: ['send_receipt_reminders'] }]);
+  });
+});
+
+describe('a push about one receipt opens it (2026-12-17); about several, the page', () => {
+  const PAGE = '/sales?tab=card_receipts';
+  const one = (e: ReturnType<typeof waiting>, stage: 'manual' | 'day2' = 'manual') => ({ expense: e, stage, email: [], push: [] });
+  it('a reminder about one receipt names it', () => {
+    const e = waiting({ _id: 'a1b2c3d4e5f6a1b2c3d4e5f6' });
+    expect(reminderPushWords({ readerId: P.acct, items: [one(e)] }).path).toBe(`${PAGE}&receipt=a1b2c3d4e5f6a1b2c3d4e5f6`);
+  });
+  it('a reminder about several, or about one with no usable id, stays the page', () => {
+    const a = waiting({ _id: 'a1b2c3d4e5f6a1b2c3d4e5f6' }), b = waiting({ _id: 'b1b2c3d4e5f6a1b2c3d4e5f6' });
+    expect(reminderPushWords({ readerId: P.acct, items: [one(a), one(b)] }).path).toBe(PAGE);
+    expect(reminderPushWords({ readerId: P.acct, items: [one(waiting({ _id: 'not-an-id' }))] }).path).toBe(PAGE);
+  });
+  it('the statement notices do the same for one charge or one changed charge', async () => {
+    const { statementNoticeWords, changedChargesNoticeWords } = await import('./receiptReminders.ts');
+    const id = 'c1c2c3d4e5f6a1b2c3d4e5f6';
+    expect(statementNoticeWords([{ id, date: '2026-11-20', merchant: 'SHELL', cents: 6120 }]).push.path).toBe(`${PAGE}&receipt=${id}`);
+    expect(statementNoticeWords([{ id, date: '2026-11-20', merchant: 'SHELL', cents: 6120 }, { id, date: '2026-11-19', merchant: 'UBER', cents: 900 }]).push.path).toBe(PAGE);
+    const change = { expenseId: id, merchant: 'SHELL', receiptDate: '2026-11-20', receiptCents: 6120, nowDate: '2026-11-21', nowCents: 6500 };
+    expect(changedChargesNoticeWords([change]).push.path).toBe(`${PAGE}&receipt=${id}`);
+    expect(changedChargesNoticeWords([change, change]).push.path).toBe(PAGE);
   });
 });

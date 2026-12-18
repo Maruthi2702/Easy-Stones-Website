@@ -19,6 +19,7 @@ import {
   type ApprovalState
 } from './receiptApproval.ts';
 import { displayNameOf } from './salesReps.ts';
+import { RECEIPTS_PATH, receiptPath } from './receiptLink.ts';
 
 export const HOUR_MS = 60 * 60 * 1000;
 export const DAY2_MS = 48 * HOUR_MS;
@@ -28,7 +29,7 @@ export const REMINDER_ZONE = 'America/Los_Angeles';
 export const MAX_REMIND_IDS = 200;
 export const MAX_REMIND_MESSAGE = 300;
 /** Where a reminder opens: Sales → Credit Card Receipts. */
-export const RECEIPTS_PATH = '/sales?tab=card_receipts';
+export { RECEIPTS_PATH };
 /** The name automatic reminders carry in a receipt's history. */
 export const AUTOMATIC_BY = 'Easy Surfaces';
 export const REMINDER_ACTION = 'sent a reminder';
@@ -594,7 +595,7 @@ export function reminderPushWords({ readerId, items, senderName = '', staff }: {
     const own = String(e.userId ?? '') === readerId;
     const what = `${merchantOf(e)}${bankNameOf(e) ? ` (${bankNameOf(e)})` : ''} · ${formatMoney(Number(e.cents) || 0)}${e.date ? ` on ${usDate(String(e.date))}` : ''}`;
     const need = needLine(e, own, clip(e.holderName, 40) || 'The cardholder', ctx);
-    return { title, body: clip(`${what}${need ? ` — ${need}` : ''}${manual && senderName ? ` (from ${senderName})` : ''}`, 220), path: RECEIPTS_PATH };
+    return { title, body: clip(`${what}${need ? ` — ${need}` : ''}${manual && senderName ? ` (from ${senderName})` : ''}`, 220), path: receiptPath(idOf(e)) };
   }
   const own = list.every((e) => String(e.userId ?? '') === readerId);
   const from = manual && senderName ? ` (from ${senderName})` : '';
@@ -608,7 +609,7 @@ export function reminderPushWords({ readerId, items, senderName = '', staff }: {
  * The notice a cardholder gets when a bank statement upload has just made Missing receipt rows for them (owner, 2026-11-26):
  * one email and one push listing the charges. Sent only while the automatic-reminders switch is on.
  */
-export type NoticeCharge = { date: string; merchant: string; cents: number };
+export type NoticeCharge = { date: string; merchant: string; cents: number; /** The Missing receipt row, so a push about one charge opens it. */ id?: string };
 export function statementNoticeWords(charges: readonly NoticeCharge[]): { email: EmailWords; push: { title: string; body: string; path: string } } {
   const n = charges.length;
   const first = charges[0]!;
@@ -624,7 +625,7 @@ export function statementNoticeWords(charges: readonly NoticeCharge[]): { email:
   const push = {
     title: 'Receipt needed',
     body: n === 1 ? clip(`${single}${first.date ? ` on ${usDate(String(first.date))}` : ''} needs a receipt`, 220) : `${plural(n, 'card charge')} need a receipt`,
-    path: RECEIPTS_PATH
+    path: n === 1 ? receiptPath(first.id) : RECEIPTS_PATH
   };
   return { email, push };
 }
@@ -633,7 +634,7 @@ export function statementNoticeWords(charges: readonly NoticeCharge[]): { email:
  * A later bank upload changed charges this person's receipts answer (2026-12-17, src/utils/chargeChange.ts): one email and one push
  * asking them to verify. Sent only while the automatic-reminders switch is on (statementNotice.ts).
  */
-export type ChangedCharge = { merchant: string; receiptDate: string; receiptCents: number; nowDate: string; nowCents: number };
+export type ChangedCharge = { /** The receipt the charge answers, so a push about one change opens it. */ expenseId?: string; merchant: string; receiptDate: string; receiptCents: number; nowDate: string; nowCents: number };
 export function changedChargesNoticeWords(changes: readonly ChangedCharge[]): { email: EmailWords; push: { title: string; body: string; path: string } } {
   const n = changes.length;
   const first = changes[0]!;
@@ -651,7 +652,7 @@ export function changedChargesNoticeWords(changes: readonly ChangedCharge[]): { 
   const push = {
     title: 'Please verify a charge',
     body: n === 1 ? clip(`${name(first)} changed on the statement: ${now(first)}`, 220) : `${plural(n, 'card charge')} changed on the statement`,
-    path: RECEIPTS_PATH
+    path: n === 1 ? receiptPath(first.expenseId) : RECEIPTS_PATH
   };
   return { email, push };
 }

@@ -1,6 +1,7 @@
 import type { Loose } from '../types/records.ts';
 import { displayNameOf, isSalesRep, worksAtAny } from './salesReps.ts';
 import { branchNow } from '../config/branches.ts';
+import { receiptPath } from './receiptLink.ts';
 
 /**
  * Which events send a push to the iOS app, who gets each, and the words (owner's list, 2026-11-21):
@@ -15,11 +16,13 @@ export type Message = { title: string; body: string; path: string };
 const money = (cents: unknown) => `$${(Math.abs(Number(cents) || 0) / 100).toFixed(2)}`;
 const clip = (s: unknown, n = 120) => { const t = String(s ?? '').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const active = (u: Loose) => u?.isActive !== false;
+/** Where a push about this one receipt goes: the receipt itself (src/utils/receiptLink.ts). */
+const toReceipt = (expense: Loose) => receiptPath(expense?._id ?? expense?.id);
 
 export function receiptSentBackMessage(expense: Loose, comment: unknown): Message {
   const what = [clip(expense.merchant, 40), money(expense.cents)].filter(Boolean).join(' · ');
   const why = clip(comment, 140);
-  return { title: 'Receipt sent back', body: why ? `${what} — ${why}` : what, path: '/sales?tab=card_receipts' };
+  return { title: 'Receipt sent back', body: why ? `${what} — ${why}` : what, path: toReceipt(expense) };
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -39,22 +42,22 @@ export function receiptPhrase(expense: Loose) {
 /** Accounting asked someone about a receipt (receiptApproval.ts's Ask): to the person asked. */
 export function receiptAskedMessage(expense: Loose, ask: Loose): Message {
   const who = firstName(ask.byName) || 'Accounting';
-  return { title: 'Question about a receipt', body: `${who} asked about ${receiptPhrase(expense)}: ${clip(ask.question, 140)}`, path: '/sales?tab=card_receipts' };
+  return { title: 'Question about a receipt', body: `${who} asked about ${receiptPhrase(expense)}: ${clip(ask.question, 140)}`, path: toReceipt(expense) };
 }
 
 /** The person asked answered (and approved): to whoever asked. */
 export function receiptAnsweredMessage(expense: Loose, ask: Loose): Message {
   const who = firstName(ask.toName) || 'They';
   // Answered without approving (Return to Accounting): it is back in the asker's queue.
-  if (ask.declined) return { title: 'Receipt returned to you', body: `${who} didn’t approve ${receiptPhrase(expense)}: ${clip(ask.answer, 140)}`, path: '/sales?tab=card_receipts' };
-  return { title: 'Question answered', body: `${who} answered about ${receiptPhrase(expense)}: ${clip(ask.answer, 140)}`, path: '/sales?tab=card_receipts' };
+  if (ask.declined) return { title: 'Receipt returned to you', body: `${who} didn’t approve ${receiptPhrase(expense)}: ${clip(ask.answer, 140)}`, path: toReceipt(expense) };
+  return { title: 'Question answered', body: `${who} answered about ${receiptPhrase(expense)}: ${clip(ask.answer, 140)}`, path: toReceipt(expense) };
 }
 
 /** An approved receipt was reopened by Accounting or an Admin: to its cardholder. */
 export function receiptReopenedMessage(expense: Loose, reason: unknown): Message {
   const what = [clip(expense.merchant, 40), money(expense.cents)].filter(Boolean).join(' · ');
   const why = clip(reason, 140);
-  return { title: 'Receipt reopened', body: why ? `${what} — ${why}` : what, path: '/sales?tab=card_receipts' };
+  return { title: 'Receipt reopened', body: why ? `${what} — ${why}` : what, path: toReceipt(expense) };
 }
 
 /** 'drv_jsmith' is a driver's board column; the login is the user named jsmith. */

@@ -719,3 +719,12 @@ files are never deleted by the app, and (owner's option B) aws-infra's files sta
 Migration 0049 was applied on Render 2026-12-09. **Never tried with a real download in a browser, a real ZIP in S3, real mail or a
 real phone push, or the index opened in Excel.**
 
+## 2026-12-17 — pushes and emails about one receipt open that receipt (working tree, not pushed)
+
+Owner's pick from the module review ("Push notifications that open the specific receipt"). Before, every receipt push opened the
+Credit Card Receipts page and the person looked for the receipt. Now a push or email about one receipt carries
+`?receipt=<id>` (`src/utils/receiptLink.ts`), the page opens it over whatever it shows — from any month, reading it by
+`GET /expenses/:id` when it is on no list — and takes the id out of the address when it is closed. Statement notices needed the
+new row's id (`newlyMissing` now selects it). `handleCrmTabChange` keeps `receipt` for the Credit Card Receipts tab only. Tests:
+`receiptLink.test.ts`, the push / reminder / ask / statement-notice suites, five route tests for who may open one, and
+`cardReceiptsPageLink.test.tsx`. Not sent anywhere: the automatic-reminders switch is still off.

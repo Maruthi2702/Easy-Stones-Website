@@ -99,6 +99,8 @@ export function useSalesNavigation({ currentUser, pinnedTabsRef, isMobile, setIs
         newUrl.searchParams.delete('folder');
         newUrl.searchParams.delete('file');
         if (tabName !== 'dashboard') newUrl.searchParams.delete('dtab');
+        // A link that names a card receipt (a tapped push) asks for this tab *with* its receipt; leaving the tab drops it.
+        if (tabName !== 'card_receipts') newUrl.searchParams.delete('receipt');
         window.history.pushState({ tab: tabName }, '', newUrl);
 
         if (isMobile) {

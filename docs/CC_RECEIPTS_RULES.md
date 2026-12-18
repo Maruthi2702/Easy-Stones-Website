@@ -456,10 +456,29 @@ like a repeat waits for its own Save anyway; a save carries `batch: {n, of}`.
 - Email (owner's design, 2026-12-10 / 11): subject `Pending CC Receipts from <oldest> to <newest>`;
   **To = the people who have to act, Cc = everyone else plus the sender**; "Hi <first name>,"; the
   list **grouped by bank** (Amex, Encore, "Other cards"), each receipt merchant and amount, date and
-  days, and what it still needs; a button "Review receipts" when only approvers. Push is iPhone only
-  and opens the Credit Card Receipts page, not the one receipt.
+  days, and what it still needs; a button "Review receipts" when only approvers. Push is iPhone only.
+  **A push or email about ONE receipt opens that receipt** (2026-12-17, see *A link that opens one receipt*
+  below); one about several opens the page.
 - **Automatic reminders** (48 h and 72 h, hourly job): behind the reminders switch (off).
   The daily **digest** (`receiptDigest.ts`) has rules and data only; **nothing sends yet**.
+
+**A link that opens one receipt** (2026-12-17, uncommitted at writing)
+- Every push or email about **one** receipt goes to `/sales?tab=card_receipts&receipt=<24-hex id>`: sent back,
+  reopened, a question asked, an answer / declined answer, a single-receipt reminder, a statement notice with one
+  new Missing receipt, a changed-charge notice with one change. Several receipts, the audit-ready push and
+  anything else stay on `/sales?tab=card_receipts`. The whole rule is `src/utils/receiptLink.ts`
+  (`receiptPath` / `receiptUrl` / `receiptIdIn`, tested); an id that isn't 24 hex is never put in or read from
+  an address. Never hand-build the path again.
+- The page (`useReceiptLink`) reads `receipt` at mount, on a tapped push (`OPEN_SALES_TAB_EVENT`) and on back.
+  The receipt may be on none of the loaded lists (another month, reopened), so it is read on its own:
+  `GET /api/card-receipts/expenses/:id` (`useCardReceipts.pin`), answering with the same view as the lists.
+  **Visibility is `mayViewReceipt`** — holder, View all, branch manager, the person asked, and an Admin's own
+  receipts only for Accounting / Admins / that Admin. Anything else is **404, the same body as "not found"**, so a
+  link never confirms a receipt exists; the page then says "That receipt isn't available to you."
+- Closing the receipt (or stepping to another with ‹ ›) takes `receipt` out of the address, so a reload doesn't
+  reopen it. `useSalesNavigation.handleCrmTabChange` keeps `receipt` only for the `card_receipts` tab.
+- **Not built / not verified:** the tap from a real iPhone push and from an email on a phone were never tried;
+  the new route needs the Lambdas redeployed (no migration); reminder emails stay as the digest plan says.
 
 **Export… and audit**
 - **Export…** (`ExportDialog`): **Card** (Amex and Encore / Amex / Encore), **Months** (This month /

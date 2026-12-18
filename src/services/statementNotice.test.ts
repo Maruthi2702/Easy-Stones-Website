@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { notifyNewMissingReceipts, notifyChangedCharges } from './statementNotice.ts';
 import { statementNoticeWords, changedChargesNoticeWords } from '../utils/receiptReminders.ts';
 
@@ -120,5 +120,21 @@ describe('changedChargesNoticeWords', () => {
     ]);
     expect(many.email.headline).toBe('2 card charges on your card changed');
     expect(many.push.body).toBe('2 card charges changed on the statement');
+  });
+});
+
+describe('one charge: the push and the email open its receipt (2026-12-17)', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  it('a single new Missing receipt names its row; two stay on the page', async () => {
+    vi.stubEnv('FRONTEND_URL', 'https://app.example.test');
+    const ROW = 'd'.repeat(24);
+    const one = rig(true);
+    await notifyNewMissingReceipts([{ id: ROW, userId: MARU, date: '2026-11-20', merchant: 'SHELL', cents: 6120 }], one.deps);
+    expect((one.sendPush.mock.calls[0] as unknown as [string[], { path: string }])[1].path).toBe(`/sales?tab=card_receipts&receipt=${ROW}`);
+    expect(((one.sendEmail.mock.calls[0] as unknown as [{ html: string }])[0]).html).toContain(`https://app.example.test/sales?tab=card_receipts&amp;receipt=${ROW}`);
+    const two = rig(true);
+    await notifyNewMissingReceipts([{ id: ROW, userId: MARU, date: '2026-11-20', merchant: 'SHELL', cents: 6120 }, { id: 'e'.repeat(24), userId: MARU, date: '2026-11-19', merchant: 'UBER', cents: 900 }], two.deps);
+    expect((two.sendPush.mock.calls[0] as unknown as [string[], { path: string }])[1].path).toBe('/sales?tab=card_receipts');
+    expect(((two.sendEmail.mock.calls[0] as unknown as [{ html: string }])[0]).html).not.toContain('receipt=');
   });
 });

@@ -333,7 +333,7 @@ export type ChargeChangeNotice = {
   receipt: DayAndTotal; was: DayAndTotal; now: DayAndTotal; outcome: 'verify' | 'cleared' | 'released' | 'replaced';
 };
 /** A Missing receipt row an upload just made: who owes it, and the charge. */
-export type NewMissing = { userId: string; date: string; merchant: string; cents: number };
+export type NewMissing = { id?: string; userId: string; date: string; merchant: string; cents: number };
 export type StatementSummary = Awaited<ReturnType<typeof summaryOf>>;
 
 /**
@@ -450,9 +450,9 @@ export async function importStatement(input: {
       const did = await check(tx, input.by, missingFrom, issuer);
       const summary = await summaryOf(tx, references, missingFrom, did);
       // The Missing receipt rows this upload's check just made (a preview made none that stay), for the "needs a receipt" notice.
-      const newlyMissing: NewMissing[] = input.preview ? [] : (await tx.select({ userId: cardExpenses.userId, day: cardExpenses.day, merchant: cardExpenses.merchant, cents: cardExpenses.cents })
+      const newlyMissing: NewMissing[] = input.preview ? [] : (await tx.select({ id: cardExpenses.id, userId: cardExpenses.userId, day: cardExpenses.day, merchant: cardExpenses.merchant, cents: cardExpenses.cents })
         .from(cardExpenses).where(and(eq(cardExpenses.status, 'missing'), isNull(cardExpenses.voidedAt), gte(cardExpenses.createdAt, now), sql`${cardExpenses.userId} is not null`)))
-        .map(r => ({ userId: String(r.userId), date: r.day, merchant: r.merchant, cents: r.cents }));
+        .map(r => ({ id: r.id, userId: String(r.userId), date: r.day, merchant: r.merchant, cents: r.cents }));
       const result = { ...summary, importId, added: references.length - known.size, known: known.size, newlyMissing, statementMonth, moved, changed };
       if (input.preview) throw new Preview(result);
       await tx.insert(imports).values({

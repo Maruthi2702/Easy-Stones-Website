@@ -62,6 +62,7 @@ import { track } from '../services/pendingWork.ts';
  *   GET    /expenses?scope=&month=   mine (default) · all (view all, or view branch: the caller's team) · waiting (what waits for the caller, any month)
  *                                     · todo (the caller's own Missing receipt / Draft / Sent back, any month)
  *   GET    /expenses/export?bank=    (?month= or ?from=&to= or ?statementMonth=&bank= for one period) every month, one bank or both (export_all_card_receipts), the caller's own view's people
+ *   GET    /expenses/:id             one receipt, for a link that names it (?receipt=): only who may see it, else 404
  *   POST   /expenses                 add, with the screen's own `id` (a repeat answers alreadySaved);
  *                                    the same day + total already saved answers 409 `repeat` unless `confirmRepeat`
  *   PUT    /expenses/:id             the cardholder, until it's approved
@@ -1416,6 +1417,25 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     if (e.ask && typeof e.ask === 'object' && String((e.ask as Loose).to) === viewer.id) return true;
     return false;
   };
+
+  /**
+   * One receipt (2026-12-17), for a link that names it (a push or an email: `?receipt=<id>`): the receipt may be from another month
+   * than the page shows, or on none of its lists. It answers to exactly the people who may open its file (`mayViewReceipt`: the
+   * holder, View all, View branch over them, an approver of that holder, the person asked), an Admin's own receipt only to
+   * Accounting and Admins; everyone else gets the same 404 as for an id that doesn't exist. Registered after /expenses/export.
+   */
+  router.get('/expenses/:id', opener, validateScalarRequest, async (req: Request, res: Response) => {
+    const { id } = scalarParams(req);
+    if (!mongoose.isValidObjectId(id)) return res.status(404).json({ message: 'Expense not found.' });
+    try {
+      const expense = await db.findExpense(id);
+      if (!expense || !(await mayViewReceipt(req, expense))) return res.status(404).json({ message: 'Expense not found.' });
+      res.json({ expense: await viewOf(expense, approvalViewerOf(req)) });
+    } catch (error) {
+      console.error('[card-receipts] one receipt failed:', error);
+      res.status(500).json({ message: 'Could not load the receipt.' });
+    }
+  });
 
   // A receipt's file never changes once stored (a new file gets a new random name), so the browser may keep it for an hour: stepping
   // back to a receipt, or to one fetched ahead by the previous / next arrows, costs nothing. Private, so no shared cache holds it;

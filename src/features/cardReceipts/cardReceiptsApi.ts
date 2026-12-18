@@ -63,6 +63,8 @@ export const listPeriodForExport = (month: string, bank: string, range?: { from:
   call<{ expenses: Expense[]; truncated?: boolean }>('/expenses/export', {
     query: statement ? { statementMonth: statement.month, bank: statement.issuer } : { ...(range ? { from: range.from, to: range.to } : { month }), ...(bank ? { bank } : {}) }
   });
+/** One receipt by id, for a link that names it (`?receipt=`): 404 when it doesn't exist or isn't the caller's to see. */
+export const getExpense = (id: string) => call<One>(`/expenses/${id}`);
 export const addExpense =(id: string, body: ExpenseBody) => call<{ expense: Expense; alreadySaved?: boolean; replacedMissing?: string }>('/expenses', { method: 'POST', body: { id, ...body } });
 /** `seen`: the `updatedAt` of the receipt as the form opened it; the server answers 409 `changed` if it moved since (review 2026-11-30). */
 export const editExpense = (id: string, body: ExpenseBody, seen?: string) => call<{ expense: Expense; replacedMissing?: string }>(`/expenses/${id}`, { method: 'PUT', body: { ...body, expectedUpdatedAt: seen } });

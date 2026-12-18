@@ -54,6 +54,8 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   // To do (review B1): the caller's own Missing receipt / Draft / Sent back from every month, not only the one on screen.
   const [todo, setTodo] = useState<Expense[]>([]);
   const [holders, setHolders] = useState<{ id: string; name: string; active: boolean }[]>([]);
+  // A receipt a link named (push / email) that is on none of the lists above: read on its own, kept current by `place`.
+  const [pinned, setPinned] = useState<Expense | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [waitingError, setWaitingError] = useState('');
@@ -178,6 +180,9 @@ export function useCardReceipts(user: ReceiptsUser | null) {
     return () => { live = false; };
   }, [firstListIn, loadWaiting, loadTodo, viewAll, canAddForOthers]);
 
+  /** Read one receipt by id (a link named it) so it can be opened whatever month or list it is on. Throws when it isn't the person's to see. */
+  const pin = useCallback(async (id: string) => { const r = await api.getExpense(id); setPinned(r.expense); return r.expense; }, []);
+
   const reload = useCallback(() => { load(); loadWaiting(); loadTodo(); }, [load, loadWaiting, loadTodo]);
 
   // Waiting for me and To do change while the page sits open (a receipt sent for approval, a statement upload's Missing
@@ -200,6 +205,7 @@ export function useCardReceipts(user: ReceiptsUser | null) {
 
   /** Puts a saved expense in place everywhere it shows. */
   const place = (e: Expense) => {
+    setPinned((p) => (p && p.id === e.id ? e : p));
     setExpenses((list) => {
       // Someone else's expense (approved from Waiting for me) joins the list only with View all.
       // On a statement the list is what the statement answers, which a save can't change: a receipt already there is updated, none joins.
@@ -296,7 +302,7 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   };
 
   return {
-    me, month, setMonth, range, setRange, statement: picked, setStatement, canStatements, expenses, waiting, todo, waitingError, todoError, truncated, holders, addHolders, loading: loading || !me, error, viewAll, teamOnly, approver,
+    me, month, setMonth, range, setRange, statement: picked, setStatement, canStatements, expenses, waiting, todo, pinned, pin, waitingError, todoError, truncated, holders, addHolders, loading: loading || !me, error, viewAll, teamOnly, approver,
     reload, add, addOne, mergeOne, edit, matchToCharge, nearReceipts: api.nearReceipts, approve, sendBack, ask, withdrawAsk, answer, returnToAccounting, reopen, fillDetails, markNoReceipt, unmarkNoReceipt, acceptChange, releaseChange, voidOne, deleteOne, remind,
     askTargets: api.askTargets, upload: api.uploadReceipt, scan: api.scanReceipt
   };

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Ban, Camera, ChevronLeft, ChevronRight, Clock, CreditCard, Download, FileArchive, FileText, Info, ReceiptText, Trash2, X } from 'lucide-react';
 import { neighboursOf, neighbourImageUrls, prefetchImages } from './receiptNav';
@@ -14,6 +14,7 @@ import Pagination from '../../components/shared/Pagination';
 import { usePagination } from '../../components/shared/paginationConfig';
 import { BANK_FILTERS, CARD_RECEIPTS, FILTER_STATUSES, STATUSES, can, formatMoney, inRange, rangeLabel, holderMayEdit, anyoneMayEdit, managerMayEdit, onBank, monthLabel, shiftMonth, monthOf, usDate } from '../../utils/cardReceipts';
 import { useCardReceipts } from './useCardReceipts';
+import { useReceiptLink } from './useReceiptLink';
 import { listAllExpenses, listPeriodForExport, loadNoReceiptReasons } from './cardReceiptsApi';
 import { exportFileName, exportPeriodKey, exportScope, statementPeriodText, type ExportChoice } from '../../utils/cardReceiptsExport';
 import { writeExcel, writePdf } from './exportFiles';
@@ -106,6 +107,29 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   const viewerId = String(me?.user.id || currentUser?.id || currentUser?._id || '');
   const { filters, setFilters, waitFilter, setWaitFilter } = useSavedFilters(viewerId);
   const [openId, setOpenId] = useState<string | null>(null);
+  // A link that names one receipt (a tapped push, an email button: ?receipt=<id>) opens it over whatever the page shows, from any month.
+  // It's read on its own too (`data.pin`), since it may be on none of the lists; if it isn't the person's to see, they are told.
+  const { linkedId, clear: clearLink } = useReceiptLink();
+  const askedLink = useRef('');
+  const linkShown = useRef(false);
+  useEffect(() => {
+    if (!linkedId) { askedLink.current = ''; return; }
+    if (!data.me || askedLink.current === linkedId) return;
+    askedLink.current = linkedId;
+    setOpenId(linkedId);
+    data.pin(linkedId).catch(() => {
+      setOpenId((now) => (now === linkedId ? null : now));
+      clearLink();
+      say('That receipt isn’t available to you.');
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `data.pin` is stable; `say` only sets state
+  }, [linkedId, data.me]);
+  // Once the linked receipt has been shown, closing it (or stepping to another) takes it out of the address.
+  useEffect(() => {
+    if (!linkedId) { linkShown.current = false; return; }
+    if (openId === linkedId) linkShown.current = true;
+    else if (linkShown.current) { linkShown.current = false; clearLink(); }
+  }, [openId, linkedId, clearLink]);
   const [open, setOpen] = useState<Open>(null);
   const [toast, setToast] = useState('');
   // Receipts ticked for Send reminder… (and a phone's Select mode).
@@ -182,7 +206,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   } : undefined;
 
   const opened = openId ? source.find((e) => e.id === openId) || data.expenses.find((e) => e.id === openId) || data.waiting.find((e) => e.id === openId)
-    || data.todo.find((e) => e.id === openId) || null : null;
+    || data.todo.find((e) => e.id === openId) || (data.pinned?.id === openId ? data.pinned : null) : null;
   const index = opened ? rows.findIndex((e) => e.id === opened.id) : -1;
   // The arrows in an opened receipt step through the page of the list on screen, in its order (never across pages).
   const around = opened ? neighboursOf(paged.map((e) => e.id), opened.id) : null;

@@ -81,3 +81,22 @@ describe('follow-ups due', () => {
     expect(followUpClock('Atlanta', at).isPushHour).toBe(false);
   });
 });
+
+describe('a push about one receipt opens that receipt (2026-12-17)', () => {
+  const ID = '0123456789abcdef01234567';
+  const WHERE = `/sales?tab=card_receipts&receipt=${ID}`;
+  it('sent back, reopened, asked and answered all carry the receipt’s id', async () => {
+    const { receiptReopenedMessage, receiptAskedMessage, receiptAnsweredMessage } = await import('./pushEvents.ts');
+    const e = { _id: ID, merchant: 'Shell', cents: 6120, holderName: 'Maria Lopez', date: '2026-11-20' };
+    expect(receiptSentBackMessage(e, 'Wrong category').path).toBe(WHERE);
+    expect(receiptReopenedMessage(e, 'Totals changed').path).toBe(WHERE);
+    expect(receiptAskedMessage(e, { byName: 'Ann Count', question: 'Which job?' }).path).toBe(WHERE);
+    expect(receiptAnsweredMessage(e, { toName: 'Dee', answer: 'Kent' }).path).toBe(WHERE);
+    expect(receiptAnsweredMessage(e, { toName: 'Dee', answer: 'No', declined: true }).path).toBe(WHERE);
+  });
+  it('reads a view’s `id` too, and falls back to the page when there is no usable id', () => {
+    expect(receiptSentBackMessage({ id: ID, merchant: 'Shell', cents: 100 }, '').path).toBe(WHERE);
+    expect(receiptSentBackMessage({ merchant: 'Shell', cents: 100 }, '').path).toBe('/sales?tab=card_receipts');
+    expect(receiptSentBackMessage({ _id: '../etc', merchant: 'Shell', cents: 100 }, '').path).toBe('/sales?tab=card_receipts');
+  });
+});

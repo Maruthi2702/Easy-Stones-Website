@@ -10,6 +10,7 @@ import { sendEmail as realSendEmail } from './emailService.ts';
 import { sendPushToUsers } from './apns.ts';
 import { phoneSetOf, reminderEmailHtml, siteBase, type ReminderSenders } from './receiptReminders.ts';
 import { SENDER_NAME } from '../utils/emailSender.ts';
+import { receiptUrl } from '../utils/receiptLink.ts';
 import { RECEIPTS_PATH, STAFF_FIELDS, statementNoticeWords, changedChargesNoticeWords, type Person } from '../utils/receiptReminders.ts';
 
 export type NoticeDeps = { senders?: ReminderSenders; switchOn?: () => Promise<boolean>; findStaff?: () => Promise<Person[]> };
@@ -28,10 +29,12 @@ export async function notifyNewMissingReceipts(fresh: readonly NewMissing[], dep
     const phones = await phoneSetOf(holders, deps.senders);
     const sendEmail = deps.senders?.sendEmail ?? realSendEmail;
     const sendPush = deps.senders?.sendPush ?? sendPushToUsers;
-    const link = siteBase() ? `${siteBase()}${RECEIPTS_PATH}` : '';
+    const pageLink = siteBase() ? `${siteBase()}${RECEIPTS_PATH}` : '';
     await Promise.all(holders.map(async (id) => {
       const charges = [...byHolder.get(id)!].sort((a, b) => a.date.localeCompare(b.date));
       const words = statementNoticeWords(charges);
+      // One charge: the email's button, like the push, opens its receipt row.
+      const link = charges.length === 1 && siteBase() ? receiptUrl(siteBase(), charges[0]!.id) : pageLink;
       const to = String((people.get(id) as { email?: string }).email ?? '').trim();
       let reached = false;
       if (to) {
@@ -71,9 +74,11 @@ export async function notifyChangedCharges(changed: readonly ChargeChangeNotice[
     const phones = await phoneSetOf(holders, deps.senders);
     const sendEmail = deps.senders?.sendEmail ?? realSendEmail;
     const sendPush = deps.senders?.sendPush ?? sendPushToUsers;
-    const link = siteBase() ? `${siteBase()}${RECEIPTS_PATH}` : '';
+    const pageLink = siteBase() ? `${siteBase()}${RECEIPTS_PATH}` : '';
     await Promise.all(holders.map(async (id) => {
-      const words = changedChargesNoticeWords(byHolder.get(id)!.map((c) => ({ merchant: c.merchant, receiptDate: c.receipt.date, receiptCents: c.receipt.cents, nowDate: c.now.date, nowCents: c.now.cents })));
+      const theirs = byHolder.get(id)!;
+      const link = theirs.length === 1 && siteBase() ? receiptUrl(siteBase(), theirs[0]!.expenseId) : pageLink;
+      const words = changedChargesNoticeWords(theirs.map((c) => ({ expenseId: c.expenseId, merchant: c.merchant, receiptDate: c.receipt.date, receiptCents: c.receipt.cents, nowDate: c.now.date, nowCents: c.now.cents })));
       const to = String((people.get(id) as { email?: string }).email ?? '').trim();
       let reached = false;
       if (to) {

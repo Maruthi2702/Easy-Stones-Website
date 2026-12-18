@@ -1450,3 +1450,52 @@ describe('No receipt needed (Accounting\'s decision, the mark_no_receipt switch)
     await q(MARKER).patch('/no-receipt-reasons/reorder', { ids: [now[0].id] }).expect(400);
   });
 });
+
+describe('one receipt by id — what a push or an email link opens (2026-12-17)', () => {
+  const save = async (u: Loose, over: Loose = {}) => (await as(u).post('/expenses', receipt(over)).expect(201)).body.expense as Loose;
+
+  it('opens the cardholder’s own receipt whatever month it is from, with what they may do to it', async () => {
+    const mine = await save(REP, { date: '2026-03-04' });
+    const res = await as(REP).get(`/expenses/${mine.id}`).expect(200);
+    expect(res.body.expense).toMatchObject({ id: mine.id, merchant: "McDonald's, Kent", date: '2026-03-04', mine: true });
+    expect(res.body.expense.actions).toBeTruthy();
+  });
+
+  it('opens for the people who may see the receipt, and answers everyone else exactly as it does for an id that does not exist', async () => {
+    const mine = await save(REP);
+    await as(ACCOUNTING).get(`/expenses/${mine.id}`).expect(200);                 // View all
+    await as(DIRECTOR).get(`/expenses/${mine.id}`).expect(200);                   // the cardholder's branch manager, with Approve
+    await as(MANAGER).get(`/expenses/${mine.id}`).expect(404);                    // a manager of another branch
+    const stranger = { id: newId(), role: 'sales_rep', permissions: [USE] };
+    const noAccess = await as(stranger).get(`/expenses/${mine.id}`).expect(404);
+    const missing = await as(stranger).get(`/expenses/${newId()}`).expect(404);
+    expect(noAccess.body).toEqual(missing.body);
+    await as(NOBODY).get(`/expenses/${mine.id}`).expect(403);                     // not a Credit Card Receipts login at all
+    await as(REP).get('/expenses/not-an-id').expect(404);
+  });
+
+  it('never opens an Admin’s own receipt to a director with View all, only to Accounting, Admins and that Admin', async () => {
+    await CompanyCard.create({ userId: ids.admin1, label: 'ADAM11111', lastDigits: '11111' });
+    const theirs = await save(ADMIN1, { merchant: 'Costco', total: '412.00', category: 'office_supplies' });
+    const viewAllDirector = { ...DIRECTOR, permissions: [...DIRECTOR.permissions, 'view_all_card_receipts'] };
+    await as(viewAllDirector).get(`/expenses/${theirs.id}`).expect(404);
+    await as(ACCOUNTING).get(`/expenses/${theirs.id}`).expect(200);
+    await as(ADMIN2).get(`/expenses/${theirs.id}`).expect(200);
+    await as(ADMIN1).get(`/expenses/${theirs.id}`).expect(200);
+  });
+
+  it('opens a receipt for the person a question about it was sent to, wherever they work', async () => {
+    const mine = await save(REP);
+    const elsewhere = { ...DIRECTOR, location: 'Elsewhere', assignedLocations: ['Elsewhere'] };
+    await as(elsewhere).get(`/expenses/${mine.id}`).expect(404);
+    // The question is stored directly: asking would send the real notices.
+    await CardExpense.collection.updateOne({ _id: new mongoose.Types.ObjectId(mine.id) }, { $set: { ask: { to: ids.director, toName: 'Dee Rector', by: ids.acct, byName: 'Ann Count', at: new Date(), question: 'What was this for?', answer: '', answeredAt: null } } });
+    await as(elsewhere).get(`/expenses/${mine.id}`).expect(200);
+  });
+
+  it('leaves the export route alone', async () => {
+    await save(REP);
+    const res = await as({ id: ids.acct, role: 'accounting', permissions: ['view_all_card_receipts', 'export_all_card_receipts'] }).get('/expenses/export').expect(200);
+    expect(res.body.expenses).toHaveLength(1);
+  });
+});

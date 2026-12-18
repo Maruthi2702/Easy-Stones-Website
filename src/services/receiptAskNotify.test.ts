@@ -41,3 +41,18 @@ describe('asking about a receipt: push and email', () => {
     expect(mails[0]!.html).toContain('Personal, not a job');
   });
 });
+
+describe('the email button opens the receipt (2026-12-17)', () => {
+  it('names the receipt in the push and in the link when it has an id, and the page when it has none', async () => {
+    const ID = '0123456789abcdef01234567';
+    const pushes: { path: string }[] = [], mails: { html: string }[] = [];
+    const deps = { push: async (_ids: string[], m: { path: string }) => { pushes.push(m); }, email: async (o: { html: string }) => { mails.push(o); }, findPerson: async () => ({ email: 'a@x.test' }), base: 'https://app.test/' };
+    await notifyAsked({ ...expense, _id: ID }, ask, deps as never);
+    expect(pushes[0]!.path).toBe(`/sales?tab=card_receipts&receipt=${ID}`);
+    expect(mails[0]!.html).toContain(`https://app.test/sales?tab=card_receipts&amp;receipt=${ID}`);
+    expect(mails[0]!.html).toContain('Open the receipt');
+    await notifyAsked(expense, ask, deps as never);
+    expect(pushes[1]!.path).toBe('/sales?tab=card_receipts');
+    expect(mails[1]!.html).toContain('href="https://app.test/sales?tab=card_receipts"');
+  });
+});

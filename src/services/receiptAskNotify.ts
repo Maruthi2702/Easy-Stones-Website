@@ -3,6 +3,7 @@ import * as staffData from '../db/staff/index.ts';
 import { sendPushToUsers } from './apns.ts';
 import { sendEmail } from './emailService.ts';
 import { SENDER_NAME } from '../utils/emailSender.ts';
+import { receiptUrl } from '../utils/receiptLink.ts';
 import { receiptAskedMessage, receiptAnsweredMessage, receiptPhrase, type Message } from '../utils/pushEvents.ts';
 
 /**
@@ -31,7 +32,7 @@ function emailHtml(heading: string, lead: string, quote: string, link: string) {
       <h2 style="color: #b8902a; margin-top: 0;">${escapeHtml(heading)}</h2>
       <p style="color: #222;">${escapeHtml(lead)}</p>
       <blockquote style="margin: 12px 0; padding: 10px 14px; border-left: 3px solid #d4af37; background: #fff; color: #222;">${escapeHtml(quote)}</blockquote>
-      ${link ? `<p><a href="${escapeHtml(link)}" style="color: #b8902a;">Open Credit Card Receipts</a></p>` : '<p style="color: #555;">Open Credit Card Receipts in the app to reply.</p>'}
+      ${link ? `<p><a href="${escapeHtml(link)}" style="color: #b8902a;">Open the receipt</a></p>` : '<p style="color: #555;">Open Credit Card Receipts in the app to reply.</p>'}
       <hr style="border: 0; border-top: 1px solid #eaeaea; margin: 20px 0;" />
       <p style="font-size: 0.85rem; color: #888; margin: 0;">An automated message from ${escapeHtml(SENDER_NAME)}.</p>
     </div>`;
@@ -52,13 +53,14 @@ async function tell(label: string, toId: string, message: Message, subject: stri
   ]);
 }
 
-const linkOf = (base = '') => (base ? `${base.replace(/\/+$/, '')}/sales?tab=card_receipts` : '');
+/** The email's button opens the receipt the question is about. */
+const linkOf = (base = '', expense: Loose = {}) => receiptUrl(base, expense._id ?? expense.id);
 
 /** Accounting asked `ask.to` about this receipt. Returns the work (tests await it; the route doesn't). */
 export function notifyAsked(expense: Loose, ask: Loose, deps: AskNotifyDeps = {}): Promise<void> {
   const message = receiptAskedMessage(expense, ask);
   const subject = `Question about ${receiptPhrase(expense)}`;
-  const html = emailHtml('A question about a receipt', `${ask.byName || 'Accounting'} asked about ${receiptPhrase(expense)}. Answering approves it; or return it to Accounting without approving.`, String(ask.question ?? ''), linkOf(deps.base));
+  const html = emailHtml('A question about a receipt', `${ask.byName || 'Accounting'} asked about ${receiptPhrase(expense)}. Answering approves it; or return it to Accounting without approving.`, String(ask.question ?? ''), linkOf(deps.base, expense));
   return tell('receipt asked', String(ask.to), message, subject, html, deps).catch(() => undefined);
 }
 
@@ -68,7 +70,7 @@ export function notifyAnswered(expense: Loose, ask: Loose, deps: AskNotifyDeps =
   const declined = ask.declined === true;
   const subject = `${declined ? 'Returned, not approved' : 'Answered'}: ${receiptPhrase(expense)}`;
   const html = declined
-    ? emailHtml('A receipt came back to you', `${ask.toName || 'They'} did not approve ${receiptPhrase(expense)}. It is waiting for you again. Your question: “${String(ask.question ?? '')}”`, String(ask.answer ?? ''), linkOf(deps.base))
-    : emailHtml('Your question was answered', `${ask.toName || 'They'} answered your question about ${receiptPhrase(expense)}: “${String(ask.question ?? '')}”`, String(ask.answer ?? ''), linkOf(deps.base));
+    ? emailHtml('A receipt came back to you', `${ask.toName || 'They'} did not approve ${receiptPhrase(expense)}. It is waiting for you again. Your question: “${String(ask.question ?? '')}”`, String(ask.answer ?? ''), linkOf(deps.base, expense))
+    : emailHtml('Your question was answered', `${ask.toName || 'They'} answered your question about ${receiptPhrase(expense)}: “${String(ask.question ?? '')}”`, String(ask.answer ?? ''), linkOf(deps.base, expense));
   return tell('receipt answered', String(ask.by), message, subject, html, deps).catch(() => undefined);
 }
