@@ -138,8 +138,8 @@ const moreFilesOf = async (store: FileStore | null, urls: readonly string[], cur
 const heldFilesOf = (e: Loose): StoredReceiptFile[] =>
   [...(e.receiptUrl ? [{ url: String(e.receiptUrl), hash: String(e.receiptHash || '') }] : []), ...storedReceiptFiles(e.moreReceipts)];
 /** The fingerprint of an upload: the browser's (of the file as picked), else the bytes that arrived. */
-const fingerprintOf = (sent: unknown, data: string) =>
-  (isReceiptHash(sent) ? sent : createHash('sha256').update(Buffer.from(data.slice(data.indexOf(',') + 1), 'base64')).digest('hex'));
+const bytesHashOf = (data: string) => createHash('sha256').update(Buffer.from(data.slice(data.indexOf(',') + 1), 'base64')).digest('hex');
+const fingerprintOf = (sent: unknown, data: string) => (isReceiptHash(sent) ? sent : bytesHashOf(data));
 /** The address to save for a file just stored: private ones become the app's own address. */
 const savedAddressOf = (url: string) => {
   const m = /\/(private\/CardReceipts\/[^/?#]+)$/.exec(url.split('?')[0] || '');
@@ -562,9 +562,13 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
    * see that receipt (mayViewReceipt), else only that there is one; `except` is the receipt being edited. A warning only —
    * a lookup that fails says nothing rather than failing the upload.
    */
-  const duplicateOf = async (req: Request, hash: string, except: string): Promise<PhotoDuplicate | null> => {
+  const duplicateOf = async (req: Request, hashes: readonly string[], except: string): Promise<PhotoDuplicate | null> => {
     try {
-      const found = (await db.expensesWithReceiptHash(hash)).filter((e) => String(e._id).toLowerCase() !== except.toLowerCase());
+      // Both fingerprints (2026-12-18): the one the browser took from the file as picked, and the one of the bytes that arrived. A
+      // receipt saved from a browser that couldn't hash holds the second kind, and the browser's word is never the only thing asked.
+      const lists = await Promise.all([...new Set(hashes)].map((h) => db.expensesWithReceiptHash(h)));
+      const seenIds = new Set<string>();
+      const found = lists.flat().filter((e) => !seenIds.has(String(e._id)) && seenIds.add(String(e._id)) && String(e._id).toLowerCase() !== except.toLowerCase());
       if (!found.length) return null;
       for (const e of found) {
         if (!(await mayViewReceipt(req, e))) continue;
@@ -594,7 +598,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       const url = await processBase64Image(data, 'CardReceipts', 2000, { private: true, format: 'jpeg', metadata: { uploader: userIdOf(req), sha256 } });
       // processBase64Image hands the data back when the upload fails.
       if (typeof url !== 'string' || url.startsWith('data:')) return res.status(502).json({ message: 'Could not store the receipt. Try again.' });
-      res.json({ url: savedAddressOf(url), duplicate: await duplicateOf(req, sha256, String(req.body?.except ?? '')) });
+      res.json({ url: savedAddressOf(url), duplicate: await duplicateOf(req, [sha256, bytesHashOf(data)], String(req.body?.except ?? '')) });
     } catch (error) {
       console.error('[card-receipts] attachment failed:', error);
       res.status(502).json({ message: 'Could not store the receipt. Try again.' });

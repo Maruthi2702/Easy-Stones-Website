@@ -743,3 +743,13 @@ lowered the total to $100, it kept waiting with nobody able to approve it (Accou
 needed). Now an Edit any save that changes the total, on a waiting receipt that has Accounting's approval and needs nothing more at
 the new total, makes it Approved (`fullyApproved`); the history says "approved at the new total". No notice is sent (a normal
 approval sends none either). Test beside the raised-total one in `cardReceipts.test.ts`.
+
+## 2026-12-18 — duplicate-photo check asks for both fingerprints
+
+From the module review. On re-reading, two of its three worries were wrong or by design: the lookup was already company-wide (not per
+cardholder; `receipt_hash` is indexed), and trusting the browser's fingerprint only affects a warning. The real gap: a receipt saved
+from a browser that couldn't hash (no Web Crypto) holds the fingerprint of the shrunk bytes, while a later upload from a browser that
+could carries the fingerprint of the original, so the same file was missed. `POST /attachments` now looks up both (`duplicateOf`,
+`bytesHashOf`), counting each receipt once. A forged or random browser fingerprint still can't stop the bytes matching a receipt that
+holds the bytes' fingerprint, but a receipt saved WITH a forged one stays missable — closing that needs the server to keep its own
+hash beside the browser's (a column and a migration); not built, since the result is only a warning.

@@ -106,7 +106,11 @@ mirror.** A new switch goes in the card's definition, not a hand-typed string.
   (`MAX_RECEIPT_FILES`): the first in `receiptUrl` / `receiptHash`, the rest in `moreReceipts`.
   Anything that finds a receipt by its file looks at **all** its files.
 - **Same photo twice**: each upload carries a SHA-256 fingerprint; a live receipt that already has it
-  is a **warning**, never a block, and shows details only if the uploader may see that receipt.
+  is a **warning**, never a block, and shows details only if the uploader may see that receipt. The check
+  is **company-wide** (not per cardholder) and asks for **both** fingerprints (2026-12-18): the browser's, taken
+  from the file as picked, and the server's own of the bytes that arrived (a receipt saved by a browser that
+  couldn't hash holds the second kind). It finds the **same file only** — a re-photographed or screenshot copy of
+  the same paper is a different file and is not caught (a look-alike check would be a new design, not built).
 - Limits (counted in **Postgres**, shared by every Lambda): uploads 100 / 10 min, AI scan 40 / 10 min
   and 200 / day. A new limit that guards money uses that store, never an in-memory one.
 - A public receipt link another person's expense holds is refused (`receiptLinkProblem`).

@@ -1015,6 +1015,23 @@ describe('the same photo twice (2026-11-24)', () => {
     expect((await u(REP).post('/attachments', { data: photo, hash: HASH }).expect(200)).body.duplicate).toBeNull();
   });
 
+  it('also finds a photo by the bytes that arrived, so a receipt saved without a browser fingerprint still warns', async () => {
+    // The first one came from a browser that couldn't hash: the server kept the fingerprint of what it received.
+    const first = await u(REP).post('/attachments', { data: photo }).expect(200);
+    const body = receipt({ receiptUrl: first.body.url, merchant: 'Chevron', total: '45.18', tax: '' });
+    await u(REP).post('/expenses', body).expect(201);
+    // The same file again, this time with the browser's fingerprint of the photo as picked: a different value, the same file.
+    const again = await u(REP).post('/attachments', { data: photo, hash: HASH }).expect(200);
+    expect(again.body.duplicate).toMatchObject({ seen: true, own: true, merchant: 'Chevron' });
+    // A browser's made-up fingerprint hides nothing, and a different file stays quiet.
+    expect((await u(REP).post('/attachments', { data: photo, hash: 'cd'.repeat(32) }).expect(200)).body.duplicate).toMatchObject({ seen: true });
+    expect((await u(REP).post('/attachments', { data: 'data:image/jpeg;base64,BBBB', hash: 'ef'.repeat(32) }).expect(200)).body.duplicate).toBeNull();
+    // Found by both fingerprints, it is still one receipt, not two.
+    const second = receipt({ receiptUrl: again.body.url, merchant: 'Chevron', total: '12.00', tax: '' });
+    await u(REP).post('/expenses', second).expect(201);
+    expect((await u(REP).post('/attachments', { data: photo, hash: HASH }).expect(200)).body.duplicate).toMatchObject({ seen: true });
+  });
+
   it('fingerprints the bytes when the browser sends none, and clears it when the receipt becomes lost', async () => {
     const first = await u(REP).post('/attachments', { data: photo }).expect(200);
     const body = receipt({ receiptUrl: first.body.url });
