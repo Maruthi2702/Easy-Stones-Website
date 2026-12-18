@@ -113,6 +113,38 @@ export async function reopenBackfillRows(db: Db, { apply = false, from, to, by =
   return result;
 }
 
+export const SENT_BACK_TO_MISSING_WORDS = 'Back to Missing receipt: the Amex backfill made this row with no receipt, and Sent back was the wrong status for it (owner, 2026-12-18)';
+
+export interface SentBackResult { candidates: number; moved: number; skipped: { id: string; why: string }[] }
+
+/**
+ * One-time fix (owner, 2026-12-18): backfill rows (first history line is the backfill note, no receipt file, no lost-receipt
+ * reason, not voided, not "no receipt needed") that someone SENT BACK go to Missing receipt, because the status was wrong for rows
+ * made without a receipt. Sent-back and approval details are cleared, the category (if any) stays, the statement line stays linked,
+ * and the history keeps the old "sent back" line and says why. Each row changes under its own lock with the `updatedAt` read here,
+ * so one a person touched meanwhile is skipped. `apply: false` (the default) writes nothing.
+ */
+export async function moveBackfillSentBackToMissing(db: Db, { apply = false, from, to, by = 'Receipt cleanup', change = changeExpense }: { apply?: boolean; from?: string; to?: string; by?: string; change?: typeof changeExpense } = {}): Promise<SentBackResult> {
+  const report = await listBackfillRows(db, { from, to });
+  const noReceiptIds = new Set((await db.select({ id: cardExpenses.id }).from(cardExpenses)
+    .where(and(eq(cardExpenses.status, 'sent_back'), sql`${cardExpenses.noReceipt} is not null and ${cardExpenses.noReceipt} <> 'null'::jsonb`))).map(r => r.id));
+  const found = report.rows.filter(r => r.status === 'sent_back');
+  const todo = found.filter(r => !noReceiptIds.has(r.id));
+  const result: SentBackResult = { candidates: todo.length, moved: 0, skipped: found.filter(r => noReceiptIds.has(r.id)).map(r => ({ id: r.id, why: 'marked no receipt needed' })) };
+  if (!apply) return result;
+  for (const r of todo) {
+    try {
+      const saved = await change(db, r.id, { status: 'missing', sentBack: null, approval: null, secondApproval: null, ask: null },
+        { at: new Date(), by, action: 'reopened', changes: SENT_BACK_TO_MISSING_WORDS, expectedUpdatedAt: r.updatedAt } as never);
+      if (saved) result.moved += 1; else result.skipped.push({ id: r.id, why: 'not found' });
+    } catch (e) {
+      if (e instanceof StaleExpenseError) result.skipped.push({ id: r.id, why: 'changed since it was listed' });
+      else throw e;
+    }
+  }
+  return result;
+}
+
 export interface UncategorisedRow {
   id: string; holderName: string; cardLabel: string; day: string; merchant: string; cents: number;
   statementKind: string; hasFile: boolean; lostReason: string; noReceipt: boolean; approvedBy: string; approvedAt: Date | null;

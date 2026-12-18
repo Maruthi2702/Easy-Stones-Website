@@ -6,9 +6,9 @@ import * as schema from '../schema/index.ts';
 import { migrateDb } from '../client.ts';
 import type { Db } from '../copy/plan.ts';
 import { cardStatementLines as lines, cardStatementImports as imports } from '../schema/cardStatements.ts';
-import { cardExpenses, cardExpenseHistory, companyCards } from '../schema/cardsSuppliers.ts';
+import { cardExpenses, cardExpenseHistory, companyCards, receiptCategories } from '../schema/cardsSuppliers.ts';
 import { BACKFILL_NOTE } from './removeBefore.ts';
-import { summariseBackfill, isUntouched, listBackfillRows, reopenBackfillRows, REOPEN_WORDS, listApprovedUncategorised, kindOfUncategorised, type BackfillRow } from './backfillRows.ts';
+import { summariseBackfill, isUntouched, listBackfillRows, reopenBackfillRows, REOPEN_WORDS, listApprovedUncategorised, kindOfUncategorised, moveBackfillSentBackToMissing, SENT_BACK_TO_MISSING_WORDS, type BackfillRow } from './backfillRows.ts';
 
 const row = (o: Partial<BackfillRow>): BackfillRow => ({
   id: 'x', holderName: 'Vishnu', cardLabel: 'VISH92465', location: 'Seattle', day: '2026-10-31', merchant: 'Burger King', cents: 5863,
@@ -140,6 +140,54 @@ describe('listing backfill rows from the database', () => {
       expect(r.otherUncategorisedApproved).toBe(3);                 // the file one, the lost-reason one and this one; not the 2 reopened
       const [other] = await db.select().from(cardExpenses).where(eq(cardExpenses.id, hex(20)));
       expect(other!.status).toBe('approved');
+    });
+  });
+
+  describe('moving sent-back backfill rows to Missing receipt (one time)', () => {
+    beforeEach(async () => {
+      const mk = (n: number, over: Record<string, unknown> = {}) => ({ id: hex(n), cardId: CARD, cardLabel: 'VISH92465', holderName: 'Vishnu', day: '2026-10-30', month: '2026-10', merchant: `S${n}`, cents: 100 * n, status: 'sent_back', sentBackByName: 'Ann', sentBackComment: 'Where is it?', ...over });
+      await db.insert(receiptCategories).values({ id: hex(99), name: 'Meals', label: 'Meals' });
+      await db.insert(cardExpenses).values([
+        mk(40),                                                       // a sent-back backfill row → moves
+        mk(41, { day: '2026-10-10' }),                                // outside the asked days
+        mk(42, { receiptUrl: 'https://files.test/b.jpg' }),           // has a real receipt → not a placeholder
+        mk(43, { noReceipt: { reason: 'auto' } }),                    // marked no receipt needed → skipped
+        mk(44, { category: 'Meals' })                                 // categorised → still moves, category kept
+      ]);
+      await db.insert(cardExpenseHistory).values([40, 41, 42, 43, 44].flatMap(n => [
+        { expenseId: hex(n), position: 0, at: new Date(), by: 'Amex backfill', action: 'added', changes: `${BACKFILL_NOTE} (Amex charge R${n})` },
+        { expenseId: hex(n), position: 1, at: new Date(), by: 'Ann', action: 'sent back', changes: 'Where is it?' }
+      ]));
+    });
+
+    it('a dry run says what it would move and writes nothing', async () => {
+      const r = await moveBackfillSentBackToMissing(db);
+      expect(r).toMatchObject({ candidates: 3, moved: 0, skipped: [{ id: hex(43), why: 'marked no receipt needed' }] });
+      const rows = await db.select().from(cardExpenses).where(eq(cardExpenses.status, 'sent_back'));
+      expect(rows.map(x => x.id).sort()).toEqual([hex(40), hex(41), hex(42), hex(43), hex(44)].sort());
+    });
+
+    it('moves only the sent-back backfill rows with no receipt: sent-back details cleared, history says why', async () => {
+      const r = await moveBackfillSentBackToMissing(db, { apply: true, from: '2026-10-26', to: '2026-10-31' });
+      expect(r).toMatchObject({ candidates: 2, moved: 2 });
+      const status = async (n: number) => (await db.select().from(cardExpenses).where(eq(cardExpenses.id, hex(n))))[0]!;
+      expect(await status(40)).toMatchObject({ status: 'missing', sentBackByName: null, sentBackComment: null, approvedById: null });
+      expect(await status(44)).toMatchObject({ status: 'missing', category: 'Meals' });
+      expect((await status(41)).status).toBe('sent_back');           // outside the days
+      expect((await status(42)).status).toBe('sent_back');           // has a file
+      expect((await status(43)).status).toBe('sent_back');           // no receipt needed
+      const history = await db.select().from(cardExpenseHistory).where(eq(cardExpenseHistory.expenseId, hex(40)));
+      expect(history.map(h => h.action)).toEqual(['added', 'sent back', 'reopened']);
+      expect(history[2]!.changes).toBe(SENT_BACK_TO_MISSING_WORDS);
+    });
+
+    it('skips a row that changed after it was listed or vanished, and lets any other error through', async () => {
+      const { StaleExpenseError } = await import('../cardReceipts/types.ts');
+      const change = (async (_db: unknown, id: string) => { if (id === hex(40)) throw new StaleExpenseError(); return null; }) as never;
+      const r = await moveBackfillSentBackToMissing(db, { apply: true, change });
+      expect(r.moved).toBe(0);
+      expect(r.skipped.map(s => s.why).sort()).toEqual(['changed since it was listed', 'marked no receipt needed', 'not found', 'not found'].sort());
+      await expect(moveBackfillSentBackToMissing(db, { apply: true, change: (async () => { throw new Error('db down'); }) as never })).rejects.toThrow('db down');
     });
   });
 
