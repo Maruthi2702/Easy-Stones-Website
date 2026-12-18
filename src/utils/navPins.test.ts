@@ -7,18 +7,32 @@ import {
 } from './navPins.ts';
 
 const rep = { role: 'sales_rep', permissions: ['view_customers', 'view_route_planner', 'view_daily_report'] };
-const admin = { role: 'admin', permissions: ['view_dashboard', 'view_team_files', 'manage_users'] };
+// What the seeded admin role holds (src/services/startupSeeds.ts): the pages it used to see by name are switches now.
+const admin = {
+  role: 'admin',
+  permissions: [
+    'view_dashboard', 'view_team_files', 'manage_users', 'view_lost_sales', 'view_crossover_sheet', 'view_delivery_schedule',
+    'view_daily_report', 'view_inventory_analysis', 'manage_voice_words'
+  ]
+};
 
 describe('nav visibility', () => {
-  it('Voice Assistant opens for manage_voice_words and the admin role, and nobody else', () => {
+  it('Voice Assistant opens for manage_voice_words, whatever the role is called, and for nobody else', () => {
     const sees = (u: Loose) => visibleSections(u).flatMap((s) => s.items.map((i) => i.id)).includes('voice_assistant');
     expect(sees(admin)).toBe(true);
     expect(sees({ role: 'manager', permissions: ['manage_voice_words'] })).toBe(true);
     expect(sees({ role: 'manager', permissions: ['use_voice_assistant', 'manage_users'] })).toBe(false);
     expect(sees(rep)).toBe(false);
+    expect(sees({ role: 'admin', permissions: ['manage_users'] })).toBe(false);
   });
 
-  it('keeps the old per-page rules, admin fallbacks included', () => {
+  it('a role called admin sees only the pages its switches open — the name decides nothing', () => {
+    const ids = (u: Loose) => visibleSections(u).flatMap((s) => s.items.map((i) => i.id));
+    expect(ids({ role: 'admin', permissions: [] })).toEqual([]);
+    expect(ids({ role: 'staff', permissions: admin.permissions })).toEqual(ids(admin));
+  });
+
+  it('keeps the old per-page rules, switch by switch', () => {
     const ids = (u: Loose) => visibleSections(u).flatMap((s) => s.items.map((i) => i.id));
     expect(ids(rep)).toEqual(['customers', 'route_planner', 'daily_report']);
     expect(ids(admin)).toEqual([
@@ -194,7 +208,7 @@ describe('isCheckInOnly — the Kiosk role', () => {
 
   it('is not anyone with a page to open, the Check-In Log included', () => {
     expect(isCheckInOnly({ role: 'csr', permissions: ['create_checkins', 'view_checkins'] })).toBe(false);
-    expect(isCheckInOnly({ role: 'admin', permissions: ['create_checkins'] })).toBe(false); // Lost Sales etc. open for admin
+    expect(isCheckInOnly({ role: 'admin', permissions: ['create_checkins', 'view_lost_sales'] })).toBe(false);
     expect(isCheckInOnly({ role: 'x', permissions: ['create_checkins', 'view_customers'] })).toBe(false);
   });
 
@@ -208,10 +222,11 @@ describe('hasSalesPage — who the shared server lists answer', () => {
   it('is anyone with a page in the side nav, a driver included', () => {
     expect(hasSalesPage({ role: 'driver', permissions: ['view_delivery_schedule', 'delivery_driver_view'] })).toBe(true);
     expect(hasSalesPage({ role: 'csr', permissions: ['view_checkins'] })).toBe(true);
-    expect(hasSalesPage({ role: 'admin', permissions: [] })).toBe(true);
+    expect(hasSalesPage(admin)).toBe(true);
   });
 
-  it('is not a kiosk, a website customer, a role with nothing, or nobody', () => {
+  it('is not a kiosk, a website customer, a role with nothing (even one called admin), or nobody', () => {
+    expect(hasSalesPage({ role: 'admin', permissions: [] })).toBe(false);
     expect(hasSalesPage({ role: 'kiosk', permissions: ['create_checkins'] })).toBe(false);
     expect(hasSalesPage({ role: 'customer', type: 'customer', permissions: [] })).toBe(false);
     expect(hasSalesPage({ role: 'x', permissions: [] })).toBe(false);

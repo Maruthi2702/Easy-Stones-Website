@@ -15,7 +15,7 @@ import type { Category, Expense } from '../types';
 
 const categories = [{ name: 'meals', label: 'Meals', active: true, subcategories: [] }] as unknown as Category[];
 const base = (over: Partial<Expense> = {}): Expense => ({
-  id: 'e1', userId: 'u1', holderName: 'Vikram Rao', cardId: 'c', cardLabel: 'VIKR8842', location: 'Atlanta', holderRole: 'sales_rep', issuer: 'amex',
+  id: 'e1', userId: 'u1', holderName: 'Vikram Rao', cardId: 'c', cardLabel: 'VIKR8842', location: 'Atlanta', holderKind: 'staff', issuer: 'amex',
   date: '2026-11-27', merchant: 'Costco', cents: 15000, subtotalCents: null, feesCents: null, taxCents: null, tipCents: null, category: 'meals', subcategory: '',
   customerId: '', customerName: '', attendees: [], purpose: '', note: '', recurring: false, receiptUrl: '', lostReason: '', status: 'waiting',
   approval: null, secondApproval: null, ask: null, voided: null, mine: false, canDecide: false,
@@ -158,7 +158,7 @@ describe('the main button', () => {
   });
 
   it('asks for no comment on an Admin\'s own lost receipt, or on one with a photo', () => {
-    draw(base({ holderRole: 'admin', lostReason: 'Lost it', actions: { approve: 'accounting' } } as Partial<Expense>));
+    draw(base({ holderKind: 'admin', lostReason: 'Lost it', actions: { approve: 'accounting' } } as Partial<Expense>));
     expect(screen.getByPlaceholderText('Optional note with your approval')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Approve receipt' }) as HTMLButtonElement).disabled).toBe(false);
   });

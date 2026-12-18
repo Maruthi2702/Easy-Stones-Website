@@ -6,7 +6,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
-const auth = vi.hoisted(() => ({ user: { _id: 'u1', id: 'u1', name: 'Krish Patel', role: 'admin', assignedLocations: ['*'], permissions: ['view_dashboard', 'view_customers'] } as Record<string, unknown>, logout: async () => {} }));
+const auth = vi.hoisted(() => ({ user: { _id: 'u1', id: 'u1', name: 'Krish Patel', role: 'admin', assignedLocations: ['*'], permissions: ['view_dashboard', 'view_customers', 'view_lost_sales', 'view_crossover_sheet', 'view_delivery_schedule', 'view_daily_report', 'view_inventory_analysis'] } as Record<string, unknown>, logout: async () => {} }));
 vi.mock('../../../context/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../../../api/authFetch', () => ({ authFetch: () => Promise.resolve(new Response('[]', { status: 200 })) }));
 

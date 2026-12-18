@@ -7,10 +7,12 @@ import express from 'express';
 import request from 'supertest';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
+import { switchesFor } from '../testing/receiptSwitches.ts';
 
 const { default: createRemindersRouter } = await import('./cardReceiptReminders.ts');
 const { CardExpense } = await import('../models/CardReceipts.ts');
 const { default: User } = await import('../models/User.ts');
+const { default: Role } = await import('../models/Role.ts');
 const { CompanyCard } = await import('../models/CardReceipts.ts');
 
 let mongo!: MongoMemoryServer;
@@ -24,8 +26,8 @@ const flush = () => new Promise((r) => setTimeout(r, 20));
 const oid = () => new mongoose.Types.ObjectId().toString();
 const P = { rep: oid(), rep2: oid(), mgr: oid(), acct: oid(), admin: oid() };
 const REMIND = 'send_receipt_reminders';
-const ACCT = { id: P.acct, displayName: 'Ann Count', role: 'accounting', permissions: [REMIND] };
-const MGR = { id: P.mgr, displayName: 'Dana Whitfield', role: 'manager', location: 'Seattle', assignedLocations: ['Seattle'], permissions: [REMIND] };
+const ACCT = { id: P.acct, displayName: 'Ann Count', role: 'accounting', permissions: [...switchesFor('accounting'), REMIND] };
+const MGR = { id: P.mgr, displayName: 'Dana Whitfield', role: 'manager', location: 'Seattle', assignedLocations: ['Seattle'], permissions: [...switchesFor('manager'), REMIND] };
 const NOSWITCH = { ...ACCT, permissions: ['approve_card_receipts'] };
 const NOW = new Date('2026-11-23T20:00:00Z');
 const OLD = new Date('2026-11-18T19:00:00Z');
@@ -55,7 +57,9 @@ afterAll(async () => {
 const exp = { waiting: oid(), missing: oid(), missing2: oid(), approved: oid(), voided: oid(), kent: oid(), remindedToday: oid() };
 beforeEach(async () => {
   emails.length = 0; pushes.length = 0; failEmail = false; throwEmail = false;
-  await Promise.all([CardExpense, User, CompanyCard].map((M) => (M as Loose).collection.deleteMany({})));
+  await Promise.all([CardExpense, User, CompanyCard, Role].map((M) => (M as Loose).collection.deleteMany({})));
+  // Who approves what is the roles' switches (never their names): the seeded ones, as startupSeeds.ts hands them out.
+  await Role.collection.insertMany(['sales_rep', 'manager', 'accounting', 'admin'].map((name) => ({ name, displayName: name, permissions: switchesFor(name) })));
   const u = (id: string, f: Loose) => ({ _id: new mongoose.Types.ObjectId(id), password: 'x'.repeat(10), isActive: true, ...f });
   await User.collection.insertMany([
     u(P.rep, { username: 'maria', displayName: 'Maria Lopez', role: 'sales_rep', location: 'Seattle', assignedLocations: ['Seattle'], email: 'maria@x.test' }),
@@ -297,18 +301,18 @@ describe('POST /expenses/remind/preview', () => {
 });
 
 // The automatic Missing-receipt reminders switch (owner, 2026-11-25): only Accounting and Admins see or change it.
-describe('the automatic reminders switch is for Accounting and Admins only', () => {
-  const ADMIN = { id: P.admin, displayName: 'Ada Min', role: 'admin', permissions: [] as string[] };
+describe('the automatic reminders switch is for whoever gives the Accounting approval', () => {
+  const ADMIN = { id: P.admin, displayName: 'Ada Min', role: 'admin', permissions: [...switchesFor('admin')] as string[] };
   const MANAGE_CARDS_ONLY = { id: P.rep, displayName: 'Maria Lopez', role: 'sales_rep', permissions: ['manage_company_cards'] };
   const get = (user: Loose) => request(app).get('/api/card-receipts/auto-reminders').set('x-test-user', JSON.stringify(user));
   const put = (user: Loose, on: unknown) => request(app).put('/api/card-receipts/auto-reminders').set('x-test-user', JSON.stringify(user)).send({ on });
 
-  it('Accounting reads it and turns it on, an Admin turns it off — neither needs a switch ticked', async () => {
-    const on = await put({ ...ACCT, permissions: [] }, true).expect(200);
+  it('a role with the Accounting approval reads it and turns it on, another turns it off — no Reminders switch is ticked', async () => {
+    const on = await put({ ...ACCT, permissions: switchesFor('accounting') }, true).expect(200);
     expect(on.body).toEqual({ on: true });
     expect((await get(ADMIN).expect(200)).body).toEqual({ on: true });
     expect((await put(ADMIN, false).expect(200)).body).toEqual({ on: false });
-    expect((await get({ ...ACCT, permissions: [] }).expect(200)).body).toEqual({ on: false });
+    expect((await get({ ...ACCT, permissions: switchesFor('accounting') }).expect(200)).body).toEqual({ on: false });
   });
 
   it('a manager, a rep and a login that only holds Manage cards are refused, for reading and for changing it', async () => {
@@ -346,9 +350,9 @@ describe('the last corners of the reminder routes', () => {
   const post = (path: string, user: Loose, payload: Loose) => request(app).post(`/api/card-receipts/expenses/${path}`).set('x-test-user', JSON.stringify(user)).send(payload);
 
   it('a sender known only by _id, and one nobody has on file, still send; the mail is from their own address', async () => {
-    const byUnderscore = { _id: P.acct, displayName: 'Ann Count', role: 'accounting', permissions: [REMIND] };
+    const byUnderscore = { _id: P.acct, displayName: 'Ann Count', role: 'accounting', permissions: [...switchesFor('accounting'), REMIND] };
     await post('remind', byUnderscore, body([exp.missing], { push: false })).expect(200);
-    const stranger = { id: oid(), displayName: 'Visitor', role: 'accounting', email: 'visitor@x.test', permissions: [REMIND] };
+    const stranger = { id: oid(), displayName: 'Visitor', role: 'accounting', email: 'visitor@x.test', permissions: [...switchesFor('accounting'), REMIND] };
     await post('remind', stranger, body([exp.missing2], { push: false })).expect(200);
     await flush();
     expect(emails.map((m) => m.cc)).toEqual(['ann@x.test', 'visitor@x.test']);
@@ -396,7 +400,7 @@ describe('the last corners of the reminder routes', () => {
       { ...blank, _id: new mongoose.Types.ObjectId(ids.plain), cents: 7000 },
       { ...blank, _id: new mongoose.Types.ObjectId(ids.fails), cents: 7100 }
     ]);
-    const stranger = { id: oid(), displayName: 'Visitor', role: 'accounting', permissions: [REMIND] };
+    const stranger = { id: oid(), displayName: 'Visitor', role: 'accounting', permissions: [...switchesFor('accounting'), REMIND] };
     const res = await post('remind', stranger, body([ids.today, ids.kent], { push: false })).expect(200);
     expect(res.body.skipped.map((s: Loose) => s.merchant)).toEqual(['', '']);
     await post('remind', stranger, body([ids.plain], { push: false })).expect(200);

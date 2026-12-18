@@ -44,7 +44,7 @@ vi.mock('../../api/authFetch', () => ({ authFetch: (u: string, init?: RequestIni
 const { default: CardReceiptsPage } = await import('./CardReceiptsPage');
 
 const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
-const PERMS = ['use_card_receipts', 'view_all_card_receipts', 'approve_card_receipts', 'void_any_card_receipt', 'delete_card_receipts', 'send_receipt_reminders', 'mark_no_receipt', 'export_all_card_receipts', 'manage_company_cards', 'edit_any_card_receipt'];
+const PERMS = ['use_card_receipts', 'view_all_card_receipts', 'approve_card_receipts', 'approve_receipts_accounting', 'void_any_card_receipt', 'delete_card_receipts', 'send_receipt_reminders', 'mark_no_receipt', 'export_all_card_receipts', 'manage_company_cards', 'edit_any_card_receipt'];
 const show = async (permissions = [...PERMS, 'check_amex_statements']) => { render(<CardReceiptsPage currentUser={{ _id: 'u1', displayName: 'Ann Count', role: 'accounting', permissions }} />); await settle(); };
 const text = () => document.body.textContent || '';
 const openReceipt = async (merchant = 'Shop a') => { fireEvent.click(screen.getAllByText(merchant)[0]!); await settle(); };

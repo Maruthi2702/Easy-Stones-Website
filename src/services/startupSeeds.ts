@@ -24,7 +24,7 @@ import { renumberAllRuns } from '../routes/deliveries.ts';
 import { TEAM_FILES_MIGRATION } from '../utils/teamFilesAccess.ts';
 import { PAYMENTS_MIGRATION } from '../utils/paymentsReceived.ts';
 import { RECEIPT_REMINDER_MIGRATION } from '../utils/receiptReminders.ts';
-import { CHECKIN_MIGRATION } from '../utils/checkInAccess.ts';
+import { CHECKIN_MIGRATION, CHECKIN_PERMISSIONS } from '../utils/checkInAccess.ts';
 import { CUSTOMER_MIGRATION, CUSTOMER_ADMIN_GRANTS } from '../utils/customerAccess.ts';
 import { ALL_PROJECT_LEAD_PERMISSIONS } from '../utils/projectLeadAccess.ts';
 import { ALL_SUPPLIER_PERMISSIONS, DIRECTOR_SUPPLIER_GRANTS } from '../utils/supplierAccess.ts';
@@ -33,6 +33,7 @@ import { ALL_ACCOUNTING_PERMISSIONS } from '../accounting/permissions.ts';
 import { ALL_HOLD_PERMISSIONS } from '../holds/permissions.ts';
 import { ALL_PERMIT_PERMISSIONS } from '../permits/permissions.ts';
 import { USE_VOICE_ASSISTANT, MANAGE_VOICE_WORDS } from '../utils/assistantContract.ts';
+import { SALES_REP } from '../utils/salesReps.ts';
 
 type Log = { log: (...args: unknown[]) => void; error: (...args: unknown[]) => void };
 
@@ -391,6 +392,12 @@ export async function runStartupSeeds({ log: out = console, mongoReady = mongoos
       // branch manager / director gives the second approval at $150+, so all three need Approve (the reminders switch
       // follows from it, in ACTION_MIGRATIONS). Given once; an admin can switch it off under Users & Roles.
       { roles: ['accounting', 'manager', 'director'], permissions: [CARD_RECEIPTS.APPROVE] },
+      // Who gives which receipt approval is four switches, not role names (owner, 2026-12-18). This is the one place a role name
+      // appears: it hands the switches, ONCE, to the roles that did it by name until now (recorded in seededPermissions, so an
+      // admin's change under Users & Roles stays). Nothing reads a role name to decide an approval any more.
+      { roles: ['admin'], permissions: [CARD_RECEIPTS.APPROVE_ACCOUNTING, CARD_RECEIPTS.APPROVE_SECOND_ANY, CARD_RECEIPTS.OWN_RECEIPTS_PRIVATE] },
+      { roles: ['accounting'], permissions: [CARD_RECEIPTS.APPROVE_ACCOUNTING] },
+      { roles: ['manager', 'director'], permissions: [CARD_RECEIPTS.APPROVE_SECOND_BRANCH] },
       // Directors see every cardholder's receipts (owner, 2026-11-25): View branch only showed people at the director's
       // own assigned branches, so branch managers elsewhere were hidden. Given once; an admin can switch it off under
       // Users & Roles. Ship only with the rule that keeps an Admin's own receipts from directors (mayViewHolderReceipts).
@@ -399,7 +406,27 @@ export async function runStartupSeeds({ log: out = console, mongoReady = mongoos
       // Voice assistant (2026-11-28, src/utils/assistantContract.ts): admin holds both switches; directors and managers are
       // given the assistant itself once. An admin ticks it for anyone else under Users & Roles → Voice assistant.
       { roles: ['admin'], permissions: [USE_VOICE_ASSISTANT, MANAGE_VOICE_WORDS] },
-      { roles: ['director', 'manager'], permissions: [USE_VOICE_ASSISTANT] }
+      { roles: ['director', 'manager'], permissions: [USE_VOICE_ASSISTANT] },
+      // Role names no longer decide access (owner, 2026-12-18). The screens and routes below used to let the roles called
+      // admin / director / manager through by NAME; they now read these switches only, so the same roles are handed them here,
+      // ONCE (recorded in seededPermissions: an admin's change under Users & Roles stays). Nothing reads those names any more.
+      //   Lost Sales: admin saw the page; admin and director edited and deleted.  Product prices: admin, director, manager.
+      //   Crossover Sheet and its colours: admin and director.  The four side-nav pages admin always saw.  Voice words and the
+      //   Check-In QR address: admin.
+      { roles: ['admin'], permissions: [
+        'view_lost_sales', 'edit_lost_sales', 'delete_lost_sales', 'view_product_prices',
+        'view_crossover_sheet', 'add_crossover_sheet', 'edit_crossover_sheet', 'delete_crossover_sheet', 'manage_easy_stones_colors',
+        'view_delivery_schedule', 'view_daily_report', 'view_inventory_analysis',
+        MANAGE_VOICE_WORDS, CHECKIN_PERMISSIONS.QR_DOMAIN
+      ] },
+      { roles: ['director'], permissions: [
+        'edit_lost_sales', 'delete_lost_sales', 'view_product_prices',
+        'add_crossover_sheet', 'edit_crossover_sheet', 'delete_crossover_sheet', 'manage_easy_stones_colors'
+      ] },
+      { roles: ['manager'], permissions: ['view_product_prices'] },
+      // Who counts as a sales rep was a list of four role names (src/utils/salesReps.ts); it is the Sales rep switch now, handed
+      // once to those same four roles so every manager, director and admin who sells keeps counting. Nothing reads the names.
+      { roles: ['sales_rep', 'manager', 'director', 'admin'], permissions: [SALES_REP] }
     ];
 
     // Each grant reaches a role once. Its permissions are recorded in

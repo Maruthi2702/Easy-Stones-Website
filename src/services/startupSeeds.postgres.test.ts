@@ -66,6 +66,45 @@ describe('the seeds, with no MongoDB', () => {
     expect((await staffData.roleByName('director'))?.permissions).not.toContain('view_team_goals'); // switched off stays off
   }, 60000);
 
+  it('hands admin, director and manager once what their names used to give, and what an admin then switches off stays off', async () => {
+    // No screen or route reads a role's name any more (2026-12-18): these switches are what the names stood for.
+    const adminKeys = [
+      'view_lost_sales', 'edit_lost_sales', 'delete_lost_sales', 'view_product_prices', 'view_crossover_sheet', 'add_crossover_sheet',
+      'edit_crossover_sheet', 'delete_crossover_sheet', 'manage_easy_stones_colors', 'view_delivery_schedule', 'view_daily_report',
+      'view_inventory_analysis', 'manage_voice_words', 'change_checkin_qr_domain'
+    ];
+    const directorKeys = ['edit_lost_sales', 'delete_lost_sales', 'view_product_prices', 'add_crossover_sheet', 'edit_crossover_sheet', 'delete_crossover_sheet', 'manage_easy_stones_colors'];
+    const take = async (name: string, keys: string[]) => {
+      const role = await staffData.roleDocFor({ name });
+      role!.permissions = role!.permissions.filter((p: string) => !keys.includes(p));
+      role!.seededPermissions = (role!.seededPermissions || []).filter((p: string) => !keys.includes(p));
+      await role!.save();
+    };
+    await take('admin', adminKeys); await take('director', directorKeys); await take('manager', ['view_product_prices']);
+    expect((await runStartupSeeds({ log: quiet, mongoReady: false })).problems).toEqual([]);
+    expect((await staffData.roleByName('admin'))?.permissions).toEqual(expect.arrayContaining(adminKeys));
+    expect((await staffData.roleByName('director'))?.permissions).toEqual(expect.arrayContaining(directorKeys));
+    expect((await staffData.roleByName('manager'))?.permissions).toContain('view_product_prices');
+
+    const admin = await staffData.roleDocFor({ name: 'admin' });
+    admin!.permissions = admin!.permissions.filter((p: string) => p !== 'view_lost_sales');
+    await admin!.save();
+    await runStartupSeeds({ log: quiet, mongoReady: false });
+    expect((await staffData.roleByName('admin'))?.permissions).not.toContain('view_lost_sales'); // switched off stays off
+  }, 120000);
+
+  it('gives the Sales rep switch once to the four roles that were sales reps by name — and to no other role', async () => {
+    const holds = async (name: string) => (await staffData.roleByName(name))?.permissions?.includes('is_sales_rep');
+    for (const name of ['sales_rep', 'manager', 'director', 'admin']) expect(await holds(name)).toBe(true);
+    for (const name of ['csr', 'driver', 'kiosk']) expect(await holds(name)).toBeFalsy();
+    // An admin turning it off for a role keeps it off through the next start.
+    const manager = await staffData.roleDocFor({ name: 'manager' });
+    manager!.permissions = manager!.permissions.filter((p: string) => p !== 'is_sales_rep');
+    await manager!.save();
+    await runStartupSeeds({ log: quiet, mongoReady: false });
+    expect(await holds('manager')).toBe(false);
+  }, 120000);
+
   it('the job: migrations up to date, seeds ran, and a note that says so', async () => {
     const note = await runStartupJob({});
     expect(note).toMatch(/migrations up to date/);

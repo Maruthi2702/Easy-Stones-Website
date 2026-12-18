@@ -259,6 +259,17 @@ export async function sameDayAmount(db: Db, userId: string, date: string, cents:
     eq(cardExpenses.userId, lower(userId)), eq(cardExpenses.day, date), eq(cardExpenses.cents, cents), isNull(cardExpenses.voidedAt))));
 }
 
+/**
+ * What a person filed their earlier receipts under, for each merchant's usual category (src/utils/merchantCategory.ts): their own
+ * finished (waiting or approved), unvoided receipts that have a category, newest first. Only the four columns, no history.
+ */
+export async function usualCategoryRows(db: Db, userId: string, limit = 5000): Promise<{ merchant: string; category: string; subcategory: string; day: string }[]> {
+  const rows = await q(db).select({ merchant: cardExpenses.merchant, category: cardExpenses.category, subcategory: cardExpenses.subcategory, day: cardExpenses.day }).from(cardExpenses)
+    .where(and(eq(cardExpenses.userId, lower(userId)), isNull(cardExpenses.voidedAt), inArray(cardExpenses.status, ['waiting', 'approved']), sql`${cardExpenses.category} is not null and ${cardExpenses.category} <> ''`))
+    .orderBy(desc(cardExpenses.day), desc(cardExpenses.createdAt)).limit(limit);
+  return rows.map((r) => ({ merchant: r.merchant, category: r.category ?? '', subcategory: r.subcategory, day: r.day }));
+}
+
 /** Rows for an expense as MongoDB would hold it; a card, category or customer that doesn't exist keeps no link. */
 async function rowsFor(tx: Conn, doc: Loose) {
   const ref = await referenceIndexOf(q(tx));

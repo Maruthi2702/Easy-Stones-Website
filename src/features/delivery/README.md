@@ -13,7 +13,7 @@ talks to what, not just a file listing.
 Browser  (src/features/delivery/)          Server
 ────────────────────────────────────────   ──────────────────────────────────
 DeliveryScheduleTab.tsx  (page shell,       src/routes/deliveries.ts
-  role switch, week nav, location filter)     (every /api/deliveries and
+  screen mode, week nav, location filter)     (every /api/deliveries and
         │                                      /api/trucks route)
         ├─ board/BoardGrid.tsx  (office/sales        │
         │   board: truck columns × days)             │ location-scoped

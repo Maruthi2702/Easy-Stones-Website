@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Request, RequestHandler } from 'express';
 import * as staffData from '../db/staff/index.ts';
 import * as data from '../db/visitCadence/index.ts';
+import { attachPermissions } from '../services/rolePermissions.ts';
 import { teamOfRequest } from '../services/teamDirectory.ts';
 import { personWeeks, todayAt } from '../services/visitWeek.ts';
 import { deliverVisitMessage } from '../services/visitReminders.ts';
@@ -32,7 +33,8 @@ import type { Loose } from '../types/records.ts';
  * on your team (teamScope: by the rep's branch). The screens only show what comes back.
  */
 type StaffRequest = Request & { user?: Loose; userId?: string };
-const staffDirectory = () => staffData.findUsers({}, { select: '_id username displayName role location assignedLocations isActive email' });
+// Each person carries their role's switches: who counts as a sales rep is one of them (src/utils/salesReps.ts).
+const staffDirectory = async () => attachPermissions(await staffData.findUsers({}, { select: '_id username displayName role location assignedLocations isActive email' }));
 const viewerOf = (req: StaffRequest) => ({ id: String(req.userId || ''), permissions: req.user?.permissions, assignedLocations: req.user?.assignedLocations });
 const byOf = (req: StaffRequest) => String(req.user?.displayName || req.user?.username || req.user?.name || '');
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{24}$/i.test(v);

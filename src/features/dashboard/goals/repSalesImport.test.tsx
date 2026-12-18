@@ -23,8 +23,8 @@ vi.mock('../../../api/authFetch', () => ({
 }));
 vi.mock('../../../api/salesRepOptions', () => ({
   useStaffList: () => [
-    { _id: 'a1', username: 'krish', displayName: 'Krish', role: 'admin', location: 'Seattle', isActive: true },
-    { _id: 'a2', username: 'maria', displayName: 'Maria R', role: 'sales_rep', location: 'Seattle', isActive: true },
+    { _id: 'a1', username: 'krish', displayName: 'Krish', role: 'admin', isSalesRep: true, location: 'Seattle', isActive: true },
+    { _id: 'a2', username: 'maria', displayName: 'Maria R', role: 'sales_rep', isSalesRep: true, location: 'Seattle', isActive: true },
     { _id: 'a3', username: 'drv', displayName: 'Dee Driver', role: 'driver', location: 'Seattle', isActive: true }
   ]
 }));

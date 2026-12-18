@@ -45,7 +45,7 @@ declare module 'express-serve-static-core' {
     authUserDoc?: AuthenticatedStaffDocument;
     tokenClaims?: import('jsonwebtoken').JwtPayload;
     podOnly?: boolean;
-    teamScope?: { manageableRoles: string[] } | null;
+    teamScope?: { manageableRoles: string[]; protectedRoles: string[] } | null;
     /** Multipart/SPS request details are validated by the owning route. */
     importContext?: Record<string, unknown>;
   }

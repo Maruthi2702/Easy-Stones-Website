@@ -11,10 +11,11 @@ import { customerById } from '../db/customers/index.ts';
 import { mayUseStatements } from '../utils/receiptTabs.ts';
 import { StaleExpenseError, RepeatExpenseError, EXPENSE_LIST_CAP, EXPENSE_EXPORT_CAP, isChargePlaceholder } from '../db/cardReceipts/types.ts';
 import {
-  type ApprovalState, type ApprovalViewer, type Slot, askOpen, slotFor, approverAs, fullyApproved, canSendBack, canAsk, canWithdrawAsk, sendBackText,
+  type ApprovalState, type ApprovalViewer, type HolderKind, type Slot, askOpen, slotFor, approverAs, fullyApproved, canSendBack, canAsk, canWithdrawAsk, sendBackText,
   canAnswer, canReopen, canFillDetails, canMarkNoReceipt, mayBeAsked, slotForAnswer, waitingReason, approvalChips, secondNeeded, approveProblem, CATEGORY_BEFORE_APPROVING,
-  isAccountingSide, isBranchManagerOf, isManagerRole, isAdminRole, holderKindOf, mayViewHolderReceipts
+  givesAccountingApproval, givesAnySecondApproval, givesBranchSecondApproval, isBranchManagerOf, holderKindOf, mayViewHolderReceipts
 } from '../utils/receiptApproval.ts';
+import { permissionsByRole, withPermissions } from '../services/rolePermissions.ts';
 import { newId } from '../db/ids.ts';
 import { listReasons, addReason, changeReason, reorderReasons } from '../db/noReceiptReasons/index.ts';
 import { readChargeChange, mayVerifyChange } from '../utils/chargeChange.ts';
@@ -45,6 +46,7 @@ import {
 } from '../utils/cardReceipts.ts';
 import type { Loose } from '../types/records.ts';
 import { track } from '../services/pendingWork.ts';
+import { usualCategories } from '../utils/merchantCategory.ts';
 
 /**
  * Credit Card Receipts (Accounting). Rules: src/utils/cardReceipts.ts.
@@ -170,15 +172,15 @@ const askView = (a: Loose | null | undefined) => (a && typeof a === 'object'
       question: String(a.question ?? ''), answer: String(a.answer ?? ''), answeredAt: a.answeredAt ?? null, declined: a.declined === true }
   : null);
 
-/** What the approval rules read off a stored expense (receiptApproval.ts), with its cardholder's role now. */
-const stateOf = (e: Loose, holderRole: string): ApprovalState => ({
-  userId: String(e.userId ?? ''), holderRole, location: e.location || '', cents: Number(e.cents) || 0, status: String(e.status || ''),
+/** What the approval rules read off a stored expense (receiptApproval.ts), with what its cardholder is now (their own switches). */
+const stateOf = (e: Loose, holderKind: HolderKind | ''): ApprovalState => ({
+  userId: String(e.userId ?? ''), holderKind, location: e.location || '', cents: Number(e.cents) || 0, status: String(e.status || ''),
   voided: e.voidedAt || null, approval: decisionView(e.approval), secondApproval: decisionView(e.secondApproval), ask: askView(e.ask),
   addedById: e.addedById ? String(e.addedById) : null, statementKind: e.statementKind ? String(e.statementKind) : '', marked: Boolean(markOf(e.noReceipt))
 });
 
-const expenseView = (e: Loose, viewer: ApprovalViewer, holderRole = '', issuer = 'amex', onStatement: boolean | null = null) => {
-  const s = stateOf(e, holderRole);
+const expenseView = (e: Loose, viewer: ApprovalViewer, holderKind: HolderKind | '' = '', issuer = 'amex', onStatement: boolean | null = null) => {
+  const s = stateOf(e, holderKind);
   const actions = {
     approve: slotFor(viewer, s), sendBack: canSendBack(viewer, s), ask: canAsk(viewer, s), withdrawAsk: canWithdrawAsk(viewer, s),
     answer: canAnswer(viewer, s), reopen: canReopen(viewer, s), fillDetails: canFillDetails(viewer, s),
@@ -190,7 +192,7 @@ const expenseView = (e: Loose, viewer: ApprovalViewer, holderRole = '', issuer =
       { userId: String(e.userId ?? ''), voided: e.voidedAt, chargeChange: e.chargeChange })
   };
   return {
-    id: String(e._id), userId: e.userId, holderName: e.holderName, holderRole, cardId: e.cardId, cardLabel: e.cardLabel, issuer: issuer || 'amex', location: e.location,
+    id: String(e._id), userId: e.userId, holderName: e.holderName, holderKind, cardId: e.cardId, cardLabel: e.cardLabel, issuer: issuer || 'amex', location: e.location,
     date: e.date, merchant: e.merchant, cents: e.cents, subtotalCents: e.subtotalCents ?? null, feesCents: e.feesCents ?? null, taxCents: e.taxCents ?? null, tipCents: e.tipCents ?? null,
     category: e.category || '', subcategory: e.subcategory || '', customerId: e.customerId || '', customerName: e.customerName || '', attendees: e.attendees || [],
     purpose: e.purpose || '', note: e.note || '', recurring: Boolean(e.recurring), receiptUrl: e.receiptUrl || '', moreReceipts: storedReceiptFiles(e.moreReceipts).map((f) => f.url), lostReason: e.lostReason || '',
@@ -221,24 +223,27 @@ const expenseView = (e: Loose, viewer: ApprovalViewer, holderRole = '', issuer =
 /** Each card's bank, by card id — the expense carries only its card, and the screens filter by bank. */
 const issuersByCard = async () => new Map((await db.listCards()).map((c) => [String(c._id), String(c.issuer || 'amex')]));
 
-/** The cardholders' roles now, read once for a whole list (never one query per row); unknown → '' (staff). */
-async function holderRolesOf(rows: readonly Loose[]): Promise<Map<string, string>> {
+/**
+ * What each cardholder is to the approval rules now (from their own role's switches, never a role name), read once for a whole
+ * list (never one query per row); unknown → absent (the caller reads that as staff).
+ */
+async function holderKindsOf(rows: readonly Loose[]): Promise<Map<string, HolderKind>> {
   const ids = [...new Set(rows.map((e) => String(e.userId ?? '')).filter((id) => /^[0-9a-f]{24}$/i.test(id)))];
   if (!ids.length) return new Map();
-  const people = await staffData.findUsers({ _id: { $in: ids } }, { select: '_id role' });
-  return new Map(people.map((p) => [String(p._id), String(p.role || '')]));
+  const [people, byRole] = await Promise.all([staffData.findUsers({ _id: { $in: ids } }, { select: '_id role' }), permissionsByRole()]);
+  return new Map(withPermissions(people as { _id?: unknown; role?: string | null }[], byRole).map((p) => [String(p._id), holderKindOf(p)]));
 }
 
-/** Expenses as the screens get them: each with its card's bank and its holder's role. */
+/** Expenses as the screens get them: each with its card's bank and what its holder is to the approval rules. */
 async function viewsOf(rows: readonly Loose[], viewer: ApprovalViewer) {
-  const [issuers, roles, linked] = await Promise.all([issuersByCard(), holderRolesOf(rows), statementMatches(rows.map((e) => String(e._id ?? e.id ?? '')))]);
+  const [issuers, kinds, linked] = await Promise.all([issuersByCard(), holderKindsOf(rows), statementMatches(rows.map((e) => String(e._id ?? e.id ?? '')))]);
   return rows.map((e) => {
     const issuer = issuers.get(String(e.cardId));
     // Matched = a statement line answers it. Not matched only counts from the day the check began and on a bank we read
     // statements for; before that (or off Postgres) nothing is known, so nothing is claimed.
     const checked = (issuer === 'amex' || issuer === 'encore') && String(e.date ?? '') >= missingFromFor(issuer);
     const onStatement = !linked ? null : linked.has(String(e._id ?? e.id ?? '').toLowerCase()) ? true : checked ? false : null;
-    return expenseView(e, viewer, roles.get(String(e.userId)) ?? '', issuer, onStatement);
+    return expenseView(e, viewer, kinds.get(String(e.userId)) ?? '', issuer, onStatement);
   });
 }
 /** One expense as the screens get it. */
@@ -257,7 +262,7 @@ async function categoriesList() {
 /** The caller as the approval rules see them (receiptApproval.ts). */
 const approvalViewerOf = (req: Request): ApprovalViewer => {
   const u = userOf(req);
-  return { id: userIdOf(req), role: u.role || '', permissions: u.permissions || [], location: u.location || '', assignedLocations: u.assignedLocations || [] };
+  return { id: userIdOf(req), permissions: u.permissions || [], location: u.location || '', assignedLocations: u.assignedLocations || [] };
 };
 const siteBase = (req: Request) => (req.get('origin') || process.env.FRONTEND_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
 
@@ -298,6 +303,20 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
   });
 
   // ── Categories ────────────────────────────────────────────────────────────
+
+  /**
+   * Each merchant's usual category for the caller (2026-12-18, src/utils/merchantCategory.ts): the category their own earlier
+   * receipts from that merchant went under, which the Add receipt form offers while the category is still empty. Only the
+   * caller's own receipts, so another person's (an Admin's included) never shows through it.
+   */
+  router.get('/usual-categories', opener, async (req: Request, res: Response) => {
+    try {
+      res.json({ usual: usualCategories(await db.usualCategoryRows(userIdOf(req))) });
+    } catch (error) {
+      console.error('[card-receipts] usual categories failed:', error);
+      res.status(500).json({ message: 'Could not load your usual categories.' });
+    }
+  });
 
   const categoryOpeners = [CARD_RECEIPTS.CATEGORY_ADD, CARD_RECEIPTS.CATEGORY_EDIT, CARD_RECEIPTS.CATEGORY_REORDER, CARD_RECEIPTS.CATEGORY_DELETE];
   router.get('/categories', authenticate, anyOf(...PAGE_PERMISSIONS, ...categoryOpeners), async (_req: Request, res: Response) => {
@@ -420,12 +439,12 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
         amexNameLookup()
       ]);
       const viewer = approvalViewerOf(req);
-      const roleOf = new Map(people.map((p) => [String(p._id), String(p.role || '')]));
+      const kindOf = new Map(withPermissions(people as { _id?: unknown; role?: string | null }[], await permissionsByRole()).map((p) => [String(p._id), holderKindOf(p)]));
       res.json({
         // statementName: the Card Member name on the uploaded Amex statements for this card, the starting value for amexName (Amex check).
         // View all without Manage cards (a director): an Admin's cards stay with Accounting and Admins, like their receipts.
         cards: cards
-          .filter((c) => !c.userId || has(req, CARD_RECEIPTS.MANAGE_CARDS) || mayViewHolderReceipts(viewer, roleOf.get(String(c.userId)), c.userId))
+          .filter((c) => !c.userId || has(req, CARD_RECEIPTS.MANAGE_CARDS) || mayViewHolderReceipts(viewer, kindOf.get(String(c.userId)), c.userId))
           .map((c) => ({ ...cardView(c), statementName: amexName(String(c.lastDigits || ''), String(c.issuer || 'amex')) })),
         people: people.filter((p) => p.username !== 'admin').map((p) => ({
           id: String(p._id), name: nameOf(p), role: p.role || '', location: homeOf(p), active: p.isActive !== false
@@ -476,9 +495,10 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
         staffData.findUsers({}, { select: 'username displayName isActive role', sort: { displayName: 1 } })
       ]);
       const byId = new Map(people.map((p) => [String(p._id), p]));
+      const kindOf = new Map(withPermissions(people as { _id?: unknown; role?: string | null }[], await permissionsByRole()).map((p) => [String(p._id), holderKindOf(p)]));
       const viewer = approvalViewerOf(req);
       const ids = [...new Set(cards.map((c) => String(c.userId || '')).filter(Boolean))]
-        .filter((id) => (team === ALL_PEOPLE || team.has(id)) && mayViewHolderReceipts(viewer, byId.get(id)?.role, id));
+        .filter((id) => (team === ALL_PEOPLE || team.has(id)) && mayViewHolderReceipts(viewer, kindOf.get(id), id));
       res.json({ holders: ids.flatMap((id) => {
         const person = byId.get(id);
         return person && person.username !== 'admin' ? [{ id, name: nameOf(person), active: person.isActive !== false }] : [];
@@ -655,7 +675,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       }
       const rows = await db.listExpenses(filter);
       // An Admin's own receipts only reach Accounting and Admins, whatever View all / View branch say.
-      let views = (await viewsOf(rows, viewer)).filter((v) => mayViewHolderReceipts(viewer, v.holderRole, v.userId));
+      let views = (await viewsOf(rows, viewer)).filter((v) => mayViewHolderReceipts(viewer, v.holderKind, v.userId));
       // Waiting for me: what the rules say waits for the caller (an approval theirs to give, or a question to them).
       if (scope === 'waiting') views = views.filter((v) => v.waitingReason != null);
       res.json({ expenses: views, ...(rows.length >= EXPENSE_LIST_CAP ? { truncated: true } : {}) });
@@ -703,7 +723,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       const rows = await db.listExpenses(filter, EXPENSE_EXPORT_CAP);
       console.log(`[card-receipts] export by ${me}: ${statement ? `statement ${statement.issuer} ${statement.month}` : isRange ? `${from}..${to}` : month || 'all months'}${bank ? ` · ${bank}` : ''} · ${rows.length} expenses`);
       const viewer = approvalViewerOf(req);
-      let views = (await viewsOf(rows, viewer)).filter((v) => onBank(v, bank) && mayViewHolderReceipts(viewer, v.holderRole, v.userId));
+      let views = (await viewsOf(rows, viewer)).filter((v) => onBank(v, bank) && mayViewHolderReceipts(viewer, v.holderKind, v.userId));
       // The Excel's "Statement month" column is for the people who can use statements (nobody else's file changes): each receipt's linked
       // line's month, blank when no line answers it. When the lookup fails the column is left out rather than shown empty.
       if (mayUseStatements(userOf(req))) {
@@ -735,7 +755,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     ]);
     if (rows.length >= EXPENSE_EXPORT_CAP) throw Object.assign(new Error('That period has too many receipts for one download. Pick a shorter one.'), { status: 413 });
     const viewer = approvalViewerOf(req);
-    const views = (await viewsOf(rows, viewer)).filter((v) => onBank(v, choice.bank) && mayViewHolderReceipts(viewer, v.holderRole, v.userId));
+    const views = (await viewsOf(rows, viewer)).filter((v) => onBank(v, choice.bank) && mayViewHolderReceipts(viewer, v.holderKind, v.userId));
     return planAudit(views as AuditExpense[], sizes, { includeVoided: choice.includeVoided, categories: categories.map(categoryView) });
   };
   const auditView = (r: AuditRecord) => ({
@@ -952,7 +972,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
    * director with Edit any / Void any / Delete (or a branch manager with Approve) that it exists and what status it has (2026-12-18).
    */
   const holderHidden = async (req: Request, e: Loose) =>
-    !mayViewHolderReceipts(approvalViewerOf(req), (await holderRolesOf([e])).get(String(e.userId)) ?? '', e.userId);
+    !mayViewHolderReceipts(approvalViewerOf(req), (await holderKindsOf([e])).get(String(e.userId)), e.userId);
 
   const editExpense = async (req: Request, res: Response, note = '') => {
     const { id } = scalarParams(req);
@@ -1020,12 +1040,12 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       // Accounting's edit keeps the approvals already given, but a total raised to $150 or more is a receipt that now needs the second
       // approval: an approved one that never had it goes back to waiting for it (its Accounting approval stays). Never the other way round.
       const needsSecondNow = keepsState && status === 'approved' && !expense.secondApproval
-        && secondNeeded(stateOf({ ...expense, cents: value.cents }, (await holderRolesOf([expense])).get(holderId) ?? ''));
+        && secondNeeded(stateOf({ ...expense, cents: value.cents }, (await holderKindsOf([expense])).get(holderId) ?? ''));
       if (needsSecondNow) status = 'waiting';
       // The other way round: a waiting receipt that already has every approval its new, lower total asks for (Accounting's, with the
       // second no longer needed) has nobody left to approve it, so it is Approved now, as the last approval would have made it.
       const completesNow = keepsState && value.cents !== expense.cents && status === 'waiting' && expense.status === 'waiting' && Boolean(expense.approval)
-        && fullyApproved(stateOf({ ...expense, cents: value.cents }, (await holderRolesOf([expense])).get(holderId) ?? ''));
+        && fullyApproved(stateOf({ ...expense, cents: value.cents }, (await holderKindsOf([expense])).get(holderId) ?? ''));
       if (completesNow) status = 'approved';
       if (!changes.length && status === expense.status) return res.json({ expense: await viewOf(expense, approvalViewerOf(req)), unchanged: true });
       const by = actor(req);
@@ -1098,8 +1118,8 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       res.status(409).json({ message: 'This receipt changed after you opened it. Look at it again, then decide.', changed: true });
       return null;
     }
-    const roles = await holderRolesOf([expense]);
-    return { expense, s: stateOf(expense, roles.get(String(expense.userId)) ?? ''), viewer: approvalViewerOf(req) };
+    const kinds = await holderKindsOf([expense]);
+    return { expense, s: stateOf(expense, kinds.get(String(expense.userId)) ?? ''), viewer: approvalViewerOf(req) };
   };
 
   /** Writes under the stale check (refused if the row moved since it was read) and answers with the view. */
@@ -1129,7 +1149,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
   const fire = (label: string, job: () => unknown) => {
     void track(Promise.resolve().then(job).catch((e) => console.error(`[card-receipts] ${label} notice failed:`, (e as Error)?.message || e)));
   };
-  const personViewer = (p: Loose): ApprovalViewer => ({ id: String(p._id), role: String(p.role || ''), location: p.location || '', assignedLocations: p.assignedLocations || [] });
+  const personViewer = (p: Loose, permissions: readonly string[] = []): ApprovalViewer => ({ id: String(p._id), permissions, location: p.location || '', assignedLocations: p.assignedLocations || [] });
   // Who can be asked: someone who can approve (an answer approves), so their role must hold the Approve switch.
   const opensPage = (permissions: unknown) => Array.isArray(permissions) && permissions.includes(CARD_RECEIPTS.APPROVE);
   const slotLabel = (slot: Slot, as: string) =>
@@ -1188,9 +1208,11 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       staffData.findRoles({}, { select: 'name permissions' })
     ]);
     const opens = new Set(roles.filter((r) => opensPage(r.permissions)).map((r) => String(r.name || '').trim().toLowerCase()));
-    const rank = (p: Loose) => (isManagerRole(p.role) ? 0 : isAdminRole(p.role) ? 1 : 2);
+    const permsOf = new Map(roles.map((r) => [String(r.name || '').trim().toLowerCase(), (r.permissions || []) as string[]]));
+    const viewerOf = (p: Loose) => personViewer(p, permsOf.get(String(p.role || '').trim().toLowerCase()) ?? []);
+    const rank = (p: Loose) => (givesBranchSecondApproval(viewerOf(p)) ? 0 : givesAnySecondApproval(viewerOf(p)) ? 1 : 2);
     const list = people
-      .filter((p) => p.isActive !== false && p.username !== 'admin' && opens.has(String(p.role || '').trim().toLowerCase()) && mayBeAsked(personViewer(p), s, viewer.id))
+      .filter((p) => p.isActive !== false && p.username !== 'admin' && opens.has(String(p.role || '').trim().toLowerCase()) && mayBeAsked(viewerOf(p), s, viewer.id))
       .sort((a, b) => rank(a) - rank(b) || nameOf(a).localeCompare(nameOf(b)));
     res.json({ people: list.map((p) => ({ id: String(p._id), name: nameOf(p), role: String(p.role || ''), branch: homeOf(p) })) });
   }));
@@ -1209,12 +1231,12 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       return res.status(400).json({ message: `${why}.`, problems: { question: why } });
     }
     const person = /^[0-9a-f]{24}$/i.test(to) ? await staffData.userById(to, { select: 'username displayName role location assignedLocations isActive' }) : null;
-    if (!person || person.isActive === false || person.username === 'admin' || !mayBeAsked(personViewer(person), s, viewer.id)) {
-      const why = holderKindOf(s.holderRole) === 'staff' ? 'Ask the cardholder’s branch manager or an Admin' : 'Ask an Admin';
+    const askedRole = person ? await staffData.findRole({ name: String(person.role || '').trim().toLowerCase() }, { select: 'permissions' }) : null;
+    if (!person || person.isActive === false || person.username === 'admin' || !mayBeAsked(personViewer(person, askedRole?.permissions || []), s, viewer.id)) {
+      const why = s.holderKind === 'staff' ? 'Ask the cardholder’s branch manager or an Admin' : 'Ask an Admin';
       return res.status(400).json({ message: `${why}.`, problems: { to: why } });
     }
-    const role = await staffData.findRole({ name: String(person.role || '').trim().toLowerCase() }, { select: 'permissions' });
-    if (!opensPage(role?.permissions)) {
+    if (!opensPage(askedRole?.permissions)) {
       return res.status(400).json({ message: 'They can’t approve receipts. Ask someone who can.', problems: { to: 'They can’t approve receipts' } });
     }
     const ask = { to: String(person._id), toName: nameOf(person), by: viewer.id, byName: actor(req), at: new Date(), question, answer: '', answeredAt: null };
@@ -1429,8 +1451,8 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
   const mayViewReceipt = async (req: Request, e: Loose) => {
     if (String(e.userId) === userIdOf(req)) return true;
     // An Admin's own receipt: Accounting and Admins only (a director with View all, or the branch's manager, never).
-    const holderRole = (await holderRolesOf([e])).get(String(e.userId)) ?? '';
-    if (!mayViewHolderReceipts(approvalViewerOf(req), holderRole, e.userId)) return false;
+    const holderKind = (await holderKindsOf([e])).get(String(e.userId));
+    if (!mayViewHolderReceipts(approvalViewerOf(req), holderKind, e.userId)) return false;
     if (has(req, CARD_RECEIPTS.VIEW_ALL)) return true;
     if (has(req, CARD_RECEIPTS.VIEW_BRANCH)) {
       const team = await teamOfRequest(req);
@@ -1438,7 +1460,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     }
     const viewer = approvalViewerOf(req);
     // Who approves it: Accounting / an Admin, or a branch manager of the cardholder's branch (with Approve).
-    if (has(req, CARD_RECEIPTS.APPROVE) && (isAccountingSide(viewer.role) || isBranchManagerOf(viewer, e.location))) return true;
+    if (has(req, CARD_RECEIPTS.APPROVE) && (givesAccountingApproval(viewer) || isBranchManagerOf(viewer, e.location))) return true;
     // The person a question about it went to (open or answered).
     if (e.ask && typeof e.ask === 'object' && String((e.ask as Loose).to) === viewer.id) return true;
     return false;

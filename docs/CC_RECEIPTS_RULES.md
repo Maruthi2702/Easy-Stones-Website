@@ -72,8 +72,21 @@ canvases (claude.ai artifacts) are listed at the end.
 - **Add receipts for others** (`add_receipts_for_others`): the receipt is the cardholder's; only the
   history says who typed it. **The person who added it can't approve it** (`addedById`).
 
-**Approval** (every rule is `src/utils/receiptApproval.ts`; never re-implement one, never check a role name elsewhere)
-- Every receipt needs the **Accounting approval** (an Accounting member, or an Admin standing in).
+**Approval** (every rule is `src/utils/receiptApproval.ts`; never re-implement one, **never check a role name anywhere** —
+owner, 2026-12-18: "I don't want any of my code to have hard-coded values or permissions")
+- **Who does what is four switches on the role, on top of Approve** (Users & Roles → Credit Card Receipts → **Approvals**): **Accounting
+  approval** (`approve_receipts_accounting`: the Accounting approval, Ask, Send back, Reopen, fill in a receipt nobody uploaded, sees
+  private receipts, reminds anyone, reads the automatic-reminders switch, downloads the audit with Export all), **Second approval · own
+  branches** (`approve_receipts_second_branch`: the $150+ second approval of someone at one of their own branches — a branch manager /
+  director), **Second approval · any receipt** (`approve_receipts_second_any`: the second approval of any receipt, an Admin) and **Own
+  receipts are private** (`own_card_receipts_private`: this role's cardholders' receipts are seen only by the cardholder and people with the
+  Accounting approval, need no second approval and are never "Missing receipt"). The words Accounting / manager / Admin below are only what
+  those switches were first given to: `startupSeeds.ts` handed them **once** to the roles of those names (recorded in `seededPermissions`,
+  so an admin's later change sticks) and nothing reads a role name after that. A new role becomes an approver by ticking switches alone.
+- **What a cardholder is** to the rules (`holderKind`: staff / manager / accounting / admin) is worked out by the server from the
+  cardholder's own role's switches (`holderKindOf`, `holderKindsOf` in `cardReceipts.ts`; lists of people carry theirs through
+  `src/services/rolePermissions.ts`; the statements read them in SQL by joining `roles`). The view sends `holderKind`, never a role.
+- Every receipt needs the **Accounting approval** (a role with the Accounting approval switch, or an Admin standing in).
   **$150.00 and above** (`needsSecondApproval`) also needs a **second approval**, in parallel, by a
   different person: for staff, their branch's manager / director or an Admin; for a manager's /
   director's / Accounting member's, an Admin; an **Admin's own** receipt needs Accounting only.
@@ -102,7 +115,8 @@ canvases (claude.ai artifacts) are listed at the end.
 My receipts · View all (given once to Director) · View branch (team by where the person works) ·
 Approve · Export · Export all · Manage cards · Check Amex statements (`check_amex_statements`) ·
 Edit any · Void any · Delete · Mark no receipt (`mark_no_receipt`) · Add receipts for others ·
-Add several · Send receipt reminders · Reminders switch (Accounting / Admin roles only). Receipt
+Add several · Send receipt reminders · the four **Approvals** switches above · Reminders switch (shown only on a role holding the
+Accounting approval). Receipt
 Categories: add / edit / reorder / delete. **The server checks every switch; a menu item is only its
 mirror.** A new switch goes in the card's definition, not a hand-typed string.
 
@@ -410,13 +424,13 @@ Needs View all or Manage cards (View branch does **not** open it).
 - Header: "Company cards · N active", "N not assigned yet" shortcut, search, round Filters (Bank,
   Status, opens on Active, and Location), Add card. Customers look.
 - **Set up card / Assign to a person / Deactivate** need **Manage cards** (`manage_company_cards`:
-  Accounting / Admin). **One active card per person per bank.** Assigning a holder re-runs the check
+  a role holding it). **One active card per person per bank.** Assigning a holder re-runs the check
   for that bank. A card's rename updates the expenses' own `cardLabel`.
 - **Cards not set up** (both banks) are listed here with a badge each; set up as `FIRS12345`-style
   IDs in the same transaction as the check.
 - **The automatic-reminders switch is not here**: it is in Users & Roles → Roles → Credit Card
-  Receipts → Reminders, and only an Accounting or Admin role shows it and only an Accounting or Admin
-  login can read or change it.
+  Receipts → Reminders, and only a role holding the Accounting approval shows it and only a login holding
+  that switch can read or change it.
 - Not built: swipe actions and the tap-a-row sheet on a phone, "Replace card…", "Change cardholder".
 
 ## Admin → Receipt Categories (not a tab)
@@ -458,6 +472,14 @@ Needs View all or Manage cards (View branch does **not** open it).
   without a subtotal). Fees is typed as one sum.
 - The same photo twice, "These files look like different payments" and "Looks already saved" are
   warnings with a choice, never a block.
+- **A known merchant starts on its usual category** (2026-12-18, `src/utils/merchantCategory.ts`, tested): a **new**
+  receipt, for the person's own card, once the merchant has settled (typed, or read off the photo; 0.4 s), fills the category the
+  person's **own earlier receipts** from that merchant went under (the one used most, the newest on a tie; waiting or approved,
+  not voided) and says "Filled in from your earlier Shell receipts." It fills only an **empty** category: never one the reader
+  or the person chose, never on Edit, never one that is hidden or gone (a sub-category only if still shown). Changing the merchant to
+  one with no history takes its own suggestion back. Nothing is saved by it; the person can change it. A merchant is matched
+  by `merchantKey` (case, punctuation and store numbers ignored: "SHELL #1234" = "Shell"). Source: `GET /usual-categories`,
+  the caller's receipts only, so another person's (an Admin's included) never shows through it. Add several (`bulk/`) doesn't use it yet.
 
 **Add several** (`bulk/`): one **cardholder and one card per batch** (locked once files are in), up
 to 25 files; each row uploads / is read as picked; **Save all** sends one ordinary `POST /expenses`
@@ -527,7 +549,7 @@ like a repeat waits for its own Save anyway; a save carries `batch: {n, of}`.
   **More receipt links**; **No receipt reason / Marked no receipt by**; and **Statement month**
   only for a login with the Amex check, so nobody else's file changes. With a statement picked, the
   export follows it (period = that statement, Card = that bank).
-- **Download receipts for audit…** (`AuditDialog`): **only Accounting and Admins holding Export
+- **Download receipts for audit…** (`AuditDialog`): **only logins holding the Accounting approval and Export
   all**; every cardholder's receipts in the period (an Admin's own included); folders by bank then
   month; each ZIP starts with **Receipts index.xlsx** (with bank totals); ZIPs ≤ 500 MB; ready →
   email + push to the asker only; a ZIP is gone after 24 h; only private files are read.

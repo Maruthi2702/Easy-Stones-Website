@@ -1,5 +1,6 @@
 import type { Loose } from '../types/records.ts';
 import { displayNameOf, isSalesRep, worksAtAny } from './salesReps.ts';
+import { canSeeTeamCalendar } from './teamScope.ts';
 import { branchNow } from '../config/branches.ts';
 import { receiptPath } from './receiptLink.ts';
 
@@ -93,13 +94,13 @@ export function checkInMessage(checkIn: Loose): Message {
   return { title: 'New check-in', body: [clip(checkIn.name, 60) || 'A visitor', where].filter(Boolean).join(' · '), path: '/sales?tab=checkin' };
 }
 
-/** The rep named on the check-in; with none, the branch's sales reps (role sales_rep, working there). */
+/** The rep named on the check-in; with none, the branch's sales reps working there who don't manage a team (no team calendar) or work everywhere. */
 export function checkInRecipients(checkIn: Loose, staff: Loose[]): string[] {
   const loggerId = String(checkIn.loggedBy?.userId || '');
   const named = String(checkIn.salesRep || '').trim().toLowerCase();
   const people = named
     ? staff.filter(u => active(u) && displayNameOf(u).trim().toLowerCase() === named)
-    : staff.filter(u => active(u) && isSalesRep(u) && String(u.role).toLowerCase() === 'sales_rep' && worksAtAny(u, [String(checkIn.location || '')]) && !(u.assignedLocations || []).includes('*'));
+    : staff.filter(u => active(u) && isSalesRep(u) && !canSeeTeamCalendar(u) && worksAtAny(u, [String(checkIn.location || '')]) && !(u.assignedLocations || []).includes('*'));
   return people.map(u => String(u._id)).filter(id => id && id !== loggerId);
 }
 

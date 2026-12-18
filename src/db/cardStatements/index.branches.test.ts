@@ -10,6 +10,7 @@ import { cardStatementLines as lines } from '../schema/cardStatements.ts';
 import { cardExpenses, cardExpenseHistory, companyCards, receiptCategories } from '../schema/cardsSuppliers.ts';
 import { roles, users, locations } from '../schema/reference.ts';
 import * as st from './index.ts';
+import { CARD_RECEIPTS } from '../../utils/cardReceipts.ts';
 import type { AmexLine } from '../../utils/amexStatement.ts';
 
 const hex = (n: number) => n.toString(16).padStart(24, '0');
@@ -29,7 +30,7 @@ beforeEach(async () => {
   client = new PGlite();
   db = drizzle(client, { schema, casing: 'snake_case' }) as unknown as Db;
   await migrateDb(db, 'pglite:memory');
-  await db.insert(roles).values([{ id: hex(50), name: 'sales_rep', displayName: 'Sales rep' }, { id: hex(51), name: 'admin', displayName: 'Admin' }]);
+  await db.insert(roles).values([{ id: hex(50), name: 'sales_rep', displayName: 'Sales rep' }, { id: hex(51), name: 'admin', displayName: 'Admin', permissions: [CARD_RECEIPTS.APPROVE_ACCOUNTING, CARD_RECEIPTS.OWN_RECEIPTS_PRIVATE] }]);
   await db.insert(locations).values({ id: SEA, name: 'Seattle' });
   await db.insert(users).values([
     { id: U1, username: 'maru', displayName: 'Maruthi', passwordHash: 'x', role: 'sales_rep', homeLocationId: SEA },
@@ -208,11 +209,11 @@ describe('reading the month', () => {
     expect(withStart.missingFromByBank).toEqual({ amex: '2026-11-06', encore: '2026-11-06' });
   });
   it('downloads the month: each receipt’s words, hiding an Admin’s own from someone who may not see it', async () => {
-    const asAccounting = await st.statementExport('2026-11', 'amex', { id: U2, role: 'accounting' }, db);
+    const asAccounting = await st.statementExport('2026-11', 'amex', { id: U2, permissions: [CARD_RECEIPTS.APPROVE_ACCOUNTING] }, db);
     expect(asAccounting.find(l => l.reference === 'b')).toMatchObject({ category: 'Fuel', customerName: 'Acme', approvedBy: 'Ann', approvedOn: '2026-11-09' });
     expect(asAccounting.find(l => l.reference === 'a')!.receipt).toBeTruthy();
     expect(asAccounting.map(l => l.receipt)).toEqual(expect.arrayContaining(['Yes', 'Not needed', 'No']));
-    const asRep = await st.statementExport('2026-11', 'amex', { id: U1, role: 'sales_rep' }, db);
+    const asRep = await st.statementExport('2026-11', 'amex', { id: U1, permissions: [] }, db);
     expect(asRep.find(l => l.reference === 'b')).toMatchObject({ category: '', note: '', receipt: '' });
     const noViewer = await st.statementExport('2026-11', 'amex', null, db);
     expect(noViewer.find(l => l.reference === 'b')!.category).toBe('');
@@ -234,14 +235,14 @@ describe('reading the month', () => {
     }, db);
     expect((await st.amexNamesByDigits(db)).get('92069')).toBe('MEMBER');
     await db.update(cardExpenses).set({ category: 'fuel', subcategory: 'regular' }).where(eq(cardExpenses.id, hex(109)));
-    const out = await st.statementExport('2026-11', 'amex', { id: U2, role: 'accounting' }, db);
+    const out = await st.statementExport('2026-11', 'amex', { id: U2, permissions: [CARD_RECEIPTS.APPROVE_ACCOUNTING] }, db);
     expect(out.length).toBeGreaterThan(0);
   });
   it('shows a line with no statement month on its own day, and skips a blank id', async () => {
     await db.update(lines).set({ statementMonth: null }).where(eq(lines.reference, 'a'));
-    const out = await st.statementExport('2026-11', 'amex', { id: U2, role: 'accounting' }, db);
+    const out = await st.statementExport('2026-11', 'amex', { id: U2, permissions: [CARD_RECEIPTS.APPROVE_ACCOUNTING] }, db);
     expect(out.find(l => l.reference === 'a')!.statementMonth).toBe('2026-11');
-    const hidden = await st.statementExport('2026-11', 'amex', { id: U1, role: 'sales_rep' }, db);
+    const hidden = await st.statementExport('2026-11', 'amex', { id: U1, permissions: [] }, db);
     expect(hidden.find(l => l.reference === 'b')!.statementMonth).toBe('2026-11');
     expect(await st.statementMonthOfExpenses([null as never, 'x'], db)).toEqual(new Map());
   });

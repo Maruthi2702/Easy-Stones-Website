@@ -4,4 +4,4 @@
 // else outside this folder imports from here.
 export { default as DeliveryScheduleTab } from './DeliveryScheduleTab';
 export type { DeliveryScheduleTabProps } from './DeliveryScheduleTab';
-export type { Ticket, BoardColumn, ScheduleRole, Assignment, StopOrder } from './types';
+export type { Ticket, BoardColumn, ScheduleMode, Assignment, StopOrder } from './types';

@@ -7,8 +7,8 @@ export type Ticket = ViewedTicket;
 /** A board column: a driver, a 3rd-party truck, or Will Call (src/utils/deliveryColumns.ts). */
 export type BoardColumn = TruckColumn & { isWillCall?: boolean };
 
-/** Which screen someone gets (deliveryViewMode in src/utils/deliveryAccess.ts). */
-export type ScheduleRole = 'driver' | 'office' | 'sales';
+/** Which screen someone gets (deliveryViewMode in src/utils/deliveryAccess.ts): worked out from their role's switches, never from the role's name. */
+export type ScheduleMode = 'driver' | 'office' | 'sales';
 
 /** Where a dragged ticket goes: its column's driver, its type, its day. */
 export type Assignment = { truckId: string; deliveryType?: string; customerDropOff?: boolean; date: string };

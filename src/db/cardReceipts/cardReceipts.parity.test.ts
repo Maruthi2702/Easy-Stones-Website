@@ -36,10 +36,10 @@ const USE = 'use_card_receipts';
 const rep = oid().toString(), manager = oid().toString(), director = oid().toString(), acct = oid().toString(), admin = oid().toString();
 const acme = oid().toString();
 const REP = { id: rep, displayName: 'Maruthi Ponugupati', role: 'sales_rep', location: 'Seattle', permissions: [USE] };
-const MANAGER = { id: manager, displayName: 'Dana Whitfield', role: 'manager', location: 'Kent', permissions: [USE, 'approve_card_receipts'] };
-const DIRECTOR = { id: director, displayName: 'Dee Rector', role: 'director', location: 'Seattle', permissions: [USE, 'approve_card_receipts'] };
-const ACCOUNTING = { id: acct, displayName: 'Ann Count', role: 'accounting', permissions: ['approve_card_receipts', 'view_all_card_receipts', 'manage_company_cards', 'add_receipt_categories', 'edit_receipt_categories', 'reorder_receipt_categories', 'delete_receipt_categories'] };
-const ADMIN = { id: admin, displayName: 'Ada Min', role: 'admin', permissions: [USE, 'approve_card_receipts'] };
+const MANAGER = { id: manager, displayName: 'Dana Whitfield', role: 'manager', location: 'Kent', permissions: [USE, 'approve_card_receipts', 'approve_receipts_second_branch'] };
+const DIRECTOR = { id: director, displayName: 'Dee Rector', role: 'director', location: 'Seattle', permissions: [USE, 'approve_card_receipts', 'approve_receipts_second_branch'] };
+const ACCOUNTING = { id: acct, displayName: 'Ann Count', role: 'accounting', permissions: ['approve_card_receipts', 'approve_receipts_accounting', 'view_all_card_receipts', 'manage_company_cards', 'add_receipt_categories', 'edit_receipt_categories', 'reorder_receipt_categories', 'delete_receipt_categories'] };
+const ADMIN = { id: admin, displayName: 'Ada Min', role: 'admin', permissions: [USE, 'approve_card_receipts', 'approve_receipts_accounting', 'approve_receipts_second_any', 'own_card_receipts_private'] };
 const NOCARD = { id: oid().toString(), displayName: 'No Card', role: 'sales_rep', permissions: [USE] };
 const NOBODY = { id: oid().toString(), role: 'sales_rep', permissions: [] };
 
@@ -55,10 +55,10 @@ beforeAll(async () => {
     await db.collection('locations').insertMany(['Seattle', 'Kent'].map(name => ({ _id: oid(), name })));
     await db.collection('roles').insertMany([
       { _id: oid(), name: 'sales_rep', displayName: 'Sales rep', permissions: [] },
-      { _id: oid(), name: 'manager', displayName: 'Manager', permissions: [USE, 'approve_card_receipts'] },
-      { _id: oid(), name: 'director', displayName: 'Director', permissions: [USE, 'approve_card_receipts'] },
-      { _id: oid(), name: 'accounting', displayName: 'Accounting', permissions: ['approve_card_receipts'] },
-      { _id: oid(), name: 'admin', displayName: 'Admin', permissions: [USE, 'approve_card_receipts'] }
+      { _id: oid(), name: 'manager', displayName: 'Manager', permissions: [USE, 'approve_card_receipts', 'approve_receipts_second_branch'] },
+      { _id: oid(), name: 'director', displayName: 'Director', permissions: [USE, 'approve_card_receipts', 'approve_receipts_second_branch'] },
+      { _id: oid(), name: 'accounting', displayName: 'Accounting', permissions: ['approve_card_receipts', 'approve_receipts_accounting'] },
+      { _id: oid(), name: 'admin', displayName: 'Admin', permissions: [USE, 'approve_card_receipts', 'approve_receipts_accounting', 'approve_receipts_second_any', 'own_card_receipts_private'] }
     ]);
     await db.collection('users').insertMany([
       { _id: new mongoose.Types.ObjectId(rep), username: 'maruthi', displayName: 'Maruthi Ponugupati', password: 'x', role: 'sales_rep', email: 'm@x.com', isActive: true },

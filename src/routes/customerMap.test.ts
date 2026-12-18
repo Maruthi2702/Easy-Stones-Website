@@ -14,6 +14,8 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 const { default: createCustomerMapRouter } = await import('./customerMap.ts');
 const { default: Customer } = await import('../models/Customer.ts');
 const { default: User } = await import('../models/User.ts');
+const { default: Role } = await import('../models/Role.ts');
+const { seededRepRoleSwitches } = await import('../testing/salesRepSwitch.ts');
 
 let mongo!: MongoMemoryServer;
 let app!: import('express').Express;
@@ -64,6 +66,9 @@ beforeEach(async () => {
   builds = 0;
   await User.collection.deleteMany({});
   await Customer.collection.deleteMany({});
+  // Who counts as a sales rep is the Sales rep switch on the role (the seed gives it to sales_rep, manager, director, admin).
+  await Role.collection.deleteMany({});
+  await Role.collection.insertMany(Object.entries(seededRepRoleSwitches()).map(([name, permissions]) => ({ name, displayName: name, permissions })));
   await User.collection.insertMany([
     staff(DANA, 'dana', 'Kent'), staff(MARCUS, 'marcus', 'Kent'), staff(ALEX, 'alex', 'Seattle'), staff(CHRIS, 'chris', 'Spokane')
   ]);

@@ -679,6 +679,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
           today={me?.today || ''}
           upload={data.upload}
           scan={data.scan}
+          usualCategories={data.usualCategories}
           onClose={() => setOpen(null)}
           onSave={async (body) => {
             const saved = open.kind === 'edit' ? await data.edit(open.expense.id, body, open.expense.updatedAt) : await data.add(body);

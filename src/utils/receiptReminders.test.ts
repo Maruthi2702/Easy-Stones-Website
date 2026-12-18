@@ -5,12 +5,13 @@ import {
   groupByRecipient, groupForEmail, andList, audienceOf, actorsOf, missingRecipients, nobodyReason, previewGroups, missingStageOf, pacificDay, remindProblem, reminderGroupEmailWords, reminderHistory,
   reminderPushWords, resolveGroups, staffIndex, oldestFirst, ageOfDate, type Person, type ReminderExpense
 } from './receiptReminders.ts';
+import { withSwitches } from '../testing/receiptSwitches.ts';
 
 const id = (n: number) => n.toString(16).padStart(24, '0');
 const P = {
   rep: id(1), rep2: id(2), mgr: id(3), dir: id(4), acct: id(5), acct2: id(6), admin: id(7), admin2: id(8), kentMgr: id(9), gone: id(10), allMgr: id(11), mgrNoBranch: id(12)
 };
-const STAFF: Person[] = [
+const STAFF: Person[] = ([
   { _id: P.rep, displayName: 'Maria Lopez', role: 'sales_rep', location: 'Seattle', email: 'maria@x.test' },
   { _id: P.rep2, displayName: 'Ray Ortiz', role: 'sales_rep', location: 'Kent', email: 'ray@x.test' },
   { _id: P.mgr, displayName: 'Dana Whitfield', role: 'manager', location: 'Seattle', email: 'dana@x.test' },
@@ -23,7 +24,7 @@ const STAFF: Person[] = [
   { _id: P.gone, displayName: 'Old Manager', role: 'manager', location: 'Seattle', email: 'old@x.test', isActive: false },
   { _id: P.allMgr, displayName: 'Star Manager', role: 'manager', assignedLocations: ['*'], email: 'star@x.test' },
   { _id: P.mgrNoBranch, displayName: 'Lone Manager', role: 'manager', location: 'Spokane', email: 'lone@x.test' }
-];
+]).map(withSwitches);
 const staff = staffIndex(STAFF);
 const NOW = new Date('2026-11-23T20:00:00Z');
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
@@ -172,18 +173,18 @@ describe('one email per cardholder and the same people', () => {
 
 describe('Send reminder by hand', () => {
   const today = pacificDay(NOW);
-  const ACCT = { _id: P.acct, role: 'accounting', permissions: ['send_receipt_reminders'] };
-  const MGR = { _id: P.mgr, role: 'manager', permissions: ['send_receipt_reminders'] };
+  const ACCT = { _id: P.acct, permissions: ['send_receipt_reminders', 'approve_receipts_accounting'] };
+  const MGR = { _id: P.mgr, permissions: ['send_receipt_reminders', 'approve_receipts_second_branch'] };
   const team = new Set([P.rep, P.mgr]);
   it('Accounting and Admins about anyone', () => {
     expect(remindProblem(ACCT, missing({ userId: P.rep2 }), new Set(), today)).toBe('');
-    expect(remindProblem({ ...ACCT, role: 'admin' }, missing({ userId: P.rep2 }), new Set(), today)).toBe('');
+    expect(remindProblem({ ...ACCT, permissions: [...ACCT.permissions, 'approve_receipts_second_any'] }, missing({ userId: P.rep2 }), new Set(), today)).toBe('');
   });
   it('a manager only about their team', () => {
     expect(remindProblem(MGR, missing(), team, today)).toBe('');
     expect(remindProblem(MGR, missing({ userId: P.rep2 }), team, today)).toBe('Not on your team.');
     expect(remindProblem(MGR, missing({ userId: P.rep2 }), '*', today)).toBe('');
-    expect(remindProblem({ ...MGR, role: 'sales_rep' }, missing(), team, today)).toBe('Not yours to remind.');
+    expect(remindProblem({ ...MGR, permissions: ['send_receipt_reminders'] }, missing(), team, today)).toBe('Not yours to remind.');
   });
   it('never a voided or approved receipt, once a day, and only with the switch', () => {
     expect(remindProblem(ACCT, missing({ voidedAt: NOW }), '*', today)).toBe('It was voided.');
@@ -219,7 +220,9 @@ describe('Send reminder by hand', () => {
     expect(reachedLabel(staff.byId.get(P.acct), false)).toBe('Accounting');
     expect(reachedLabel(staff.byId.get(P.admin), false)).toBe('Admin');
     expect(reachedLabel(staff.byId.get(P.mgr), false)).toBe('Branch manager');
-    expect(reachedLabel(staff.byId.get(P.dir), false)).toBe('Director');
+    // A director holds the same switch as a manager, so reads the same: the label comes from what they can do, not their role's name.
+    expect(reachedLabel(staff.byId.get(P.dir), false)).toBe('Branch manager');
+    expect(reachedLabel(staff.byId.get(P.rep), false)).toBe('Staff');
     expect(reachedLabel(staff.byId.get(P.rep), true)).toBe('Cardholder');
     expect(reachedLabel(undefined, false)).toBe('Staff');
   });

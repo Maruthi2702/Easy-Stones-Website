@@ -8,7 +8,8 @@ vi.mock('../db/staff/users.postgres.ts', () => ({ findUsers }));
 
 import { planDigests } from './receiptDigestPlan.ts';
 
-const db = {} as never;
+// planDigests reads each role's switches from the roles table too (who approves what is switches, not role names).
+const db = { select: () => ({ from: async () => [] }) } as never;
 const staff = [
   { _id: 'u1', displayName: 'Mia', email: 'm@x.test', role: 'sales_rep', isActive: true, location: 'Seattle' },
   { _id: 'u2', displayName: 'Old', email: 'o@x.test', role: 'sales_rep', isActive: false, location: 'Seattle' }

@@ -13,6 +13,7 @@ import * as schema from '../db/schema/index.ts';
 import { migrateDb } from '../db/client.ts';
 import type { Db } from '../db/copy/plan.ts';
 import type { FileStore } from '../services/fileStore.ts';
+import { switchesFor } from '../testing/receiptSwitches.ts';
 
 const state = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock('../services/statementNotice.ts', () => ({
@@ -25,6 +26,7 @@ vi.mock('../db/appDb.ts', async (importOriginal) => ({
   areaOn: () => 'postgres'
 }));
 vi.mock('../db/staff/index.ts', () => ({
+  rolesList: async () => (await import('../testing/receiptSwitches.ts')).SEEDED_ROLES,
   findUsers: async () => [],
   userById: async () => null,
   findRole: async () => null,
@@ -42,7 +44,7 @@ const FILE = (() => {
   return write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
 })();
 
-const ACCOUNTANT = { id: 'a'.repeat(24), displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] };
+const ACCOUNTANT = { id: 'a'.repeat(24), displayName: 'Ann Count', role: 'accounting', permissions: [...switchesFor('accounting'), 'check_amex_statements'] };
 const EXPORTER = { ...ACCOUNTANT, permissions: ['check_amex_statements', 'export_card_receipts'] };
 const NOBODY = { id: 'b'.repeat(24), displayName: 'Rep', role: 'sales_rep', permissions: ['use_card_receipts'] };
 let who: Record<string, unknown> = EXPORTER;

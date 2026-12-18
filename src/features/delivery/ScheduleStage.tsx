@@ -5,10 +5,10 @@ import PendingDeliveries from './board/PendingDeliveries';
 import CancelledOrders from './board/CancelledOrders';
 import type { ConnectionStatus } from '../../api/deliverySchedule';
 import type { CurrentUser } from '../../types/records';
-import type { Assignment, BoardColumn, ScheduleRole, StopOrder, Ticket } from './types';
+import type { Assignment, BoardColumn, ScheduleMode, StopOrder, Ticket } from './types';
 
 export type ScheduleStageProps = {
-  role: ScheduleRole;
+  mode: ScheduleMode;
   currentUser: CurrentUser | null;
   loading: boolean;
   loadError: string | null;
@@ -40,7 +40,7 @@ export type ScheduleStageProps = {
 
 /** Below the toolbar: the loader, or the board (office / read-only) with Pending and Cancelled, or the driver's stops. */
 export default function ScheduleStage({
-  role, currentUser, loading, loadError, loadData, submittedDayNotice, setSubmittedDayNotice, trucks, deliveries,
+  mode, currentUser, loading, loadError, loadData, submittedDayNotice, setSubmittedDayNotice, trucks, deliveries,
   pending, cancelled, visibleDates, todayRequest, searchQuery, columnOrder, connection, handleOpenAddModal,
   handleOpenAddPending, handleOpenEditModal, handleUpdateTruck, handleMoveDelivery, handleReorderDeliveries,
   handleMoveToPending, handleMoveToCancelled, handleUpdateStatus, handleOpenPod, handleOpenPodViewer, handleRefresh
@@ -54,7 +54,7 @@ export default function ScheduleStage({
   ) : (
     <div className="manifest-role-stage">
       {/* The driver view renders its own, alongside the connection state. */}
-      {loadError && role !== 'driver' && (
+      {loadError && mode !== 'driver' && (
         <div className="manifest-load-error" role="alert">
           <AlertTriangle size={16} />
           <span>{loadError}</span>
@@ -62,7 +62,7 @@ export default function ScheduleStage({
         </div>
       )}
 
-      {submittedDayNotice && role === 'office' && (
+      {submittedDayNotice && mode === 'office' && (
         <div className="manifest-submitted-day" role="status">
           <AlertTriangle size={16} aria-hidden="true" />
           <span>{submittedDayNotice}</span>
@@ -70,7 +70,7 @@ export default function ScheduleStage({
         </div>
       )}
 
-      {role === 'office' && (
+      {mode === 'office' && (
         <BoardGrid
           trucks={trucks}
           deliveries={deliveries}
@@ -94,7 +94,7 @@ export default function ScheduleStage({
         />
       )}
 
-      {role === 'sales' && (
+      {mode === 'sales' && (
         <BoardGrid
           trucks={trucks}
           deliveries={deliveries}
@@ -108,43 +108,43 @@ export default function ScheduleStage({
         />
       )}
 
-      {(role === 'office' || role === 'sales') && (
+      {(mode === 'office' || mode === 'sales') && (
         <PendingDeliveries
           pending={pending}
           searchQuery={searchQuery}
-          editable={role === 'office'}
+          editable={mode === 'office'}
           onAddPending={handleOpenAddPending}
           onEditDelivery={handleOpenEditModal}
           onViewPod={handleOpenPodViewer}
-          onMoveToPending={role === 'office' ? handleMoveToPending : undefined}
+          onMoveToPending={mode === 'office' ? handleMoveToPending : undefined}
         />
       )}
 
-      {(role === 'office' || role === 'sales') && (
+      {(mode === 'office' || mode === 'sales') && (
         <CancelledOrders
           cancelled={cancelled}
           searchQuery={searchQuery}
-          editable={role === 'office'}
+          editable={mode === 'office'}
           onEditDelivery={handleOpenEditModal}
           onViewPod={handleOpenPodViewer}
-          onMoveToCancelled={role === 'office' ? handleMoveToCancelled : undefined}
+          onMoveToCancelled={mode === 'office' ? handleMoveToCancelled : undefined}
         />
       )}
 
       {/* Below Pending Deliveries and Cancelled Orders rather than above
           the board, so it reads as a footnote for whoever is already
           dragging rather than a banner that eats into the space above the
-          content. Only the office role can actually reorder/combine
+          content. Only the office screen can actually reorder/combine
           stops (BoardGrid's onReorderDeliveries is office-only), so the
           hint is too. */}
-      {role === 'office' && (
+      {mode === 'office' && (
         <p className="reorder-hint">
           <ArrowUpToLine size={12} /> Drop above or below a stop to reorder it &nbsp;·&nbsp;
           <Link2 size={12} /> drop onto a stop to combine it as the same delivery
         </p>
       )}
 
-      {role === 'driver' && (
+      {mode === 'driver' && (
         <DriverView
           trucks={trucks}
           deliveries={deliveries}

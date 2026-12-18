@@ -16,11 +16,15 @@ export const displayNameOf = (user: Loose | null | undefined) =>
     String(user?.displayName || '').trim() || prettifyUsername(user?.username);
 
 /**
- * Managers, directors and admins are included alongside sales reps because the
- * people holding those roles sell too: `role` records the permissions someone
- * has, not whether they carry accounts. Drivers, kiosks and CSRs do not.
+ * Who counts as a sales rep is a switch on the role (Users & Roles → Sales rep), never the role's name (owner,
+ * 2026-12-18). It used to be a list of four role names; start-up gave the switch once to those four roles, so
+ * managers, directors and admins who sell still count, and a driver, kiosk or CSR does not until an admin ticks it.
+ *
+ * A staff record says so in one of two ways, because lists reach us two ways: the server's own lists carry the role's
+ * `permissions`, and /api/salesreps (what every screen reads) sends only the flag `isSalesRep`, as it does
+ * `isDeliveryDriver`, rather than every person's whole permission list.
  */
-export const SALES_REP_ROLES = ['sales_rep', 'manager', 'director', 'admin'];
+export const SALES_REP = 'is_sales_rep';
 
 /**
  * Shared logins that are a role rather than a person. Putting "Admin" in a list
@@ -33,7 +37,7 @@ const SERVICE_ACCOUNT_USERNAMES = ['admin'];
 /** Can this staff member be named as the owner of a customer account? */
 export const isSalesRep = (user: Loose | null | undefined) =>
     Boolean(user?._id) &&
-    SALES_REP_ROLES.includes(String(user!.role || '').toLowerCase()) &&
+    (user!.isSalesRep === true || (Array.isArray(user!.permissions) && user!.permissions.includes(SALES_REP))) &&
     !SERVICE_ACCOUNT_USERNAMES.includes(String(user!.username || '').toLowerCase());
 
 /**

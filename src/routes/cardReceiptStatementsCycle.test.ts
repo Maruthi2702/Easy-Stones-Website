@@ -12,6 +12,7 @@ import { utils, write } from 'xlsx';
 import * as schema from '../db/schema/index.ts';
 import { migrateDb } from '../db/client.ts';
 import type { Db } from '../db/copy/plan.ts';
+import { switchesFor } from '../testing/receiptSwitches.ts';
 
 const state = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock('../db/appDb.ts', async (importOriginal) => ({
@@ -24,6 +25,7 @@ const hex = (n: number) => n.toString(16).padStart(24, '0');
 const SEATTLE = hex(1), ACCT = hex(4);
 const PEOPLE = [{ _id: ACCT, username: 'ann', displayName: 'Ann Count', role: 'accounting', location: 'Seattle', isActive: true }];
 vi.mock('../db/staff/index.ts', () => ({
+  rolesList: async () => (await import('../testing/receiptSwitches.ts')).SEEDED_ROLES,
   findUsers: async () => PEOPLE,
   userById: async (id: unknown) => PEOPLE.find((p) => p._id === String(id)) ?? null,
   findRole: async () => null,
@@ -34,7 +36,7 @@ const { default: createCardReceiptStatementsRouter } = await import('./cardRecei
 const { cardStatementLines, cardStatementImports } = await import('../db/schema/cardStatements.ts');
 const { roles, users, locations } = await import('../db/schema/reference.ts');
 
-const ACCOUNTANT = { id: ACCT, displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements', 'manage_company_cards'] };
+const ACCOUNTANT = { id: ACCT, displayName: 'Ann Count', role: 'accounting', permissions: [...switchesFor('accounting'), 'check_amex_statements', 'manage_company_cards'] };
 
 const HEADER = ['Posted', 'Occurred', 'Merchant Name', 'Merchant City', 'Merchant State', 'Merchant Zip Code', 'Merchant Country', 'Originating Account Name', 'Originating Account Number',
   'MCC/SIC Code', 'MCC Description', 'Original Amount', 'Original Currency Code', 'Currency Desc', 'Conversion Rate', 'Billed Amount', 'Memo', 'Debit Credit', 'Reference Number', 'Statement Cycle', 'Account Name', 'Account Number'];
@@ -61,7 +63,7 @@ beforeAll(async () => {
   db = drizzle(client, { schema, casing: 'snake_case' }) as unknown as Db;
   await migrateDb(db, 'pglite:memory');
   state.db = db;
-  await db.insert(roles).values([{ id: hex(51), name: 'accounting', displayName: 'Accounting' }]);
+  await db.insert(roles).values([{ id: hex(51), name: 'accounting', displayName: 'Accounting', permissions: switchesFor('accounting') }]);
   await db.insert(locations).values({ id: SEATTLE, name: 'Seattle' });
   await db.insert(users).values(PEOPLE.map((p) => ({ id: p._id, username: p.username, displayName: p.displayName, passwordHash: 'x', role: p.role, homeLocationId: SEATTLE })));
   app = express();

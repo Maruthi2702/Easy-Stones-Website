@@ -5,6 +5,7 @@ import type { PersonWeek } from '../services/visitWeek.ts';
 import { deliverVisitMessage } from '../services/visitReminders.ts';
 import type { ReminderSenders } from '../services/receiptReminders.ts';
 import { isSalesRep } from '../utils/salesReps.ts';
+import { staffWithPermissions } from '../services/rolePermissions.ts';
 import { teamLocationsOf, workLocationsOf } from '../utils/teamScope.ts';
 import { reminderToday } from '../utils/visitCadence.ts';
 import { repWords, summaryWords, worthSending } from '../utils/visitReminders.ts';
@@ -48,7 +49,7 @@ export async function runVisitDueReminders(now: Date = new Date(), deps: VisitRe
     const setups = [...(await data.allBranchSetups()).values()].filter((s) => s.trackingSince && (s.reminderDays.length || s.summaryDay != null));
     const open = setups.filter((s) => { const h = hourAt(s.location, now); return h >= SEND_FROM_HOUR && h <= SEND_UNTIL_HOUR; });
     if (!open.length) return out;
-    const staff = await (deps.findStaff ?? (() => staffData.findUsers({}, { select: STAFF_FIELDS })))();
+    const staff = await (deps.findStaff ?? (() => staffWithPermissions(STAFF_FIELDS)))();
     const roles = await (deps.findRoles ?? (() => staffData.rolesList()))();
     const permsOf = new Map(roles.map((r) => [String(r.name), (Array.isArray(r.permissions) ? r.permissions : []) as string[]]));
     const summaries: { branch: string; today: string; week: ReturnType<typeof summaryWords>; people: SummaryPerson[] }[] = [];

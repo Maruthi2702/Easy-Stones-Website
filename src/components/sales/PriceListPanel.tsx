@@ -164,7 +164,7 @@ const PriceListPanel = ({ sidebarToggle }: { sidebarToggle?: React.ReactNode }) 
 
     const canViewPrices = useMemo(() => {
         if (!user) return false;
-        if (user.type === 'customer' || user.role === 'admin' || user.role === 'director' || user.role === 'manager') return true;
+        if (user.type === 'customer') return true;
         return Array.isArray(user.permissions) && user.permissions.includes('view_product_prices');
     }, [user]);
 

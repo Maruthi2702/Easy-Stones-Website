@@ -15,7 +15,7 @@ import { AuthProvider } from './context/AuthProvider';
 import { ProductProvider } from './context/ProductProvider';
 import { API_URL } from './config/api';
 import { lazyRetry } from './utils/lazyRetry';
-import { isCheckInOnly } from './utils/navPins';
+import { hasSalesPage, isCheckInOnly } from './utils/navPins';
 import './App.css';
 
 // Lazy load pages
@@ -54,15 +54,13 @@ const HomeRedirect = () => {
 
   if (authError && !user) return <AuthRecovery message={authError} onRetry={retryAuth} />;
 
-  // If user is from admin database (admin, director, manager, sales_rep), 
-  // redirect to sales page as home
-  const isAdminUser = user && ['admin', 'director', 'manager', 'sales_rep'].includes(user.role || '');
-
-  if (isAdminUser) {
-    return <Navigate to="/sales" replace />;
-  }
+  // Staff who have at least one Sales page open on it as home; whoever can only check visitors in goes to the check-in page.
+  // Decided by what their role may open (Users & Roles), never by the role's name (2026-12-18).
   if (isCheckInOnly(user)) {
     return <Navigate to="/checkin" replace />;
+  }
+  if (user?.type === 'internal' && hasSalesPage(user)) {
+    return <Navigate to="/sales" replace />;
   }
 
   // The installed iOS app is for staff and suppliers: signed out, it opens on sign-in, not the public site.
@@ -94,7 +92,7 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   if (passwordSetup) return <ChoosePasswordPage />;
 
   // Check if we have a user and they are from the admin database
-  const isAuthorized = user && (user.type === 'internal' || ['admin', 'director', 'manager', 'sales_rep', 'csr', 'kiosk'].includes(user.role || ''));
+  const isAuthorized = user?.type === 'internal';
 
   if (isAuthorized) return children;
 

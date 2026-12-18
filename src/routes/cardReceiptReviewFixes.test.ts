@@ -11,6 +11,7 @@ import { CARD_RECEIPTS as P } from '../utils/cardReceipts.ts';
 import { companyCards, cardExpenses, cardExpenseHistory, cardExpenseDeletions, receiptCategories, cardReceiptAudits } from '../db/schema/cardsSuppliers.ts';
 import { cardStatementLines } from '../db/schema/cardStatements.ts';
 import { users, roles, locations } from '../db/schema/reference.ts';
+import { switchesFor } from '../testing/receiptSwitches.ts';
 
 const state = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock('../db/appDb.ts', async (original) => ({
@@ -27,6 +28,7 @@ const people = [
   { _id: DIRECTOR, username: 'director', displayName: 'Director', role: 'director', location: 'Seattle' }
 ];
 vi.mock('../db/staff/index.ts', () => ({
+  rolesList: async () => (await import('../testing/receiptSwitches.ts')).SEEDED_ROLES,
   findUsers: async () => people,
   userById: async (id: string) => people.find(p => p._id === id) ?? null,
   userExists: async ({ _id }: { _id: string }) => people.some(p => p._id === _id)
@@ -37,7 +39,7 @@ const receipts = await import('../db/cardReceipts/index.ts');
 const statements = await import('../db/cardStatements/index.ts');
 const audits = await import('../db/cardReceipts/audits.ts');
 let client: PGlite, db: Db, app: express.Express;
-const person = (id: string, permissions: string[]) => ({ ...people.find(p => p._id === id), id, permissions });
+const person = (id: string, permissions: string[]) => { const p = people.find(x => x._id === id); return { ...p, id, permissions: [...switchesFor(p?.role), ...permissions] }; };
 const holder = person(REP, [P.USE]);
 const actor = { id: ACCOUNTANT, name: 'Accounting' };
 const body = { id: hex(100), date: '2026-11-05', merchant: 'Shop', total: '10.00', category: 'fuel', receiptUrl: '', lostReason: 'Printer failed' };
@@ -54,7 +56,7 @@ beforeAll(async () => {
   db = drizzle(client, { schema, casing: 'snake_case' }) as unknown as Db;
   await migrateDb(db, 'pglite:memory');
   state.db = db;
-  await db.insert(roles).values(people.map((p, i) => ({ id: hex(30 + i), name: p.role, displayName: p.role })));
+  await db.insert(roles).values(people.map((p, i) => ({ id: hex(30 + i), name: p.role, displayName: p.role, permissions: switchesFor(p.role) })));
   await db.insert(locations).values({ id: BRANCH, name: 'Seattle' });
   await db.insert(users).values(people.map(p => ({ id: p._id, username: p.username, displayName: p.displayName, role: p.role, passwordHash: 'test', homeLocationId: BRANCH })));
   app = express();
@@ -152,9 +154,9 @@ it('the Statements list hides who approved an Admin receipt from a viewer the ru
   await db.insert(cardExpenses).values({ id: body.id, userId: ADMIN, holderName: 'Admin holder', cardId: adminCard, cardLabel: 'ADMIN54321', day: body.date, month: '2026-11', merchant: 'Private admin purchase', cents: 1000, status: 'waiting', receiptUrl: 'x', note: 'n', category: 'fuel', approvedById: ACCOUNTANT, approvedByName: 'Accounting', approvedAt: new Date() });
   await seedCharge();
   await db.update(cardStatementLines).set({ cardId: adminCard, digits: '54321', expenseId: body.id }).where(eq(cardStatementLines.reference, 'R1'));
-  const lineFor = async (viewer: { id: string; role: string }) => (await statements.statementView('2026-11', { viewer })).lines.find(l => l.reference === 'R1')!;
-  expect((await lineFor({ id: DIRECTOR, role: 'director' })).stage).toEqual({ tone: 'none', label: 'Admin receipt', detail: '' });
-  expect((await lineFor({ id: ACCOUNTANT, role: 'accounting' })).stage.label).not.toBe('Admin receipt');
+  const lineFor = async (viewer: { id: string; permissions: string[] }) => (await statements.statementView('2026-11', { viewer })).lines.find(l => l.reference === 'R1')!;
+  expect((await lineFor({ id: DIRECTOR, permissions: switchesFor('director') })).stage).toEqual({ tone: 'none', label: 'Admin receipt', detail: '' });
+  expect((await lineFor({ id: ACCOUNTANT, permissions: switchesFor('accounting') })).stage.label).not.toBe('Admin receipt');
 });
 
 it('an expired audit worker must not release the replacement worker lease', async () => {

@@ -17,7 +17,7 @@ const WORDS = [
   w({ id: '2', meant: 'Silestone', kind: 'brand' }),
   w({ id: '3', meant: 'Bellevue', heard: 'bell view', kind: 'branch', active: false })
 ];
-const admin = { role: 'admin', permissions: [] };
+const admin = { role: 'admin', permissions: ['manage_voice_words'] }; // what the seeded admin role holds; the name alone opens nothing
 const manager = { role: 'manager', permissions: ['manage_voice_words'] };
 
 beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); api.loadVoiceWords.mockResolvedValue(WORDS); });
@@ -30,7 +30,7 @@ describe('Voice Assistant page', () => {
     expect(api.loadVoiceWords).not.toHaveBeenCalled();
   });
 
-  it('opens on Words for the switch or the admin role, with the three tabs', async () => {
+  it('opens on Words for the switch, with the three tabs', async () => {
     render(<VoiceAssistantPage currentUser={manager} />);
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Words', 'Usage', 'Speech test']);
     expect(await screen.findByText('Calacatta Gold')).toBeTruthy();

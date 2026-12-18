@@ -4,10 +4,11 @@ import {
   type DigestExpense
 } from './receiptDigest.ts';
 import type { Person } from './receiptReminders.ts';
+import { withSwitches } from '../testing/receiptSwitches.ts';
 
 const id = (n: number) => n.toString(16).padStart(24, '0');
 const P = { maria: id(1), ray: id(2), dana: id(3), ann: id(5), ada: id(7), abe: id(8), ken: id(9), gone: id(10), bob: id(11) };
-const STAFF: Person[] = [
+const STAFF: Person[] = ([
   { _id: P.maria, displayName: 'Maria Lopez', role: 'sales_rep', location: 'Seattle', email: 'maria@x.test' },
   { _id: P.ray, displayName: 'Ray Ortiz', role: 'sales_rep', location: 'Atlanta', email: 'ray@x.test' },
   { _id: P.dana, displayName: 'Dana Whitfield', role: 'manager', location: 'Seattle', email: 'dana@x.test' },
@@ -17,7 +18,7 @@ const STAFF: Person[] = [
   { _id: P.ken, displayName: 'Ken Boss', role: 'manager', location: 'Atlanta', email: 'ken@x.test' },
   { _id: P.gone, displayName: 'Gone Rep', role: 'sales_rep', location: 'Seattle', email: 'g@x.test', isActive: false },
   { _id: P.bob, displayName: 'Bob Ross', role: 'sales_rep', location: 'Seattle', email: 'bob@x.test' }
-];
+]).map(withSwitches);
 
 // Tuesday 2026-12-01, 9:00 AM in Seattle (UTC-8) and noon in Atlanta.
 const TUE = new Date('2026-12-01T17:00:00Z');

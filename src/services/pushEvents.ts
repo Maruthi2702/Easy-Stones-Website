@@ -1,6 +1,7 @@
 import type { Loose } from '../types/records.ts';
 import * as staffData from '../db/staff/index.ts';
 import { sendPushToUsers } from './apns.ts';
+import { staffWithPermissions } from './rolePermissions.ts';
 import {
   type Message, checkInMessage, checkInRecipients, driverAssignedMessage, driverChanged, driverUserFor,
   receiptSentBackMessage, reportRecipients, reportSubmittedMessage, receiptReopenedMessage
@@ -13,7 +14,8 @@ import {
 const STAFF_FIELDS = 'username displayName email role isActive location assignedLocations';
 
 type Send = (userIds: string[], m: Message) => Promise<unknown>;
-const staff = async () => (await staffData.findUsers({}, { select: STAFF_FIELDS })) as Loose[];
+// With each person's role switches: who counts as a sales rep, and who sees a team's calendar, are switches.
+const staff = async () => (await staffWithPermissions(STAFF_FIELDS)) as Loose[];
 const run = (label: string, job: () => Promise<unknown>) => { void job().catch(e => console.error(`Push (${label}):`, (e as Error)?.message || e)); };
 
 export function pushReceiptSentBack(expense: Loose, comment: unknown, send: Send = sendPushToUsers) {

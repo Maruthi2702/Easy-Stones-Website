@@ -40,7 +40,7 @@ describe('duplicatePhotoLine words a day, a person and a status that are not the
 
 describe('statementStage handles days that are not real and every way a matched line waits', () => {
   const E = (o: Partial<StageExpense> = {}): StageExpense => ({
-    day: '2026-11-05', status: 'waiting', cents: 5000, holderRole: 'sales_rep', holderName: 'Dana Whitfield', approval: null, secondApproval: null, ask: null, sentBackAt: null, ...o
+    day: '2026-11-05', status: 'waiting', cents: 5000, holderKind: 'staff', holderName: 'Dana Whitfield', approval: null, secondApproval: null, ask: null, sentBackAt: null, ...o
   });
   it('pacificDay: empty, a plain day, a real time, a Date and a bad string', () => {
     expect(pacificDay(null)).toBe('');
@@ -70,8 +70,8 @@ describe('statementStage handles days that are not real and every way a matched 
     const second = { byName: 'Sam Boss', at: '2026-11-06T19:00:00Z' };
     expect(lineStage('matched', { date: '2026-11-05' }, E({ cents: 20000, approval: acct }), '2026-11-07')).toMatchObject({ label: 'Waiting for Manager or Admin', detail: 'Accounting ✓ Ann Count' });
     expect(lineStage('matched', { date: '2026-11-05' }, E({ cents: 20000, secondApproval: second }), '2026-11-07')).toMatchObject({ label: 'Waiting for Accounting', detail: 'Manager or Admin ✓ Sam Boss' });
-    expect(lineStage('matched', { date: '2026-11-05' }, E({ cents: 20000, holderRole: 'manager' }), '2026-11-07').label).toBe('Waiting for Accounting, Admin');
-    expect(lineStage('matched', { date: '2026-11-05' }, E({ cents: 20000, holderRole: 'manager', approval: acct }), '2026-11-07').label).toBe('Waiting for Admin');
+    expect(lineStage('matched', { date: '2026-11-05' }, E({ cents: 20000, holderKind: 'manager' }), '2026-11-07').label).toBe('Waiting for Accounting, Admin');
+    expect(lineStage('matched', { date: '2026-11-05' }, E({ cents: 20000, holderKind: 'manager', approval: acct }), '2026-11-07').label).toBe('Waiting for Admin');
   });
   it('a waiting receipt that needs nothing more says waiting for approval; an approved one with no approver names no one', () => {
     expect(lineStage('matched', { date: '2026-11-05' }, E({ approval: { byName: 'A', at: '2026-11-06T18:00:00Z' } }), '2026-11-07').label).toBe('Waiting for approval');

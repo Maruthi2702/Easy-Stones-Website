@@ -9,8 +9,10 @@ import * as staffData from '../db/staff/index.ts';
 import mongoose from 'mongoose';
 import { teammatesOf, visiblePeople, narrowPeople, parseRepsParam, calendarPeople } from '../utils/teamScope.ts';
 import { displayNameOf } from '../utils/salesReps.ts';
+import { attachPermissions } from './rolePermissions.ts';
 
-const loadStaffDirectory = () => staffData.findUsers({}, { select: '_id role location assignedLocations displayName username' });
+// Each person carries their role's switches (rolePermissions.ts): the Route Planner's scope asks who is a sales rep.
+const loadStaffDirectory = async () => attachPermissions(await staffData.findUsers({}, { select: '_id role location assignedLocations displayName username' }));
 
 type DirectoryCache = (load: typeof loadStaffDirectory) => ReturnType<typeof loadStaffDirectory>;
 let directoryCache: DirectoryCache | null = null;

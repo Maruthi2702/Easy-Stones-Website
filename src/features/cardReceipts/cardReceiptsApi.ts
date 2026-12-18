@@ -4,6 +4,7 @@ import { dataUrlBody } from '../../api/stagedUpload';
 import { queryEntries, type ErrorBody, type Query } from '../../types/api';
 import type { ExpenseInput } from '../../utils/cardReceipts';
 import type { ReceiptScan } from '../../utils/receiptScan';
+import type { UsualCategory } from '../../utils/merchantCategory';
 import type { StatementScope } from '../../utils/statementScope';
 import type { PhotoDuplicate } from '../../utils/receiptFile';
 import type { AskTarget, Card, Category, Expense, Me, Person, RemindBody, AddableHolder, NoReceiptReasonItem, RemindPerson, RemindPreview, RemindResult } from './types';
@@ -130,6 +131,9 @@ export const uploadReceipt = async (data: string, opts: UploadOptions = {}) =>
 /** One file, or several of one payment read together (the answer is for the whole payment). */
 export const scanReceipt = (url: string | readonly string[]) =>
   call<{ scan: ReceiptScan }>('/scan', { method: 'POST', body: typeof url === 'string' ? { url } : { urls: url } });
+
+/** Each merchant's usual category for the caller (src/utils/merchantCategory.ts): the Add receipt form starts a known merchant on it. */
+export const usualCategories = () => call<{ usual: UsualCategory[] }>('/usual-categories');
 
 export const listCategories = () => call<{ categories: Category[] }>('/categories');
 export const addCategory = (body: Pick<Category, 'label' | 'fields'> & { subcategories?: unknown[] }) => call<{ category: Category }>('/categories', { method: 'POST', body });

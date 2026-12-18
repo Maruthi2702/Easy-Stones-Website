@@ -34,7 +34,7 @@ beforeAll(async () => {
   const db = mongoose.connection.db!;
   await db.collection('locations').insertMany(['Seattle', 'Dallas'].map(name => ({ _id: oid(), name })));
   await db.collection('roles').insertMany([
-    { _id: oid(), name: 'sales_rep', permissions: ['view_customers', 'view_route_planner', 'view_team_calendar'] },
+    { _id: oid(), name: 'sales_rep', permissions: ['view_customers', 'view_route_planner', 'view_team_calendar', 'is_sales_rep'] },
     { _id: oid(), name: 'map_denied', permissions: [] }
   ]);
   await db.collection('users').insertMany([

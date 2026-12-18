@@ -6,8 +6,9 @@ import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../schema/index.ts';
 import { migrateDb } from '../client.ts';
 import type { Db } from '../copy/plan.ts';
+import { roles, users } from '../schema/reference.ts';
 import { cardExpenseHistory, cardExpenses, companyCards, receiptCategories } from '../schema/cardsSuppliers.ts';
-import { countExpenses, finishedInCategory, expensesByReceipt, listExpenses } from './postgres.ts';
+import { countExpenses, finishedInCategory, expensesByReceipt, listExpenses, usualCategoryRows } from './postgres.ts';
 
 const hex = (n: number) => n.toString(16).padStart(24, '0');
 const CARD = hex(10);
@@ -63,5 +64,20 @@ describe('Postgres reads for the review fixes', () => {
     expect(lines.get(hex(1))).toBe(1);
     expect(lines.get(hex(2))).toBe(2);
     expect(lines.get(hex(3))).toBe(0);
+  });
+  it('usualCategoryRows: the person\'s own finished, unvoided, categorised receipts, newest first', async () => {
+    const OTHER = hex(30);
+    await db.insert(roles).values({ id: hex(50), name: 'sales_rep', displayName: 'Sales rep' });
+    await db.insert(users).values({ id: OTHER, username: 'sam', displayName: 'Sam', passwordHash: 'x', role: 'sales_rep' });
+    await db.insert(cardExpenses).values([expense(40, { userId: OTHER, category: 'fuel' }), expense(41, { userId: OTHER, category: 'fuel' })]);
+    const got = await usualCategoryRows(db, OTHER);
+    expect(got).toEqual([{ merchant: 'Shell', category: 'fuel', subcategory: '', day: '2026-11-05' }, { merchant: 'Shell', category: 'fuel', subcategory: '', day: '2026-11-05' }]);
+    await db.insert(cardExpenses).values([
+      expense(42, { userId: OTHER, status: 'missing' }), expense(43, { userId: OTHER, status: 'sent_back' }), expense(44, { userId: OTHER, voidedAt: new Date() }),
+      expense(45, { userId: OTHER, category: null }), expense(46, { userId: OTHER, status: 'approved', category: 'parking', day: '2026-11-20', month: '2026-11', merchant: 'Lot 9' })
+    ]);
+    expect((await usualCategoryRows(db, OTHER)).map((r) => r.merchant)).toEqual(['Lot 9', 'Shell', 'Shell']);
+    expect(await usualCategoryRows(db, OTHER, 1)).toHaveLength(1);
+    expect(await usualCategoryRows(db, hex(31))).toEqual([]);
   });
 });

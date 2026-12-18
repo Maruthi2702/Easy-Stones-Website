@@ -1,6 +1,7 @@
 import React from 'react';
 import { Plus, Trash2, Save } from 'lucide-react';
 import { TEAM_PERMISSION } from '../../../utils/teamAccess';
+import { FULL_ACCESS } from '../../../utils/usersAccess';
 import PagePermissionDialog from './PagePermissionDialog';
 import { PAGE_PERMISSIONS } from './pagePermissions';
 import type { UsersAllow } from '../usersAllow';
@@ -114,7 +115,7 @@ export default function RolesSection({ roles, editor, allow }: RolesSectionProps
                         })}
                     </div>
 
-                    {editedPermissions.includes(TEAM_PERMISSION) && !editedPermissions.includes('manage_users') && (
+                    {editedPermissions.includes(TEAM_PERMISSION) && !editedPermissions.includes(FULL_ACCESS) && (
                         <div className="team-roles-panel">
                             <h4>People {selectedRole.displayName} can manage</h4>
                             <p className="subtitle">
@@ -122,7 +123,7 @@ export default function RolesSection({ roles, editor, allow }: RolesSectionProps
                                 reactivate and unlock them. Nobody in a role you leave unticked is reachable.
                             </p>
                             <div className="team-roles-list">
-                                {roles.filter(x => x._id !== selectedRole._id && x.name !== 'admin').map(x => (
+                                {roles.filter(x => x._id !== selectedRole._id && !(x.permissions || []).includes(FULL_ACCESS)).map(x => (
                                     <label key={x._id} className="team-role-option">
                                         <input
                                             type="checkbox"
@@ -143,7 +144,6 @@ export default function RolesSection({ roles, editor, allow }: RolesSectionProps
                 <PagePermissionDialog
                     page={pagePopup}
                     roleName={selectedRole?.displayName}
-                    roleKey={selectedRole?.name}
                     editedPermissions={editedPermissions}
                     canEdit={allow.editRole}
                     onToggle={editor.togglePermission}

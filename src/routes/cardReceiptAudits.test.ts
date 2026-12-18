@@ -11,6 +11,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../db/schema/index.ts';
 import { migrateDb } from '../db/client.ts';
 import type { Db } from '../db/copy/plan.ts';
+import { switchesFor } from '../testing/receiptSwitches.ts';
 
 const state = vi.hoisted(() => ({ db: null as unknown, started: [] as string[] }));
 vi.mock('../db/appDb.ts', async (importOriginal) => ({
@@ -30,6 +31,7 @@ const PEOPLE = [
   { _id: DIRECTOR, username: 'dee', displayName: 'Dee Rector', role: 'director', location: 'Seattle', isActive: true }
 ];
 vi.mock('../db/staff/index.ts', () => ({
+  rolesList: async () => (await import('../testing/receiptSwitches.ts')).SEEDED_ROLES,
   findUsers: async () => PEOPLE,
   userById: async (id: unknown) => PEOPLE.find((p) => p._id === String(id)) ?? null,
   findRole: async () => null,
@@ -49,7 +51,7 @@ const { roles, users, locations } = await import('../db/schema/reference.ts');
 const audits = await import('../db/cardReceipts/audits.ts');
 
 const EXPORT_ALL = 'export_all_card_receipts';
-const ACCOUNTANT = { id: ACCT, displayName: 'Ann Count', role: 'accounting', permissions: [EXPORT_ALL, 'view_all_card_receipts'] };
+const ACCOUNTANT = { id: ACCT, displayName: 'Ann Count', role: 'accounting', permissions: [...switchesFor('accounting'), EXPORT_ALL, 'view_all_card_receipts'] };
 let who: Record<string, unknown> = ACCOUNTANT;
 let client: PGlite, db: Db, app: express.Express;
 
@@ -90,9 +92,9 @@ const YEAR = { from: '2026-01-01', to: '2026-12-31', bank: '', includeVoided: fa
 
 describe('Download receipts for audit', () => {
   it('is only for Accounting and Admins holding Export all', async () => {
-    who = { id: DIRECTOR, role: 'director', permissions: [EXPORT_ALL, 'view_all_card_receipts'] };
+    who = { id: DIRECTOR, role: 'director', permissions: [...switchesFor('director'), EXPORT_ALL, 'view_all_card_receipts'] };
     expect((await request(app).post('/api/card-receipts/audits/preview').send(YEAR)).status).toBe(403);
-    who = { id: ACCT, role: 'accounting', permissions: ['export_card_receipts'] };
+    who = { id: ACCT, role: 'accounting', permissions: [...switchesFor('accounting'), 'export_card_receipts'] };
     expect((await request(app).get('/api/card-receipts/audits')).status).toBe(403);
     who = ACCOUNTANT;
   });
@@ -121,7 +123,7 @@ describe('Download receipts for audit', () => {
     expect(link.status).toBe(200);
     expect(link.body).toEqual({ url: `https://bucket.s3.test/private/exports/receipt-audits/${id}/receipts-2026-amex-encore.zip?signed`, name: 'receipts-2026-amex-encore.zip' });
 
-    who = { id: ADMIN, role: 'admin', permissions: [EXPORT_ALL] };
+    who = { id: ADMIN, role: 'admin', permissions: [...switchesFor('admin'), EXPORT_ALL] };
     expect((await request(app).get(`/api/card-receipts/audits/${id}/parts/1/link`)).status).toBe(404);
     expect((await request(app).get(`/api/card-receipts/audits/${id}`)).status).toBe(404);
     who = ACCOUNTANT;

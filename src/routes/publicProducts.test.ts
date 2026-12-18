@@ -89,8 +89,12 @@ describe('public catalog field and price access', () => {
     await User.updateOne({ _id: staffId }, { $inc: { sessionVersion: 1 } });
     expect((await get(session)).body[0]).not.toHaveProperty('price');
   });
-  it('admin public reads still never include costs or the tier table', async () => {
+  it('a role called admin gets no price from its name, and with the switch still never sees costs or the tier table', async () => {
     await User.updateOne({ _id: staffId }, { $set: { role: 'admin' } });
+    await Role.updateOne({ name: 'sales_rep' }, { $set: { permissions: [] } });
+    await Role.updateOne({ name: 'admin' }, { $set: { permissions: [] } }, { upsert: true });
+    expect((await get(token({ id: String(staffId), type: 'internal', sv: 2 }))).body[0]).not.toHaveProperty('price');
+    await Role.updateOne({ name: 'admin' }, { $set: { permissions: ['view_product_prices'] } });
     const res = await get(token({ id: String(staffId), type: 'internal', sv: 2 })).expect(200);
     safe(res.body[0]);
     expect(res.body[0].price).toBe('$20.00/sqft');

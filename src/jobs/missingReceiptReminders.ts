@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import * as staffData from '../db/staff/index.ts';
+import { staffWithPermissions } from '../services/rolePermissions.ts';
 import * as reminderData from '../db/cardReceipts/reminders.ts';
 import { areaOn } from '../db/appDb.ts';
 import { readSetting } from '../db/settings/index.ts';
@@ -45,7 +46,7 @@ export async function runMissingReceiptReminders(now: Date = new Date(), deps: R
     const due = dueMissingReminders(list, now);
     out.due = due.length;
     if (!due.length) return out;
-    const staff = staffIndex(await (deps.findStaff ?? (() => staffData.findUsers({}, { select: STAFF_FIELDS }) as Promise<Person[]>))());
+    const staff = staffIndex(await (deps.findStaff ?? (() => staffWithPermissions(STAFF_FIELDS) as Promise<Person[]>))());
     const mark = deps.markReminded ?? reminderData.markReminded;
     const items: ReminderItem[] = [];
     // What each item stamped, so a receipt nobody could be reached about can be freed again.

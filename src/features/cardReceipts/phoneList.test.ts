@@ -43,7 +43,7 @@ describe('shortStatus', () => {
 });
 
 const base = {
-  id: 'e1', userId: 'u1', holderName: 'Jordan Hale', cardId: 'c', cardLabel: 'JORD40218', location: 'Seattle', holderRole: 'sales_rep', issuer: 'amex',
+  id: 'e1', userId: 'u1', holderName: 'Jordan Hale', cardId: 'c', cardLabel: 'JORD40218', location: 'Seattle', holderKind: 'staff', issuer: 'amex',
   date: '2026-11-24', merchant: 'Home Depot', cents: 8642, category: 'shop', subcategory: '', receiptUrl: '/r.jpg', lostReason: '', status: 'waiting',
   approval: null, secondApproval: null, ask: null, voided: null, mine: false, canDecide: true
 } as unknown as Expense;

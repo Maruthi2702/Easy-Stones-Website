@@ -91,8 +91,11 @@ don't map `/api/customers/dropdown` by hand again.
 ## Sales reps: one rule, one list
 
 Who can be picked as a sales rep is decided once, in `src/utils/salesReps.ts`
-(2026-10-10): `isSalesRep` (sales_rep, manager, director, admin — never the
-shared `admin` login, drivers or CSRs). The customer rep picker and Customer
+(2026-10-10): `isSalesRep` — a role holding the **Sales rep** switch (`is_sales_rep`, Users & Roles → Sales rep;
+2026-12-18, it was a list of four role names; start-up gave it once to sales_rep, manager, director and admin), never the
+shared `admin` login. A staff record says so with a flag (`isSalesRep`, what `/api/salesreps` sends, like `isDeliveryDriver`) or
+the role's `permissions` (the server's own lists, attached by `services/rolePermissions.ts`); **a new server staff list that
+asks `isSalesRep` must carry one of them**, or nobody counts. The customer rep picker and Customer
 List filter use `toSalesRepList` (by id; deactivated reps kept, marked, for
 filtering — the Add/Edit customer form offers them only when already set).
 Every dropdown that saves a rep's **name** — Selection Sheet (every branch, the
@@ -752,6 +755,19 @@ The Email pop-up asks **Home Owner** (their email, without prices first) or
 **Fabricator** (typed address — a check-in keeps no fabricator email — with
 prices first); both send the same sheet.
 
+## A role's name decides nothing (2026-12-18)
+
+No code compares a role to a name (`role === 'admin'`, `['admin', 'director'].includes(role)`): access is a switch on the role,
+so a role can be renamed or made up ("Head of Sales") without anything silently breaking. **A new screen or route asks for a
+switch** (`has(user, KEY)` / `can(user, key)` / the module's `…Access.ts`), and a switch that a named role used to have for free is
+handed to that role once in `NEW_PERMISSION_GRANTS` (`src/services/startupSeeds.ts`, recorded in `seededPermissions`) — never read by
+name at run time. `src/utils/noRoleNames.test.ts` fails on a new comparison; the two it leaves alone (the seed and the old Admin
+page's badge colours) are named in its header. Done: Credit Card Receipts approvals,
+Delivery (its screen was already by switch; `role` is now `mode`), who counts as a sales rep, Lost Sales, product prices, Crossover Sheet, Voice Assistant, the
+four side-nav pages, the Route Planner's scope and default reps, team access, check-in QR address, sign-in routing. Replacements are
+listed in `docs/USERS_ROLES_RULES.md` → Rules that never change. **Still by name, on purpose until decided:** the shared login found by
+the username `admin` (`isSharedAdmin`, `SERVICE_ACCOUNT_USERNAMES`, the `username !== 'admin'` filters).
+
 ## No route answers "any login" (2026-10-14)
 
 `authenticate` also accepts **website customer** logins (permissions `[]`)
@@ -1138,8 +1154,8 @@ at the top of every staff screen.
 ## Route Planner: scoped reps, loaded per rep (2026-10-18)
 
 Who the Route Planner offers is decided once, in `src/utils/routePlannerScope.ts`,
-by the **locations assigned in Users & Roles** (not role name): admins and
-all-location ('*') logins see every rep; anyone else sees the reps working at
+by the **locations assigned in Users & Roles** (not role name): all-location ('*')
+logins (start-up gives every administrator '*') see every rep; anyone else sees the reps working at
 their locations (a sales rep gets the same as a manager for now — the owner's
 call; narrowing it later is a change to `repsInScope`/`inScopePins` only), their
 customers, and the unowned ones at those locations ("Unassigned"). The server
@@ -1385,7 +1401,9 @@ What must never be broken (details in the rules file):
 - **The upload is the expense.** It belongs to the uploader and their card, never to a name or digits on the receipt.
   No drafts: an incomplete save answers 400 `incomplete`. The cardholder edits only until anyone has approved it.
 - **Approval is `src/utils/receiptApproval.ts` only**: Accounting always, a second person from $150, nobody approves
-  their own or one they added. Never check a role name elsewhere; screens read the server's per-viewer `actions`.
+  their own or one they added. **No role name is read anywhere** (2026-12-18): who gives which approval is four switches
+  (Accounting approval, Second approval · own branches / any receipt, Own receipts are private) on the role, on top of
+  Approve; a cardholder's kind comes from their own switches (`holderKindOf`). Screens read the server's per-viewer `actions`.
 - **Every switch is checked on the server**; a menu item only mirrors it. An Admin's own receipts are seen only by
   Accounting, Admins and that Admin (`mayViewHolderReceipts`).
 - **Statements are one bank at a time**: an upload's check reads only that bank's charges; match = same bank, same

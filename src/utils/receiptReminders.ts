@@ -15,7 +15,7 @@
  */
 import { CARD_RECEIPTS, can, formatMoney, usDate } from './cardReceipts.ts';
 import {
-  branchManagersOf, holderKindOf, isAccountingRole, isAccountingSide, isAdminRole, isBranchManagerOf, isManagerRole, stillNeeded,
+  branchManagersOf, holderKindOf, isAccountingOnly, givesAccountingApproval, givesAnySecondApproval, givesBranchSecondApproval, isBranchManagerOf, stillNeeded,
   type ApprovalState
 } from './receiptApproval.ts';
 import { displayNameOf } from './salesReps.ts';
@@ -48,6 +48,8 @@ export type GroupFlags = Partial<Record<ReminderGroup, boolean>>;
 export type Person = {
   _id?: unknown; id?: unknown; username?: string | null; displayName?: string | null; email?: string | null;
   role?: string | null; isActive?: boolean | null; location?: string | null; assignedLocations?: string[] | null;
+  /** The person's role's switches (src/services/rolePermissions.ts): who approves what is read from these, never from `role`. */
+  permissions?: readonly string[] | null;
 };
 export type Reminders = { missing2At?: string; missing3At?: string; lastDay?: string; lastAt?: string; lastBy?: string; lastByName?: string };
 /** What the rules read off an expense (the stored record). */
@@ -109,9 +111,9 @@ export const STAGE_GROUPS: Readonly<Record<MissingStage, { email: readonly Remin
 export type StaffIndex = { list: readonly Person[]; byId: Map<string, Person> };
 export const staffIndex = (staff: readonly Person[]): StaffIndex => ({ list: staff, byId: new Map(staff.map((p) => [idOf(p), p])) });
 
-/** The rules' view of an expense, with the cardholder's role now. */
+/** The rules' view of an expense, with what the cardholder is now (their own role's switches). */
 export const approvalStateOf = (e: ReminderExpense, staff: StaffIndex): ApprovalState => ({
-  userId: String(e.userId ?? ''), holderRole: staff.byId.get(String(e.userId ?? ''))?.role ?? null, location: e.location ?? '',
+  userId: String(e.userId ?? ''), holderKind: staff.byId.has(String(e.userId ?? '')) ? holderKindOf(staff.byId.get(String(e.userId ?? ''))) : null, location: e.location ?? '',
   cents: Number(e.cents) || 0, status: e.status, voided: e.voidedAt || null,
   approval: e.approval ?? null, secondApproval: e.secondApproval ?? null, ask: e.ask ?? null,
   addedById: e.addedById ? String(e.addedById) : null
@@ -128,14 +130,14 @@ export function approverIds(e: ReminderExpense, staff: StaffIndex): string[] {
   const ids: string[] = [];
   const gaveSecond = String(s.secondApproval?.by ?? '');
   const gaveAccounting = String(s.approval?.by ?? '');
-  if (need.accounting) ids.push(...activeWhere(staff, (p) => isAccountingSide(p.role)).filter((id) => id !== gaveSecond));
+  if (need.accounting) ids.push(...activeWhere(staff, (p) => givesAccountingApproval(p)).filter((id) => id !== gaveSecond));
   if (need.second) {
-    const admins = activeWhere(staff, (p) => isAdminRole(p.role));
-    const managers = holderKindOf(s.holderRole) === 'staff' ? branchManagersOf(staff.list as never[], s.location, holder).map(idOf) : [];
+    const admins = activeWhere(staff, (p) => givesAnySecondApproval(p));
+    const managers = s.holderKind === 'staff' ? branchManagersOf(staff.list as never[], s.location, holder).map(idOf) : [];
     ids.push(...[...managers, ...admins].filter((id) => id !== gaveAccounting));
   }
   // Whoever added it for the cardholder is left out unless they're Accounting or an Admin (they may approve it).
-  return ids.filter((id) => id !== holder && !(id === (s.addedById ?? '') && !isAccountingSide(staff.byId.get(id)?.role)));
+  return ids.filter((id) => id !== holder && !(id === (s.addedById ?? '') && !givesAccountingApproval(staff.byId.get(id))));
 }
 
 /**
@@ -151,10 +153,10 @@ export function resolveGroups(groups: readonly ReminderGroup[] | GroupFlags, e: 
   if (want.has('holder') && holder) ids.push(holder);
   if (want.has('managers')) {
     const managers = branchManagersOf(staff.list as never[], e.location, holder).map(idOf);
-    ids.push(...(managers.length || !managersOrAdmins ? managers : activeWhere(staff, (p) => isAdminRole(p.role))));
+    ids.push(...(managers.length || !managersOrAdmins ? managers : activeWhere(staff, (p) => givesAnySecondApproval(p))));
   }
-  if (want.has('accounting')) ids.push(...activeWhere(staff, (p) => isAccountingRole(p.role)));
-  if (want.has('admins')) ids.push(...activeWhere(staff, (p) => isAdminRole(p.role)));
+  if (want.has('accounting')) ids.push(...activeWhere(staff, (p) => isAccountingOnly(p)));
+  if (want.has('admins')) ids.push(...activeWhere(staff, (p) => givesAnySecondApproval(p)));
   if (want.has('approvers')) ids.push(...approverIds(e, staff));
   const out: string[] = [];
   for (const id of ids) {
@@ -202,21 +204,20 @@ export function previewMeta(expenses: readonly ReminderExpense[], staff: StaffIn
   const holders = expenses.map((e) => staff.byId.get(String(e.userId ?? '')));
   return {
     branch: branches.size === 1 ? [...branches][0]! : '',
-    adminHolder: expenses.length > 0 && holders.every((h) => !!h && holderKindOf(h.role) === 'admin')
+    adminHolder: expenses.length > 0 && holders.every((h) => !!h && holderKindOf(h) === 'admin')
   };
 }
 
-/** What to call a person in the answer: their role, or Cardholder for one who holds a receipt just reminded about. */
+/** What to call a person in the answer, from what their switches let them do; Cardholder for one who holds a receipt just reminded about. */
 export function reachedLabel(p: Person | undefined, holdsOne: boolean): string {
   if (holdsOne) return 'Cardholder';
-  const role = String(p?.role ?? '').trim().toLowerCase();
-  return role === 'accounting' ? 'Accounting' : role === 'admin' ? 'Admin' : role === 'director' ? 'Director' : role === 'manager' ? 'Branch manager' : 'Staff';
+  return givesAnySecondApproval(p) ? 'Admin' : givesAccountingApproval(p) ? 'Accounting' : givesBranchSecondApproval(p) ? 'Branch manager' : 'Staff';
 }
 
 /** A Missing row's people for its stage: { email, push } ids. A cardholder who is an Admin is never reminded (their charge waits for Accounting). */
 export function missingRecipients(due: DueReminder, staff: StaffIndex): { email: string[]; push: string[] } {
   const holder = staff.byId.get(String(due.expense.userId ?? ''));
-  if (holder && holderKindOf(holder.role) === 'admin') return { email: [], push: [] };
+  if (holder && holderKindOf(holder) === 'admin') return { email: [], push: [] };
   const groups = STAGE_GROUPS[due.stage];
   return {
     email: resolveGroups(groups.email, due.expense, staff, { managersOrAdmins: due.stage === 'day2' }),
@@ -280,9 +281,9 @@ export function remindProblem(sender: Sender, e: ReminderExpense, team: Team, to
   if (e.voidedAt) return 'It was voided.';
   if (e.status === 'approved') return 'It’s already approved.';
   if (e.reminders?.lastDay === today) return 'A reminder was already sent today.';
-  if (isAccountingSide(sender.role)) return '';
-  if (isManagerRole(sender.role) && (team === '*' || team.has(String(e.userId ?? '')))) return '';
-  return isManagerRole(sender.role) ? 'Not on your team.' : 'Not yours to remind.';
+  if (givesAccountingApproval(sender)) return '';
+  if (givesBranchSecondApproval(sender) && (team === '*' || team.has(String(e.userId ?? '')))) return '';
+  return givesBranchSecondApproval(sender) ? 'Not on your team.' : 'Not yours to remind.';
 }
 
 /** The groups the screen ticks first: the cardholder for a receipt they owe, whoever must approve one that's waiting. */
@@ -371,14 +372,14 @@ function waitingLine(e: ReminderExpense, own: boolean, holder: string, ctx: Read
   }
   if (!need.accounting && !need.second) return '';
   const reader = ctx.staff.byId.get(ctx.readerId);
-  const viewer = reader && { id: ctx.readerId, role: reader.role, location: reader.location, assignedLocations: reader.assignedLocations };
-  const youAccounting = need.accounting && !own && Boolean(reader) && isAccountingSide(reader!.role);
-  const youSecond = need.second && !own && Boolean(viewer) && (isAdminRole(reader!.role) ||
-    (holderKindOf(s.holderRole) === 'staff' && isBranchManagerOf(viewer as never, s.location)));
+  const viewer = reader && { id: ctx.readerId, permissions: reader.permissions, location: reader.location, assignedLocations: reader.assignedLocations };
+  const youAccounting = need.accounting && !own && Boolean(reader) && givesAccountingApproval(reader);
+  const youSecond = need.second && !own && Boolean(viewer) && (givesAnySecondApproval(reader) ||
+    (s.holderKind === 'staff' && isBranchManagerOf(viewer as never, s.location)));
   if (youAccounting && youSecond) return 'Needs your approval';
   if (youAccounting) return 'Needs your Accounting approval';
   if (youSecond) return 'Needs your 2nd approval ($150+)';
-  const secondWho = holderKindOf(s.holderRole) === 'staff' ? 'a manager or Admin' : 'an Admin';
+  const secondWho = s.holderKind === 'staff' ? 'a manager or Admin' : 'an Admin';
   const what = need.accounting && need.second ? `Accounting and ${secondWho}` : need.accounting ? 'Accounting' : `${secondWho} ($150+)`;
   return `${subject}${subject ? 'is waiting' : 'Waiting'} for ${what}`;
 }

@@ -12,12 +12,12 @@ export type QrCodesModalProps = {
   qr: ReturnType<typeof useQrCodes>;
   locations: unknown[];
   user: Parameters<typeof homeLocationOf>[0];
-  /** Only an admin may change the domain the codes point at. */
-  isAdmin: boolean;
+  /** Only a login with the QR address switch may change the domain the codes point at. */
+  mayChangeDomain: boolean;
   onClose: () => void;
 };
 
-export default function QrCodesModal({ qr, locations, user, isAdmin, onClose }: QrCodesModalProps) {
+export default function QrCodesModal({ qr, locations, user, mayChangeDomain, onClose }: QrCodesModalProps) {
   return (
     <div className="selection-modal-overlay" onClick={() => onClose()}>
       <div className="selection-modal-container clp-qr-modal-container" onClick={(e) => e.stopPropagation()}>
@@ -50,17 +50,17 @@ export default function QrCodesModal({ qr, locations, user, isAdmin, onClose }: 
 
             <div className="clp-qr-location-selector">
               <label className="clp-qr-label">
-                Target Domain URL {!isAdmin && <span style={{ fontSize: '0.72rem', color: '#94a3b8', fontStyle: 'italic' }}>(Admin only)</span>}:
+                Target Domain URL {!mayChangeDomain && <span style={{ fontSize: '0.72rem', color: '#94a3b8', fontStyle: 'italic' }}>(Needs the QR address switch)</span>}:
               </label>
               <input
                 type="text"
                 value={qr.domain}
-                onChange={(e) => isAdmin && qr.setDomain(e.target.value)}
-                readOnly={!isAdmin}
-                disabled={!isAdmin}
+                onChange={(e) => mayChangeDomain && qr.setDomain(e.target.value)}
+                readOnly={!mayChangeDomain}
+                disabled={!mayChangeDomain}
                 placeholder={window.location.origin}
                 className="clp-qr-select"
-                style={!isAdmin ? { opacity: 0.75, cursor: 'not-allowed' } : {}}
+                style={!mayChangeDomain ? { opacity: 0.75, cursor: 'not-allowed' } : {}}
               />
             </div>
           </div>

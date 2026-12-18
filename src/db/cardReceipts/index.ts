@@ -50,6 +50,7 @@ export const expensesWithReceiptHash = async (hash: string) =>
   onPostgres() ? pg.expensesWithReceiptHash(await appDb(), hash) : mongo.expensesWithReceiptHash(hash);
 export const sameDayAmount = async (userId: string, date: string, cents: number) =>
   onPostgres() ? pg.sameDayAmount(await appDb(), userId, date, cents) : mongo.sameDayAmount(userId, date, cents);
+export const usualCategoryRows = async (userId: string) => onPostgres() ? pg.usualCategoryRows(await appDb(), userId) : mongo.usualCategoryRows(userId);
 export const addExpense = async (id: string, doc: Loose) => onPostgres() ? pg.addExpense(await appDb(), id, doc) : mongo.addExpense(id, doc);
 export const changeExpense = async (id: string, set: Loose, entry: ExpenseHistoryEntry) =>
   onPostgres() ? pg.changeExpense(await appDb(), id, set, entry) : mongo.changeExpense(id, set, entry);

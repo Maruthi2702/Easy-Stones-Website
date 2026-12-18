@@ -42,7 +42,7 @@ describe('Product details', () => {
     await waitFor(() => expect(request).toHaveBeenCalled());
     expect(screen.queryByText(product.price)).toBeNull();
   });
-  it.each([['guest', false], ['customer', true], ['staff', false], ['permitted', true], ['admin', true]])('gates pricing for %s', async (type, visible) => {
+  it.each([['guest', false], ['customer', true], ['staff', false], ['permitted', true], ['admin', false]])('gates pricing for %s', async (type, visible) => {
     if (type !== 'guest') auth.user = { id: 'u1', type: type === 'customer' ? 'customer' : 'internal', role: type === 'admin' ? 'admin' : 'sales_rep', permissions: type === 'permitted' ? ['view_product_prices'] : [] };
     request.mockResolvedValue(Response.json([product])); page();
     await screen.findByRole('heading', { name: product.name });

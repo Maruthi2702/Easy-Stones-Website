@@ -11,6 +11,7 @@ import { useCustomerOptions } from '../../../api/customerOptions';
 import { compressImage, fileToBase64 } from '../../../utils/attachmentFiles';
 import { duplicatePhotoLine, receiptFileProblem } from '../../../utils/receiptFile';
 import { MAX_RECEIPT_FILES, billMismatchLine, centsText, cleanExpense, defaultSubOf, fieldsOf, mayStayIncomplete, typedBillMismatch, type ExpenseInput, type ExpenseProblems, type RepeatInfo } from '../../../utils/cardReceipts';
+import { suggestCategory, type UsualCategory } from '../../../utils/merchantCategory';
 import { NOT_ONE_PAYMENT_LINE, fillFromScan, scanIsEmpty, scanLine, type ReceiptScan, type ScanField } from '../../../utils/receiptScan';
 import type { ExpenseBody, UploadOptions, UploadResult } from '../cardReceiptsApi';
 import { fingerprintOf } from '../receiptFingerprint';
@@ -62,6 +63,8 @@ export type ExpenseFormProps = {
   upload: (data: string, opts?: UploadOptions) => Promise<UploadResult>;
   /** Reads an uploaded receipt, or several files of one payment together (src/routes/cardReceiptScan.ts); absent = no reading. */
   scan?: (url: string | readonly string[]) => Promise<{ scan: ReceiptScan }>;
+  /** The person's usual category per merchant (src/utils/merchantCategory.ts); absent or failing = no suggestion. A new receipt only. */
+  usualCategories?: () => Promise<{ usual: UsualCategory[] }>;
   onSave: (values: ExpenseBody) => Promise<unknown>;
   /** "Update the saved one" on a repeat: the receipt already saved (by id) takes this one's photo, total and category. Absent = not offered. */
   onMerge?: (savedId: string, values: ExpenseBody) => Promise<unknown>;
@@ -84,7 +87,7 @@ export type ExpenseFormProps = {
  * (src/utils/receiptScan.ts); the card says which, so they get checked, and
  * when merchant or total are still blank the edit screen opens for them.
  */
-export default function ExpenseForm({ expense, startLost = false, initialFile = null, initialMore = [], cardLabel, cards: ownCards = [], holders = [], meId = '', categories, today, upload, scan, onSave, onMerge, onClose }: ExpenseFormProps) {
+export default function ExpenseForm({ expense, startLost = false, initialFile = null, initialMore = [], cardLabel, cards: ownCards = [], holders = [], meId = '', categories, today, upload, scan, usualCategories, onSave, onMerge, onClose }: ExpenseFormProps) {
   const editing = Boolean(expense);
   const start = useMemo(() => (expense ? fromExpense(expense) : blank(today)), [expense, today]);
   const [values, setValues] = useState<Values>(start);
@@ -136,6 +139,17 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
   const fileRef = useRef<HTMLInputElement>(null);
   const moreRef = useRef<HTMLInputElement>(null);
   const customers = useCustomerOptions();
+  // A known merchant starts on the category the person's earlier receipts from it went under (a new receipt only, and only for their
+  // own: someone else's habits aren't theirs). It fills only an empty category, never one the person or the reader chose, and the
+  // person can change it; nothing is saved by it.
+  const [usual, setUsual] = useState<UsualCategory[]>([]);
+  const [suggestedFor, setSuggestedFor] = useState<{ category: string; merchant: string } | null>(null);
+  useEffect(() => {
+    if (editing || !usualCategories) return;
+    let live = true;
+    usualCategories().then((r) => { if (live) setUsual(Array.isArray(r?.usual) ? r.usual : []); }).catch(() => { /* no suggestion; the form works as before */ });
+    return () => { live = false; };
+  }, [editing, usualCategories]);
 
   // A hidden category stays offered on the expense that already has it.
   const offered = categories.filter((c) => c.active || c.name === start.category);
@@ -155,6 +169,24 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
     setServerProblems({});
     setRepeat(null);
   };
+  // Once the merchant has settled (typed, or read off the photo), start it on its usual category while that is still empty or still
+  // the suggestion for the merchant typed before. A merchant with no history clears an earlier suggestion, never a chosen category.
+  useEffect(() => {
+    if (editing || behalf || categoryConfirmed || !usual.length) return;
+    const timer = setTimeout(() => {
+      const cur = valuesRef.current.category;
+      if (cur && cur !== suggestedFor?.category) return; // the reader or the person chose it
+      const hit = suggestCategory(usual, values.merchant, offered);
+      if (!hit) {
+        if (cur) { setValues((v) => ({ ...v, category: '', subcategory: '' })); setSuggestedFor(null); }
+        return;
+      }
+      if (cur === hit.category) { setSuggestedFor({ category: hit.category, merchant: values.merchant.trim() }); return; }
+      setValues((v) => ({ ...v, category: hit.category, subcategory: hit.subcategory || defaultSubOf(offered.find((o) => o.name === hit.category))?.name || '' }));
+      setSuggestedFor({ category: hit.category, merchant: values.merchant.trim() });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [values.merchant, usual, editing, behalf, categoryConfirmed]); // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = (Object.keys(start) as (keyof Values)[]).filter((k) => JSON.stringify(values[k]) !== JSON.stringify(start[k])).length
     + (lost !== (Boolean(expense?.lostReason) || startLost) ? 1 : 0);
 
@@ -463,6 +495,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
                 onChange={(c) => { setCategoryConfirmed(true); set({ category: c, subcategory: defaultSubOf(offered.find((o) => o.name === c))?.name || '' }); }} options={categoryOptions}
                 placeholder="Choose a category" searchPlaceholder="Search categories" sheetTitle="Category" maxResults={200} error={submitted ? problems.category : ''} keepInForm />
             </FormField>
+            {suggestedFor && !categoryConfirmed && values.category === suggestedFor.category ? <span className="ccr-sub">Filled in from your earlier {suggestedFor.merchant} receipts.</span> : null}
             {subOptions.length ? (
               <FormField name="subcategory" id="ccr-subcategory" label="Sub-category" required error={(submitted ? problems.subcategory : '') || (submitted ? check.missing.subcategory : '')}>
                 <FormPicker id="ccr-subcategory" value={values.subcategory} onChange={(s) => set({ subcategory: s })} options={subOptions}

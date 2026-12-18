@@ -15,10 +15,11 @@ const expense = (n: number, over: Partial<AuditExpense> = {}): AuditExpense => (
 describe('who may download receipts for audit', () => {
   it('is Accounting and Admins holding Export all, nobody else', () => {
     const all = [CARD_RECEIPTS.EXPORT_ALL];
-    expect(mayDownloadAudit({ role: 'Accounting', permissions: all })).toBe(true);
-    expect(mayDownloadAudit({ role: 'admin', permissions: all })).toBe(true);
-    expect(mayDownloadAudit({ role: 'Director', permissions: all })).toBe(false);
-    expect(mayDownloadAudit({ role: 'Accounting', permissions: [CARD_RECEIPTS.EXPORT] })).toBe(false);
+    const accounting = CARD_RECEIPTS.APPROVE_ACCOUNTING;
+    expect(mayDownloadAudit({ permissions: [...all, accounting] })).toBe(true);
+    expect(mayDownloadAudit({ permissions: all })).toBe(false); // Export all alone, without the Accounting approval
+    expect(mayDownloadAudit({ role: 'accounting', permissions: all })).toBe(false); // a role's name decides nothing
+    expect(mayDownloadAudit({ permissions: [CARD_RECEIPTS.EXPORT, accounting] })).toBe(false);
     expect(mayDownloadAudit(null)).toBe(false);
   });
 });

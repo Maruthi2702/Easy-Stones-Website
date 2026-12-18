@@ -67,7 +67,7 @@ export function useRoleEditor(roles: RoleRecord[], setRoles: Dispatch<SetStateAc
                 },
                 body: JSON.stringify({
                     permissions: editedPermissions,
-                    // Card receipts: who approves is by role now (src/utils/receiptApproval.ts), so the
+                    // Card receipts: who approves is the role's Approvals switches (src/utils/receiptApproval.ts), so the
                     // old "approves receipts of" list is no longer sent.
                     manageableRoles: editedPermissions.includes(TEAM_PERMISSION) ? editedManageable : []
                 })

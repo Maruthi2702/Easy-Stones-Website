@@ -305,7 +305,7 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   return {
     me, month, setMonth, range, setRange, statement: picked, setStatement, canStatements, expenses, waiting, todo, pinned, pin, waitingError, todoError, truncated, holders, addHolders, loading: loading || !me, error, viewAll, teamOnly, approver,
     reload, add, addOne, mergeOne, edit, matchToCharge, nearReceipts: api.nearReceipts, approve, sendBack, ask, withdrawAsk, answer, returnToAccounting, reopen, fillDetails, markNoReceipt, unmarkNoReceipt, acceptChange, releaseChange, voidOne, deleteOne, remind,
-    askTargets: api.askTargets, upload: api.uploadReceipt, scan: api.scanReceipt
+    askTargets: api.askTargets, upload: api.uploadReceipt, scan: api.scanReceipt, usualCategories: api.usualCategories
   };
 }
 

@@ -64,7 +64,7 @@ export function approveButton(e: Expense): ApproveButton | null {
   if (act.answer) return { label: 'Answer', direct: false };
   if (!act.approve) return null;
   const problem = approveProblem({
-    userId: e.userId, holderRole: e.holderRole, location: e.location, cents: e.cents, status: e.status, voided: e.voided,
+    userId: e.userId, holderKind: e.holderKind, location: e.location, cents: e.cents, status: e.status, voided: e.voided,
     approval: e.approval, secondApproval: e.secondApproval, ask: e.ask, lostReason: e.lostReason, receiptUrl: e.receiptUrl, category: e.category
   }, '');
   if (!problem) {

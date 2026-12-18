@@ -20,7 +20,7 @@ describe('Check In sections', () => {
 
   it('has Check In (with QR / NFC), then the Check-In Log, then the Selection Sheet', () => {
     expect(CHECKIN_SECTIONS.map((s) => [s.title, s.keys])).toEqual([
-      ['Check In', ['create_checkins', 'view_checkin_qr']],
+      ['Check In', ['create_checkins', 'view_checkin_qr', 'change_checkin_qr_domain']],
       ['Check-In Log', ['view_checkins', 'manage_checkins', 'delete_checkins']],
       ['Selection Sheet', ['edit_selection_sheets', 'send_checkin_email']]
     ]);

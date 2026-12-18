@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
 import { PIN_COLOR_MODES } from './helpers';
+import { defaultRepsFor } from '../../utils/routePlannerScope';
 import type { CurrentUser, StaffMember } from '../../types/records';
 import type { ColorMode, Toggles } from './types';
 
@@ -77,13 +78,16 @@ export function useSavedFilters({ currentUser, myId, salesReps, scopedReps }: Sa
     // `key in prev` check the old version used). A saved preference
     // (currentUser.routePlannerFilters, set by the PUT below) wins when one
     // exists; otherwise the default is role-based rather than uniformly
-    // "just me", since an admin or manager landing on an empty map with
-    // nothing checked reads as broken, not as a starting point to build from:
-    //   - admin: every rep on
-    //   - manager/director: every rep sharing one of their assignedLocations
-    //     (falling back to `location` for a rep with none recorded)
-    //   - sales_rep (or anyone else): just themselves, the prior default
-    // Admin/manager both need the full roster, not just salesRepOptions
+    // "just me", since someone who works with a team landing on an empty map
+    // with nothing checked reads as broken, not as a starting point to build
+    // from. Decided by switches and locations, never by a role's name
+    // (`defaultRepsFor`, src/utils/routePlannerScope.ts):
+    //   - an all-locations login: every rep on
+    //   - someone who sees their team's calendars: every rep sharing one of
+    //     their assignedLocations (falling back to `location` for a rep with
+    //     none recorded)
+    //   - anyone else: just themselves, the prior default
+    // The first two both need the full roster, not just salesRepOptions
     // (which only lists reps with a pin on the map right now), so this waits
     // on `salesReps` before computing those two branches.
     const filtersSeededRef = useRef(false);
@@ -104,8 +108,8 @@ export function useSavedFilters({ currentUser, myId, salesReps, scopedReps }: Sa
             return;
         }
 
-        const role = String(currentUser?.role || '').toLowerCase();
-        if (role === 'admin') {
+        const startWith = defaultRepsFor(currentUser);
+        if (startWith === 'everyone') {
             if (salesReps.length === 0) return; // wait for the roster
             // 'unassigned' isn't a real staff member so it never appears in
             // salesReps — included explicitly, since "all reps" for an admin
@@ -115,7 +119,7 @@ export function useSavedFilters({ currentUser, myId, salesReps, scopedReps }: Sa
             setActiveSalesReps(next);
             filtersSeededRef.current = true;
             markReady('reps');
-        } else if (role === 'manager' || role === 'director') {
+        } else if (startWith === 'team') {
             if (salesReps.length === 0) return; // wait for the roster
             // Every rep at their locations — scopedReps is exactly that list.
             const next: Toggles = { [myId]: true }; // never hide the manager's own accounts

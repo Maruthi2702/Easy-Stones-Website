@@ -11,6 +11,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../db/schema/index.ts';
 import { migrateDb } from '../db/client.ts';
 import type { Db } from '../db/copy/plan.ts';
+import { switchesFor } from '../testing/receiptSwitches.ts';
 
 const state = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock('../db/appDb.ts', async (importOriginal) => ({
@@ -26,6 +27,7 @@ const PEOPLE = [
   { _id: ACCT, username: 'ann', displayName: 'Ann Count', role: 'accounting', location: 'Seattle', isActive: true }
 ];
 vi.mock('../db/staff/index.ts', () => ({
+  rolesList: async () => (await import('../testing/receiptSwitches.ts')).SEEDED_ROLES,
   findUsers: async () => PEOPLE,
   userById: async (id: unknown) => PEOPLE.find((p) => p._id === String(id)) ?? null,
   findRole: async () => null,
@@ -38,7 +40,7 @@ const { cardStatementLines } = await import('../db/schema/cardStatements.ts');
 const { cardExpenses, companyCards } = await import('../db/schema/cardsSuppliers.ts');
 const { roles, users, locations } = await import('../db/schema/reference.ts');
 
-const ACCOUNTING = { id: ACCT, displayName: 'Ann Count', role: 'accounting', location: 'Seattle', permissions: ['use_card_receipts', 'view_all_card_receipts', 'approve_card_receipts', 'check_amex_statements'] };
+const ACCOUNTING = { id: ACCT, displayName: 'Ann Count', role: 'accounting', location: 'Seattle', permissions: [...switchesFor('accounting'), 'use_card_receipts', 'view_all_card_receipts', 'approve_card_receipts', 'check_amex_statements'] };
 const EXPORTER = { ...ACCOUNTING, permissions: [...ACCOUNTING.permissions, 'export_card_receipts'] };
 const EXPORT_NO_STATEMENTS = { ...EXPORTER, permissions: EXPORTER.permissions.filter((p) => p !== 'check_amex_statements') };
 const NO_STATEMENTS = { ...ACCOUNTING, permissions: ['use_card_receipts', 'view_all_card_receipts', 'approve_card_receipts'] };
@@ -52,7 +54,7 @@ beforeAll(async () => {
   db = drizzle(client, { schema, casing: 'snake_case' }) as unknown as Db;
   await migrateDb(db, 'pglite:memory');
   state.db = db;
-  await db.insert(roles).values([{ id: hex(50), name: 'sales_rep', displayName: 'Sales rep' }, { id: hex(51), name: 'accounting', displayName: 'Accounting' }]);
+  await db.insert(roles).values([{ id: hex(50), name: 'sales_rep', displayName: 'Sales rep' }, { id: hex(51), name: 'accounting', displayName: 'Accounting', permissions: switchesFor('accounting') }]);
   await db.insert(locations).values({ id: SEATTLE, name: 'Seattle' });
   await db.insert(users).values(PEOPLE.map((p) => ({ id: p._id, username: p.username, displayName: p.displayName, passwordHash: 'x', role: p.role, homeLocationId: SEATTLE })));
   await db.insert(companyCards).values([

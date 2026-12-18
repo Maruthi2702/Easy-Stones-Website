@@ -27,6 +27,23 @@ export const CARD_RECEIPTS = Object.freeze({
   /** Everyone on the caller's team, by the rep's branch (src/utils/teamScope.ts), like Visits → View branch. */
   VIEW_BRANCH: 'view_branch_card_receipts',
   APPROVE: 'approve_card_receipts',
+  /**
+   * Who gives which approval is data, never a role name (owner, 2026-12-18; src/utils/receiptApproval.ts). Each of these needs
+   * Approve on top. Seeded once onto the roles that did it by name (startupSeeds.ts); an admin moves them under Users & Roles.
+   *
+   * The Accounting approval, plus Ask, Send back, Reopen and filling in a receipt nobody uploaded; sees the receipts of roles
+   * marked private; reminds anyone.
+   */
+  APPROVE_ACCOUNTING: 'approve_receipts_accounting',
+  /** The second approval ($150+) of a receipt from someone at one of their own branches (a branch manager / director). */
+  APPROVE_SECOND_BRANCH: 'approve_receipts_second_branch',
+  /** The second approval of any receipt, from any branch (an Admin); an Admin's approval fills the second one first. */
+  APPROVE_SECOND_ANY: 'approve_receipts_second_any',
+  /**
+   * This role's own receipts are private: only people with the Accounting approval and the cardholder see them, they need no
+   * second approval and are never "Missing receipt" (what an Admin's receipts were).
+   */
+  OWN_RECEIPTS_PRIVATE: 'own_card_receipts_private',
   /** Download the list on screen (the month, the filters) to Excel. */
   EXPORT: 'export_card_receipts',
   /** Download every month at once, for one bank or both (2026-11-23). Nobody holds it until an admin ticks it. */

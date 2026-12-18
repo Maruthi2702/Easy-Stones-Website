@@ -27,8 +27,8 @@ beforeAll(async () => {
   await db.insert(schema.locations).values({ id: SEATTLE, name: 'Seattle' });
   await db.insert(schema.roles).values([
     { id: 'ab'.repeat(12), name: 'sales_rep', displayName: 'Sales Representative' },
-    { id: 'cd'.repeat(12), name: 'manager', displayName: 'Manager' },
-    { id: 'ef'.repeat(12), name: 'accounting', displayName: 'Accounting' }
+    { id: 'cd'.repeat(12), name: 'manager', displayName: 'Manager', permissions: ['approve_card_receipts', 'approve_receipts_second_branch'] },
+    { id: 'ef'.repeat(12), name: 'accounting', displayName: 'Accounting', permissions: ['approve_card_receipts', 'approve_receipts_accounting'] }
   ] as never);
   await db.insert(schema.users).values([
     { id: maria, username: 'maria', displayName: 'Maria Lopez', email: 'maria@x.test', passwordHash: 'x', role: 'sales_rep', homeLocationId: SEATTLE },

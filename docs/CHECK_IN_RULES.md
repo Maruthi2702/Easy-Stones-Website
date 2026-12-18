@@ -30,7 +30,7 @@ kiosk tablet or on a real phone unless a line says so: say that in the answer.
 **One permissions file, one card** (`src/utils/checkInAccess.ts`; `checkInAccess.test.ts` fails if a key has no
 switch or lands on another card)
 - **Check In** section: `create_checkins` (the Check-In button, the staff `/checkin` page, saving a check-in and
-  its phone autofill) · `view_checkin_qr` (the QR / NFC self check-in codes).
+  its phone autofill) · `view_checkin_qr` (the QR / NFC self check-in codes) · `change_checkin_qr_domain` (the QR window's Target Domain URL; it was "admin role only" by name until 2026-12-18, so admin holds it from start-up and the field is read-only without it).
 - **Check-In Log** section: `view_checkins` (the log, its exports, a sheet read-only) · `manage_checkins` (edit a
   check-in's visitor details and branch) · `delete_checkins`.
 - **Selection Sheet** section: `edit_selection_sheets` (selections, prices, notes, rep) · `send_checkin_email`

@@ -6,7 +6,7 @@ import { stepFor } from '../receiptNav';
 import { FormSection, FormField } from '../../../components/shared/form/FormControls';
 import { billMismatch, billMismatchLine, formatMoney, isBigReceipt, receiptFilesOf, usDate, fieldsOf } from '../../../utils/cardReceipts';
 import WarnLines from './WarnLines';
-import { approveProblem, askAgeText, holderKindOf } from '../../../utils/receiptApproval';
+import { approveProblem, askAgeText } from '../../../utils/receiptApproval';
 import { chargeChangeLine, chargeChangeParts } from '../../../utils/chargeChange';
 import { actionsOf, askIsOpen, categoryText, isPdfUrl, reminderLine, remindable, statusBandOf } from '../cardReceiptsView';
 import type { StatusBand } from '../cardReceiptsView';
@@ -180,9 +180,9 @@ export default function ExpenseDrawer({
     try { await fn(); } catch (err) { setError((err as Error).message); } finally { setBusy(''); }
   };
 
-  const adminsOwn = holderKindOf(e.holderRole) === 'admin';
+  const adminsOwn = e.holderKind === 'admin';
   const problem = act.approve ? approveProblem({
-    userId: e.userId, holderRole: e.holderRole, location: e.location, cents: e.cents, status: e.status, voided: e.voided,
+    userId: e.userId, holderKind: e.holderKind, location: e.location, cents: e.cents, status: e.status, voided: e.voided,
     approval: e.approval, secondApproval: e.secondApproval, ask: e.ask, lostReason: e.lostReason, receiptUrl: e.receiptUrl, category: e.category
   }, comment) : '';
   const needsCategory = Boolean((act.approve || act.answer) && !e.category);

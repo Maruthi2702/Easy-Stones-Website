@@ -8,8 +8,8 @@ const reasons: NoReceiptReason[] = [
   { name: 'old', label: 'Old reason', active: false, needsDetail: false },
   { name: 'other', label: 'Other', active: true, needsDetail: true }
 ];
-const state = (over: Partial<ApprovalState> = {}): ApprovalState => ({ userId: 'rep', holderRole: 'sales_rep', location: 'Seattle', cents: 5999, status: 'missing', voided: null, approval: null, secondApproval: null, ask: null, ...over });
-const viewer = (over: Partial<ApprovalViewer> = {}): ApprovalViewer => ({ id: 'acct', role: 'accounting', permissions: [CARD_RECEIPTS.MARK_NO_RECEIPT], ...over });
+const state = (over: Partial<ApprovalState> = {}): ApprovalState => ({ userId: 'rep', holderKind: 'staff', location: 'Seattle', cents: 5999, status: 'missing', voided: null, approval: null, secondApproval: null, ask: null, ...over });
+const viewer = (over: Partial<ApprovalViewer> = {}): ApprovalViewer => ({ id: 'acct', permissions: [CARD_RECEIPTS.MARK_NO_RECEIPT, CARD_RECEIPTS.APPROVE_ACCOUNTING], ...over });
 
 describe('the reasons list', () => {
   it('starts with four reasons, the last asking for details', () => {
@@ -69,13 +69,13 @@ describe('who may mark', () => {
   it('only a login holding the switch, never on their own receipt or one they were added to judge', () => {
     expect(canMarkNoReceipt(viewer(), state())).toBe(true);
     expect(canMarkNoReceipt(viewer({ permissions: [] }), state())).toBe(false);
-    expect(canMarkNoReceipt(viewer({ id: 'rep', role: 'sales_rep' }), state())).toBe(false);
+    expect(canMarkNoReceipt(viewer({ id: 'rep', permissions: [CARD_RECEIPTS.MARK_NO_RECEIPT] }), state())).toBe(false);
     expect(canMarkNoReceipt(viewer(), state({ voided: new Date() }))).toBe(false);
-    expect(canMarkNoReceipt(viewer({ id: 'helper', role: 'sales_rep' }), state({ addedById: 'helper' }))).toBe(false);
+    expect(canMarkNoReceipt(viewer({ id: 'helper', permissions: [CARD_RECEIPTS.MARK_NO_RECEIPT] }), state({ addedById: 'helper' }))).toBe(false);
     expect(canMarkNoReceipt(viewer({ id: 'acct2' }), state({ addedById: 'acct2' }))).toBe(true);
   });
   it('Accounting may fill in the category of a marked row afterwards', () => {
-    const v = viewer({ permissions: [CARD_RECEIPTS.APPROVE] });
+    const v = viewer({ permissions: [CARD_RECEIPTS.APPROVE, CARD_RECEIPTS.APPROVE_ACCOUNTING] });
     expect(canFillDetails(v, state({ status: 'waiting', marked: true }))).toBe(true);
     expect(canFillDetails(v, state({ status: 'waiting' }))).toBe(false);
   });

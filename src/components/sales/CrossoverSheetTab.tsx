@@ -51,11 +51,11 @@ const CrossoverSheetTab = ({ currentUser = null, sidebarToggle = null }: { curre
   // should never treat "user unknown" as "grant full admin," since that's
   // exactly the state a future caller (a different embed, a test harness)
   // could hit by accident.
-  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'director';
-  const canAdd = isAdmin || userPermissions.includes('add_crossover_sheet');
-  const canEdit = isAdmin || userPermissions.includes('edit_crossover_sheet');
-  const canDelete = isAdmin || userPermissions.includes('delete_crossover_sheet');
-  const canManageColors = isAdmin || userPermissions.includes('manage_easy_stones_colors');
+  // Switches only (2026-12-18): admin and director were given these once at start-up, so a role's name decides nothing here.
+  const canAdd = userPermissions.includes('add_crossover_sheet');
+  const canEdit = userPermissions.includes('edit_crossover_sheet');
+  const canDelete = userPermissions.includes('delete_crossover_sheet');
+  const canManageColors = userPermissions.includes('manage_easy_stones_colors');
 
   const fetchEntries = async ({ background = false } = {}) => {
     try {

@@ -53,7 +53,7 @@ export const ProductProvider = ({ children }: { children: ReactNode }) => {
 
     // Pricing follows the current session; an old request cannot put the last
     // customer's price back after a logout or account switch.
-    const mayViewPrices = user?.role === 'admin' || user?.permissions?.includes('view_product_prices');
+    const mayViewPrices = user?.permissions?.includes('view_product_prices');
     const session = `${user?.id || ''}:${user?.type || ''}:${Boolean(mayViewPrices)}:${authLoading}`;
     const [previousSession, setPreviousSession] = useState(session);
     if (previousSession !== session) {

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { Request, RequestHandler } from 'express';
 import * as staffData from '../db/staff/index.ts';
+import { attachPermissions } from '../services/rolePermissions.ts';
 import * as goalsData from '../db/salesGoals/index.ts';
 import { teamOfRequest } from '../services/teamDirectory.ts';
 import { displayNameOf, isSalesRep } from '../utils/salesReps.ts';
@@ -30,7 +31,8 @@ import type { Loose } from '../types/records.ts';
  */
 type StaffRequest = Request & { user?: Loose; userId?: string };
 
-const staffDirectory = () => staffData.findUsers({}, { select: '_id username displayName role location assignedLocations isActive' });
+// Each person carries their role's switches: who counts as a sales rep is one of them (src/utils/salesReps.ts).
+const staffDirectory = async () => attachPermissions(await staffData.findUsers({}, { select: '_id username displayName role location assignedLocations isActive' }));
 
 const validYear = (raw: unknown, fallback: number) => {
   const n = raw === undefined || raw === '' ? fallback : Number(raw);

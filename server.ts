@@ -29,7 +29,7 @@ import { createLambdaShadow } from './src/server/lambdaShadow.ts';
 import { createSocketRelayRouter } from './src/server/socketRelay.ts';
 import { createTeamAccess, requireAction, requireArea } from './src/services/teamAccess.ts';
 import { USERS, ROLES, LOCATIONS, canOpenArea, can } from './src/utils/usersAccess.ts';
-import { TEAM_PERMISSION, cleanManageableRoles } from './src/utils/teamAccess.ts';
+import { TEAM_PERMISSION, cleanManageableRoles, protectedRoleNames } from './src/utils/teamAccess.ts';
 import cors from 'cors';
 import mongoose from 'mongoose';
 import { staffDeletionError } from './src/db/staff/deleteError.ts';
@@ -102,7 +102,8 @@ import { sendContactFormEmail } from './src/services/emailService.ts';
 import { alertGeocodeFailure } from './src/services/geocodeAlert.ts';
 // Shared with the client so an import can only assign a customer to someone the
 // Sales Rep dropdown would also have offered.
-import { isSalesRep, displayNameOf } from './src/utils/salesReps.ts';
+import { isSalesRep, displayNameOf, SALES_REP } from './src/utils/salesReps.ts';
+import { staffWithPermissions } from './src/services/rolePermissions.ts';
 import { geocodeAddress, geocodePatchFor, addressKeyOf, GEOCODE_PRECISION } from './src/utils/geocode.ts';
 import { newCustomerFields, customerUpdateFields, addressFrom, suppliedPoint } from './src/utils/customerRecord.ts';
 import { vcardPersonFor, buildVCard, vcardFileName } from './src/utils/vcard.ts';
@@ -1913,7 +1914,7 @@ app.put('/api/admin/roles/:id', verifyAnyAuth, requireAction(ROLES.EDIT), valida
 
     if (permissions !== undefined) role.permissions = permissions;
     if (displayName !== undefined) role.displayName = displayName;
-    if (manageableRoles !== undefined) role.manageableRoles = cleanManageableRoles(manageableRoles, role.name);
+    if (manageableRoles !== undefined) role.manageableRoles = cleanManageableRoles(manageableRoles, role.name, protectedRoleNames(await staffData.rolesList()));
     // approvesCardReceiptsOf is no longer written (2026-12-09): receipt approval is receiptApproval.ts's rule, not a role list.
     // The column stays, unread, until a migration drops it.
 
@@ -2917,14 +2918,18 @@ app.get('/api/salesreps', authenticate, requireSalesPage, async (req: Request, r
   }
   try {
     res.json(await cachedList('salesreps', async () => {
-    const [users, driverRoles] = await Promise.all([
+    const [users, driverRoles, repRoles] = await Promise.all([
       staffData.findUsers({}, { select: 'username displayName email role location assignedLocations isActive' }),
       // Roles with Delivery Schedule → Driver view: their users are the truck
       // columns on the delivery board (src/api/deliverySchedule.js). Sent as a
       // flag per user rather than every user's permission list.
-      staffData.findRoles({ permissions: 'delivery_driver_view' }, { select: 'name' })
+      staffData.findRoles({ permissions: 'delivery_driver_view' }, { select: 'name' }),
+      // Roles with Sales rep (Users & Roles): their users can own customers and are offered in every rep dropdown
+      // (src/utils/salesReps.ts isSalesRep). Also a flag, never the permission list.
+      staffData.findRoles({ permissions: SALES_REP }, { select: 'name' })
     ]);
     const driverRoleNames = new Set(driverRoles.map(r => r.name));
+    const salesRepRoleNames = new Set(repRoles.map(r => r.name));
     const formattedUsers = users.map(user => ({
       // Consumers that store a reference to a person — the customer's owning
       // rep, for one — need the id, not just the name.
@@ -2937,6 +2942,7 @@ app.get('/api/salesreps', authenticate, requireSalesPage, async (req: Request, r
       location: user.location,
       assignedLocations: user.assignedLocations || [],
       isDeliveryDriver: driverRoleNames.has(user.role),
+      isSalesRep: salesRepRoleNames.has(user.role),
       // Deactivated in Users & Roles: kept in this list so their name still
       // shows on what they did, but offered for nothing new.
       isActive: user.isActive !== false
@@ -3576,7 +3582,7 @@ const loadImportReferenceData = async () => {
   );
 
   const repByKey = new Map();
-  for (const u of (await staffData.findUsers({}, { select: 'username displayName email role' })).filter(isSalesRep)) {
+  for (const u of (await staffWithPermissions('username displayName email role')).filter(isSalesRep)) {
     const resolved = { salesRep: u._id, salesRepName: displayNameOf(u) };
     for (const alias of [u.displayName, u.username, prettifyUsername(u.username), u.email]) {
       const key = importNormalize(alias);

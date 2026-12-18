@@ -5,7 +5,11 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 
 const world = vi.hoisted(() => ({ team: new Set<string>(), staff: [] as Loose[] }));
 vi.mock('../services/teamDirectory.ts', () => ({ teamOfRequest: async () => world.team }));
-vi.mock('../db/staff/index.ts', () => ({ findUsers: async () => world.staff }));
+vi.mock('../db/staff/index.ts', async () => {
+  // The staff layer: people, and the roles with their switches (who counts as a sales rep is the Sales rep switch).
+  const { seededRepRoleSwitches } = await import('../testing/salesRepSwitch.ts');
+  return { findUsers: async () => world.staff, rolesList: async () => Object.entries(seededRepRoleSwitches()).map(([name, permissions]) => ({ name, permissions })) };
+});
 import express from 'express';
 import request from 'supertest';
 import { PGlite } from '@electric-sql/pglite';

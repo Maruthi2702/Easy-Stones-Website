@@ -22,7 +22,7 @@
  * does not announce old receipts a second time.
  */
 import { branchZone } from '../config/branches.ts';
-import { holderKindOf, isAccountingSide, isAdminRole, isManagerRole, stillNeeded } from './receiptApproval.ts';
+import { holderKindOf, givesAccountingApproval, givesAnySecondApproval, givesBranchSecondApproval, stillNeeded } from './receiptApproval.ts';
 import {
   approvalStateOf, approverIds, idOf, nameOfPerson, resolveGroups, staffIndex,
   type Person, type ReminderExpense, type Reminders, type StaffIndex
@@ -246,7 +246,7 @@ export function buildDigests({ expenses, staff, now, onLeave = new Set<string>()
 
     if (e.status === 'missing' || e.status === 'sent_back') {
       const kind: DigestKind = e.status;
-      if (kind === 'missing' && holder && holderKindOf(holder.role) === 'admin') continue; // an Admin's own charge waits for Accounting
+      if (kind === 'missing' && holder && holderKindOf(holder) === 'admin') continue; // an Admin's own charge waits for Accounting
       const sinceAt = kind === 'missing' ? (e.createdAt ?? null) : (e.sentBack?.at ?? null);
       const note = kind === 'sent_back' ? clip(e.sentBack?.comment, 120) : '';
 
@@ -299,15 +299,15 @@ export function buildDigests({ expenses, staff, now, onLeave = new Set<string>()
       const gave = new Set([String(e.approval?.by ?? ''), String(e.secondApproval?.by ?? '')].filter(Boolean));
       // An Admin may stand in for Accounting, but is only added at 4 days — unless the second approval can only be an Admin's
       // (a manager's, director's or Accounting member's receipt of $150 or more), when they are the approver from day 2.
-      const adminIsTheApprover = need.second && holderKindOf(s.holderRole) !== 'staff';
+      const adminIsTheApprover = need.second && s.holderKind !== 'staff';
       for (const id of approverIds(e, idx)) {
         const age = ages(id);
-        const admin = isAdminRole(idx.byId.get(id)?.role);
+        const admin = givesAnySecondApproval(idx.byId.get(id));
         if (age >= (admin && !adminIsTheApprover ? ADMIN_FROM_DAYS : APPROVER_FROM_DAYS)) add(id, rowOf(e, 'approve', age, { both }));
       }
       for (const a of idx.list) {
         const id = idOf(a);
-        if (!isActive(a) || !isAdminRole(a.role) || id === holderId || gave.has(id)) continue;
+        if (!isActive(a) || !givesAnySecondApproval(a) || id === holderId || gave.has(id)) continue;
         const age = ages(id);
         if (age >= ADMIN_FROM_DAYS) add(id, rowOf(e, 'approve', age, { both }));
       }
@@ -319,7 +319,7 @@ export function buildDigests({ expenses, staff, now, onLeave = new Set<string>()
   const held: Held[] = [];
   const open = expenses.filter((e) => !e.voidedAt && e.userId);
   const people = new Set<string>(rowsBy.keys());
-  for (const p of idx.list) if (isActive(p) && (isAccountingSide(p.role) || isManagerRole(p.role))) people.add(idOf(p));
+  for (const p of idx.list) if (isActive(p) && (givesAccountingApproval(p) || givesBranchSecondApproval(p))) people.add(idOf(p));
 
   for (const personId of people) {
     const person = idx.byId.get(personId);
@@ -329,14 +329,14 @@ export function buildDigests({ expenses, staff, now, onLeave = new Set<string>()
 
     const summary: BranchSummary[] = [];
     let monthEnd: Digest['monthEnd'] = null;
-    const accountingSide = isAccountingSide(person.role);
-    if (weekdayOf(clock.today) === SUMMARY_WEEKDAY && (accountingSide || isManagerRole(person.role))) {
+    const accountingSide = givesAccountingApproval(person);
+    if (weekdayOf(clock.today) === SUMMARY_WEEKDAY && (accountingSide || givesBranchSecondApproval(person))) {
       const mineBranches = new Set([person.location, ...(person.assignedLocations || [])].map((l) => String(l ?? '').trim().toLowerCase()).filter((l) => l && l !== '*'));
       const byBranch = new Map<string, BranchSummary>();
       for (const e of open) {
         const holder = idx.byId.get(String(e.userId));
         if (e.status !== 'missing' && e.status !== 'waiting') continue;
-        if (e.status === 'missing' && holder && holderKindOf(holder.role) === 'admin') continue;
+        if (e.status === 'missing' && holder && holderKindOf(holder) === 'admin') continue;
         const branch = String(e.location ?? '');
         if (!accountingSide && !mineBranches.has(branch.toLowerCase())) continue;
         if (String(e.userId) === personId) continue;
@@ -353,7 +353,7 @@ export function buildDigests({ expenses, staff, now, onLeave = new Set<string>()
     }
     if (accountingSide && isLastWorkingDayOfMonth(clock.today)) {
       const waiting = open.filter((e) => e.status === 'waiting').length;
-      const missing = open.filter((e) => e.status === 'missing' && !(idx.byId.get(String(e.userId)) && holderKindOf(idx.byId.get(String(e.userId))!.role) === 'admin')).length;
+      const missing = open.filter((e) => e.status === 'missing' && !(idx.byId.get(String(e.userId)) && holderKindOf(idx.byId.get(String(e.userId))) === 'admin')).length;
       if (waiting || missing) monthEnd = { waiting, missing };
     }
     if (!mine.length && !summary.length && !monthEnd) continue;

@@ -8,11 +8,11 @@ import { repTotals } from './repBreakdown';
 import type { Loose } from '../../types/records';
 
 const fixtures = vi.hoisted(() => ({ staff: [
-    { _id: 'admin', role: 'admin', displayName: 'Admin', location: 'Seattle', assignedLocations: ['*'] },
-    { _id: 'manager', role: 'manager', displayName: 'Manager', location: 'Seattle', assignedLocations: ['Seattle', 'Dallas'] },
-    { _id: 'sea', role: 'sales_rep', displayName: 'Seattle Rep', location: 'Seattle', assignedLocations: ['Seattle'] },
-    { _id: 'dal', role: 'sales_rep', displayName: 'Dallas Rep', location: 'Dallas', assignedLocations: ['Dallas'] },
-    { _id: 'atl', role: 'sales_rep', displayName: 'Atlanta Rep', location: 'Atlanta', assignedLocations: ['Atlanta'] }
+    { _id: 'admin', role: 'admin', isSalesRep: true, displayName: 'Admin', location: 'Seattle', assignedLocations: ['*'] },
+    { _id: 'manager', role: 'manager', isSalesRep: true, displayName: 'Manager', location: 'Seattle', assignedLocations: ['Seattle', 'Dallas'] },
+    { _id: 'sea', role: 'sales_rep', isSalesRep: true, displayName: 'Seattle Rep', location: 'Seattle', assignedLocations: ['Seattle'] },
+    { _id: 'dal', role: 'sales_rep', isSalesRep: true, displayName: 'Dallas Rep', location: 'Dallas', assignedLocations: ['Dallas'] },
+    { _id: 'atl', role: 'sales_rep', isSalesRep: true, displayName: 'Atlanta Rep', location: 'Atlanta', assignedLocations: ['Atlanta'] }
 ] }));
 vi.mock('../../api/salesRepOptions', () => ({ useStaffList: () => fixtures.staff }));
 const request = vi.hoisted(() => vi.fn<typeof fetch>());

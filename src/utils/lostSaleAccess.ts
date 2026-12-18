@@ -4,22 +4,22 @@
  * screen all call these, so a button the screen offers is one the API accepts.
  * (The routes used to answer any login — a customer's or a kiosk's included.)
  *
- * Copied as-is from the screen's own rules (2026-10-14), role names included:
- * the admin role sees the page without View, and admin/director may edit and
- * delete without the switches. manage_lost_sales is an older key some roles
- * may still hold; it allows everything.
+ * Switches only (2026-12-18): a role's name decides nothing. Until then the
+ * admin role saw the page without View and admin / director edited and
+ * deleted without the switches; startupSeeds.ts handed those roles the three
+ * switches once, so nobody lost anything. manage_lost_sales is an older key
+ * some roles may still hold; it allows everything.
  */
 import type { PermissionUser } from '../types/permissions.ts';
 
 const permsOf = (user: PermissionUser): readonly string[] => (Array.isArray(user?.permissions) ? user.permissions : []);
 const has = (user: PermissionUser, key: string) => permsOf(user).includes(key);
-const isAdminOrDirector = (user: PermissionUser) => user?.role === 'admin' || user?.role === 'director';
 
 export const canViewLostSales = (user: PermissionUser) =>
-  has(user, 'view_lost_sales') || has(user, 'manage_lost_sales') || user?.role === 'admin';
+  has(user, 'view_lost_sales') || has(user, 'manage_lost_sales');
 
 export const canEditLostSales = (user: PermissionUser) =>
-  isAdminOrDirector(user) || has(user, 'edit_lost_sales') || has(user, 'manage_lost_sales');
+  has(user, 'edit_lost_sales') || has(user, 'manage_lost_sales');
 
 export const canDeleteLostSales = (user: PermissionUser) =>
-  isAdminOrDirector(user) || has(user, 'delete_lost_sales') || has(user, 'manage_lost_sales');
+  has(user, 'delete_lost_sales') || has(user, 'manage_lost_sales');

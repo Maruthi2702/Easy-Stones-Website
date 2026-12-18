@@ -6,7 +6,8 @@ import * as reminderData from '../db/cardReceipts/reminders.ts';
 import { teamOfRequest } from '../services/teamDirectory.ts';
 import { deliverReminders, phoneSetOf, siteBase, type SharedEmailSenders } from '../services/receiptReminders.ts';
 import { CARD_RECEIPTS } from '../utils/cardReceipts.ts';
-import { isAccountingSide, mayViewHolderReceipts } from '../utils/receiptApproval.ts';
+import { givesAccountingApproval, holderKindOf, mayViewHolderReceipts } from '../utils/receiptApproval.ts';
+import { staffWithPermissions } from '../services/rolePermissions.ts';
 import { displayNameOf } from '../utils/salesReps.ts';
 import {
   RECEIPTS_PATH, STAFF_FIELDS, cleanRemindBody, extraCandidates, groupByRecipient, idOf, nameOfPerson, nobodyReason, pacificDay, previewGroups, previewMeta, reachedLabel, remindProblem, reminderHistory, resolveGroups,
@@ -36,9 +37,9 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
   const router = express.Router();
 
   // The switch for the hourly Missing-receipt job (src/jobs/missingReceiptReminders.ts). Off until turned on.
-  // Only Accounting and Admins see it or change it (owner, 2026-11-25) — by role, not by a permission anyone can be given.
+  // Only people who give the Accounting approval see it or change it (owner, 2026-11-25; by that switch since 2026-12-18, not a role name).
   const AUTO_KEY = 'cardReceiptAutoReminders';
-  const manages = (req: Request) => isAccountingSide(userOf(req).role);
+  const manages = (req: Request) => givesAccountingApproval(userOf(req));
   router.get('/auto-reminders', authenticate, async (req: Request, res: Response) => {
     if (!manages(req)) return res.status(403).json({ message: 'Access denied.' });
     try { res.json({ on: (await readSetting(AUTO_KEY)) === true }); } catch { res.status(500).json({ message: 'Could not read the setting.' }); }
@@ -64,15 +65,15 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
       const at = now();
       const today = pacificDay(at);
       // Accounting and Admins remind about anyone; a manager only about their team.
-      const team: Team = isAccountingSide(sender.role) ? '*' : await teamOfRequest(req) as Team;
+      const team: Team = givesAccountingApproval(sender) ? '*' : await teamOfRequest(req) as Team;
       const [found, staffList] = await Promise.all([
         reminderData.listByIds(body.ids) as Promise<ReminderExpense[]>,
-        staffData.findUsers({}, { select: STAFF_FIELDS }) as Promise<Person[]>
+        staffWithPermissions(STAFF_FIELDS) as Promise<Person[]>
       ]);
       const staff = staffIndex(staffList);
       const byId = new Map(found.map((e) => [idOf(e), e]));
       // An Admin's own receipt is Accounting's, Admins' and that Admin's alone: for anyone else it isn't there (2026-12-18).
-      const hidden = (e: ReminderExpense) => !mayViewHolderReceipts({ id: me, role: sender.role }, staff.byId.get(String(e.userId ?? ''))?.role, e.userId);
+      const hidden = (e: ReminderExpense) => !mayViewHolderReceipts({ id: me, permissions: sender.permissions }, holderKindOf(staff.byId.get(String(e.userId ?? ''))), e.userId);
       // People added by hand: only those the sender may add (a manager's team, never the sender or the shared admin); others are dropped.
       const mayAdd = new Set(extraCandidates(staff, me, team).map(idOf));
       const extra = body.extra.filter((pid) => mayAdd.has(pid));
@@ -154,8 +155,8 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
     if (!(sender.permissions || []).includes(CARD_RECEIPTS.REMIND)) return res.status(403).json({ message: 'Access denied.' });
     try {
       const me = userIdOf(req);
-      const team: Team = isAccountingSide(sender.role) ? '*' : await teamOfRequest(req) as Team;
-      const staff = staffIndex(await staffData.findUsers({}, { select: STAFF_FIELDS }) as Person[]);
+      const team: Team = givesAccountingApproval(sender) ? '*' : await teamOfRequest(req) as Team;
+      const staff = staffIndex(await staffWithPermissions(STAFF_FIELDS) as Person[]);
       const people = extraCandidates(staff, me, team);
       const phones = await phoneSetOf(people.map(idOf), senders);
       res.json({
@@ -179,15 +180,15 @@ export default function createCardReceiptRemindersRouter({ authenticate, senders
     try {
       const [found, staffList] = await Promise.all([
         reminderData.listByIds(ids) as Promise<ReminderExpense[]>,
-        staffData.findUsers({}, { select: STAFF_FIELDS }) as Promise<Person[]>
+        staffWithPermissions(STAFF_FIELDS) as Promise<Person[]>
       ]);
       // Only what the real send would act on, so the names and the count match what happens.
       const me = userIdOf(req);
       const today = pacificDay(now());
-      const team: Team = isAccountingSide(sender.role) ? '*' : await teamOfRequest(req) as Team;
+      const team: Team = givesAccountingApproval(sender) ? '*' : await teamOfRequest(req) as Team;
       const byId = new Map(found.map((e) => [idOf(e), e]));
       const staff = staffIndex(staffList);
-      const hiddenFrom = (e: ReminderExpense) => !mayViewHolderReceipts({ id: me, role: sender.role }, staff.byId.get(String(e.userId ?? ''))?.role, e.userId);
+      const hiddenFrom = (e: ReminderExpense) => !mayViewHolderReceipts({ id: me, permissions: sender.permissions }, holderKindOf(staff.byId.get(String(e.userId ?? ''))), e.userId);
       const ok: ReminderExpense[] = [];
       const skipped: { id: string; merchant: string; reason: string }[] = [];
       for (const id of ids) {

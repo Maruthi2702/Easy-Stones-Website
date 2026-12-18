@@ -5,30 +5,31 @@ import type { Loose } from '../types/records.ts';
  * enforce it) and the screen (the Filter's rep list is built from it), so the
  * list a person is shown and what the server will actually send can't differ.
  *
- *   admin, or every location ('*')  → every rep and every customer
+ *   every location ('*')            → every rep and every customer
  *   anyone else                     → the reps working at their own locations
  *                                     (and themselves), their customers, and
  *                                     the customers nobody owns at those
  *                                     locations ("Unassigned")
  *
- * Decided by the locations assigned in Users & Roles, not by role name. For
+ * Decided by the locations assigned in Users & Roles, never by role name (an administrator is an all-locations
+ * login because start-up gives that role '*'; take it away and they are scoped like anyone else). For
  * now a sales rep gets the same as a manager (the owner's call, 2026-10-18);
  * narrowing a rep to their own customers later is a change to `repsInScope`
  * and `inScopePins` only.
  */
 import { isSalesRep } from './salesReps.ts';
+import { canSeeTeamCalendar } from './teamScope.ts';
 
 /** The key a customer with no owning rep is filtered and loaded under. */
 export const UNASSIGNED = 'unassigned';
 
-const lower = (v: unknown) => String(v || '').toLowerCase();
 const idOf = (user: Loose | null | undefined) => String(user?.id ?? user?._id ?? '');
 
 /** `null` = every location; otherwise the locations they work at (can be empty). */
 export const scopeLocationsOf = (user: Loose | null | undefined) => {
   if (!user) return [];
   const own = [...(Array.isArray(user.assignedLocations) ? user.assignedLocations : []), user.location].filter(Boolean);
-  if (lower(user.role) === 'admin' || own.includes('*')) return null;
+  if (own.includes('*')) return null;
   return [...new Set(own)];
 };
 
@@ -90,3 +91,14 @@ export const parseRepKeys = (value: unknown) => {
   const raw = Array.isArray(value) ? value.join(',') : String(value);
   return raw.split(',').map((s) => s.trim()).filter(Boolean);
 };
+
+/**
+ * Whose customers the Route Planner's rep filter starts ticked for someone with no saved choice, from their switches and
+ * locations only (never the role's name):
+ *   'everyone' — an all-locations login: every rep, and the customers nobody owns
+ *   'team'     — they see their team's calendars (View team calendar): every rep at their locations, and themselves
+ *   'self'     — anyone else: just themselves
+ */
+export type DefaultReps = 'everyone' | 'team' | 'self';
+export const defaultRepsFor = (user: Loose | null | undefined): DefaultReps =>
+  scopeLocationsOf(user) === null ? 'everyone' : canSeeTeamCalendar(user) ? 'team' : 'self';

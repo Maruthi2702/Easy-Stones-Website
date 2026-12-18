@@ -12,15 +12,16 @@ import type { Db } from '../db/copy/plan.ts';
 import { runMissingReceiptReminders } from './missingReceiptReminders.ts';
 import { HOUR_MS, type Person, type ReminderExpense } from '../utils/receiptReminders.ts';
 import type { ReminderGuard, ReminderHistoryEntry } from '../db/cardReceipts/reminders.ts';
+import { withSwitches } from '../testing/receiptSwitches.ts';
 
 const id = (n: number) => n.toString(16).padStart(24, '0');
 const P = { rep: id(1), mgr: id(2), acct: id(3), admin: id(4) };
-const STAFF: Person[] = [
+const STAFF: Person[] = ([
   { _id: P.rep, displayName: 'Maria Lopez', role: 'sales_rep', location: 'Seattle', email: 'maria@x.test' },
   { _id: P.mgr, displayName: 'Dana Whitfield', role: 'manager', location: 'Seattle', email: 'dana@x.test' },
   { _id: P.acct, displayName: 'Ann Count', role: 'accounting', email: 'ann@x.test' },
   { _id: P.admin, displayName: 'Ada Min', role: 'admin', email: 'ada@x.test' }
-];
+]).map(withSwitches);
 const CREATED = new Date('2026-11-20T18:00:00Z');
 const at = (hours: number) => new Date(CREATED.getTime() + hours * HOUR_MS);
 

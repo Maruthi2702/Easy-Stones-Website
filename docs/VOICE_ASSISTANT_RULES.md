@@ -111,7 +111,7 @@ refused | unreadable | failed | busy`; 429 limit; 503 no key; 403 not switched o
 
 ## Admin → Voice Assistant
 
-Opens for `manage_voice_words` or the admin role (nav `voice_assistant`); the server checks too. Three tabs:
+Opens for `manage_voice_words` only, whatever the role is called (nav `voice_assistant`; start-up gave the admin role the switch once); the server checks too. Three tabs:
 
 **Words** — the list the assistant is taught from (`voice_words`: **heard → meant**, a kind: stone · brand ·
 branch · business · slang · customer · other, active, note).

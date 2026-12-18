@@ -6,7 +6,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 
 const USER = {
-  _id: 'u1', id: 'u1', name: 'Krish', role: 'admin', assignedLocations: ['*'], location: 'Seattle',
+  _id: 'u1', id: 'u1', name: 'Krish', role: 'admin', isSalesRep: true, assignedLocations: ['*'], location: 'Seattle',
   permissions: ['view_customers', 'view_customer_profile', 'add_customers', 'manage_customers', 'delete_customers', 'export_customers', 'import_customers', 'add_visits']
 };
 const row = (i: number, o: Record<string, unknown> = {}) => ({
@@ -19,7 +19,7 @@ const answer = (url: string) => {
   const body = u.includes('/api/customers/list') ? { partners: list, totalCount: list.length ? 312 : 0, totalPages: list.length ? 7 : 1 }
     : u.includes('/api/customers/cities') ? ['Seattle', 'Tacoma']
       : u.includes('/api/customers/view-counts') ? { incomplete: 4 }
-        : u.includes('/api/salesreps') ? { data: [{ _id: 'u1', name: 'Krish', role: 'admin' }, { _id: 'u2', name: 'Rita', role: 'sales_rep', location: 'Spokane' }] }
+        : u.includes('/api/salesreps') ? { data: [{ _id: 'u1', name: 'Krish', role: 'admin', isSalesRep: true }, { _id: 'u2', name: 'Rita', role: 'sales_rep', isSalesRep: true, location: 'Spokane' }] }
           : u.includes('/api/admin/locations') ? [{ name: 'Seattle' }, { name: 'Spokane' }]
             : u.includes('/api/customers/c1') ? { ...row(1), visits: [{ _id: 'v1', date: '2026-10-01', purpose: 'Quick Note', notes: 'Dropped samples' }] }
               : [];

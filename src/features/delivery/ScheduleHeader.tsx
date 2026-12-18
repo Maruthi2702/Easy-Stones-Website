@@ -5,11 +5,11 @@ import { DatePicker } from '../../components/shared/calendar/Calendar';
 import { isoOf, todayISO, shiftDay } from '../../components/shared/calendar/calendarDates';
 import type { CurrentUser } from '../../types/records';
 import type { SearchResultInfo } from './search/DeliveryOrderSearch';
-import type { BoardColumn, ScheduleRole, Ticket } from './types';
+import type { BoardColumn, ScheduleMode, Ticket } from './types';
 
 export type ScheduleHeaderProps = {
   sidebarToggle: React.ReactNode;
-  role: ScheduleRole;
+  mode: ScheduleMode;
   currentUser: CurrentUser | null;
   currentMonday: Date;
   weekRangeText: string;
@@ -34,7 +34,7 @@ export type ScheduleHeaderProps = {
 
 /** The Delivery Schedule's one-row toolbar: title, week, Search & filters, Log arrival, Add delivery. */
 export default function ScheduleHeader({
-  sidebarToggle, role, currentUser, currentMonday, weekRangeText, handlePrevWeek, handleTodayWeek, handleNextWeek,
+  sidebarToggle, mode, currentUser, currentMonday, weekRangeText, handlePrevWeek, handleTodayWeek, handleNextWeek,
   handlePickWeek, searchQuery, setSearchQuery, filterableLocations, locationFilter, setLocationFilter,
   canArrangeColumns, setArrangeOpen, handleOrderSearchSelect, handleOpenPodViewer, trucks, handleOpenAddModal, handleOpenLogArrival
 }: ScheduleHeaderProps) {
@@ -84,7 +84,7 @@ export default function ScheduleHeader({
       <div className="manifest-header-actions">
         {/* While the panel is shut, a search still filtering the board says
             so here — otherwise rows would vanish with no visible reason. */}
-        {role !== 'driver' && searchQuery.trim() && (
+        {mode !== 'driver' && searchQuery.trim() && (
           <button
             type="button"
             className="delivery-search-chip"
@@ -103,7 +103,7 @@ export default function ScheduleHeader({
             on screen. Drivers don't get it (the server refuses them too), so
             theirs is the plain location filter. Picking a result shuts the
             panel before jumping to the order. */}
-        {role !== 'driver' ? (
+        {mode !== 'driver' ? (
           <LocationFilter
             options={filterableLocations}
             value={locationFilter}
@@ -151,7 +151,7 @@ export default function ScheduleHeader({
           />
         )}
 
-        {role === 'office' && (
+        {mode === 'office' && (
           <button
             type="button"
             className="btn-log-arrival"
@@ -164,7 +164,7 @@ export default function ScheduleHeader({
           </button>
         )}
 
-        {role === 'office' && (
+        {mode === 'office' && (
           <button
             type="button"
             className="btn-add-delivery gold-glow-btn"

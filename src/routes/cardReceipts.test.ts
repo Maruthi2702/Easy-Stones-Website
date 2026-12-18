@@ -9,6 +9,7 @@ import express from 'express';
 import request from 'supertest';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
+import { switchesFor } from '../testing/receiptSwitches.ts';
 
 // Which expenses answer an Amex charge (the check itself is Postgres only; the rule is the route's).
 const matched = new Set<string>();
@@ -64,11 +65,11 @@ const USE = 'use_card_receipts';
 const oid = () => new mongoose.Types.ObjectId().toString();
 const ids = { rep: oid(), manager: oid(), director: oid(), acct: oid(), admin1: oid(), admin2: oid() };
 const REP = { id: ids.rep, displayName: 'Maruthi Ponugupati', role: 'sales_rep', location: 'Seattle', permissions: [USE] };
-const MANAGER = { id: ids.manager, displayName: 'Dana Whitfield', role: 'manager', location: 'Kent', permissions: [USE, 'approve_card_receipts'] };
-const DIRECTOR = { id: ids.director, displayName: 'Dee Rector', role: 'director', location: 'Seattle', permissions: [USE, 'approve_card_receipts'] };
-const ACCOUNTING = { id: ids.acct, displayName: 'Ann Count', role: 'accounting', permissions: [USE, 'approve_card_receipts', 'view_all_card_receipts', 'manage_company_cards', 'add_receipt_categories', 'edit_receipt_categories', 'reorder_receipt_categories', 'delete_receipt_categories'] };
-const ADMIN1 = { id: ids.admin1, displayName: 'Ada Min', role: 'admin', permissions: [USE, 'approve_card_receipts'] };
-const ADMIN2 = { id: ids.admin2, displayName: 'Abe Root', role: 'admin', permissions: [USE, 'approve_card_receipts'] };
+const MANAGER = { id: ids.manager, displayName: 'Dana Whitfield', role: 'manager', location: 'Kent', permissions: [...switchesFor('manager'), USE, 'approve_card_receipts'] };
+const DIRECTOR = { id: ids.director, displayName: 'Dee Rector', role: 'director', location: 'Seattle', permissions: [...switchesFor('director'), USE, 'approve_card_receipts'] };
+const ACCOUNTING = { id: ids.acct, displayName: 'Ann Count', role: 'accounting', permissions: [...switchesFor('accounting'), USE, 'approve_card_receipts', 'view_all_card_receipts', 'manage_company_cards', 'add_receipt_categories', 'edit_receipt_categories', 'reorder_receipt_categories', 'delete_receipt_categories'] };
+const ADMIN1 = { id: ids.admin1, displayName: 'Ada Min', role: 'admin', permissions: [...switchesFor('admin'), USE, 'approve_card_receipts'] };
+const ADMIN2 = { id: ids.admin2, displayName: 'Abe Root', role: 'admin', permissions: [...switchesFor('admin'), USE, 'approve_card_receipts'] };
 const NOBODY = { id: new mongoose.Types.ObjectId().toString(), role: 'sales_rep', permissions: [] };
 
 beforeAll(async () => {
@@ -102,10 +103,10 @@ beforeEach(async () => {
   ]);
   await Role.collection.insertMany([
     { name: 'sales_rep', displayName: 'Sales rep', permissions: [USE] },
-    { name: 'manager', displayName: 'Manager', permissions: [USE, 'approve_card_receipts'] },
-    { name: 'director', displayName: 'Director', permissions: [USE, 'approve_card_receipts'] },
-    { name: 'accounting', displayName: 'Accounting', permissions: ['approve_card_receipts'] },
-    { name: 'admin', displayName: 'Admin', permissions: [USE, 'approve_card_receipts'] }
+    { name: 'manager', displayName: 'Manager', permissions: [USE, 'approve_card_receipts', ...switchesFor('manager')] },
+    { name: 'director', displayName: 'Director', permissions: [USE, 'approve_card_receipts', ...switchesFor('director')] },
+    { name: 'accounting', displayName: 'Accounting', permissions: ['approve_card_receipts', ...switchesFor('accounting')] },
+    { name: 'admin', displayName: 'Admin', permissions: [USE, 'approve_card_receipts', ...switchesFor('admin')] }
   ]);
   await CompanyCard.create({ userId: ids.rep, label: 'MARU92069', lastDigits: '92069' });
   await CompanyCard.create({ userId: ids.manager, label: 'DANA41008', lastDigits: '41008' });
@@ -497,7 +498,7 @@ describe('who sees what', () => {
 });
 
 describe('export all', () => {
-  const EXPORTER = { id: ids.acct, role: 'accounting', permissions: ['view_all_card_receipts', 'export_all_card_receipts'] };
+  const EXPORTER = { id: ids.acct, role: 'accounting', permissions: [...switchesFor('accounting'), 'view_all_card_receipts', 'export_all_card_receipts'] };
   it('says which bank each expense is on, and lets the list be read by bank', async () => {
     const encore = await CompanyCard.create({ userId: ids.director, label: 'DEER3992', lastDigits: '3992', issuer: 'encore' });
     await as(REP).post('/expenses', receipt()).expect(201);
@@ -537,7 +538,7 @@ describe('export all', () => {
 });
 
 describe('export of one month (review S2) and reusing a public receipt link (review S3)', () => {
-  const MONTH_EXPORTER = { id: ids.acct, role: 'accounting', permissions: ['view_all_card_receipts', 'export_card_receipts'] };
+  const MONTH_EXPORTER = { id: ids.acct, role: 'accounting', permissions: [...switchesFor('accounting'), 'view_all_card_receipts', 'export_card_receipts'] };
   it('Export gives one month to the Export switch, never every month, and logs it', async () => {
     await as(REP).post('/expenses', receipt()).expect(201);
     await as(REP).post('/expenses', receipt({ merchant: 'Chevron', date: '2026-09-14' })).expect(201);
@@ -684,7 +685,7 @@ describe('approval', () => {
     await as(ADMIN1).post('/expenses', body).expect(201);
     await approve(ADMIN1, body.id).expect(403);
     const ok = await approve(ADMIN2, body.id).expect(200);
-    expect(ok.body.expense).toMatchObject({ status: 'approved', needsSecond: false, holderRole: 'admin', approval: { as: 'admin' } });
+    expect(ok.body.expense).toMatchObject({ status: 'approved', needsSecond: false, holderKind: 'admin', approval: { as: 'admin' } });
   });
 
   it('needs the approver’s comment for a lost receipt', async () => {
@@ -817,7 +818,7 @@ describe('asking about a receipt', () => {
     expect((await q(withoutApprove).get('/expenses?scope=waiting').expect(200)).body.expenses).toEqual([]);
     await q(withoutApprove).post(`/expenses/${body.id}/answer`, { answer: 'The Bellevue showroom job' }).expect(403);
     // With it, the receipt is in their Waiting for me, and they answer.
-    const askedOnly = { ...DIRECTOR, permissions: ['approve_card_receipts'] };
+    const askedOnly = { ...DIRECTOR, permissions: ['approve_card_receipts', ...switchesFor('director')] };
     const theirs = (await q(askedOnly).get('/expenses?scope=waiting').expect(200)).body.expenses;
     expect(theirs.map((e: Loose) => [e.id, e.waitingReason, e.actions.answer])).toEqual([[body.id, 'asked', true]]);
     expect((await q(ACCOUNTING).get('/expenses?scope=waiting')).body.expenses.find((e: Loose) => e.id === body.id)).toBeUndefined();
@@ -836,7 +837,7 @@ describe('asking about a receipt', () => {
     await as(REP).post('/expenses', body).expect(201);
     await q(ACCOUNTING).post(`/expenses/${body.id}/approve`).expect(200);
     await q(ACCOUNTING).post(`/expenses/${body.id}/ask`, { to: ids.director, question: 'Which job was this?' }).expect(200);
-    const askedOnly = { ...DIRECTOR, permissions: ['approve_card_receipts'] };
+    const askedOnly = { ...DIRECTOR, permissions: ['approve_card_receipts', ...switchesFor('director')] };
     // Someone else can't return it, and a return needs the comment like an answer does.
     await q(ADMIN1).post(`/expenses/${body.id}/answer`, { answer: 'Not for this', decision: 'return' }).expect(403);
     await q(askedOnly).post(`/expenses/${body.id}/answer`, { answer: '', decision: 'return' }).expect(400);
@@ -861,7 +862,7 @@ describe('asking about a receipt', () => {
     files.set(`private/CardReceipts/${PRIV}`, { body: Buffer.from('IMG'), contentType: 'image/webp', metadata: { uploader: ids.manager } });
     const body = big({ receiptUrl: ref });
     await as(MANAGER).post('/expenses', body).expect(201);
-    const acctOnly = { id: ids.acct, role: 'accounting', permissions: ['approve_card_receipts'] };
+    const acctOnly = { id: ids.acct, role: 'accounting', permissions: [...switchesFor('accounting'), 'approve_card_receipts'] };
     await q(acctOnly).get(`/files/${PRIV}`).expect(200);
     await q(ADMIN1).get(`/files/${PRIV}`).expect(200);
     const outsider = { ...ADMIN2, role: 'sales_rep', permissions: [USE] };
@@ -890,7 +891,7 @@ describe('asking about a receipt', () => {
       merchant: 'UNITED AIRLINES', cents: 48000, status: 'waiting', history: [{ at: new Date(), by: 'Ann Count', action: 'added', changes: 'An Admin’s charge: waiting for Accounting' }] });
     const id = String(charge._id);
     const waiting = (await q(ACCOUNTING).get('/expenses?scope=waiting').expect(200)).body.expenses.find((e: Loose) => e.id === id);
-    expect(waiting).toMatchObject({ holderRole: 'admin', needsSecond: false, waitingReason: 'accounting', actions: { fillDetails: true, approve: 'accounting' } });
+    expect(waiting).toMatchObject({ holderKind: 'admin', needsSecond: false, waitingReason: 'accounting', actions: { fillDetails: true, approve: 'accounting' } });
     const noCategory = await q(ACCOUNTING).post(`/expenses/${id}/approve`).expect(400);
     expect(noCategory.body.problems.category).toMatch(/category/);
     await q(REP).post(`/expenses/${id}/approve`).expect(403);
@@ -1160,7 +1161,7 @@ describe('view branch', () => {
     await User.collection.updateOne({ _id: new mongoose.Types.ObjectId(ids.manager) }, { $set: { location: 'Kent', assignedLocations: ['Kent'] } });
     await as(REP).post('/expenses', receipt()).expect(201);
     await as(MANAGER).post('/expenses', receipt({ merchant: 'Shell' })).expect(201);
-    const branch = { id: ids.director, role: 'director', permissions: ['view_branch_card_receipts'], assignedLocations: ['Seattle'] };
+    const branch = { id: ids.director, role: 'director', permissions: [...switchesFor('director'), 'view_branch_card_receipts'], assignedLocations: ['Seattle'] };
     const res = await as(branch).get('/expenses?scope=all&month=2026-10').expect(200);
     expect(res.body.expenses.map((e: Loose) => e.holderName)).toEqual(['Maruthi Ponugupati']);
     await as({ ...branch, permissions: [] }).get('/expenses?scope=all&month=2026-10').expect(403);
@@ -1659,7 +1660,7 @@ describe('one receipt by id — what a push or an email link opens (2026-12-17)'
 
   it('leaves the export route alone', async () => {
     await save(REP);
-    const res = await as({ id: ids.acct, role: 'accounting', permissions: ['view_all_card_receipts', 'export_all_card_receipts'] }).get('/expenses/export').expect(200);
+    const res = await as({ id: ids.acct, role: 'accounting', permissions: [...switchesFor('accounting'), 'view_all_card_receipts', 'export_all_card_receipts'] }).get('/expenses/export').expect(200);
     expect(res.body.expenses).toHaveLength(1);
   });
 });

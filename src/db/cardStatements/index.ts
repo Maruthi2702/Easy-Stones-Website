@@ -17,13 +17,13 @@ import { appDb } from '../appDb.ts';
 import { newId } from '../ids.ts';
 import { cardStatementLines as lines, cardStatementImports as imports } from '../schema/cardStatements.ts';
 import { cardExpenses, cardExpenseHistory, cardExpenseDeletions, companyCards, receiptCategories } from '../schema/cardsSuppliers.ts';
-import { users, locations } from '../schema/reference.ts';
+import { users, locations, roles } from '../schema/reference.ts';
 import { cardExpenseRowsOf } from '../copy/cardsSuppliersRows.ts';
 import { referenceIndexOf } from '../customers/writes/coreSupport.postgres.ts';
 import { changeExpense } from '../cardReceipts/postgres.ts';
 import { inStatementMonth } from './monthWhere.ts';
 import { tieOutOf } from '../../utils/statementTieOut.ts';
-import { isAdminRole, mayViewHolderReceipts } from '../../utils/receiptApproval.ts';
+import { holdsPrivateReceipts, holderKindOf, mayViewHolderReceipts, type HolderKind } from '../../utils/receiptApproval.ts';
 import { formatMoney, usDate, subLabel } from '../../utils/cardReceipts.ts';
 import { judgeCharge, readChargeChange, chargeChangedWords, acceptedPatch, type DayAndTotal } from '../../utils/chargeChange.ts';
 import { statementKindFor, statementRowWords, statementMatchWords, type StatementKind } from '../../utils/statementRows.ts';
@@ -241,11 +241,12 @@ async function check(tx: Conn, by: Actor, missingFrom: string | undefined, bank?
 async function createMissingRows(tx: Conn, references: string[], by: Actor, now: Date, approvedNote?: string, kinds?: ReadonlyMap<string, StatementKind>): Promise<number> {
   const rows = await q(tx).select({
     reference: lines.reference, issuer: lines.issuer, day: lines.day, description: lines.description, cents: lines.cents,
-    cardId: companyCards.id, cardLabel: companyCards.label, userId: companyCards.userId, role: users.role,
+    cardId: companyCards.id, cardLabel: companyCards.label, userId: companyCards.userId, permissions: roles.permissions,
     displayName: users.displayName, username: users.username, location: locations.name, cardLocation: companyCards.location
   }).from(lines)
     .innerJoin(companyCards, eq(companyCards.id, lines.cardId))
     .leftJoin(users, eq(users.id, companyCards.userId))
+    .leftJoin(roles, eq(roles.name, users.role))
     .leftJoin(locations, eq(locations.id, users.homeLocationId))
     .where(and(inArray(lines.reference, references), sql`${companyCards.userId} is not null`));
   // A card with no holder yet has no one to ask: its charges wait, and get their rows once it's assigned.
@@ -255,7 +256,7 @@ async function createMissingRows(tx: Conn, references: string[], by: Actor, now:
   const built = rows.map(r => {
     const id = newId();
     // An Admin's own charge is never "Missing receipt": it waits for Accounting, who fills it in and approves it (receiptApproval.ts).
-    const adminWaits = !approvedNote && isAdminRole(r.role);
+    const adminWaits = !approvedNote && holdsPrivateReceipts({ permissions: r.permissions });
     // A refund, a fee or a refunded charge (src/utils/statementRows.ts): Waiting for Accounting, no receipt asked.
     const kind = kinds?.get(r.reference);
     const doc = {
@@ -747,7 +748,8 @@ export type StatementLineView = {
   reference: string; issuer: Issuer; date: string; description: string; cardMember: string; digits: string; cents: number; kind: LineKind;
   amexCategory: string; cityState: string; cardId: string | null; cardLabel: string; holderId: string; holderName: string;
   /** The cardholder's role now: the export hides an Admin's receipt details from people who may not see them (R2). */
-  holderRole: string;
+  /** What the cardholder is to the approval rules (their role's switches, receiptApproval.ts `holderKindOf`). */
+  holderKind: HolderKind;
   expenseId: string | null; expenseStatus: string | null; status: LineStatus;
   /** The Status column (statementStage.ts): the receipt's approval stage, or what the line is. */
   stage: LineStage;
@@ -768,7 +770,7 @@ const askOf = (v: unknown) => {
 async function linesWhere(c: Conn, where: ReturnType<typeof and>, missingFrom?: string): Promise<StatementLineView[]> {
   const rows = await q(c).select({
     l: lines, cardLabel: companyCards.label, cardLocation: companyCards.location, holderId: companyCards.userId,
-    displayName: users.displayName, username: users.username, holderRole: users.role, homeLocation: locations.name,
+    displayName: users.displayName, username: users.username, holderPermissions: roles.permissions, homeLocation: locations.name,
     expenseStatus: cardExpenses.status, expenseStatementKind: cardExpenses.statementKind, expenseVoided: cardExpenses.voidedAt, expenseVoidReason: cardExpenses.voidReason, deletedId: cardExpenseDeletions.expenseId,
     expenseReceipt: cardExpenses.receiptUrl, expenseLost: cardExpenses.lostReason, expenseNoReceipt: cardExpenses.noReceipt, expenseCharge: cardExpenses.chargeChange,
     expenseDay: cardExpenses.day, expenseCents: cardExpenses.cents, expenseHolder: cardExpenses.holderName,
@@ -777,6 +779,7 @@ async function linesWhere(c: Conn, where: ReturnType<typeof and>, missingFrom?: 
   }).from(lines)
     .leftJoin(companyCards, eq(companyCards.id, lines.cardId))
     .leftJoin(users, eq(users.id, companyCards.userId))
+    .leftJoin(roles, eq(roles.name, users.role))
     .leftJoin(locations, eq(locations.id, users.homeLocationId))
     .leftJoin(cardExpenses, eq(cardExpenses.id, lines.expenseId))
     .leftJoin(cardExpenseDeletions, eq(cardExpenseDeletions.expenseId, lines.expenseId))
@@ -795,7 +798,7 @@ async function linesWhere(c: Conn, where: ReturnType<typeof and>, missingFrom?: 
     }, missingFrom);
     const holderName = r.displayName || r.username || '';
     const expense: StageExpense | null = r.expenseStatus && !r.expenseVoided ? {
-      day: r.expenseDay ?? '', status: r.expenseStatus, cents: Number(r.expenseCents) || 0, holderRole: r.holderRole ?? '',
+      day: r.expenseDay ?? '', status: r.expenseStatus, cents: Number(r.expenseCents) || 0, holderKind: holderKindOf({ permissions: r.holderPermissions }),
       holderName: r.expenseHolder || holderName,
       approval: r.approvedById == null ? null : { byName: r.approvedByName ?? '', at: r.approvedAt ?? '' },
       secondApproval: decisionOf(r.secondApproval), ask: askOf(r.ask), sentBackAt: r.sentBackAt ?? null, statementKind: r.expenseStatementKind ?? '', chargeChanged: readChargeChange(r.expenseCharge) != null
@@ -803,7 +806,7 @@ async function linesWhere(c: Conn, where: ReturnType<typeof and>, missingFrom?: 
     return {
       reference: r.l.reference, issuer: r.l.issuer as Issuer, date: r.l.day, description: r.l.description, cardMember: r.l.cardMember, digits: r.l.digits, cents: r.l.cents,
       kind, amexCategory: r.l.amexCategory, cityState: r.l.cityState, cardId: r.l.cardId, cardLabel: r.cardLabel ?? '',
-      holderId: r.holderId ?? '', holderName, holderRole: r.holderRole ?? '',
+      holderId: r.holderId ?? '', holderName, holderKind: holderKindOf({ permissions: r.holderPermissions }),
       expenseId: r.l.expenseId, expenseStatus: r.expenseStatus ?? null,
       status,
       stage: lineStage(status, { date: r.l.day }, expense, today),
@@ -818,7 +821,7 @@ async function linesWhere(c: Conn, where: ReturnType<typeof and>, missingFrom?: 
  * still add up) but not who approved it, who was asked, or when it was sent back (review 2026-12-12, R2).
  */
 export function hideAdminStage(l: StatementLineView, viewer: ExportViewer | null): StatementLineView {
-  if (!l.expenseId || !l.expenseStatus || mayViewHolderReceipts(viewer, l.holderRole, l.holderId)) return l;
+  if (!l.expenseId || !l.expenseStatus || mayViewHolderReceipts(viewer, l.holderKind, l.holderId)) return l;
   return { ...l, stage: { tone: 'none', label: 'Admin receipt', detail: '' } };
 }
 
@@ -921,8 +924,8 @@ export async function statementTieOut(month: string, issuer: Issuer, db?: Db) {
   return tieOutOf(list.map(l => ({ cents: l.cents, description: l.description, amexCategory: l.amexCategory, expenseId: l.expenseId, status: l.status, reference: l.reference, date: l.date, cardId: l.cardId, cardLabel: l.cardLabel, holderId: l.holderId })), issuer);
 }
 
-/** Who is downloading: the receipt visibility rule needs their id and role (src/utils/receiptApproval.ts `mayViewHolderReceipts`). */
-export type ExportViewer = { id: string; role: string };
+/** Who is downloading: the receipt visibility rule needs their id and switches (src/utils/receiptApproval.ts `mayViewHolderReceipts`). */
+export type ExportViewer = { id: string; permissions?: readonly string[] | null };
 
 /**
  * A statement month's lines for one bank, each with what its receipt says (category, customer, note, receipt, approval), for
@@ -950,7 +953,7 @@ export async function statementExport(month: string, issuer: Issuer, viewer: Exp
     const noReceipt = e?.noReceipt as { label?: string } | null | undefined;
     // The same rule as the Expenses list (review 2026-12-12, R2): an Admin's own receipt is seen only by Accounting, Admins and that
     // Admin. The bank's line stays (it adds up to the statement); what the receipt says about it does not leave the server.
-    if (e && !mayViewHolderReceipts(viewer, l.holderRole, l.holderId)) {
+    if (e && !mayViewHolderReceipts(viewer, l.holderKind, l.holderId)) {
       return {
         reference: l.reference, issuer: l.issuer, statementMonth: monthOf.get(l.reference) || month, date: l.date, description: l.description,
         cardMember: l.cardMember, digits: l.digits, cents: l.cents, amexCategory: l.amexCategory, cardLabel: l.cardLabel, holderName: l.holderName,

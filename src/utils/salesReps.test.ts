@@ -1,15 +1,16 @@
 import type { Loose } from '../types/records.ts';
 import { describe, it, expect } from 'vitest';
 import { toSalesRepList, isSalesRep, salesRepNameOptions, branchesOf, worksAtAny, startingRepFor, branchSalesRepOf, displayNameOf, groupRepOptions } from './salesReps.ts';
+import { withRepFlag } from '../testing/salesRepSwitch.ts';
 
 describe('toSalesRepList', () => {
-  const staff = [
+  const staff = ([
     { _id: '1', username: 'kim', name: 'Kim', role: 'sales_rep', location: 'Seattle' },
     { _id: '2', username: 'sergio', name: 'Sergio', role: 'driver', location: 'Seattle' },
     { _id: '3', username: 'ann', name: 'Ann', role: 'manager', location: 'Seattle', isActive: false },
     { _id: '4', username: 'admin', name: 'Admin', role: 'admin', location: 'Seattle' },
     { _id: '5', username: 'bo', name: 'Bo', role: 'sales_rep', location: 'Spokane' }
-  ];
+  ]).map(withRepFlag);
 
   it('offers account owners only, by branch then name', () => {
     expect(toSalesRepList({ data: staff.filter(u => u.isActive !== false) }).map(u => u.name)).toEqual(['Kim', 'Bo']);
@@ -26,12 +27,12 @@ describe('toSalesRepList', () => {
   });
 
   it('never offers the shared admin login', () => {
-    expect(isSalesRep({ _id: '4', username: 'admin', role: 'admin' })).toBe(false);
+    expect(isSalesRep({ _id: '4', username: 'admin', role: 'admin', isSalesRep: true })).toBe(false);
   });
 });
 
 describe('salesRepNameOptions — every dropdown that saves a rep\'s name', () => {
-  const staff = [
+  const staff = ([
     { _id: '1', username: 'kim', name: 'Kim', email: 'kim@x.com', role: 'sales_rep', location: 'Seattle' },
     { _id: '2', username: 'sergio', name: 'Sergio', role: 'driver', location: 'Seattle' },
     { _id: '3', username: 'ann', name: 'Ann', role: 'manager', location: 'Seattle', isActive: false },
@@ -40,7 +41,7 @@ describe('salesRepNameOptions — every dropdown that saves a rep\'s name', () =
     { _id: '6', username: 'dee', name: 'Dee', role: 'director', assignedLocations: ['*'] },
     { _id: '7', username: 'cara', name: 'Cara', role: 'csr', location: 'Seattle' },
     { _id: '8', username: 'eve', name: 'Eve', role: 'sales_rep', location: 'Kent', assignedLocations: ['Kent', 'Seattle'] }
-  ];
+  ]).map(withRepFlag);
   const names = (opts: Loose[]) => opts.map((o: Loose) => o.label);
 
   it('offers the same people as the customer rep picker, active only, A–Z', () => {
@@ -88,13 +89,13 @@ describe('branchesOf / worksAtAny', () => {
 });
 
 describe('startingRepFor — who something new at a branch starts with', () => {
-  const staff = [
+  const staff = ([
     { _id: 'k', username: 'krish', name: 'Krish', role: 'admin' },
     { _id: 'j', username: 'jeremy', name: 'Jeremy Earnest', role: 'manager' },
     { _id: 'c', username: 'cara', name: 'Cara', role: 'csr' },
     { _id: 'g', username: 'gone', name: 'Gone Rep', role: 'sales_rep', isActive: false },
     { _id: 'd', username: 'dan', name: 'Dan', role: 'driver' }
-  ];
+  ]).map(withRepFlag);
   const branchReps = { Seattle: 'Krish', Spokane: 'Jeremy Earnest', Kent: 'Gone Rep', Tacoma: 'Dan' };
 
   it('is you when you\'re a sales rep', () => {
@@ -110,7 +111,7 @@ describe('startingRepFor — who something new at a branch starts with', () => {
     expect(startingRepFor({ staff, branch: 'Tacoma', branchReps })).toBe(null);
   });
   it('matches a name the way the staff list shows it', () => {
-    const raw = [{ _id: 'p', username: 'pat.lee', role: 'sales_rep' }];
+    const raw = [{ _id: 'p', username: 'pat.lee', role: 'sales_rep', isSalesRep: true }];
     expect(startingRepFor({ staff: raw, branch: 'X', branchReps: { X: 'Pat Lee' } })._id).toBe('p');
   });
 });
@@ -158,5 +159,23 @@ describe('groupRepOptions — the format every rep dropdown and filter shares', 
     expect(shape(groupRepOptions(opts, { query: 'dal' }))).toEqual(['Dallas: Asha, Babu']);
     expect(shape(groupRepOptions(opts, { query: 'kri' }))).toEqual(['Seattle: Krish']);
     expect(groupRepOptions(opts, { query: 'zzz' })).toEqual([]);
+  });
+});
+
+describe('isSalesRep — a switch on the role, never the role\'s name', () => {
+  it('is the flag /api/salesreps sends, or the Sales rep switch on a server list\'s role', () => {
+    expect(isSalesRep({ _id: '1', username: 'kim', role: 'anything', isSalesRep: true })).toBe(true);
+    expect(isSalesRep({ _id: '1', username: 'kim', role: 'anything', permissions: ['is_sales_rep'] })).toBe(true);
+  });
+  it('is not anyone whose role merely has a familiar name', () => {
+    for (const role of ['sales_rep', 'manager', 'director', 'admin']) {
+      expect(isSalesRep({ _id: '1', username: 'kim', role })).toBe(false);
+      expect(isSalesRep({ _id: '1', username: 'kim', role, isSalesRep: false, permissions: [] })).toBe(false);
+    }
+  });
+  it('needs an id, and a truthy flag (not just any value)', () => {
+    expect(isSalesRep({ username: 'kim', isSalesRep: true })).toBe(false);
+    expect(isSalesRep({ _id: '1', username: 'kim', isSalesRep: 'yes' })).toBe(false);
+    expect(isSalesRep(null)).toBe(false);
   });
 });

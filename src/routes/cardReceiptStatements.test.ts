@@ -12,6 +12,7 @@ import { utils, write } from 'xlsx';
 import * as schema from '../db/schema/index.ts';
 import { migrateDb } from '../db/client.ts';
 import type { Db } from '../db/copy/plan.ts';
+import { switchesFor } from '../testing/receiptSwitches.ts';
 
 const state = vi.hoisted(() => ({ db: null as unknown, notified: [] as unknown[][] }));
 // The holders' notice has its own tests; here only what the upload hands it matters.
@@ -33,6 +34,7 @@ const PEOPLE = [
   { _id: ADA, username: 'ada', displayName: 'Ada Min', role: 'admin', location: 'Seattle', isActive: true }
 ];
 vi.mock('../db/staff/index.ts', () => ({
+  rolesList: async () => (await import('../testing/receiptSwitches.ts')).SEEDED_ROLES,
   findUsers: async () => PEOPLE,
   userById: async (id: unknown) => PEOPLE.find((p) => p._id === String(id)) ?? null,
   findRole: async () => null,
@@ -45,7 +47,7 @@ const { cardStatementLines, cardStatementImports } = await import('../db/schema/
 const { cardExpenses, companyCards, cardExpenseHistory } = await import('../db/schema/cardsSuppliers.ts');
 const { roles, users, locations } = await import('../db/schema/reference.ts');
 
-const ACCOUNTANT = { id: ACCT, displayName: 'Ann Count', role: 'accounting', permissions: ['check_amex_statements'] };
+const ACCOUNTANT = { id: ACCT, displayName: 'Ann Count', role: 'accounting', permissions: [...switchesFor('accounting'), 'check_amex_statements'] };
 const MARUTHI = { id: MARU, displayName: 'Maruthi Ponugupati', role: 'sales_rep', location: 'Seattle', permissions: ['use_card_receipts'] };
 let who: Record<string, unknown> = ACCOUNTANT;
 
@@ -74,7 +76,7 @@ beforeAll(async () => {
   db = drizzle(client, { schema, casing: 'snake_case' }) as unknown as Db;
   await migrateDb(db, 'pglite:memory');
   state.db = db;
-  await db.insert(roles).values([{ id: hex(50), name: 'sales_rep', displayName: 'Sales rep' }, { id: hex(51), name: 'accounting', displayName: 'Accounting' }, { id: hex(52), name: 'admin', displayName: 'Admin' }]);
+  await db.insert(roles).values([{ id: hex(50), name: 'sales_rep', displayName: 'Sales rep' }, { id: hex(51), name: 'accounting', displayName: 'Accounting', permissions: switchesFor('accounting') }, { id: hex(52), name: 'admin', displayName: 'Admin', permissions: switchesFor('admin') }]);
   await db.insert(locations).values({ id: SEATTLE, name: 'Seattle' });
   await db.insert(users).values(PEOPLE.map((p) => ({ id: p._id, username: p.username, displayName: p.displayName, passwordHash: 'x', role: p.role, homeLocationId: SEATTLE })));
   await db.insert(companyCards).values({ id: MARU_CARD, userId: MARU, label: 'MARU92069', lastDigits: '92069' });
@@ -358,7 +360,7 @@ describe('approving a month from before the check started', () => {
 });
 
 describe('an Admin’s own charge', () => {
-  const ADMIN = { id: ADA, displayName: 'Ada Min', role: 'admin', location: 'Seattle', permissions: ['use_card_receipts'] };
+  const ADMIN = { id: ADA, displayName: 'Ada Min', role: 'admin', location: 'Seattle', permissions: [...switchesFor('admin'), 'use_card_receipts'] };
   it('waits for Accounting instead of Missing receipt, and the receipt the Admin uploads later replaces it', async () => {
     await db.insert(companyCards).values({ id: ADA_CARD, userId: ADA, label: 'ADAM66666', lastDigits: '66666' });
     const missingBefore = (await request(app).get('/api/card-receipts/statements?month=2026-11')).body.missingNow;
@@ -372,9 +374,9 @@ describe('an Admin’s own charge', () => {
     // Not counted as a missing receipt.
     expect((await request(app).get('/api/card-receipts/statements?month=2026-11')).body.missingNow).toEqual(missingBefore);
     // Accounting sees it waiting; what it needs before approval is its category.
-    who = { ...ACCOUNTANT, permissions: ['approve_card_receipts'] };
+    who = { ...ACCOUNTANT, permissions: [...switchesFor('accounting'), 'approve_card_receipts'] };
     const waiting = (await request(app).get('/api/card-receipts/expenses?scope=waiting')).body.expenses.find((e: { id: string }) => e.id === delta.id);
-    expect(waiting).toMatchObject({ holderRole: 'admin', waitingReason: 'accounting', actions: { fillDetails: true } });
+    expect(waiting).toMatchObject({ holderKind: 'admin', waitingReason: 'accounting', actions: { fillDetails: true } });
     // A charge already approved is never replaced.
     const hertz = rows.find((r) => r.merchant === 'HERTZ')!;
     await db.update(cardExpenses).set({ status: 'approved', approvedById: ACCT, approvedByName: 'Ann Count', approvedAt: new Date() }).where(eq(cardExpenses.id, hertz.id));
@@ -555,7 +557,7 @@ describe('a person removes a Missing receipt row (2026-11-25)', () => {
 });
 
 describe('a charge marked No receipt needed (2026-12-11)', () => {
-  const MARKER = { ...ACCOUNTANT, permissions: ['check_amex_statements', 'approve_card_receipts', 'mark_no_receipt'] };
+  const MARKER = { ...ACCOUNTANT, permissions: [...switchesFor('accounting'), 'check_amex_statements', 'approve_card_receipts', 'mark_no_receipt'] };
 
   it('is a decision, not a stand-in: waiting for approval, and a later upload leaves it alone', async () => {
     who = ACCOUNTANT;

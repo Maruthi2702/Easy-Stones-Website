@@ -31,7 +31,7 @@ import { DEFAULT_ROWS_PER_PAGE } from '../../../components/shared/paginationConf
 import { accessibleLocations } from '../../../utils/locationFilter';
 import { useAuth } from '../../../context/AuthContext';
 import {
-  canCheckIn, canSeeCheckInQr, canEditCheckInDetails, canDeleteCheckIn, canEditSelectionSheet, canEmailSelectionSheet
+  canCheckIn, canSeeCheckInQr, canChangeCheckInQrDomain, canEditCheckInDetails, canDeleteCheckIn, canEditSelectionSheet, canEmailSelectionSheet
 } from '../../../utils/checkInAccess.ts';
 import SelectionSheetForm, { SHEET_DRAFT_KEY } from '../selectionSheet/SelectionSheetForm';
 import type { Loose } from '../../../types/records';
@@ -132,7 +132,8 @@ const CheckInLogPanel = ({
   // page opens on their home branch and still lets them switch. It used to
   // lock to their first assigned branch, which isn't always where they work.
   const checkInPageHref = filterLocation ? `/checkin?location=${encodeURIComponent(filterLocation)}` : '/checkin';
-  const isAdmin = !user || user.role === 'admin' || user.role === 'Admin' || user.permissions?.includes('*') || user.permissions?.includes('admin');
+  // Changing the address the QR codes point at is its own switch (Users & Roles → Check In → QR address), not a role's name.
+  const mayChangeQrDomain = canChangeCheckInQrDomain(user);
   // The QR / NFC self check-in codes: a Users & Roles permission (2026-10-08),
   // and nothing else — the admin role holds it like any other switch.
   const canSeeQrCodes = canSeeCheckInQr(user);
@@ -380,7 +381,7 @@ const CheckInLogPanel = ({
 
       {/* ── QR Code & NFC Generator Modal ── */}
       {showQrModal && (
-        <QrCodesModal qr={qr} locations={locations} user={user} isAdmin={Boolean(isAdmin)} onClose={() => setShowQrModal(false)} />
+        <QrCodesModal qr={qr} locations={locations} user={user} mayChangeDomain={mayChangeQrDomain} onClose={() => setShowQrModal(false)} />
       )}
     </div>
   );

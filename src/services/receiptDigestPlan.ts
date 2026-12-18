@@ -5,6 +5,8 @@
  */
 import type { Db } from '../db/copy/plan.ts';
 import * as usersPg from '../db/staff/users.postgres.ts';
+import { roles } from '../db/schema/reference.ts';
+import { withPermissions } from './rolePermissions.ts';
 import { pgListOpen } from '../db/cardReceipts/reminders.ts';
 import { timeOffDays } from '../db/visitCadence/index.ts';
 import { STAFF_FIELDS, idOf, type Person } from '../utils/receiptReminders.ts';
@@ -30,7 +32,10 @@ export type PlanOptions = {
 };
 
 export async function planDigests(db: Db, { now = new Date(), enforceWindow = true, staff, expenses, timeOff }: PlanOptions = {}): Promise<BuildResult> {
-  const people = staff ?? (await usersPg.findUsers(db, {}, { select: STAFF_FIELDS })) as unknown as Person[];
+  const people = staff ?? withPermissions(
+    (await usersPg.findUsers(db, {}, { select: STAFF_FIELDS })) as unknown as Person[],
+    new Map((await db.select({ name: roles.name, permissions: roles.permissions }).from(roles)).map((r) => [r.name, r.permissions]))
+  );
   const open = expenses ?? (await pgListOpen(db)) as unknown as DigestExpense[];
   if (!open.length) return { digests: [], held: [], stamps: [] };
 

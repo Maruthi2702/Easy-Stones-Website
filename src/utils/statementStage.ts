@@ -7,7 +7,7 @@
  * receiptApproval.ts (Accounting always; from $150 a Manager or Admin, or an Admin, as well) — and for
  * every other line what it is. Worked out on the server, so the tab and the receipt never disagree.
  */
-import { holderKindOf, secondNeeded } from './receiptApproval.ts';
+import { secondNeeded, type HolderKind } from './receiptApproval.ts';
 import type { Ask, Decision } from './receiptApproval.ts';
 import type { LineStatus } from './amexStatement.ts';
 
@@ -17,7 +17,7 @@ export type LineStage = { tone: StageTone; label: string; detail: string };
 
 /** The receipt a matched line answers, as the approval rules need it. */
 export type StageExpense = {
-  day: string; status: string; cents: number; holderRole: string | null | undefined; holderName: string;
+  day: string; status: string; cents: number; holderKind: HolderKind | '' | null | undefined; holderName: string;
   approval: Pick<Decision, 'byName' | 'at'> | null | undefined;
   secondApproval: Pick<Decision, 'byName' | 'at'> | null | undefined;
   ask: Pick<Ask, 'toName' | 'answeredAt'> | null | undefined;
@@ -83,8 +83,8 @@ function matchedStage(e: StageExpense | null): LineStage {
   }
   if (e.status !== 'waiting') return { tone: 'wait', label: 'Receipt uploaded', detail: receipt };
   if (e.ask && !e.ask.answeredAt) return { tone: 'wait', label: `Asked ${e.ask.toName || 'a manager'}`, detail: 'Waiting for an answer' };
-  const second = secondNeeded({ cents: e.cents, holderRole: e.holderRole, statementKind: e.statementKind });
-  const secondWho = holderKindOf(e.holderRole) === 'staff' ? 'Manager or Admin' : 'Admin';
+  const second = secondNeeded({ cents: e.cents, holderKind: e.holderKind, statementKind: e.statementKind });
+  const secondWho = e.holderKind === 'staff' ? 'Manager or Admin' : 'Admin';
   const needAccounting = !e.approval;
   const needSecond = second && !e.secondApproval;
   if (needAccounting && needSecond) return { tone: 'wait', label: `Waiting for Accounting, ${secondWho}`, detail: '$150+ · needs both' };

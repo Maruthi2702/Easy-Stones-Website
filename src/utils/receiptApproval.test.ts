@@ -6,20 +6,23 @@ import {
   approveProblem, approverAs, mayViewHolderReceipts, sendBackText, SEND_BACK_REASONS, askAgeDays, askAgeText, type ApprovalState, type ApprovalViewer
 } from './receiptApproval.ts';
 
-const A = [CARD_RECEIPTS.APPROVE];
-const acct: ApprovalViewer = { id: 'acct', role: 'accounting', permissions: A };
-const acct2: ApprovalViewer = { id: 'acct2', role: 'accounting', permissions: A };
-const admin: ApprovalViewer = { id: 'adm', role: 'admin', permissions: A, assignedLocations: ['*'] };
-const admin2: ApprovalViewer = { id: 'adm2', role: 'admin', permissions: A };
-const seaMgr: ApprovalViewer = { id: 'mgr', role: 'manager', permissions: A, location: 'Seattle' };
-const kentMgr: ApprovalViewer = { id: 'kmgr', role: 'manager', permissions: A, location: 'Kent' };
-const seaDir: ApprovalViewer = { id: 'dir', role: 'director', permissions: A, assignedLocations: ['Kent', 'Seattle'] };
-const allDir: ApprovalViewer = { id: 'alldir', role: 'director', permissions: A, assignedLocations: ['*'] };
-const noSwitch: ApprovalViewer = { id: 'acct3', role: 'accounting', permissions: [] };
+// What each kind of person holds. The names are only labels for the tests: the rules read the switches (owner, 2026-12-18).
+const ACCOUNTING_SW = [CARD_RECEIPTS.APPROVE, CARD_RECEIPTS.APPROVE_ACCOUNTING];
+const ADMIN_SW = [CARD_RECEIPTS.APPROVE, CARD_RECEIPTS.APPROVE_ACCOUNTING, CARD_RECEIPTS.APPROVE_SECOND_ANY, CARD_RECEIPTS.OWN_RECEIPTS_PRIVATE];
+const MANAGER_SW = [CARD_RECEIPTS.APPROVE, CARD_RECEIPTS.APPROVE_SECOND_BRANCH];
+const acct: ApprovalViewer = { id: 'acct', permissions: ACCOUNTING_SW };
+const acct2: ApprovalViewer = { id: 'acct2', permissions: ACCOUNTING_SW };
+const admin: ApprovalViewer = { id: 'adm', permissions: ADMIN_SW, assignedLocations: ['*'] };
+const admin2: ApprovalViewer = { id: 'adm2', permissions: ADMIN_SW };
+const seaMgr: ApprovalViewer = { id: 'mgr', permissions: MANAGER_SW, location: 'Seattle' };
+const kentMgr: ApprovalViewer = { id: 'kmgr', permissions: MANAGER_SW, location: 'Kent' };
+const seaDir: ApprovalViewer = { id: 'dir', permissions: MANAGER_SW, assignedLocations: ['Kent', 'Seattle'] };
+const allDir: ApprovalViewer = { id: 'alldir', permissions: MANAGER_SW, assignedLocations: ['*'] };
+const noSwitch: ApprovalViewer = { id: 'acct3', permissions: [] };
 
 const at = '2026-11-23T10:00:00Z';
 const exp = (over: Partial<ApprovalState> = {}): ApprovalState => ({
-  userId: 'rep', holderRole: 'sales_rep', location: 'Seattle', cents: 4_000, status: 'waiting',
+  userId: 'rep', holderKind: 'staff', location: 'Seattle', cents: 4_000, status: 'waiting',
   approval: null, secondApproval: null, ask: null, ...over
 });
 const by = (v: ApprovalViewer, as: 'accounting' | 'admin' | 'manager' = 'accounting') => ({ by: v.id, byName: v.id, at, comment: '', as });
@@ -33,12 +36,16 @@ describe('the $150 line', () => {
 });
 
 describe('holders and branch managers', () => {
-  it('sorts roles into the four kinds', () => {
-    expect(holderKindOf('Admin')).toBe('admin');
-    expect(holderKindOf('accounting')).toBe('accounting');
-    expect(holderKindOf('director')).toBe('manager');
-    expect(holderKindOf('sales_rep')).toBe('staff');
-    expect(holderKindOf('')).toBe('staff');
+  it('sorts people into the four kinds by their switches, never by a role name', () => {
+    expect(holderKindOf({ permissions: ADMIN_SW })).toBe('admin');
+    expect(holderKindOf({ permissions: ACCOUNTING_SW })).toBe('accounting');
+    expect(holderKindOf({ permissions: MANAGER_SW })).toBe('manager');
+    expect(holderKindOf({ permissions: [CARD_RECEIPTS.APPROVE, CARD_RECEIPTS.APPROVE_SECOND_ANY] })).toBe('manager');
+    expect(holderKindOf({ permissions: [CARD_RECEIPTS.USE] })).toBe('staff');
+    expect(holderKindOf({ permissions: [] })).toBe('staff');
+    expect(holderKindOf(null)).toBe('staff');
+    // Private wins over the rest; a switch alone (no Approve) still counts, Approve is checked where an approval is given.
+    expect(holderKindOf({ permissions: [CARD_RECEIPTS.OWN_RECEIPTS_PRIVATE, CARD_RECEIPTS.APPROVE_ACCOUNTING] })).toBe('admin');
   });
   it('a branch manager works at the cardholder’s branch; "all locations" alone does not count', () => {
     expect(isBranchManagerOf(seaMgr, 'Seattle')).toBe(true);
@@ -69,8 +76,8 @@ describe('under $150', () => {
   });
   it('needs the Approve switch and never your own', () => {
     expect(slotFor(noSwitch, exp())).toBe(null);
-    expect(slotFor(acct, exp({ userId: 'acct', holderRole: 'accounting' }))).toBe(null);
-    expect(slotFor(acct2, exp({ userId: 'acct', holderRole: 'accounting' }))).toBe('accounting');
+    expect(slotFor(acct, exp({ userId: 'acct', holderKind: 'accounting' }))).toBe(null);
+    expect(slotFor(acct2, exp({ userId: 'acct', holderKind: 'accounting' }))).toBe('accounting');
   });
   it('nothing once it is not waiting', () => {
     expect(slotFor(acct, exp({ status: 'draft' }))).toBe(null);
@@ -121,19 +128,19 @@ describe('$150 and above', () => {
     expect(canFill('accounting', admin, after)).toBe(false);
   });
   it('a manager’s or director’s receipt needs an Admin, not a branch manager', () => {
-    const s = exp({ cents: 20_000, userId: 'kmgr', holderRole: 'manager' });
+    const s = exp({ cents: 20_000, userId: 'kmgr', holderKind: 'manager' });
     expect(slotFor(seaDir, { ...s, location: 'Kent' })).toBe(null);
     expect(slotFor(admin, s)).toBe('second');
     expect(slotFor(acct, s)).toBe('accounting');
   });
   it('an accounting member’s receipt: another Accounting member or an Admin, plus an Admin', () => {
-    const s = exp({ cents: 20_000, userId: 'acct', holderRole: 'accounting' });
+    const s = exp({ cents: 20_000, userId: 'acct', holderKind: 'accounting' });
     expect(slotFor(acct, s)).toBe(null);
     expect(slotFor(acct2, s)).toBe('accounting');
     expect(slotFor(admin, s)).toBe('second');
   });
   it('an Admin’s receipt needs Accounting only, at any amount', () => {
-    const s = exp({ cents: 90_000, userId: 'adm', holderRole: 'admin' });
+    const s = exp({ cents: 90_000, userId: 'adm', holderKind: 'admin' });
     expect(slotFor(acct, s)).toBe('accounting');
     expect(slotFor(admin2, s)).toBe('accounting');
     expect(slotFor(admin, s)).toBe(null);
@@ -156,7 +163,7 @@ describe('asking for clarification', () => {
     expect(mayBeAsked(kentMgr, big, 'acct')).toBe(false);
     expect(mayBeAsked(admin, big, 'acct')).toBe(true);
     expect(mayBeAsked(acct2, big, 'acct')).toBe(false);
-    const mgrs = exp({ userId: 'kmgr', holderRole: 'manager', location: 'Kent' });
+    const mgrs = exp({ userId: 'kmgr', holderKind: 'manager', location: 'Kent' });
     expect(mayBeAsked(seaDir, mgrs, 'acct')).toBe(false);
     expect(mayBeAsked(admin, mgrs, 'acct')).toBe(true);
     expect(mayBeAsked(admin, mgrs, 'adm')).toBe(false);
@@ -192,7 +199,7 @@ describe('send back, reopen, an Admin’s receipt', () => {
     expect(canReopen(acct, { ...done, voided: true })).toBe(false);
   });
   it('Accounting fills in an Admin’s receipt and approves it with no receipt, once it has a category', () => {
-    const s = { ...exp({ userId: 'adm', holderRole: 'admin' }), receiptUrl: '', lostReason: '', category: '' };
+    const s = { ...exp({ userId: 'adm', holderKind: 'admin' }), receiptUrl: '', lostReason: '', category: '' };
     expect(canFillDetails(acct, s)).toBe(true);
     expect(canFillDetails(acct, exp())).toBe(false);
     expect(canFillDetails(admin, s)).toBe(false);
@@ -223,12 +230,12 @@ describe('who sees an Admin’s receipts', () => {
     expect(mayViewHolderReceipts(admin2, 'admin', 'adm')).toBe(true);
     expect(mayViewHolderReceipts(admin, 'admin', 'adm')).toBe(true);
     expect(mayViewHolderReceipts(allDir, 'admin', 'adm')).toBe(false);
-    expect(mayViewHolderReceipts(seaDir, 'Admin', 'adm')).toBe(false);
+    expect(mayViewHolderReceipts(seaDir, 'admin', 'adm')).toBe(false);
     expect(mayViewHolderReceipts(seaMgr, 'admin', 'adm')).toBe(false);
     expect(mayViewHolderReceipts(null, 'admin', 'adm')).toBe(false);
   });
   it('changes nothing for anyone else’s receipts', () => {
-    for (const role of ['sales_rep', 'manager', 'director', 'accounting', '']) expect(mayViewHolderReceipts(seaDir, role, 'x')).toBe(true);
+    for (const role of ['staff', 'manager', 'accounting', ''] as const) expect(mayViewHolderReceipts(seaDir, role, 'x')).toBe(true);
   });
 });
 
@@ -285,5 +292,32 @@ describe('How long a question has been open', () => {
     expect(askAgeText(null, later(100))).toBe('');
     expect(askAgeText('not a date', later(100))).toBe('');
     expect(askAgeText(later(5), at)).toBe('');
+  });
+});
+
+describe('no role names (owner, 2026-12-18)', () => {
+  it('a viewer’s role name is ignored: only the switches decide', () => {
+    const renamed = { id: 'fin', role: 'finance_lead', permissions: ACCOUNTING_SW } as ApprovalViewer & { role: string };
+    expect(slotFor(renamed, exp())).toBe('accounting');
+    const calledAdmin = { id: 'x', role: 'admin', permissions: [CARD_RECEIPTS.APPROVE] } as ApprovalViewer & { role: string };
+    expect(slotFor(calledAdmin, exp({ cents: 20_000 }))).toBe(null);
+    expect(canSendBack(calledAdmin, exp())).toBe(false);
+  });
+  it('a new role is made an approver by ticking switches alone', () => {
+    const regional: ApprovalViewer = { id: 'reg', permissions: [CARD_RECEIPTS.APPROVE, CARD_RECEIPTS.APPROVE_SECOND_ANY] };
+    expect(slotFor(regional, exp({ cents: 20_000, location: 'Kent' }))).toBe('second');
+    expect(slotFor(regional, exp({ cents: 4_000 }))).toBe(null);
+  });
+  it('the second approval of own branches does not reach another branch, and any-receipt does', () => {
+    const own: ApprovalViewer = { id: 'own', permissions: MANAGER_SW, location: 'Seattle' };
+    const any: ApprovalViewer = { id: 'any', permissions: [CARD_RECEIPTS.APPROVE, CARD_RECEIPTS.APPROVE_SECOND_ANY], location: 'Seattle' };
+    const kent = exp({ cents: 20_000, location: 'Kent' });
+    expect(slotFor(own, kent)).toBe(null);
+    expect(slotFor(any, kent)).toBe('second');
+  });
+  it('without the Approve switch none of the approval switches gives anything', () => {
+    const noApprove: ApprovalViewer = { id: 'n', permissions: [CARD_RECEIPTS.APPROVE_ACCOUNTING, CARD_RECEIPTS.APPROVE_SECOND_ANY] };
+    expect(slotFor(noApprove, exp({ cents: 20_000 }))).toBe(null);
+    expect(canAsk(noApprove, exp())).toBe(false);
   });
 });

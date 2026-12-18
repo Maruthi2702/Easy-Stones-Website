@@ -18,7 +18,7 @@ const routes: [RegExp, unknown][] = [
   [/\/api\/customers\/map\/rep-counts/, { u1: 1, u2: 1, unassigned: 1 }],
   [/\/api\/customers\/map(\?|$)/, pins],
   [/\/api\/customers\/c1(\?|$)/, { ...pins[0], contactName: 'Vlad', visits: [], contacts: [] }],
-  [/\/api\/salesreps/, { data: [{ _id: 'u1', name: 'Krish', username: 'krish', role: 'admin' }, { _id: 'u2', name: 'Rita', username: 'rita', role: 'sales_rep', assignedLocations: ['Seattle'] }] }],
+  [/\/api\/salesreps/, { data: [{ _id: 'u1', name: 'Krish', username: 'krish', role: 'admin', isSalesRep: true }, { _id: 'u2', name: 'Rita', username: 'rita', role: 'sales_rep', isSalesRep: true, assignedLocations: ['Seattle'] }] }],
   [/\/api\/admin\/locations/, [{ name: 'Seattle' }]],
   [/\/api\/schedule/, schedule]
 ];
@@ -84,7 +84,7 @@ if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = functi
 const { RoutePlannerV2 } = await import('./index');
 
 const ADMIN = {
-  _id: 'u1', id: 'u1', username: 'krish', name: 'Krish', role: 'admin', location: 'Seattle', assignedLocations: ['*'],
+  _id: 'u1', id: 'u1', username: 'krish', name: 'Krish', role: 'admin', isSalesRep: true, location: 'Seattle', assignedLocations: ['*'],
   permissions: ['view_route_planner', 'create_route_plan', 'edit_route_plan', 'delete_route_plan', 'view_customers', 'view_customer_profile', 'manage_customers']
 };
 const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };

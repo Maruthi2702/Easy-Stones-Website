@@ -11,6 +11,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../db/schema/index.ts';
 import { migrateDb } from '../db/client.ts';
 import type { Db } from '../db/copy/plan.ts';
+import { switchesFor } from '../testing/receiptSwitches.ts';
 
 const state = vi.hoisted(() => ({ db: null as unknown, started: [] as string[], available: true, sizesFail: false, auditFns: {} as Record<string, (...a: unknown[]) => unknown> }));
 vi.mock('../db/cardReceipts/audits.ts', async (orig) => {
@@ -34,6 +35,7 @@ const PEOPLE = [
   { _id: DIRECTOR, username: 'dee', displayName: 'Dee Rector', role: 'director', location: 'Seattle', isActive: true }
 ];
 vi.mock('../db/staff/index.ts', () => ({
+  rolesList: async () => (await import('../testing/receiptSwitches.ts')).SEEDED_ROLES,
   findUsers: async () => PEOPLE,
   userById: async (id: unknown) => PEOPLE.find((p) => p._id === String(id)) ?? null,
   findRole: async () => null,
@@ -53,7 +55,7 @@ const { roles, users, locations } = await import('../db/schema/reference.ts');
 const audits = await import('../db/cardReceipts/audits.ts');
 
 const EXPORT_ALL = 'export_all_card_receipts';
-const ACCOUNTANT = { id: ACCT, displayName: 'Ann Count', role: 'accounting', permissions: [EXPORT_ALL, 'view_all_card_receipts'] };
+const ACCOUNTANT = { id: ACCT, displayName: 'Ann Count', role: 'accounting', permissions: [...switchesFor('accounting'), EXPORT_ALL, 'view_all_card_receipts'] };
 let who: Record<string, unknown> = ACCOUNTANT;
 let client: PGlite, db: Db, app: express.Express;
 

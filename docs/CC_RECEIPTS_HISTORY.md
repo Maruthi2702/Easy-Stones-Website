@@ -816,3 +816,22 @@ same list of 8,000 from 6.1 s to 0.56 s. `GET /statements/months` only needed a 
 old one stopped at `EXPENSE_LIST_CAP` (20,000). The Waiting list still loads every waiting receipt and filters by the approval rules in
 code (they are `receiptApproval.ts`'s and are not copied into SQL); a SQL pre-filter or an index on `receipt_url` / `more_receipts`
 (review item 11, needs a migration) was left for when a real count says it is needed.
+
+## Approval by switches, not role names (2026-12-18)
+
+A code review (finding 8) noted that approval depended on the role names `accounting`, `admin`, `manager` and `director`, so renaming a
+role would silently stop approvals. The owner: "I want switches so the approval permission also comes from permissions, not hard coded. I
+don't want any of my code to have hard-coded values or permissions at all." Four switches on the Credit Card Receipts card now say who does
+what (Accounting approval · Second approval, own branches · Second approval, any receipt · Own receipts are private); a cardholder is
+described to the rules by `holderKind`, worked out from their own role's switches. `startupSeeds.ts` hands the switches once to the roles
+that did these things by name (the one place a role name remains, as a one-time data migration, recorded in `seededPermissions`).
+Changed with it: the automatic-reminders switch and the audit download follow the Accounting approval switch; a reminder's "who was
+reached" label comes from the switches (a director now reads "Branch manager"); `receiptApproval.ts`'s role helpers are gone.
+Not done: the shared `admin` login is still found by its username, and other modules still read role names (see the answer to the review).
+
+## 2026-12-18 — a known merchant starts on its usual category (review enhancement; owner asked for "3")
+
+From the module review's enhancement list. Chosen defaults (owner not asked): the person's **own** receipts only (no one else's
+habits, an Admin's own receipts stay private), waiting and approved ones, one earlier receipt is enough, the most used category wins
+and the newest breaks a tie, and it is a visible suggestion, never silent. Not built: Add several, a company-wide default for a
+new employee, a Settings switch.

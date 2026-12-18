@@ -30,7 +30,7 @@ import { useScheduleActions } from './useScheduleActions';
 import type { CurrentUser, Loose } from '../../types/records';
 import type { CustomerOption } from '../../utils/customerOptions';
 import type { SearchResultInfo } from './search/DeliveryOrderSearch';
-import type { BoardColumn, ScheduleRole, Ticket } from './types';
+import type { BoardColumn, ScheduleMode, Ticket } from './types';
 import './DeliveryScheduleTab.css';
 
 // getWeekMonday / getWeekDates / formatWeekRangeText now live in
@@ -55,7 +55,7 @@ const DeliveryScheduleTab = ({
   locationsList = ['Seattle', 'Spokane', 'Salt Lake City'],
   sidebarToggle = null
 }: DeliveryScheduleTabProps) => {
-  const role = deliveryViewMode(currentUser) as ScheduleRole;
+  const mode = deliveryViewMode(currentUser) as ScheduleMode;
 
   // '' means "All Locations" — the shared, cached board. Only offered as a
   // real choice to someone who can already reach more than one branch, and
@@ -63,10 +63,10 @@ const DeliveryScheduleTab = ({
   // branch's drivers rather than every branch mashed together on one board.
   // Not for drivers: their view is their own stops, wherever those are.
   const filterableLocations = useMemo(() => (
-    role === 'driver'
+    mode === 'driver'
       ? []
       : accessibleLocations(currentUser, locationsList).sort((a, b) => a.localeCompare(b))
-  ), [locationsList, currentUser, role]);
+  ), [locationsList, currentUser, mode]);
   const [locationFilter, setLocationFilter] = useLocationFilter('deliverySchedule', currentUser, filterableLocations);
 
   const [currentMonday, setCurrentMonday] = useState(() => getWeekMonday(new Date()));
@@ -88,7 +88,7 @@ const DeliveryScheduleTab = ({
   const { isPodOpen, setIsPodOpen, selectedPodDelivery, isPodViewerOpen, setIsPodViewerOpen, viewerDelivery,
     handleOpenPod, handleOpenPodViewer, handleSavePod, handleClearPod } = usePodDialogs({ applyUpdatedList });
   const { columnOrders, setColumnOrders, arrangeOpen, setArrangeOpen, canArrangeColumns, columnOrder }
-    = useColumnOrders({ role, currentUser, locationFilter, reachableBranches: filterableLocations });
+    = useColumnOrders({ mode, currentUser, locationFilter, reachableBranches: filterableLocations });
 
   const handlePrevWeek = () => {
     const prev = new Date(currentMonday);
@@ -167,7 +167,7 @@ const DeliveryScheduleTab = ({
     }
     if (info.boardDate) setCurrentMonday(getWeekMonday(info.boardDate));
 
-    if (role === 'office') {
+    if (mode === 'office') {
       const full = await getDeliveryById(result.id);
       if (full) handleOpenEditModal(full);
       return;
@@ -196,7 +196,7 @@ const DeliveryScheduleTab = ({
 
       <ScheduleHeader
         sidebarToggle={sidebarToggle}
-        role={role}
+        mode={mode}
         currentUser={currentUser}
         currentMonday={currentMonday}
         weekRangeText={weekRangeText}
@@ -219,7 +219,7 @@ const DeliveryScheduleTab = ({
       />
 
       <ScheduleStage
-        role={role}
+        mode={mode}
         currentUser={currentUser}
         loading={loading}
         loadError={loadError}
@@ -250,7 +250,7 @@ const DeliveryScheduleTab = ({
       />
 
       {/* ── READ-ONLY FOOTER (sales) ── */}
-      {role === 'sales' && (
+      {mode === 'sales' && (
         <div className="manifest-readonly-footer">
           Read-only · contact office to schedule
         </div>

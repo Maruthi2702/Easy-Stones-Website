@@ -30,8 +30,8 @@ pure rules can.
 
 **Who and what is offered** (`src/utils/routePlannerScope.ts`, shared by the server and the screen so what a
 person is shown and what the server sends can't differ; tested)
-- Decided by the **locations assigned in Users & Roles**, not by role name: an admin or an all-locations (`'*'`)
-  login sees every rep and every customer; **anyone else sees the reps working at their own locations (and
+- Decided by the **locations assigned in Users & Roles**, not by role name: an all-locations (`'*'`) login (start-up
+  gives every administrator `'*'`) sees every rep and every customer; **anyone else sees the reps working at their own locations (and
   themselves), their customers, and the unowned ones at those locations ("Unassigned")**. A sales rep gets the
   same as a manager for now (the owner's call); narrowing it later is a change to `repsInScope` / `inScopePins`
   only. `UNASSIGNED` is the key a customer with no owning rep is filtered and loaded under.

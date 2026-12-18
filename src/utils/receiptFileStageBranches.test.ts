@@ -27,7 +27,7 @@ describe('duplicatePhotoLine: odd details', () => {
 
 describe('statementStage: blanks and unusual receipts', () => {
   const exp = (over: Partial<StageExpense> = {}): StageExpense => ({
-    day: '2026-11-21', status: 'waiting', cents: 5000, holderRole: 'sales_rep', holderName: 'Maruthi Ponugupati',
+    day: '2026-11-21', status: 'waiting', cents: 5000, holderKind: 'staff', holderName: 'Maruthi Ponugupati',
     approval: null, secondApproval: null, ask: null, sentBackAt: null, statementKind: '', ...over
   });
   it('reads days that are bad, short or missing', () => {

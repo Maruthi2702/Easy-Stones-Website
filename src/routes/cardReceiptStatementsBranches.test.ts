@@ -8,6 +8,7 @@ import { utils, write } from 'xlsx';
 import * as schema from '../db/schema/index.ts';
 import { migrateDb } from '../db/client.ts';
 import type { Db } from '../db/copy/plan.ts';
+import { switchesFor } from '../testing/receiptSwitches.ts';
 
 const state = vi.hoisted(() => ({ db: null as unknown, fail: '', code: '' }));
 vi.mock('../services/statementNotice.ts', () => ({ notifyNewMissingReceipts: async () => ({ people: 0, emails: 0, pushes: 0 }) }));
@@ -30,6 +31,7 @@ const PEOPLE = [
   { _id: SHARED, username: 'admin', displayName: 'Admin', role: 'admin', location: 'Seattle', isActive: true }
 ];
 vi.mock('../db/staff/index.ts', () => ({
+  rolesList: async () => (await import('../testing/receiptSwitches.ts')).SEEDED_ROLES,
   findUsers: async () => PEOPLE,
   userById: async (id: unknown) => PEOPLE.find((p) => p._id === String(id)) ?? null,
   findRole: async () => null,
@@ -41,7 +43,7 @@ const { companyCards } = await import('../db/schema/cardsSuppliers.ts');
 const { roles, users, locations } = await import('../db/schema/reference.ts');
 
 const STATEMENTS = 'check_amex_statements';
-const CHECKER = { id: ACCT, displayName: 'Ann Count', role: 'accounting', permissions: [STATEMENTS] };
+const CHECKER = { id: ACCT, displayName: 'Ann Count', role: 'accounting', permissions: [...switchesFor('accounting'), STATEMENTS] };
 const MANAGER = { ...CHECKER, permissions: [STATEMENTS, 'manage_company_cards'] };
 let who: Record<string, unknown> | null = CHECKER;
 let client: PGlite, db: Db, app: express.Express;
@@ -51,7 +53,7 @@ beforeAll(async () => {
   db = drizzle(client, { schema, casing: 'snake_case' }) as unknown as Db;
   await migrateDb(db, 'pglite:memory');
   state.db = db;
-  await db.insert(roles).values([{ id: hex(50), name: 'sales_rep', displayName: 'Sales rep' }, { id: hex(51), name: 'accounting', displayName: 'Accounting' }, { id: hex(52), name: 'admin', displayName: 'Admin' }]);
+  await db.insert(roles).values([{ id: hex(50), name: 'sales_rep', displayName: 'Sales rep' }, { id: hex(51), name: 'accounting', displayName: 'Accounting', permissions: switchesFor('accounting') }, { id: hex(52), name: 'admin', displayName: 'Admin', permissions: switchesFor('admin') }]);
   await db.insert(locations).values({ id: SEATTLE, name: 'Seattle' });
   await db.insert(users).values(PEOPLE.map((p) => ({ id: p._id, username: p.username, displayName: p.displayName, passwordHash: 'x', role: p.role ?? 'sales_rep', homeLocationId: SEATTLE })));
   await db.insert(companyCards).values({ id: hex(5), userId: MARU, label: 'MARU92069', lastDigits: '92069' });
@@ -142,7 +144,7 @@ describe('failures and the other reads', () => {
   it('the download: needs an Export switch, a statement month, and answers 500 when the read fails', async () => {
     quiet();
     expect((await request(app).get(`${base}/export?month=2026-11`)).status).toBe(403);
-    who = { _id: ACCT, username: 'ann', role: 'accounting', permissions: [STATEMENTS, 'export_all_card_receipts'] };
+    who = { _id: ACCT, username: 'ann', role: 'accounting', permissions: [...switchesFor('accounting'), STATEMENTS, 'export_all_card_receipts'] };
     expect((await request(app).get(`${base}/export?month=Nov`)).status).toBe(400);
     expect((await request(app).get(`${base}/export?month=2026-11&bank=encore`)).status).toBe(200);
     state.fail = 'statementExport';
@@ -162,13 +164,13 @@ describe('failures and the other reads', () => {
 describe('requests that leave things out', () => {
   it('asks for a month on the statements list and on the download when none is sent', async () => {
     expect((await request(app).get(`${base}/`)).status).toBe(400);
-    who = { _id: ACCT, username: 'ann', role: 'accounting', permissions: [STATEMENTS, 'export_all_card_receipts'] };
+    who = { _id: ACCT, username: 'ann', role: 'accounting', permissions: [...switchesFor('accounting'), STATEMENTS, 'export_all_card_receipts'] };
     expect((await request(app).get(`${base}/export`)).status).toBe(400);
   });
   it('names the person by login when there is no display name, and has no id to give when the login has none', async () => {
-    who = { username: 'nameless', role: 'accounting', permissions: [STATEMENTS, 'manage_company_cards'] };
+    who = { username: 'nameless', role: 'accounting', permissions: [...switchesFor('accounting'), STATEMENTS, 'manage_company_cards'] };
     expect((await request(app).post(`${base}/cards`).send({ userId: MARU, digits: '12345' })).status).toBeGreaterThanOrEqual(200);
-    who = { role: 'accounting', permissions: [STATEMENTS] };
+    who = { role: 'accounting', permissions: [...switchesFor('accounting'), STATEMENTS] };
     expect((await request(app).get(`${base}/months?bank=amex`)).status).toBeLessThan(600);
   });
 });

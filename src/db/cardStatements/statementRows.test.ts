@@ -119,7 +119,7 @@ describe('rows made from the statement itself', () => {
 
   it('a second approval is never asked for a statement row, however big', async () => {
     const { secondNeeded } = await import('../../utils/receiptApproval.ts');
-    expect(secondNeeded({ cents: 34984, holderRole: 'sales_rep' })).toBe(true);
-    expect(secondNeeded({ cents: 34984, holderRole: 'sales_rep', statementKind: 'refunded_charge' })).toBe(false);
+    expect(secondNeeded({ cents: 34984, holderKind: 'staff' })).toBe(true);
+    expect(secondNeeded({ cents: 34984, holderKind: 'staff', statementKind: 'refunded_charge' })).toBe(false);
   });
 });

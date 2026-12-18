@@ -34,7 +34,6 @@ export type NavSection = { id: string; label: string; keepPanel?: boolean };
 export type NavOrder = { sections: string[]; items: Record<string, string[]> };
 
 const has = (user: NavUser, perm: string) => !!user?.permissions?.includes(perm);
-const isAdmin = (user: NavUser) => user?.role === 'admin';
 
 export const NAV_SECTIONS: NavSection[] = [
   { id: 'home', label: 'Home' },
@@ -72,15 +71,15 @@ export const NAV_ITEMS: NavItem[] = [
   // Crossover Sheet: in Sales since 2026-11-27 (owner's ask; was Products). Same page id and permission.
   {
     id: 'crossover_sheet', label: 'Crossover Sheet', section: 'sales',
-    canSee: (u: NavUser) => has(u, 'view_crossover_sheet') || isAdmin(u) || !u
+    canSee: (u: NavUser) => has(u, 'view_crossover_sheet') || !u
   },
   {
     id: 'delivery_schedule', label: 'Delivery Schedule', section: 'operations',
-    canSee: (u: NavUser) => has(u, 'view_delivery_schedule') || isAdmin(u) || !u
+    canSee: (u: NavUser) => has(u, 'view_delivery_schedule') || !u
   },
   {
     id: 'daily_report', label: 'Daily Report', section: 'operations',
-    canSee: (u: NavUser) => has(u, 'view_daily_report') || isAdmin(u) || !u
+    canSee: (u: NavUser) => has(u, 'view_daily_report') || !u
   },
   // Payments (src/features/payments/): one entry per payment taken, by branch and day.
   { id: 'payments', label: 'Payments', section: 'operations', canSee: (u: NavUser) => has(u, PAYMENTS.VIEW) },
@@ -88,7 +87,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'pricelist', label: 'Price List', section: 'products', canSee: (u: NavUser) => has(u, 'view_pricelist') },
   {
     id: 'inventory_analysis', label: 'Inventory Analysis', section: 'products',
-    canSee: (u: NavUser) => has(u, 'view_inventory_analysis') || isAdmin(u) || !u
+    canSee: (u: NavUser) => has(u, 'view_inventory_analysis') || !u
   },
   // Incoming Material (src/features/suppliers/incoming/): approved supplier
   // bundles on their way — photos and sizes, no prices, supplier or PO.

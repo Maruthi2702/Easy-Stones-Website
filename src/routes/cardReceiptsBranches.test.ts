@@ -5,11 +5,14 @@ import type { Loose } from '../types/records.ts';
 // who sees what, approval by role (never your own, lost receipt needs a
 // comment), send back and fix, and void.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { ALL_CARD_RECEIPT_PERMISSIONS } from '../utils/cardReceipts.ts';
+import { ALL_CARD_RECEIPT_PERMISSIONS, CARD_RECEIPTS } from '../utils/cardReceipts.ts';
+// Every receipt switch an Accounting role holds: all of them except the ones that make someone an Admin / a branch manager.
+const ACCOUNTING_SWITCHES = ALL_CARD_RECEIPT_PERMISSIONS.filter((k) => ![CARD_RECEIPTS.APPROVE_SECOND_ANY, CARD_RECEIPTS.APPROVE_SECOND_BRANCH, CARD_RECEIPTS.OWN_RECEIPTS_PRIVATE].includes(k as never));
 import express from 'express';
 import request from 'supertest';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
+import { switchesFor } from '../testing/receiptSwitches.ts';
 
 // Which expenses answer an Amex charge (the check itself is Postgres only; the rule is the route's).
 const matched = new Set<string>();
@@ -77,11 +80,11 @@ const USE = 'use_card_receipts';
 const oid = () => new mongoose.Types.ObjectId().toString();
 const ids = { rep: oid(), manager: oid(), director: oid(), acct: oid(), admin1: oid(), admin2: oid() };
 const REP = { id: ids.rep, displayName: 'Maruthi Ponugupati', role: 'sales_rep', location: 'Seattle', permissions: [USE] };
-const MANAGER = { id: ids.manager, displayName: 'Dana Whitfield', role: 'manager', location: 'Kent', permissions: [USE, 'approve_card_receipts'] };
-const DIRECTOR = { id: ids.director, displayName: 'Dee Rector', role: 'director', location: 'Seattle', permissions: [USE, 'approve_card_receipts'] };
-const ACCOUNTING = { id: ids.acct, displayName: 'Ann Count', role: 'accounting', permissions: [USE, 'approve_card_receipts', 'view_all_card_receipts', 'manage_company_cards', 'add_receipt_categories', 'edit_receipt_categories', 'reorder_receipt_categories', 'delete_receipt_categories'] };
-const ADMIN1 = { id: ids.admin1, displayName: 'Ada Min', role: 'admin', permissions: [USE, 'approve_card_receipts'] };
-const ADMIN2 = { id: ids.admin2, displayName: 'Abe Root', role: 'admin', permissions: [USE, 'approve_card_receipts'] };
+const MANAGER = { id: ids.manager, displayName: 'Dana Whitfield', role: 'manager', location: 'Kent', permissions: [...switchesFor('manager'), USE, 'approve_card_receipts'] };
+const DIRECTOR = { id: ids.director, displayName: 'Dee Rector', role: 'director', location: 'Seattle', permissions: [...switchesFor('director'), USE, 'approve_card_receipts'] };
+const ACCOUNTING = { id: ids.acct, displayName: 'Ann Count', role: 'accounting', permissions: [...switchesFor('accounting'), USE, 'approve_card_receipts', 'view_all_card_receipts', 'manage_company_cards', 'add_receipt_categories', 'edit_receipt_categories', 'reorder_receipt_categories', 'delete_receipt_categories'] };
+const ADMIN1 = { id: ids.admin1, displayName: 'Ada Min', role: 'admin', permissions: [...switchesFor('admin'), USE, 'approve_card_receipts'] };
+const ADMIN2 = { id: ids.admin2, displayName: 'Abe Root', role: 'admin', permissions: [...switchesFor('admin'), USE, 'approve_card_receipts'] };
 const NOBODY = { id: new mongoose.Types.ObjectId().toString(), role: 'sales_rep', permissions: [] };
 
 beforeAll(async () => {
@@ -116,10 +119,10 @@ beforeEach(async () => {
   ]);
   await Role.collection.insertMany([
     { name: 'sales_rep', displayName: 'Sales rep', permissions: [USE] },
-    { name: 'manager', displayName: 'Manager', permissions: [USE, 'approve_card_receipts'] },
-    { name: 'director', displayName: 'Director', permissions: [USE, 'approve_card_receipts'] },
-    { name: 'accounting', displayName: 'Accounting', permissions: ['approve_card_receipts'] },
-    { name: 'admin', displayName: 'Admin', permissions: [USE, 'approve_card_receipts'] }
+    { name: 'manager', displayName: 'Manager', permissions: [USE, 'approve_card_receipts', ...switchesFor('manager')] },
+    { name: 'director', displayName: 'Director', permissions: [USE, 'approve_card_receipts', ...switchesFor('director')] },
+    { name: 'accounting', displayName: 'Accounting', permissions: ['approve_card_receipts', ...switchesFor('accounting')] },
+    { name: 'admin', displayName: 'Admin', permissions: [USE, 'approve_card_receipts', ...switchesFor('admin')] }
   ]);
   await CompanyCard.create({ userId: ids.rep, label: 'MARU92069', lastDigits: '92069' });
   await CompanyCard.create({ userId: ids.manager, label: 'DANA41008', lastDigits: '41008' });
@@ -144,7 +147,7 @@ const receipt = (over: Loose = {}) => ({
 });
 
 
-const ACCT = { ...ACCOUNTING, permissions: [...ALL_CARD_RECEIPT_PERMISSIONS] };
+const ACCT = { ...ACCOUNTING, permissions: [...ACCOUNTING_SWITCHES] };
 const quiet = () => { vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'log').mockImplementation(() => {}); };
 const BAD = 'not-an-id';
 const GONE = () => newId();
@@ -241,7 +244,7 @@ describe('cards: sparse records and refusals', () => {
     const director = (await as({ ...DIRECTOR, permissions: [USE, 'view_company_cards'] }).get('/cards').expect(200)).body.cards.map((c: Loose) => c.label);
     expect(director).toContain('NOBODY1');
     expect(director).not.toContain('ADAM11111');
-    const labels = (await as({ ...ACCT, role: 'accounting', permissions: [USE, 'view_company_cards'] }).get('/cards').expect(200)).body.cards.map((c: Loose) => c.label);
+    const labels = (await as({ ...ACCT, role: 'accounting', permissions: [...switchesFor('accounting'), USE, 'view_company_cards'] }).get('/cards').expect(200)).body.cards.map((c: Loose) => c.label);
     expect(labels).toEqual(expect.arrayContaining(['NOBODY1', 'ADAM11111']));
   });
 
@@ -331,7 +334,7 @@ const raw = async (over: Loose = {}) => {
   return String(_id);
 };
 const OPEN = (extra: string[] = []) => ({ id: newId(), role: 'sales_rep', permissions: [USE, ...extra] });
-const OVER = { ...ACCOUNTING, permissions: [...ALL_CARD_RECEIPT_PERMISSIONS] };
+const OVER = { ...ACCOUNTING, permissions: [...ACCOUNTING_SWITCHES] };
 
 describe('adding a receipt: every refusal', () => {
   it('needs the right switch for the person it is for', async () => {
@@ -819,7 +822,7 @@ describe('near receipts, use-receipt, void and delete', () => {
 
 describe('filling in details and "no receipt needed"', () => {
   beforeEach(async () => { quiet(); await seed(); });
-  const MARKER = { id: newId(), role: 'manager', permissions: [USE, 'mark_no_receipt'] };
+  const MARKER = { id: newId(), role: 'manager', permissions: [...switchesFor('manager'), USE, 'mark_no_receipt'] };
   const statementRow = (over: Loose = {}) => raw({ statementKind: 'fee', receiptUrl: '', category: '', ...over });
   const put = (user: Loose, id: string, body: Loose = {}) => as(user).put(`/expenses/${id}/details`, body);
 

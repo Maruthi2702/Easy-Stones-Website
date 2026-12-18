@@ -18,7 +18,7 @@ import type { Response, Request, NextFunction } from 'express';
  *   memberAllowed       — true when unlimited; for a team member only when the
  *                         target is in their scope.
  */
-import { TEAM_PERMISSION, TEAM_USER_FIELDS, canManageMember, cleanManageableRoles, locationsWithin } from '../utils/teamAccess.ts';
+import { TEAM_PERMISSION, TEAM_USER_FIELDS, canManageMember, cleanManageableRoles, locationsWithin, protectedRoleNames } from '../utils/teamAccess.ts';
 import { USERS, can, canOpenArea } from '../utils/usersAccess.ts';
 
 const TEAM_ACTIONS = ['view', USERS.DEACTIVATE, USERS.UNLOCK];
@@ -55,7 +55,7 @@ export const createTeamAccess = (_models?: unknown) => {
         return deny(res, req.user, key === 'view' ? 'see users' : `do this (${key})`);
       }
       const role = await staffData.findRole({ name: String(req.user.role || '').trim().toLowerCase() }, { select: 'manageableRoles' });
-      req.teamScope = { manageableRoles: role?.manageableRoles || [] };
+      req.teamScope = { manageableRoles: role?.manageableRoles || [], protectedRoles: protectedRoleNames(await staffData.rolesList()) };
       next();
     } catch (err) {
       console.error('usersAccess error:', err);
@@ -68,6 +68,7 @@ export const createTeamAccess = (_models?: unknown) => {
     return canManageMember({
       manager: { id: req.user.id, assignedLocations: req.user.assignedLocations },
       manageableRoles: req.teamScope!.manageableRoles,
+      protectedRoles: req.teamScope!.protectedRoles,
       target
     });
   };
@@ -77,7 +78,7 @@ export const createTeamAccess = (_models?: unknown) => {
    * people entirely at their locations, and only the fields a manager needs.
    */
   const teamUsers = async (req: Request) => {
-    const roles = cleanManageableRoles(req.teamScope!.manageableRoles);
+    const roles = cleanManageableRoles(req.teamScope!.manageableRoles, undefined, req.teamScope!.protectedRoles);
     const people = await staffData.findUsers({ role: { $in: roles }, _id: { $ne: req.user.id } },
       { select: TEAM_USER_FIELDS, sort: { createdAt: -1 } });
     return people.filter((p: Loose) => locationsWithin(req.user.assignedLocations, p.assignedLocations));

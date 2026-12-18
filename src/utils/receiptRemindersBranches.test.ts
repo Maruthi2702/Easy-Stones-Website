@@ -6,10 +6,11 @@ import {
   missingStageOf, namesLine, pendingSubject, previewMeta, remindProblem, reminderGroupEmailWords, reminderHistory, reminderPushWords, staffIndex,
   statementNoticeWords, type Person, type ReminderExpense, type ReminderItem
 } from './receiptReminders.ts';
+import { withSwitches } from '../testing/receiptSwitches.ts';
 
 const id = (n: number) => n.toString(16).padStart(24, '0');
 const P = { rep: id(1), mgr: id(3), acct: id(5), admin: id(7), kent: id(9), bossRep: id(13), acct3: id(14) };
-const STAFF: Person[] = [
+const STAFF: Person[] = ([
   { _id: P.rep, displayName: 'Maria Lopez', role: 'sales_rep', location: 'Seattle', email: 'maria@x.test' },
   { _id: P.mgr, displayName: 'Dana Whitfield', role: 'manager', location: 'Seattle', email: 'dana@x.test' },
   { _id: P.acct, displayName: 'Ann Count', role: 'accounting', email: 'ann@x.test' },
@@ -17,7 +18,7 @@ const STAFF: Person[] = [
   { _id: P.kent, displayName: 'Ken Boss', role: 'manager', location: 'Kent', email: 'ken@x.test' },
   { _id: P.acct3, displayName: 'Ann Other', role: 'accounting', email: 'ann2@x.test' },
   { _id: P.bossRep, displayName: 'Maria Other', role: 'sales_rep', location: 'Seattle', email: 'm2@x.test' }
-];
+]).map(withSwitches);
 const staff = staffIndex(STAFF);
 const NOW = new Date('2026-11-23T20:00:00Z');
 const exp = (o: Partial<ReminderExpense> = {}): ReminderExpense => ({
@@ -40,7 +41,7 @@ describe('records with fields missing', () => {
   });
   it('an expense with nothing on it reads as an empty approval state', () => {
     const s = approvalStateOf({ status: 'waiting' }, staff);
-    expect(s).toMatchObject({ userId: '', holderRole: null, location: '', cents: 0, approval: null, secondApproval: null, ask: null, addedById: null });
+    expect(s).toMatchObject({ userId: '', holderKind: null, location: '', cents: 0, approval: null, secondApproval: null, ask: null, addedById: null });
     expect(approvalStateOf(exp({ addedById: P.acct }), staff).addedById).toBe(P.acct);
   });
   it('the person who added a receipt is left out of its approvers unless they are Accounting', () => {
@@ -58,7 +59,7 @@ describe('records with fields missing', () => {
     expect(groupForEmail([{ expense: exp({ userId: null }), stage: 'manual', email: [P.mgr], push: [] }])).toHaveLength(1);
   });
   it('a manager sender may remind about their team’s receipt but not another’s', () => {
-    const mgr = { ...STAFF[1]!, permissions: ['send_receipt_reminders'] } as never;
+    const mgr = { ...STAFF[1]!, permissions: [...STAFF[1]!.permissions!, 'send_receipt_reminders'] } as never;
     expect(remindProblem(mgr, exp({ userId: P.rep }), new Set([P.rep]), '2026-11-23')).toBe('');
     expect(remindProblem(mgr, exp({ userId: P.rep }), '*', '2026-11-23')).toBe('');
     expect(remindProblem(mgr, exp({ userId: P.kent }), new Set([P.rep]), '2026-11-23')).not.toBe('');

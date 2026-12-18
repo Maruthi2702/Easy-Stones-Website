@@ -27,12 +27,12 @@ copy); nothing below has been opened in the real app with real logins or on a re
 
 ## Rules that never change
 
-**Which screen a person gets is decided by permissions alone, never by the role's name** (`deliveryViewMode`, `deliveryAccess.ts`):
+**Which screen a person gets is decided by permissions alone, never by the role's name** (`deliveryViewMode`, `deliveryAccess.ts`; the screens call it their `mode`, `'driver' | 'office' | 'sales'`, never `role`):
 `delivery_driver_view` → **driver** (their own stops, on a phone, no order search) wins over `edit_delivery_schedule` → **office** (the full
 board) wins over `view_delivery_schedule` → **sales** (the board, read-only). A login with none gets the read-only board, never the full one.
 
 **Permissions (Users & Roles → Delivery Schedule)**: `view_delivery_schedule` (read), `edit_delivery_schedule` ("can dispatch": add, edit,
-drag, reorder, upload a packing list, Log arrival, Incoming transfer), `delete_delivery_schedule` (admin / director / manager by default),
+drag, reorder, upload a packing list, Log arrival, Incoming transfer), `delete_delivery_schedule` (given once to admin / director / manager at start-up),
 `delivery_driver_view`, `arrange_delivery_columns` (admin only by default, 2026-10-15), `clear_pod_signatures`. **The server checks every one**
 (`canViewDeliveries` / `canWriteDeliveries` / `canManageDeliverySchedule` / `canDeleteDeliveries`); screens only mirror them.
 **A driver's phone calls exactly two write routes**: `POST /api/deliveries` (the ePOD capture, narrowed to the proof and "completed") and

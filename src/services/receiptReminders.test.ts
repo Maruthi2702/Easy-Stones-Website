@@ -3,6 +3,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { deliverReminders } from './receiptReminders.ts';
 import { staffIndex, type ReminderItem } from '../utils/receiptReminders.ts';
+import { withSwitches } from '../testing/receiptSwitches.ts';
 
 const staff = staffIndex([{ _id: 'u1', displayName: 'Maria Lopez', email: '', role: 'sales_rep', isActive: true }]);
 const item = { expense: { id: 'e1', userId: 'u1', status: 'missing', merchant: 'Shell', cents: 4200, date: '2026-11-20' }, stage: 'day2' as const, email: [], push: ['u1'] };
@@ -33,12 +34,12 @@ describe('deliverReminders: push', () => {
 });
 
 describe('deliverReminders: one email to everyone at once', () => {
-  const people = staffIndex([
+  const people = staffIndex(([
     { _id: 'u1', displayName: 'Maria Lopez', email: 'maria@x.test', role: 'sales_rep', isActive: true },
     { _id: 'u2', displayName: 'Dana Whitfield', email: 'dana@x.test', role: 'manager', isActive: true },
     { _id: 'u3', displayName: 'Ann Count', email: 'ann@x.test', role: 'accounting', isActive: true },
     { _id: 'u4', displayName: 'Ray Ortiz', email: 'ray@x.test', role: 'sales_rep', isActive: true }
-  ]);
+  ]).map(withSwitches));
   const mk = (id: string, userId: string, email: string[], push: string[] = []): ReminderItem =>
     ({ expense: { id, userId, holderName: userId === 'u1' ? 'Maria Lopez' : 'Ray Ortiz', status: 'missing', merchant: 'Shell', cents: 4200, date: '2026-11-20' }, stage: 'manual', email, push });
   const ok = () => vi.fn(async (_o: Record<string, unknown>) => ({ success: true }));

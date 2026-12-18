@@ -5,7 +5,13 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 
 const world = vi.hoisted(() => ({ team: new Set<string>(), staff: [] as Loose[] }));
 vi.mock('../services/teamDirectory.ts', () => ({ teamOfRequest: async () => world.team }));
-vi.mock('../db/staff/index.ts', () => ({ findUsers: async () => world.staff, locationNames: async () => ['Seattle', 'Atlanta'] }));
+vi.mock('../db/staff/index.ts', async () => {
+  const { seededRepRoleSwitches } = await import('../testing/salesRepSwitch.ts');
+  return {
+    findUsers: async () => world.staff, locationNames: async () => ['Seattle', 'Atlanta'],
+    rolesList: async () => Object.entries(seededRepRoleSwitches()).map(([name, permissions]) => ({ name, permissions }))
+  };
+});
 import express from 'express';
 import request from 'supertest';
 import { PGlite } from '@electric-sql/pglite';

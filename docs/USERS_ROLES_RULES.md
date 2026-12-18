@@ -28,6 +28,18 @@ real phone unless a line says so.
 
 ## Rules that never change
 
+**A role's name decides nothing (owner, 2026-12-18).** No screen, route or rule compares a role to `'admin'`, `'director'`, `'manager'`,
+`'driver'` and so on: who may see or do something is a switch on the role, so renaming a role (or building "Head of Sales") can never
+silently take access away. `src/utils/noRoleNames.test.ts` reads the app's source and fails on a comparison with a role's name; its three
+exceptions are listed in its header (`startupSeeds.ts`, the old Admin page's badge colours). What the names used to give
+is handed to the roles that had it, **once**, by `NEW_PERMISSION_GRANTS` in `startupSeeds.ts` (recorded in `seededPermissions`, so a switch an
+admin turns off stays off). **Where a name used to stand in for something, the replacement is:** Lost Sales, product prices, the Crossover
+Sheet and its colours, and four side-nav pages (Crossover, Delivery Schedule, Daily Report, Inventory Analysis) — their own switches;
+Voice Assistant — `manage_voice_words`; the Check-In QR address — `change_checkin_qr_domain`; the Route Planner's scope — an all-locations
+login (`'*'`, which start-up gives every administrator) and its default rep filter — that scope, then **View team calendar**; who a team
+manager can never reach — a role holding Full access; the card-receipt approvals — the four switches in `docs/CC_RECEIPTS_RULES.md`;
+who counts as a sales rep (can own customers, appears in rep pickers, goals, visit schedule, reminders) — **Sales rep** (`is_sales_rep`); check-in push to a branch's reps when none is named — Sales rep and not **View team calendar**; landing on `/sales` at `/` — having at least one Sales page (`hasSalesPage`); being signed in as staff — `type === 'internal'`.
+
 **One permission per action.** Every Users & Roles action has its own switch (`src/utils/usersAccess.ts`, `USERS_ROLES_SECTIONS`; the card
 is built from it and `usersAccess.test.js` fails if a key has no switch). **`manage_users` is "Full access"**: it holds every action, so no
 existing role lost anything. Any action in an area opens that area's page and loads its list (no separate "view" needed):
@@ -42,7 +54,7 @@ Routes use `requireAction(key)` / `requireArea(area)` / `usersAccess(key)`, **ne
 **Team access is not Users & Roles.** `manage_team_users` (Users & Roles card → Team) lets a manager / director **see the people at their own
 locations, who is online, and deactivate / reactivate / unlock them — nothing else** (no add, edit, delete, passwords, Roles, Locations).
 **Which people**: the role's `manageableRoles` (Roles & Permissions → "People … can manage", chosen per role by an admin), only those whose locations
-are **all** the manager's, **never themselves or an admin** (`src/utils/teamAccess.ts`, the guard `src/services/teamAccess.ts`). **Nobody holds
+are **all** the manager's, **never themselves, and never a role holding Full access (`manage_users`)** — by that switch, not by a role's name (`protectedRoleNames`, `src/utils/teamAccess.ts`, the guard `src/services/teamAccess.ts`). **Nobody holds
 `manage_team_users` until an admin ticks it.** A new Users action for managers goes through `usersAccess` / `memberAllowed`.
 
 **Every permission on a route is checked on the server**; no route answers "any login" (`CLAUDE.md` → No route answers "any login"). A list many
@@ -91,7 +103,7 @@ screens share uses `requireSalesPage`. Left open on purpose: `/api/admin/locatio
 
 ## Roles & Permissions (`roles/RolesSection.tsx`, `PagePermissionDialog.tsx`, `CreateRoleDialog.tsx`, `pagePermissions.ts`)
 
-- Left: the **Roles** list (**Add Custom Role**, e.g. "Lead Generator"); right: **"<Role> Access Permissions"**, grouped by page / module (`pagePermissions.ts`, `permissionGroups.ts`), and **"People <Role> can manage"** (the team-access list; the admin role is never offered).
+- Left: the **Roles** list (**Add Custom Role**, e.g. "Lead Generator"); right: **"<Role> Access Permissions"**, grouped by page / module (`pagePermissions.ts`, `permissionGroups.ts`), and **"People <Role> can manage"** (the team-access list; a role holding Full access is never offered).
 - **System roles can't be deleted** ("Cannot delete system roles"); a custom role can, with the delete permission. **A role's permissions decide who counts as a delivery driver** in the staff list (`/api/salesreps`), so that list can't be served stale after a role change.
 - **A new permission** is added to the file that owns its card (`pagePermissions.ts` for a page card; `usersAccess.ts` for the Users & Roles card; `checkInAccess.ts` for the Check In card, `supplierAccess.ts`, `projectLeadAccess.ts`, `paymentsReceived.ts`'s `PAYMENTS`, etc.), with a test that fails if a key has no switch,
   and **any "give once to roles that already hold X" is a named migration constant** (`CHECKIN_MIGRATION`, `PAYMENTS_MIGRATION`, `TEAM_FILES_MIGRATION`…) so existing roles lose nothing. Never assume a role has a new switch.

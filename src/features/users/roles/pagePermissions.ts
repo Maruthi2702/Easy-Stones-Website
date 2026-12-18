@@ -19,6 +19,7 @@ import { LOCATE } from '../../../utils/locationRequests';
 import { SEND_NOTIFICATIONS } from '../../../utils/pushSend';
 import { USE_VOICE_ASSISTANT, MANAGE_VOICE_WORDS } from '../../../utils/assistantContract';
 import { CARD_RECEIPTS } from '../../../utils/cardReceipts';
+import { SALES_REP } from '../../../utils/salesReps';
 import { SUPPLIER_POS } from '../../../utils/supplierAccess';
 import { FULL_ACCESS, USERS, ROLES, LOCATIONS, VISIT_TYPES, RESOURCE_TYPES, TYPE_LISTS_ALL, NAV_ORDER, USERS_ROLES_SECTIONS } from '../../../utils/usersAccess';
 import type { PageDef, RoleRecord } from '../types';
@@ -29,6 +30,7 @@ const C = CHECKIN_PERMISSIONS;
 const CHECKIN_ACTIONS = {
     [C.CHECK_IN]:     { label: 'Check in',     icon: Plus,     desc: 'Check visitors in: the Check-In button and the staff check-in page' },
     [C.QR]:           { label: 'QR / NFC',     icon: QrCode,   desc: 'See the QR / NFC self check-in codes (in the log’s More menu)' },
+    [C.QR_DOMAIN]:    { label: 'QR address',   icon: Pencil,   desc: 'Change the web address the QR / NFC codes point at (the QR window’s Target Domain URL)' },
     [C.VIEW_LOG]:     { label: 'View',         icon: Eye,      desc: 'View and export check-in log records, and open selection sheets read-only' },
     [C.EDIT_DETAILS]: { label: 'Edit details', icon: Pencil,   desc: 'Edit a check-in’s visitor details and branch' },
     [C.DELETE]:       { label: 'Delete',       icon: Trash2,   desc: 'Delete check-in records' },
@@ -211,6 +213,17 @@ export const PAGE_PERMISSIONS: PageDef[] = [
         actions: [
             { key: USE_VOICE_ASSISTANT, label: 'Use assistant', icon: Mic, desc: 'See the microphone in the iPhone app and log visits by voice. What is said goes to the assistant as text; nothing said is stored, and the person always checks the visit before it is saved' },
             { key: MANAGE_VOICE_WORDS, label: 'Voice words', icon: Pencil, desc: 'Edit the list of words the assistant gets wrong (stone names, brands, slang) and see how much it is used each month' }
+        ]
+    },
+    {
+        // Who counts as a sales rep (src/utils/salesReps.ts): not a role name any more.
+        id: 'sales_rep',
+        page: 'Sales rep',
+        icon: UserCheck,
+        description: 'Whether the people in this role count as sales reps',
+        color: '#0ea5e9',
+        actions: [
+            { key: SALES_REP, label: 'Is a sales rep', icon: UserCheck, desc: 'Counts as a sales rep: can be named the owner of a customer, is offered in every rep dropdown and filter, has sales goals and a visit schedule, and gets a branch’s rep reminders. Turn it off for roles that don’t carry accounts (drivers, kiosks, CSRs)' }
         ]
     },
     {
@@ -418,7 +431,11 @@ export const PAGE_PERMISSIONS: PageDef[] = [
             { key: CARD_RECEIPTS.USE, section: 'Receipts', label: 'My receipts', icon: Camera, desc: 'Upload receipts for their own company card and see their own expenses' },
             { key: CARD_RECEIPTS.VIEW_BRANCH, section: 'Receipts', label: 'View branch', icon: Eye, desc: 'See the expenses and receipts of everyone who works at their branches, by where the person works (like Visits → View branch)' },
             { key: CARD_RECEIPTS.VIEW_ALL, section: 'Receipts', label: 'View all', icon: Eye, desc: 'See every cardholder’s expenses and receipts' },
-            { key: CARD_RECEIPTS.APPROVE, section: 'Receipts', label: 'Approve', icon: CheckCheck, desc: 'Accounting and Admins approve every receipt; from $150 a branch manager / director or an Admin also approves. Never their own.' },
+            { key: CARD_RECEIPTS.APPROVE, section: 'Receipts', label: 'Approve', icon: CheckCheck, desc: 'Needed to approve, ask, send back or answer a question about a receipt at all. Which approval a role gives is set under Approvals below. Never their own.' },
+            { key: CARD_RECEIPTS.APPROVE_ACCOUNTING, section: 'Approvals', label: 'Accounting approval', icon: CheckCheck, desc: 'Gives the Accounting approval every receipt needs, and can ask a question, send a receipt back, reopen an approved one and fill in a receipt nobody uploaded. Sees the receipts of roles marked private. Needs Approve' },
+            { key: CARD_RECEIPTS.APPROVE_SECOND_BRANCH, section: 'Approvals', label: 'Second approval · own branches', icon: CheckCheck, desc: 'Gives the second approval ($150 and above) on a receipt from someone at one of their own branches (a branch manager / director). Needs Approve' },
+            { key: CARD_RECEIPTS.APPROVE_SECOND_ANY, section: 'Approvals', label: 'Second approval · any receipt', icon: CheckCheck, desc: 'Gives the second approval ($150 and above) on any receipt from any branch, and is the only second approval for a manager’s, director’s or Accounting member’s receipt. Needs Approve' },
+            { key: CARD_RECEIPTS.OWN_RECEIPTS_PRIVATE, section: 'Approvals', label: 'Own receipts are private', icon: Ban, desc: 'This role’s own receipts are seen only by the cardholder and people who give the Accounting approval, need no second approval and are never “Missing receipt” (an Admin’s receipts)' },
             { key: CARD_RECEIPTS.ADD_FOR_OTHERS, section: 'Receipts', label: 'Add receipts for others', icon: Plus, desc: 'Add a receipt on a cardholder’s behalf: it is saved to their card and belongs to them (they can edit it), and its history says who added it' },
             { key: CARD_RECEIPTS.ADD_SEVERAL, section: 'Receipts', label: 'Add several receipts', icon: Plus, desc: 'Add a pile of receipts at once for one cardholder and one card; each becomes its own receipt with its own category. Needs “Add receipts for others” too. For Accounting' },
             { key: CARD_RECEIPTS.EDIT_ANY, section: 'Receipts', label: 'Edit any receipt', icon: Pencil, desc: 'Change any cardholder’s receipt, approved ones too (it keeps its status and approvals; the history says who changed what). For Accounting' },

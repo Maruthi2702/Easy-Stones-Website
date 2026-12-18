@@ -13,7 +13,7 @@
  * Nothing in S3 is renamed: the names exist only inside the ZIP.
  */
 import { CARD_RECEIPTS, exportRows, issuerName, PRIVATE_RECEIPT_KEY_PREFIX, privateReceiptNameOf, receiptFilesOf, type ExportExpense } from './cardReceipts.ts';
-import { isAccountingSide } from './receiptApproval.ts';
+import { givesAccountingApproval } from './receiptApproval.ts';
 import { isDay } from './paymentsReceived.ts';
 
 export const AUDIT_PART_BYTES = 500 * 1024 * 1024;
@@ -31,7 +31,7 @@ export type AuditChoice = { from: string; to: string; bank: AuditBank; includeVo
 /** Only Accounting and Admins, and only with Export all (owner, 2026-12-09). */
 export function mayDownloadAudit(user: { role?: unknown; permissions?: readonly string[] | null } | null | undefined): boolean {
   if (!user) return false;
-  return isAccountingSide(user.role) && (user.permissions || []).includes(CARD_RECEIPTS.EXPORT_ALL);
+  return givesAccountingApproval(user) && (user.permissions || []).includes(CARD_RECEIPTS.EXPORT_ALL);
 }
 
 const dayNumber = (day: string) => Math.round(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)) / 86_400_000);

@@ -12,6 +12,7 @@ import type { Db } from '../db/copy/plan.ts';
 import { createCustomer } from '../db/customers/writes/core.postgres.ts';
 import { forgetInPersonTypes, saveBranch } from '../db/visitCadence/index.ts';
 import { runVisitDueReminders } from './visitDueReminders.ts';
+import { withRepSwitch } from '../testing/salesRepSwitch.ts';
 
 const MARIA = '0000000000000000000000a1', DANIEL = '0000000000000000000000a2', NORA = '0000000000000000000000a5', MGR = '0000000000000000000000b1', ATL = '0000000000000000000000b2', PAT = '0000000000000000000000a6';
 const C = (n: number) => `00000000000000000000c0${String(n).padStart(2, '0')}`;
@@ -33,7 +34,7 @@ const staff = [
   person(MGR, 'mgr', 'Jeremy Manager', 'Seattle', { role: 'manager' }), person(ATL, 'atl', 'Ada Atlanta', 'Atlanta', { role: 'manager' })
 ];
 const roles = [{ name: 'manager', permissions: ['view_team_goals'] }, { name: 'sales_rep', permissions: ['view_goals'] }];
-const run = (now: Date) => runVisitDueReminders(now, { findStaff: async () => staff, findRoles: async () => roles, senders, ready: () => true });
+const run = (now: Date) => runVisitDueReminders(now, { findStaff: async () => staff.map(withRepSwitch), findRoles: async () => roles, senders, ready: () => true });
 const sentTo = (to: string) => mail.filter((m) => m.to === to);
 
 let client: PGlite, db: Db;

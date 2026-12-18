@@ -4,7 +4,7 @@ import { daysBetween, lineStage, pacificDay, shortDay, type StageExpense } from 
 const today = '2026-11-24';
 const line = { date: '2026-11-21' };
 const base: StageExpense = {
-  day: '2026-11-20', status: 'waiting', cents: 6418, holderRole: 'sales_rep', holderName: 'Maria Ruiz',
+  day: '2026-11-20', status: 'waiting', cents: 6418, holderKind: 'staff', holderName: 'Maria Ruiz',
   approval: null, secondApproval: null, ask: null, sentBackAt: null
 };
 const ok = (byName: string, at: string) => ({ byName, at });
@@ -38,8 +38,8 @@ describe('lineStage — a matched line shows where its receipt is in its approva
       .toMatchObject({ label: 'Waiting for Accounting', detail: 'Manager or Admin ✓ Jeremy' });
   });
   it("a manager's $150+ receipt needs an Admin as the second; an Admin's own needs Accounting only", () => {
-    expect(lineStage('matched', line, { ...base, cents: 64_275, holderRole: 'manager' }, today).label).toBe('Waiting for Accounting, Admin');
-    expect(lineStage('matched', line, { ...base, cents: 64_275, holderRole: 'admin' }, today).label).toBe('Waiting for Accounting');
+    expect(lineStage('matched', line, { ...base, cents: 64_275, holderKind: 'manager' }, today).label).toBe('Waiting for Accounting, Admin');
+    expect(lineStage('matched', line, { ...base, cents: 64_275, holderKind: 'admin' }, today).label).toBe('Waiting for Accounting');
   });
   it('an open question names who was asked', () => {
     expect(lineStage('matched', line, { ...base, ask: { toName: 'Jeremy Cole', answeredAt: null } }, today))
@@ -71,7 +71,7 @@ describe('lineStage — a row the statement made (fee, refund)', () => {
     expect(lineStage('matched', line, fee, today)).toEqual({ tone: 'ok', label: 'Approved', detail: 'Karunakar · 12-03' });
   });
   it('a waiting one says Waiting for Accounting without a "Receipt of" day', () => {
-    const fee: StageExpense = { ...base, status: 'waiting', cents: 276797, holderRole: 'admin', statementKind: 'fee' };
+    const fee: StageExpense = { ...base, status: 'waiting', cents: 276797, holderKind: 'admin', statementKind: 'fee' };
     expect(lineStage('matched', line, fee, today)).toMatchObject({ tone: 'wait', label: 'Waiting for Accounting', detail: '' });
   });
   it('never asks a statement row for a second approval, at any amount or holder', () => {

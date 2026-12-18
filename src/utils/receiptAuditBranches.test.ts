@@ -17,7 +17,7 @@ describe('the choice with nothing in it', () => {
   it('a login with no permission list may not download; one with Accounting and no list neither', () => {
     expect(mayDownloadAudit({ role: 'Accounting' })).toBe(false);
     expect(mayDownloadAudit({ role: 'admin', permissions: null })).toBe(false);
-    expect(mayDownloadAudit({ role: 'admin', permissions: [CARD_RECEIPTS.EXPORT_ALL] })).toBe(true);
+    expect(mayDownloadAudit({ permissions: [CARD_RECEIPTS.APPROVE_ACCOUNTING, CARD_RECEIPTS.EXPORT_ALL] })).toBe(true);
   });
   it('nothing, or an empty object, has no days; no bank means both', () => {
     expect(auditChoiceProblem(null)).toMatch(/first and last day/);

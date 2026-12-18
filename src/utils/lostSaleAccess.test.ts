@@ -18,13 +18,12 @@ describe('Lost Sales access — the screen\'s rules, now the API\'s too', () => 
     expect([canViewLostSales(old), canEditLostSales(old), canDeleteLostSales(old)]).toEqual([true, true, true]);
   });
 
-  it('keeps the screen\'s role-name allowances: admin sees it, admin and director edit and delete', () => {
-    expect(canViewLostSales(as('admin'))).toBe(true);
-    expect(canViewLostSales(as('director'))).toBe(false);
+  it('a role\'s name decides nothing: admin and director need the switches like anyone else', () => {
     for (const role of ['admin', 'director']) {
-      expect(canEditLostSales(as(role))).toBe(true);
-      expect(canDeleteLostSales(as(role))).toBe(true);
+      expect([canViewLostSales(as(role)), canEditLostSales(as(role)), canDeleteLostSales(as(role))]).toEqual([false, false, false]);
     }
+    const seeded = as('admin', 'view_lost_sales', 'edit_lost_sales', 'delete_lost_sales');
+    expect([canViewLostSales(seeded), canEditLostSales(seeded), canDeleteLostSales(seeded)]).toEqual([true, true, true]);
   });
 
   it('gives a kiosk, a website customer or nobody nothing', () => {

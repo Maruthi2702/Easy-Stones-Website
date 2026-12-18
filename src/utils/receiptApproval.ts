@@ -27,8 +27,15 @@
  *   - **An Admin's own charge** with no upload waits for Accounting (never "Missing receipt"): Accounting
  *     (or another Admin) fills in the category and approves it without a receipt.
  *
- * Roles are read by name here on purpose (owner: approval is the Accounting, Admin and branch-manager roles,
- * not anyone ticked); the Approve switch is still needed on top.
+ * **Nothing here names a role** (owner, 2026-12-18: "I don't want any of my code to have hard-coded values or permissions").
+ * Who gives which approval is four switches on the role (Users & Roles → Credit Card Receipts → Approvals), on top of Approve:
+ *   - Accounting approval (`APPROVE_ACCOUNTING`)  — what "Accounting" above means: also Ask, Send back, Reopen, filling in details.
+ *   - Second approval, own branches (`APPROVE_SECOND_BRANCH`)  — "their branch's manager / director" above.
+ *   - Second approval, any receipt (`APPROVE_SECOND_ANY`)  — "an Admin" above.
+ *   - Own receipts private (`OWN_RECEIPTS_PRIVATE`)  — a cardholder with it is the "admin" row above.
+ * The words Accounting / manager / Admin in the table are only what those switches were first given to (startupSeeds.ts, once).
+ * A cardholder is described to these rules by `holderKind`, which the server works out from the cardholder's own switches
+ * (`holderKindOf`), never from a role name.
  */
 import { can, CARD_RECEIPTS } from './cardReceipts.ts';
 
@@ -36,19 +43,28 @@ import { can, CARD_RECEIPTS } from './cardReceipts.ts';
 export const SECOND_APPROVAL_CENTS = 15_000;
 export const needsSecondApproval = (cents: number | null | undefined) => (cents ?? 0) >= SECOND_APPROVAL_CENTS;
 
-const roleKey = (r: unknown) => String(r ?? '').trim().toLowerCase();
-export const ACCOUNTING_ROLE = 'accounting';
-export const ADMIN_ROLE = 'admin';
-export const MANAGER_ROLES: readonly string[] = ['manager', 'director'];
-export const isAccountingRole = (role: unknown) => roleKey(role) === ACCOUNTING_ROLE;
-export const isAdminRole = (role: unknown) => roleKey(role) === ADMIN_ROLE;
-export const isManagerRole = (role: unknown) => MANAGER_ROLES.includes(roleKey(role));
-/** Accounting and Admins: the Accounting approval, Ask, Send back, Reopen. */
-export const isAccountingSide = (role: unknown) => isAccountingRole(role) || isAdminRole(role);
+/** Anyone with a `permissions` list: a signed-in viewer, or a staff member with their role's switches attached. */
+export type Who = { permissions?: readonly string[] | null } | null | undefined;
+/** The Accounting approval, Ask, Send back, Reopen: `APPROVE_ACCOUNTING`. */
+export const givesAccountingApproval = (p: Who) => can(p, CARD_RECEIPTS.APPROVE_ACCOUNTING);
+/** The second approval of any receipt: `APPROVE_SECOND_ANY`. */
+export const givesAnySecondApproval = (p: Who) => can(p, CARD_RECEIPTS.APPROVE_SECOND_ANY);
+/** The second approval of a receipt from one of their own branches: `APPROVE_SECOND_BRANCH`. */
+export const givesBranchSecondApproval = (p: Who) => can(p, CARD_RECEIPTS.APPROVE_SECOND_BRANCH);
+/** Holds the Accounting approval but not the any-receipt second one: the people the reminders' "Accounting" group means. */
+export const isAccountingOnly = (p: Who) => givesAccountingApproval(p) && !givesAnySecondApproval(p);
+/** A cardholder whose own receipts are private to Accounting and themselves: `OWN_RECEIPTS_PRIVATE`. */
+export const holdsPrivateReceipts = (p: Who) => can(p, CARD_RECEIPTS.OWN_RECEIPTS_PRIVATE);
 
 export type HolderKind = 'staff' | 'manager' | 'accounting' | 'admin';
-export const holderKindOf = (role: unknown): HolderKind =>
-  isAdminRole(role) ? 'admin' : isAccountingRole(role) ? 'accounting' : isManagerRole(role) ? 'manager' : 'staff';
+/**
+ * What a cardholder is to the rules, from their own switches: private receipts → 'admin' (no second approval, never "Missing
+ * receipt"); Accounting approval → 'accounting'; a second approval of either kind → 'manager'; none of those → 'staff'.
+ */
+export const holderKindOf = (p: Who): HolderKind =>
+  holdsPrivateReceipts(p) ? 'admin'
+    : givesAccountingApproval(p) ? 'accounting'
+      : givesAnySecondApproval(p) || givesBranchSecondApproval(p) ? 'manager' : 'staff';
 
 /**
  * An Admin's own receipts are seen only by Accounting and Admins — the only people who approve them — and by the
@@ -57,8 +73,8 @@ export const holderKindOf = (role: unknown): HolderKind =>
  * read of expenses (the list, Export, the Cardholder filter, the receipt file) goes through this.
  */
 export const mayViewHolderReceipts = (
-  viewer: Pick<ApprovalViewer, 'id' | 'role'> | null | undefined, holderRole: unknown, holderId: unknown
-) => holderKindOf(holderRole) !== 'admin' || Boolean(viewer && (isAccountingSide(viewer.role) || String(viewer.id) === String(holderId)));
+  viewer: Pick<ApprovalViewer, 'id' | 'permissions'> | null | undefined, holderKind: HolderKind | '' | null | undefined, holderId: unknown
+) => holderKind !== 'admin' || Boolean(viewer && (givesAccountingApproval(viewer) || String(viewer.id) === String(holderId)));
 
 /** Which approval a decision gave. `accounting` / `admin` on the Accounting approval; `manager` / `admin` on the second. */
 export type ApproverAs = 'accounting' | 'admin' | 'manager';
@@ -74,8 +90,8 @@ export type Ask = {
 /** What the rules read off an expense (the stored record or the screen's view alike). */
 export type ApprovalState = {
   userId: string;
-  /** The cardholder's role now (the server reads it; the view sends it as `holderRole`). */
-  holderRole: string | null | undefined;
+  /** What the cardholder is to these rules now (`holderKindOf` on their own switches; the view sends it as `holderKind`). */
+  holderKind: HolderKind | '' | null | undefined;
   /** The cardholder's home branch saved on the expense. */
   location: string | null | undefined;
   cents: number;
@@ -95,7 +111,6 @@ export type ApprovalState = {
 
 export type ApprovalViewer = {
   id: string;
-  role?: string | null;
   permissions?: readonly string[] | null;
   location?: string | null;
   assignedLocations?: readonly string[] | null;
@@ -106,7 +121,7 @@ export type ApprovalViewer = {
  * locations" ('*') login is on no branch's team (src/utils/teamScope.ts), so '*' alone doesn't count.
  */
 export function isBranchManagerOf(viewer: ApprovalViewer | null | undefined, branch: string | null | undefined) {
-  if (!viewer || !isManagerRole(viewer.role)) return false;
+  if (!viewer || !givesBranchSecondApproval(viewer)) return false;
   const want = String(branch ?? '').trim().toLowerCase();
   if (!want) return false;
   const mine = [viewer.location, ...(viewer.assignedLocations || [])]
@@ -127,19 +142,19 @@ const live = (s: ApprovalState) => s.status === 'waiting' && !s.voided;
  * The cardholder, or someone who added the receipt for them who isn't Accounting or an Admin (owner, 2026-11-23):
  * neither approves, asks about, sends back or reopens it. Accounting / an Admin who added it still may.
  */
-const addedItAndMayNotJudge = (viewer: Pick<ApprovalViewer, 'id' | 'role'>, s: Pick<ApprovalState, 'addedById'>) =>
-  Boolean(s.addedById) && String(viewer.id) === String(s.addedById) && !isAccountingSide(viewer.role);
+const addedItAndMayNotJudge = (viewer: Pick<ApprovalViewer, 'id' | 'permissions'>, s: Pick<ApprovalState, 'addedById'>) =>
+  Boolean(s.addedById) && String(viewer.id) === String(s.addedById) && !givesAccountingApproval(viewer);
 const isHolder = (viewer: ApprovalViewer, s: ApprovalState) =>
   String(viewer.id) === String(s.userId) || addedItAndMayNotJudge(viewer, s);
 const approver = (viewer: ApprovalViewer | null | undefined) => Boolean(viewer && can(viewer, CARD_RECEIPTS.APPROVE));
 
-export const secondNeeded = (s: Pick<ApprovalState, 'cents' | 'holderRole'> & { statementKind?: string | null }) =>
-  needsSecondApproval(s.cents) && holderKindOf(s.holderRole) !== 'admin' && !s.statementKind;
+export const secondNeeded = (s: Pick<ApprovalState, 'cents' | 'holderKind'> & { statementKind?: string | null }) =>
+  needsSecondApproval(s.cents) && s.holderKind !== 'admin' && !s.statementKind;
 
 /** Who may give the second approval, ignoring whether it's open (also used to pick who an Ask may go to). */
 function mayGiveSecond(viewer: ApprovalViewer, s: ApprovalState) {
-  if (isAdminRole(viewer.role)) return true;
-  return holderKindOf(s.holderRole) === 'staff' && isBranchManagerOf(viewer, s.location);
+  if (givesAnySecondApproval(viewer)) return true;
+  return s.holderKind === 'staff' && isBranchManagerOf(viewer, s.location);
 }
 
 export type Slot = 'accounting' | 'second';
@@ -149,14 +164,14 @@ export function canFill(slot: Slot, viewer: ApprovalViewer | null | undefined, s
   if (!viewer || !approver(viewer) || !live(s) || isHolder(viewer, s) || askOpen(s)) return false;
   const other = slot === 'accounting' ? s.secondApproval : s.approval;
   if (other && String(other.by) === String(viewer.id)) return false; // two different people
-  if (slot === 'accounting') return !s.approval && isAccountingSide(viewer.role);
+  if (slot === 'accounting') return !s.approval && givesAccountingApproval(viewer);
   return secondNeeded(s) && !s.secondApproval && mayGiveSecond(viewer, s);
 }
 
 /** Which approval an Approve from `viewer` fills: an Admin's goes to the second one first; null = can't approve. */
 export function slotFor(viewer: ApprovalViewer | null | undefined, s: ApprovalState): Slot | null {
   if (!viewer) return null;
-  if (isAdminRole(viewer.role)) {
+  if (givesAnySecondApproval(viewer)) {
     if (canFill('second', viewer, s)) return 'second';
     return canFill('accounting', viewer, s) ? 'accounting' : null;
   }
@@ -166,7 +181,7 @@ export function slotFor(viewer: ApprovalViewer | null | undefined, s: ApprovalSt
 
 /** What `as` a decision in this slot records. */
 export const approverAs = (slot: Slot, viewer: ApprovalViewer): ApproverAs =>
-  isAdminRole(viewer.role) ? 'admin' : slot === 'accounting' ? 'accounting' : 'manager';
+  givesAnySecondApproval(viewer) ? 'admin' : slot === 'accounting' ? 'accounting' : 'manager';
 
 /** Every approval it needs is in and no question is open → Approved. */
 export const fullyApproved = (s: ApprovalState) =>
@@ -174,7 +189,7 @@ export const fullyApproved = (s: ApprovalState) =>
 
 /** Ask, Send back, Reopen and filling in an Admin's receipt: Accounting or an Admin, with Approve, never their own. */
 const accountingActor = (viewer: ApprovalViewer | null | undefined, s: ApprovalState) =>
-  Boolean(viewer && approver(viewer) && isAccountingSide(viewer.role) && !isHolder(viewer, s));
+  Boolean(viewer && approver(viewer) && givesAccountingApproval(viewer) && !isHolder(viewer, s));
 
 /**
  * "No receipt needed" (2026-12-11): anyone holding the switch, on a receipt that isn't theirs (the cardholder, or whoever added
@@ -195,7 +210,7 @@ export const canReopen = (viewer: ApprovalViewer | null | undefined, s: Approval
   accountingActor(viewer, s) && s.status === 'approved' && !s.voided;
 /** An Admin's own receipt, a statement row (refund, fee) nobody uploaded, or one marked no receipt needed: Accounting (or an Admin) picks its category, type, customer and note. */
 export const canFillDetails = (viewer: ApprovalViewer | null | undefined, s: ApprovalState) =>
-  accountingActor(viewer, s) && live(s) && (holderKindOf(s.holderRole) === 'admin' || Boolean(s.statementKind) || Boolean(s.marked));
+  accountingActor(viewer, s) && live(s) && (s.holderKind === 'admin' || Boolean(s.statementKind) || Boolean(s.marked));
 
 /**
  * Who a question may go to: for a staff member's receipt their branch's manager / director or an Admin; for
@@ -203,8 +218,8 @@ export const canFillDetails = (viewer: ApprovalViewer | null | undefined, s: App
  */
 export function mayBeAsked(person: ApprovalViewer, s: ApprovalState, askerId: string) {
   if (String(person.id) === String(s.userId) || addedItAndMayNotJudge(person, s) || String(person.id) === String(askerId)) return false;
-  if (isAdminRole(person.role)) return true;
-  return holderKindOf(s.holderRole) === 'staff' && isBranchManagerOf(person, s.location);
+  if (givesAnySecondApproval(person)) return true;
+  return s.holderKind === 'staff' && isBranchManagerOf(person, s.location);
 }
 
 /** The slot an answer fills: the second approval when it's open and the person asked may give it, else none. */
@@ -220,7 +235,7 @@ export function waitingReason(viewer: ApprovalViewer | null | undefined, s: Appr
   if (!viewer || !live(s) || isHolder(viewer, s)) return null;
   if (canAnswer(viewer, s)) return 'asked';
   if (askOpen(s)) return null;
-  if (canFill('accounting', viewer, s) && (isAccountingRole(viewer.role) || !canFill('second', viewer, s))) return 'accounting';
+  if (canFill('accounting', viewer, s) && (isAccountingOnly(viewer) || !canFill('second', viewer, s))) return 'accounting';
   if (canFill('second', viewer, s)) return 'second';
   return canFill('accounting', viewer, s) ? 'accounting' : null;
 }
@@ -239,7 +254,7 @@ export function approvalChips(s: ApprovalState): { key: Slot; label: string; by:
   ];
   if (secondNeeded(s)) {
     chips.push({
-      key: 'second', label: holderKindOf(s.holderRole) === 'staff' ? 'Manager or Admin' : 'Admin',
+      key: 'second', label: s.holderKind === 'staff' ? 'Manager or Admin' : 'Admin',
       by: s.secondApproval?.byName || '', done: Boolean(s.secondApproval)
     });
   }
@@ -255,7 +270,7 @@ export function approveProblem(s: ApprovalState & { lostReason?: string; receipt
   if (s.status !== 'waiting') return s.status === 'approved' ? 'It’s already approved.' : 'It isn’t waiting for approval.';
   if (askOpen(s)) return 'A question about this receipt is still open.';
   if (!s.category) return CATEGORY_BEFORE_APPROVING;
-  if (holderKindOf(s.holderRole) === 'admin') return '';
+  if (s.holderKind === 'admin') return '';
   if (s.lostReason && !s.receiptUrl && !comment.trim()) return 'A lost receipt needs your comment to approve it.';
   return '';
 }

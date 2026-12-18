@@ -118,6 +118,12 @@ export const expensesWithReceiptHash = (hash: string) =>
 export const sameDayAmount = (userId: string, date: string, cents: number) =>
   lean<Loose[]>(CardExpense.find({ userId, date, cents, voidedAt: null }).lean());
 
+/** A person's finished receipts' merchant, category and day, newest first (the usual-category suggestion). */
+export async function usualCategoryRows(userId: string, limit = 5000): Promise<{ merchant: string; category: string; subcategory: string; day: string }[]> {
+  const rows = await lean<Loose[]>(CardExpense.find({ userId, voidedAt: null, status: { $in: ['waiting', 'approved'] }, category: { $nin: ['', null] } }).sort({ date: -1 }).limit(limit).lean());
+  return rows.map((r) => ({ merchant: String(r.merchant ?? ''), category: String(r.category ?? ''), subcategory: String(r.subcategory ?? ''), day: String(r.date ?? '') }));
+}
+
 /** Add one expense; null when that id is already taken (a repeat of the same save). */
 export async function addExpense(id: string, fullDoc: Loose): Promise<Loose | null> {
   const { repeatCheck: _repeatCheck, ...doc } = fullDoc; // the duplicate check under a lock is the Postgres path's

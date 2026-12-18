@@ -149,7 +149,7 @@ export default function createCardReceiptStatementsRouter({ authenticate, fileSt
     const month = String(req.query.month ?? '');
     if (!isMonth(month)) return res.status(400).json({ message: 'Provide a month as YYYY-MM.' });
     try {
-      const [view, people] = await Promise.all([statements.statementView(month, { viewer: { id: actorOf(req).id, role: String(userOf(req).role ?? '') } }), peopleList()]);
+      const [view, people] = await Promise.all([statements.statementView(month, { viewer: { id: actorOf(req).id, permissions: userOf(req).permissions || [] } }), peopleList()]);
       res.json({
         ...view,
         unknownCards: view.unknownCards.map((c) => ({ ...c, suggestedUserId: suggestHolder(people, c.cardMember)?.id ?? '' })),
@@ -261,7 +261,7 @@ export default function createCardReceiptStatementsRouter({ authenticate, fileSt
     if (!isStatementMonth(month)) return res.status(400).json({ message: 'Provide a statement month as YYYY-MM.' });
     const issuer = issuerOf(req.query.bank);
     try {
-      const list = await statements.statementExport(month, issuer, { id: actorOf(req).id, role: String(userOf(req).role ?? '') });
+      const list = await statements.statementExport(month, issuer, { id: actorOf(req).id, permissions: userOf(req).permissions || [] });
       console.info('[card-statements] export', JSON.stringify({ by: actorOf(req).id, month, issuer, lines: list.length }));
       res.json({ month, issuer, lines: list });
     } catch (error) {

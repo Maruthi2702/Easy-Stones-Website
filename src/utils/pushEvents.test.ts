@@ -3,6 +3,7 @@ import {
   checkInRecipients, driverAssignedMessage, driverChanged, driverUserFor, followUpClock, followUpsDueMessage,
   receiptSentBackMessage, reportRecipients, reportSubmittedMessage
 } from './pushEvents.ts';
+import { withRepSwitch } from '../testing/salesRepSwitch.ts';
 
 const staff = [
   { _id: 'u1', username: 'jsmith', displayName: 'Jo Smith', role: 'driver', location: 'Seattle', assignedLocations: ['Seattle'] },
@@ -11,8 +12,8 @@ const staff = [
   { _id: 'u4', username: 'cy', displayName: 'Cy Fox', role: 'sales_rep', location: 'Dallas', assignedLocations: ['Dallas'] },
   { _id: 'u5', username: 'dee', displayName: 'Dee Kay', role: 'sales_rep', location: 'Seattle', assignedLocations: ['*'] },
   { _id: 'u6', username: 'eve', displayName: 'Eve Oh', role: 'sales_rep', location: 'Seattle', assignedLocations: ['Seattle'], isActive: false },
-  { _id: 'u7', username: 'mgr', displayName: 'Mo Gr', role: 'manager', location: 'Seattle', assignedLocations: ['Seattle'] }
-];
+  { _id: 'u7', username: 'mgr', displayName: 'Mo Gr', role: 'manager', location: 'Seattle', assignedLocations: ['Seattle'], permissions: ['view_team_calendar'] }
+].map(withRepSwitch);
 
 describe('receipt sent back', () => {
   it('says the merchant, the amount and the reason', () => {

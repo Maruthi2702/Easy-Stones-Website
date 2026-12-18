@@ -10,6 +10,7 @@
  *     create_checkins       → the Check-In button, the staff /checkin page,
  *                             saving a check-in and its phone autofill
  *     view_checkin_qr       → the QR / NFC self check-in codes
+ *     change_checkin_qr_domain → the address those codes point at (was "admin role only", by name)
  *   Check-In Log
  *     view_checkins         → the log, its exports, a sheet read-only
  *     manage_checkins       → edit a check-in's visitor details and branch
@@ -31,6 +32,7 @@ import type { PermissionUser } from '../types/permissions.ts';
 export const CHECKIN_PERMISSIONS = Object.freeze({
   CHECK_IN: 'create_checkins',
   QR: 'view_checkin_qr',
+  QR_DOMAIN: 'change_checkin_qr_domain',
   VIEW_LOG: 'view_checkins',
   EDIT_DETAILS: 'manage_checkins',
   DELETE: 'delete_checkins',
@@ -42,7 +44,7 @@ const P = CHECKIN_PERMISSIONS;
 
 /** The Users & Roles card's sections, in order, with the keys under each. */
 export const CHECKIN_SECTIONS = Object.freeze([
-  { id: 'check_in', title: 'Check In', keys: [P.CHECK_IN, P.QR] },
+  { id: 'check_in', title: 'Check In', keys: [P.CHECK_IN, P.QR, P.QR_DOMAIN] },
   { id: 'log', title: 'Check-In Log', keys: [P.VIEW_LOG, P.EDIT_DETAILS, P.DELETE] },
   { id: 'selection_sheet', title: 'Selection Sheet', keys: [P.EDIT_SHEET, P.EMAIL_SHEET] }
 ]);
@@ -66,6 +68,7 @@ const has = (user: PermissionUser, key: string) => permsOf(user).includes(key);
 
 export const canCheckIn = (user: PermissionUser) => has(user, P.CHECK_IN);
 export const canSeeCheckInQr = (user: PermissionUser) => has(user, P.QR);
+export const canChangeCheckInQrDomain = (user: PermissionUser) => has(user, P.QR_DOMAIN);
 export const canViewCheckInLog = (user: PermissionUser) => has(user, P.VIEW_LOG);
 export const canEditCheckInDetails = (user: PermissionUser) => has(user, P.EDIT_DETAILS);
 export const canDeleteCheckIn = (user: PermissionUser) => has(user, P.DELETE);

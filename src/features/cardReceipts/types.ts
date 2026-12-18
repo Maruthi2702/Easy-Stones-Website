@@ -1,5 +1,6 @@
 import type { CategoryFields, SubcategoryLike } from '../../utils/cardReceipts';
 import type { ChargeChange } from '../../utils/chargeChange';
+import type { HolderKind } from '../../utils/receiptApproval';
 
 /** A user as the shell hands it down. */
 export type ReceiptsUser = { id?: string; _id?: string; displayName?: string; username?: string; role?: string; permissions?: string[]; location?: string; assignedLocations?: string[] };
@@ -42,7 +43,7 @@ export type Reminders = { missing2At?: string | null; missing3At?: string | null
 /** An expense as /api/card-receipts sends it (src/routes/cardReceipts.ts's `expenseView`). */
 export type Expense = {
   id: string; userId: string; holderName: string; cardId: string; cardLabel: string; location: string;
-  /** The cardholder's role now. */ holderRole?: string;
+  /** What the cardholder is to the approval rules now, from their role's switches (never a role name). */ holderKind?: HolderKind;
   /** The bank of the card it's on ('amex' | 'encore' | 'other'). */ issuer: string;
   date: string; merchant: string; cents: number; subtotalCents: number | null; feesCents: number | null; taxCents: number | null; tipCents: number | null;
   category: string; subcategory: string; customerId: string; customerName: string; attendees: string[]; purpose: string; note: string; recurring: boolean;
