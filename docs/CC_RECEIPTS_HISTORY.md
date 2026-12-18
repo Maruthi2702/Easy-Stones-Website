@@ -798,3 +798,10 @@ the edit and "fill in details" routes and the form) is never refused, so an olde
 form's picker starts a year back, or at the receipt's own older day. Statement-made Missing rows aren't touched (the check makes them
 without this check). Tests: `cardReceipts.test.ts` (utils and routes). `cardReceiptsBranches` and one `StatementsPanelBranches` test were
 already failing on `main` after commit 779fdd75 (bank optional on the statement-month export) — not part of this change.
+
+## 2026-12-18 — two tests brought in line (no behaviour change)
+
+After 779fdd75 made the bank optional on a statement month, `cardReceiptsBranches` still expected a 400 for a month with no bank; it now
+expects the both-banks answer (503 on MongoDB), a 400 for a bank with no month and for a bank that doesn't exist.
+`StatementsPanelBranches` ("a card not set up…") was a timing race, not stale: it clicked "Set up card" straight after an async save
+while the panel reloaded, and failed only on a busy machine (also before 779fdd75); it now waits for the button.

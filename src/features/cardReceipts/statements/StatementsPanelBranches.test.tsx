@@ -210,14 +210,15 @@ describe('cards not set up and cards nobody holds', () => {
     expect(base.onOpenCards).toHaveBeenCalled();
     cleanup(); clearStatementsCache();
     await mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Set up card' }));
+    // The panel reloads after each save, so the button is waited for, not assumed (a busy machine made this test flaky).
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up card' }));
     await waitFor(() => expect(api.setUpCard).toHaveBeenCalledWith('77777', 'u1', false, 'amex'));
-    expect(base.onSaved).toHaveBeenLastCalledWith('Card set up');
+    await waitFor(() => expect(base.onSaved).toHaveBeenLastCalledWith('Card set up'));
     api.setUpCard.mockResolvedValueOnce({ check: { created: 1 } });
-    fireEvent.click(screen.getByRole('button', { name: 'Set up card' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up card' }));
     await waitFor(() => expect(base.onSaved).toHaveBeenLastCalledWith('Card set up · 1 Missing receipt row made'));
     api.setUpCard.mockResolvedValueOnce({ check: { created: 4 } });
-    fireEvent.click(screen.getByRole('button', { name: 'Set up card' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up card' }));
     await waitFor(() => expect(base.onSaved).toHaveBeenLastCalledWith('Card set up · 4 Missing receipt rows made'));
   });
 

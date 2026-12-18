@@ -915,7 +915,11 @@ describe('the list and the exports', () => {
     await list(ACCT, 'scope=all&from=2026-10-01&to=2026-09-01').expect(400);
     await list(ACCT, 'scope=all&from=2026-10-01&to=2026-10-31').expect(200);
     await list(REP, 'scope=all&month=2026-10').expect(403);
-    await list(ACCT, 'statementMonth=2026-10').expect(400);
+    // A statement month needs no bank any more (2026-12-18, both banks): without one it is read as both, and here (MongoDB) can't be answered.
+    await list(ACCT, 'statementMonth=2026-10').expect(503);
+    await list(ACCT, 'bank=amex').expect(400);                          // a bank alone is not a period
+    await list(ACCT, 'statementMonth=2026-10&bank=visa').expect(400);   // a bank that doesn't exist
+    await list(ACCT, 'statementMonth=2026-13').expect(400);
     await list(REP, 'statementMonth=2026-10&bank=amex').expect(403);
     await list(ACCT, 'statementMonth=2026-10&bank=amex').expect(503);
     await list(ACCT, 'statementMonth=2026-10&bank=amex&scope=todo').expect(200);
