@@ -15,6 +15,9 @@ export type CardActions = {
     onSelectCustomer?: (customer: Loose) => void;
     /** Open the customer's basic card (View details in a stop's menu). */
     onViewDetails?: (customer: { customerId: string; company: string }) => void;
+    /** Add visit / Add resource in a stop's menu, on that stop's customer. Absent when the login can't add them. */
+    onAddVisit?: (customer: { _id: string; company: string }) => void;
+    onAddResource?: (customer: { _id: string; company: string }) => void;
     onEdit: (item: PlannerItem) => void;
     onDelete: (id: string) => void;
     /** Whether this stop is yours to change (the team calendar shows others', read only). */
@@ -29,7 +32,7 @@ export type CardActions = {
  * the pencil and bin collapse into one "⋯" that opens a bottom sheet, so a
  * long name keeps its width and every action is a full touch target.
  */
-export default function PlannerCard({ item, move, onSelectCustomer, onViewDetails, onEdit, onDelete, editable, showOwner = false }: { item: PlannerItem } & CardActions) {
+export default function PlannerCard({ item, move, onSelectCustomer, onViewDetails, onAddVisit, onAddResource, onEdit, onDelete, editable, showOwner = false }: { item: PlannerItem } & CardActions) {
     const flag = visitFlag(item);
     const past = isPastStop(item, useNow());
     const canChange = editable ? editable(item) : true;
@@ -41,6 +44,8 @@ export default function PlannerCard({ item, move, onSelectCustomer, onViewDetail
     // A stop's customer is populated (an object) or only its id.
     const directionsId = typeof item.customerId === 'string' ? item.customerId : String(item.customerId?._id || '');
     const viewDetails = onViewDetails && directionsId ? () => onViewDetails({ customerId: directionsId, company: customerName(item) }) : undefined;
+    const addVisit = onAddVisit && directionsId ? () => onAddVisit({ _id: directionsId, company: customerName(item) }) : undefined;
+    const addResource = onAddResource && directionsId ? () => onAddResource({ _id: directionsId, company: customerName(item) }) : undefined;
     const { clock, period } = timeParts(item.startTime);
     const length = lengthOf(item);
     // Clicking the card itself opens Edit schedule on your own stop, View details
@@ -85,6 +90,8 @@ export default function PlannerCard({ item, move, onSelectCustomer, onViewDetail
                         onDirections={directionsId ? () => { void openDirections(directionsId); } : undefined}
                         onViewDetails={viewDetails}
                         onOpenCustomer={onSelectCustomer ? () => onSelectCustomer(item.customerId as Loose) : undefined}
+                        onAddVisit={addVisit}
+                        onAddResource={addResource}
                         onEdit={canChange ? () => onEdit(item) : undefined}
                         onDelete={canChange ? () => onDelete(item._id) : undefined}
                     />
@@ -126,6 +133,8 @@ export default function PlannerCard({ item, move, onSelectCustomer, onViewDetail
                     onViewDetails={viewDetails}
                     onOpenCustomer={onSelectCustomer ? () => onSelectCustomer(item.customerId as Loose) : undefined}
                     onDirections={directionsId ? () => { void openDirections(directionsId); } : undefined}
+                    onAddVisit={addVisit}
+                    onAddResource={addResource}
                     onEdit={() => onEdit(item)}
                     onDelete={() => onDelete(item._id)}
                 />

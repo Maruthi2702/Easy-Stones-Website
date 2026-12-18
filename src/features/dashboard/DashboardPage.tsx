@@ -37,6 +37,9 @@ export type DashboardPageProps = {
     onOpenCalendarSync: () => void;
     onAddVisit: () => void;
     onAddResource: () => void;
+    /** The same two forms started on a given customer (a Calendar stop's ⋯ menu). */
+    onAddVisitFor: (customer: { _id: string; company: string }) => void;
+    onAddResourceFor: (customer: { _id: string; company: string }) => void;
     onViewVisit: (visit: Loose) => void;
     onEditVisit: (visit: Loose) => void;
     onDeleteVisit: (visitId: string, customerId?: string | null) => void;
@@ -66,7 +69,7 @@ export type DashboardPageProps = {
  */
 export default function DashboardPage({
     data, currentUser, currentUserId, customers, customerSelection, customerOptions, isDropdownLoading, fallback, showMenuButton,
-    onOpenSidebar, loadingVisitId, loadingResourceId, onOpenCalendarSync, onAddVisit, onAddResource, onViewVisit, onEditVisit, onDeleteVisit,
+    onOpenSidebar, loadingVisitId, loadingResourceId, onOpenCalendarSync, onAddVisit, onAddResource, onAddVisitFor, onAddResourceFor, onViewVisit, onEditVisit, onDeleteVisit,
     onOpenVisitCard, onViewResource, onEditResource, onDeleteResource, onOpenGallery, onOpenCustomer,
     onSelectCustomer, onAddCustomer, renderLeads, planRequest = null, onPlanRequestTaken
 }: DashboardPageProps) {
@@ -201,6 +204,8 @@ export default function DashboardPage({
                             fallback={fallback}
                             onSelectCustomer={onSelectCustomer}
                             onViewDetails={(c) => onOpenVisitCard({ customerId: c.customerId, company: c.company })}
+                            onAddVisit={data.canAddVisits ? onAddVisitFor : undefined}
+                            onAddResource={data.canAddVisits ? onAddResourceFor : undefined}
                             onScheduleChange={data.fetchSchedules}
                             viewing={data.calendarViewing}
                             includesMe={data.calendarIncludesMe}
@@ -243,6 +248,8 @@ export default function DashboardPage({
                             visitsDueKey={data.dashboardDataVersion}
                             onPlanVisit={planVisit}
                             onOpenVisitCard={onOpenVisitCard}
+                            onAddVisitFor={data.canAddVisits ? onAddVisitFor : undefined}
+                            onAddResourceFor={data.canAddVisits ? onAddResourceFor : undefined}
                             onEditVisit={onEditVisit}
                             onDeleteVisit={onDeleteVisit}
                             onOpenGallery={onOpenGallery}

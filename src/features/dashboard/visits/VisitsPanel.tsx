@@ -48,6 +48,9 @@ export type VisitsPanelProps = {
     /** Visits due → Plan visit: the Calendar's add form, on this customer. */
     onPlanVisit: (customerId: string) => void;
     onOpenVisitCard: (visit: Loose) => void;
+    /** The Today panel's stop menu → Add visit / Add resource on that customer (absent when the login can't add them). */
+    onAddVisitFor?: (customer: { _id: string; company: string }) => void;
+    onAddResourceFor?: (customer: { _id: string; company: string }) => void;
     onEditVisit: (visit: Loose) => void;
     onDeleteVisit: (visitId: string, customerId?: string | null) => void;
     onOpenGallery: (images: string[], index: number) => void;
@@ -58,7 +61,7 @@ export type VisitsPanelProps = {
 /** Dashboard → Sales Visits: the Focus board (visit list with pager) and its Today / Follow-ups panels. */
 export default function VisitsPanel({
     pagedVisits, totalCount, searchTerm, onSearchChange, page, rowsPerPage, onPageChange, onRowsPerPageChange, tableLoading, busyVisitId,
-    currentUser, currentUserId, customers, schedules, followUpPanel, followUpCount, periodCount, showWhoLogged, byRep, onOpenTab, people, visitsDueKey, onPlanVisit, onOpenVisitCard, onEditVisit, onDeleteVisit,
+    currentUser, currentUserId, customers, schedules, followUpPanel, followUpCount, periodCount, showWhoLogged, byRep, onOpenTab, people, visitsDueKey, onPlanVisit, onOpenVisitCard, onAddVisitFor, onAddResourceFor, onEditVisit, onDeleteVisit,
     onOpenGallery, onOpenCustomer
 }: VisitsPanelProps) {
     const team = useMyTeam(currentUser, currentUserId);
@@ -147,6 +150,8 @@ export default function VisitsPanel({
             onOpenFollowUps={() => onOpenTab('followups')}
             onOpenCustomerById={onOpenCustomer}
             onViewDetailsById={(customerId, company) => onOpenVisitCard({ customerId, company })}
+            onAddVisitFor={onAddVisitFor}
+            onAddResourceFor={onAddResourceFor}
             visitsDue={(
                 <VisitsDuePanel
                     people={people}

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDays, Edit2, ExternalLink, Info, Navigation, Trash2, X } from 'lucide-react';
+import { CalendarDays, Edit2, ExternalLink, FolderPlus, Info, Navigation, Trash2, UserPlus, X } from 'lucide-react';
 import '../../../components/shared/form/FormModal.css';
 import { lockPage, unlockPage } from '../../../components/shared/pageLock';
 import { trapTab } from '../../../components/shared/form/formFocus';
@@ -9,7 +9,7 @@ import { customerName, timeLabel } from '../salesPlanner';
 import { customerIdOfStop, prepareDirections } from '../directions';
 import MapsAppRow from './MapsAppRow';
 
-export default function PlannerActionsSheet({ item, onClose, onViewDetails, onOpenCustomer, onDirections, onEdit, onDelete, onOpenCalendar }: {
+export default function PlannerActionsSheet({ item, onClose, onViewDetails, onOpenCustomer, onDirections, onAddVisit, onAddResource, onEdit, onDelete, onOpenCalendar }: {
     item: PlannerItem;
     onClose: () => void;
     /** The customer's basic card. */
@@ -17,6 +17,9 @@ export default function PlannerActionsSheet({ item, onClose, onViewDetails, onOp
     onOpenCustomer?: () => void;
     /** Maps directions to the customer; absent when the stop has no customer. */
     onDirections?: () => void;
+    /** Start an Add visit / Add resource form on this stop's customer (only for logins who may add them). */
+    onAddVisit?: () => void;
+    onAddResource?: () => void;
     onEdit?: () => void;
     onDelete?: () => void;
     /** Outside the Calendar (the Visits tab's Today panel): "Edit in Calendar" instead of Edit / Delete. */
@@ -61,8 +64,11 @@ export default function PlannerActionsSheet({ item, onClose, onViewDetails, onOp
                     {onDirections && <MapsAppRow item={item} onDone={onClose} />}
  {onViewDetails && <button type="button" className="fm-opt" onClick={() => choose(onViewDetails)}><Info size={18} /> View details</button>}
                     {onOpenCustomer && <button type="button" className="fm-opt" onClick={() => choose(onOpenCustomer)}><ExternalLink size={18} /> Open profile</button>}
+                    {(onAddVisit || onAddResource) && (onDirections || onViewDetails || onOpenCustomer) && <div className="pl-actions-sep" role="separator" />}
+                    {onAddVisit && <button type="button" className="fm-opt" onClick={() => choose(onAddVisit)}><UserPlus size={18} /> Add visit</button>}
+                    {onAddResource && <button type="button" className="fm-opt" onClick={() => choose(onAddResource)}><FolderPlus size={18} /> Add resource</button>}
                     {onOpenCalendar && <button type="button" className="fm-opt" onClick={() => choose(onOpenCalendar)}><CalendarDays size={18} /> Edit in Calendar</button>}
-                    {(onEdit || onDelete) && (onDirections || onViewDetails || onOpenCustomer || onOpenCalendar) && <div className="pl-actions-sep" role="separator" />}
+                    {(onEdit || onDelete) && (onDirections || onViewDetails || onOpenCustomer || onOpenCalendar || onAddVisit || onAddResource) && <div className="pl-actions-sep" role="separator" />}
                     {onEdit && <button type="button" className="fm-opt" onClick={() => choose(onEdit)}><Edit2 size={18} /> Edit schedule</button>}
                     {onDelete && <button type="button" className="fm-opt pl-actions-delete" onClick={() => choose(onDelete)}><Trash2 size={18} /> Delete activity</button>}
                 </div>

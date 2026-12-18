@@ -34,4 +34,13 @@ describe('Visits → Today panel', () => {
         fireEvent.click(screen.getByRole('menuitem', { name: /Edit in Calendar/ }));
         expect(p.onOpenPlanner).toHaveBeenCalled();
     });
+
+    it('adds Add visit / Add resource on the stop\'s customer when the login can add them', () => {
+        const onAddVisitFor = vi.fn();
+        render(<DashboardAside {...props({ onAddVisitFor, onAddResourceFor: vi.fn() })} />);
+        fireEvent.click(screen.getAllByLabelText(/^More for/)[0]);
+        expect(screen.getAllByRole('menuitem').map((i) => i.textContent?.trim())).toEqual(['Directions', 'Open profile', 'Add visit', 'Add resource', 'Edit in Calendar']);
+        fireEvent.click(screen.getByRole('menuitem', { name: /Add visit/ }));
+        expect(onAddVisitFor).toHaveBeenCalledWith({ _id: 'c1', company: 'Pacific Granite' });
+    });
 });

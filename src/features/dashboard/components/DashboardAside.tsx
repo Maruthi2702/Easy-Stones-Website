@@ -29,6 +29,9 @@ export type DashboardAsideProps = {
     onOpenCustomerById?: (customerId: string) => void;
     /** A Today stop's ⋯ → View details: the customer's basic card. */
     onViewDetailsById?: (customerId: string, company: string) => void;
+    /** A Today stop's ⋯ → Add visit / Add resource on its customer (absent when the login can't add them). */
+    onAddVisitFor?: (customer: { _id: string; company: string }) => void;
+    onAddResourceFor?: (customer: { _id: string; company: string }) => void;
     /** The "Visits due" panel (features/dashboard/visitsDue), shown between Today and Follow-ups. */
     visitsDue?: ReactNode;
 };
@@ -43,7 +46,7 @@ const NowRow = ({ now }: { now: Date }) => (
     </li>
 );
 
-const DashboardAside = ({ schedules, customerName, followUps, showWhoLogged = false, followUpCount, onOpenPlanner, onOpenFollowUps, onOpenCustomer, onOpenCustomerById, onViewDetailsById, visitsDue }: DashboardAsideProps) => {
+const DashboardAside = ({ schedules, customerName, followUps, showWhoLogged = false, followUpCount, onOpenPlanner, onOpenFollowUps, onOpenCustomer, onOpenCustomerById, onViewDetailsById, onAddVisitFor, onAddResourceFor, visitsDue }: DashboardAsideProps) => {
     const now = useNow();
     const stops = todayStops(schedules, customerName, now);
     // The red NOW line: before the first stop that starts after now.
@@ -79,6 +82,8 @@ const DashboardAside = ({ schedules, customerName, followUps, showWhoLogged = fa
                                                 item={item}
                                                 onViewDetails={onViewDetailsById && s.customerId ? () => onViewDetailsById(String(s.customerId), s.company) : undefined}
                                                 onOpenCustomer={onOpenCustomerById && s.customerId ? () => onOpenCustomerById(String(s.customerId)) : undefined}
+                                                onAddVisit={onAddVisitFor && s.customerId ? () => onAddVisitFor({ _id: String(s.customerId), company: s.company }) : undefined}
+                                                onAddResource={onAddResourceFor && s.customerId ? () => onAddResourceFor({ _id: String(s.customerId), company: s.company }) : undefined}
                                                 onOpenCalendar={onOpenPlanner}
                                             />
                                         </li>

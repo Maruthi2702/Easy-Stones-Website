@@ -161,6 +161,26 @@ describe('Sales Planner', () => {
         expect(screen.queryByText('Edit activity')).toBeNull();
     });
 
+    it("a stop's menu starts Add visit / Add resource on its customer, between Open profile and Edit schedule", async () => {
+        const onAddVisit = vi.fn();
+        const onAddResource = vi.fn();
+        await open({ onAddVisit, onAddResource, onSelectCustomer: vi.fn(), onViewDetails: vi.fn() });
+        fireEvent.click(screen.getAllByLabelText(/^More for/)[0]);
+        const words = screen.getAllByRole('menuitem').map((b) => b.textContent?.trim());
+        expect(words).toEqual(['Directions', 'View details', 'Open profile', 'Add visit', 'Add resource', 'Edit schedule', 'Delete']);
+        fireEvent.click(screen.getByRole('menuitem', { name: /Add visit/ }));
+        expect(onAddVisit).toHaveBeenCalledWith({ _id: 'c1', company: 'Pacific Granite' });
+        fireEvent.click(screen.getAllByLabelText(/^More for/)[0]);
+        fireEvent.click(screen.getByRole('menuitem', { name: /Add resource/ }));
+        expect(onAddResource).toHaveBeenCalledWith({ _id: 'c1', company: 'Pacific Granite' });
+    });
+
+    it('a login that cannot add visits sees no Add visit / Add resource in the menu', async () => {
+        await open();
+        fireEvent.click(screen.getAllByLabelText(/^More for/)[0]);
+        expect(screen.queryByRole('menuitem', { name: /Add visit|Add resource/ })).toBeNull();
+    });
+
     it('asks before deleting, and Escape closes the check', async () => {
         await open();
         pick(/Delete/);

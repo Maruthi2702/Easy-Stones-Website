@@ -209,8 +209,13 @@ The Sales Planner. Tests: `e2e/planner.mobile.spec.ts`.
   own day only.
 - **Above 640px**, each Week / Day column's header is the date left, a gold route icon (that day's Optimize
   route, two or more of your stops) and + right, then one line saying how full the day is (`daySummary`,
-  tested) with a load bar. A stop's menu is **⋯**: Directions, View details, Open profile, then **Edit
-  schedule and Delete under a line, only when it's your stop** (`PlannerStopMenu`).
+  tested) with a load bar. A stop's menu is **⋯**: Directions (with its Open in row), View details, Open profile;
+  under a line **Add visit and Add resource** on that stop's customer (2026-12-17, owner's design in the claude.ai
+  artifact **Calendar — current state**; only logins with `canAddVisits`, the Add forms are `handleAddVisitForPin` /
+  `handleAddResourceForPin`, the Route Planner's); under another line **Edit schedule and Delete, only when it's
+  your stop** (`PlannerStopMenu`; the phone's `PlannerActionsSheet` has the same rows). The Visits tab's Today
+  panel menu has Add visit / Add resource too (same handlers, same `canAddVisits` gate), but keeps "Edit in
+  Calendar" in place of Edit / Delete.
 - **Directions** reads the customer record when tapped and opens Google Maps (`directions.ts`). **View
   details** opens the customer's basic card (`onViewDetails`); Open profile is the full profile.
 - **Phone (under 640px)**: **Day and Month only** (a left-over Week becomes Day); no ‹ › arrows, no Today

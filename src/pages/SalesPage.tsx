@@ -438,6 +438,8 @@ const SalesPage = () => {
                 onOpenCalendarSync={() => setShowCalendarSyncModal(true)}
                 onAddVisit={handleQuickAddVisit}
                 onAddResource={handleQuickAddResource}
+                onAddVisitFor={handleAddVisitForPin}
+                onAddResourceFor={handleAddResourceForPin}
                 onViewVisit={handleViewVisit}
                 onEditVisit={handleEditVisit}
                 onDeleteVisit={handleDeleteVisit}

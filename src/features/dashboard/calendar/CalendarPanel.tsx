@@ -14,6 +14,9 @@ export type CalendarPanelProps = {
     onSelectCustomer: (customer: Loose) => void;
     /** A stop's ⋯ → View details: the customer's basic card. */
     onViewDetails: (customer: { customerId: string; company: string }) => void;
+    /** A stop's ⋯ → Add visit / Add resource on its customer (absent when the login can't add them). */
+    onAddVisit?: (customer: { _id: string; company: string }) => void;
+    onAddResource?: (customer: { _id: string; company: string }) => void;
     /** A stop was added, moved or removed: the tiles' counts reload. */
     onScheduleChange: () => void;
     /** The team calendar, from the People filter (SalesPlannerTab's props of the same names). */
@@ -26,7 +29,7 @@ export type CalendarPanelProps = {
 };
 
 /** Dashboard → Calendar: the sales planner. */
-export default function CalendarPanel({ customerSelection, customerOptions, isDropdownLoading, currentUserId, fallback, onSelectCustomer, onViewDetails, onScheduleChange, viewing, includesMe, justMe, scheduleRequest = false, onScheduleRequestTaken }: CalendarPanelProps) {
+export default function CalendarPanel({ customerSelection, customerOptions, isDropdownLoading, currentUserId, fallback, onSelectCustomer, onViewDetails, onAddVisit, onAddResource, onScheduleChange, viewing, includesMe, justMe, scheduleRequest = false, onScheduleRequestTaken }: CalendarPanelProps) {
     // The dashboard's one search box: shows only the stops whose customer matches.
     const [search, setSearch] = useState('');
     return (
@@ -39,6 +42,8 @@ export default function CalendarPanel({ customerSelection, customerOptions, isDr
                 currentUserId={currentUserId}
                 onSelectCustomer={onSelectCustomer}
                 onViewDetails={onViewDetails}
+                onAddVisit={onAddVisit}
+                onAddResource={onAddResource}
                 onScheduleChange={onScheduleChange}
                 viewing={viewing}
                 includesMe={includesMe}
