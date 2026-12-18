@@ -1,0 +1,122 @@
+# Users, Roles, Locations and the Side Nav: rules and guidelines
+
+Admin → **Users & Roles**, which is **three pages of one screen** (`users`, `roles`, `locations` in `src/utils/navPins.ts`; one
+component, `UsersRolesTab`, with a `section`) plus **Side Nav Order** (`NavOrderTab`) and the **Send Notification** and **Team
+Location** pages that hang off the same permissions. Module `src/features/users/`; server routes under `/api/admin/users`,
+`/api/admin/roles`, `/api/admin/locations` in `server.ts`, onboarding in `src/routes/userOnboarding.ts`, team access in
+`src/services/teamAccess.ts`. This file is organised by **page and flow**: Users (list, Add, Edit, sign-in, online, team access),
+Roles & Permissions, Locations (form sections), Side Nav Order.
+
+**How to use this file.** Before adding, changing or removing anything here, read "Rules that never change", the heading of the
+page or flow you are touching, and check each "never / always / only" line against the diff. A **new permission** goes in the
+file that owns its card (below), never a hand-typed `requirePermission('manage_users')`. If the diff makes a line false, fix
+the line in the same commit.
+
+**Source of truth.** The by-page reading of `CLAUDE.md` → **Users, Roles & Permissions, Locations; team access (2026-10-16)**,
+**Who is online (2026-10-16)**, **Staff sign-in: temporary passwords and invites (2026-10-15)**, **Passwords: one hasher (2026-12-04)**,
+**Sales reps: one rule, one list** (the Location's Sales person), **Locations: one dropdown** (the hidden "Demo" location), **Check In
+permissions**, and the code in `src/utils/usersAccess.ts`, `userForm.ts`, `locationForm.ts`, `teamAccess.ts`, `userPresence.ts`. Memory notes
+behind it: *staff-first-sign-in*, *staff-cutover*, *daily-report-email-list*, *side-nav-option-c*. If this file and `CLAUDE.md` disagree,
+`CLAUDE.md` wins and this file is fixed.
+
+Standing rules that apply here too: push to `main` only when told; server changes need the Lambdas redeployed; ≥ 90 % coverage per
+pushed source file; **Users, Roles and Locations are on Postgres since 2026-11-16 and locked** (read through `src/db/staff/`; the Mongo copy is
+stale; never re-run the staff copy); never keep a live-site login; nothing below has been opened in the real app with real logins or on a
+real phone unless a line says so.
+
+---
+
+## Rules that never change
+
+**One permission per action.** Every Users & Roles action has its own switch (`src/utils/usersAccess.ts`, `USERS_ROLES_SECTIONS`; the card
+is built from it and `usersAccess.test.js` fails if a key has no switch). **`manage_users` is "Full access"**: it holds every action, so no
+existing role lost anything. Any action in an area opens that area's page and loads its list (no separate "view" needed):
+- **Users**: view · add · edit · reset sign-in (temporary password / invite link) · deactivate / reactivate · unlock · delete.
+- **Roles & Permissions**: view · edit permissions · add · delete (custom roles only).
+- **Locations**: view · add · edit · delete.
+- **Visit & resource types** (one switch, `manage_type_lists`, or four per list: add / edit / reorder / delete) — see `docs/DASHBOARD_RULES.md`.
+- **Side nav**: Side nav order.
+Routes use `requireAction(key)` / `requireArea(area)` / `usersAccess(key)`, **never a hand-typed `requirePermission('manage_users')`**; screens use
+`can(user, key)`. **Left on `manage_users` on purpose:** the Delivery Schedule's column arranging (a separate `arrange_delivery_columns` switch now exists too).
+
+**Team access is not Users & Roles.** `manage_team_users` (Users & Roles card → Team) lets a manager / director **see the people at their own
+locations, who is online, and deactivate / reactivate / unlock them — nothing else** (no add, edit, delete, passwords, Roles, Locations).
+**Which people**: the role's `manageableRoles` (Roles & Permissions → "People … can manage", chosen per role by an admin), only those whose locations
+are **all** the manager's, **never themselves or an admin** (`src/utils/teamAccess.ts`, the guard `src/services/teamAccess.ts`). **Nobody holds
+`manage_team_users` until an admin ticks it.** A new Users action for managers goes through `usersAccess` / `memberAllowed`.
+
+**Every permission on a route is checked on the server**; no route answers "any login" (`CLAUDE.md` → No route answers "any login"). A list many
+screens share uses `requireSalesPage`. Left open on purpose: `/api/admin/locations` (trimmed for non-managers, the check-in page needs it),
+`/api/user/me`, change-password, and the pinned-tabs and route-planner-filter routers (the user's own data).
+
+**Sessions end when a password changes.** Every password change — their own, a first password, an invite, an admin reset — bumps `sessionVersion`
+(`sv` on every staff token, checked by `authenticate`), so older sessions end. `authenticate` also refuses any account still on a temporary password.
+
+**Shared pieces (reuse, never rebuild):** the form template (`FORM_TEMPLATE.md`, `FormModal`, `FormSection`, `FormField`, `FormPicker`),
+`LocationPicker` / `orderLocations`, `RowMenu`, `src/services/passwordHash.ts` (the one hasher), `src/services/staffSession.ts` (setup sessions),
+`src/utils/dailyReportRecipients.ts`, `src/utils/hiddenLocations.ts`.
+
+---
+
+## Users (`userList/UsersSection.tsx`, `useUserActions.ts`, `useUserFilter.ts`, `usePresence.ts`, `usersList.ts`)
+
+- **List**: search ("Search users by name, email, or role…"), columns **Username · Email · Role · Home Location · Online · Actions**, a live **"Online now (N)"** filter. A
+  locked account is badged **"Locked"** (`lockedUntil` in `userForm.ts`), a deactivated one says so; the row ⋯ has **Edit / View details · Unlock account · Deactivate / Reactivate · Delete**, each only
+  with its own switch (`allow.*`, `usersAllow.ts`).
+- **Delete** is permanent (its own switch) and the server refuses **deleting your own account**; **Deactivate** is the reversible choice ("Stop this person signing in, keep their history"). Check what delete leaves behind before changing it: it is not documented.
+- **Online** (`CLAUDE.md` → Who is online): every signed-in tab opens a socket (`PresenceReporter` → `src/api/presence.ts`) that says who it is (`presence_hello`, **a staff token only**, customers are refused)
+  and, at most once a minute while the mouse / keys / touch are used in a visible tab, `presence_active`. The server keeps the list **in memory** (`src/services/presence.ts`: one entry per tab, **Active** until 10
+  minutes without activity, then **Idle**; device from the User-Agent) and pushes `presence_update` **only to sockets whose user has `manage_users`**; `GET /api/admin/users/presence` is the first load.
+  `lastSeenAt` is written at most every 5 minutes while online and when the last tab closes; `lastLoginAt` is on the record. **One server instance only** (two would each hold half the list); a phone's background tab
+  disconnects and shows "Last seen". Display rules: `src/utils/userPresence.ts`.
+
+## Add user / Edit user (`userForm/AddUserForm.tsx`, `EditUserForm.tsx`; FORM_TEMPLATE; rules `src/utils/userForm.ts`)
+
+- Four sections: **1 Who are they?** (Full name\*, Work email\*, Phone number, Username, Joining date\*), **2 What do they do?** (Role\*), **3 Where do they work?** (Locations\*, with a **home location**), **4 How will they sign in?** (Sign-in
+  method; Temporary password). Edit has the same with **Sign-in** and **Unlock now**.
+- **Username**: 3–32 characters, format-checked, suggested from the name ("Alex Rivera" → `alex.rivera`), **availability-checked**, and **can't be changed on Edit** ("a driver's deliveries are linked to theirs"; older names with spaces / capitals would fail the new format).
+  **Password**: at least 8 characters, **enforced when a password is set** (older shorter ones still sign in); a customer's and a supplier's too.
+- **Phone** is optional, stored in international form (+12065550142): a 10-digit or 1+10 number is a US number, anything else starts with `+` and has 8–15 digits.
+- **Edit sends only what changed** (`userEditFields`): role and home branch always, the rest only when changed, so an older account with no email or joining date isn't made to invent one (owner, 2026-10-05).
+- **A temporary password is handed over in person or by phone** (an easy-to-read-aloud one like "Granite-4821-Ridge", `generateTempPassword`), expires after **7 days**, and gives a **setup session** only; an **invite link** works once and signs them straight in.
+  Copy buttons and `SignInHandover` are the hand-over. The footer says "Last changed by … · Oct 3" or "Added Sep 12".
+- **Which locations**: the Locations picker is `LocationsPicker` (a person assigned `*` is company-wide). A user's `assignedLocations` is what every branch-scoped screen reads, and the **home location** is the one filters open on. The hidden **Demo** location is offered
+  only to a login already assigned to it by name.
+
+## Sign-in rules these screens drive (`src/services/staffSession.ts`, `src/routes/userOnboarding.ts`; `CLAUDE.md` → Staff sign-in, Passwords)
+- Staff sign in on `/login` (`/admin/login` still works). A **temporary password** gets only a **setup session**: a 30-minute token signed with a key *derived* from `JWT_SECRET` and a cookie scoped to `/api/auth`, so no other route accepts it
+  (**keep it that way rather than adding "refuse setup tokens" checks elsewhere**). The app opens on "Choose your password" (`ChoosePasswordPage`, via `ProtectedRoute`); saving it signs them in for real. A new way to sign in or set a password goes through these two files.
+- **Five wrong passwords lock the account for 15 minutes** (`User.incLoginAttempts`); any password reset or chosen password lifts it (`clearSignInLock`); **Unlock now** is `POST /api/admin/users/:id/unlock` (Unlock switch, or team access within scope).
+- Hashing is `passwordHash.ts` only (argon2id behind `PASSWORD_HASH=argon2id`, bcrypt still read; **never roll back past it**; `CLAUDE.md` → Passwords).
+
+## Roles & Permissions (`roles/RolesSection.tsx`, `PagePermissionDialog.tsx`, `CreateRoleDialog.tsx`, `pagePermissions.ts`)
+
+- Left: the **Roles** list (**Add Custom Role**, e.g. "Lead Generator"); right: **"<Role> Access Permissions"**, grouped by page / module (`pagePermissions.ts`, `permissionGroups.ts`), and **"People <Role> can manage"** (the team-access list; the admin role is never offered).
+- **System roles can't be deleted** ("Cannot delete system roles"); a custom role can, with the delete permission. **A role's permissions decide who counts as a delivery driver** in the staff list (`/api/salesreps`), so that list can't be served stale after a role change.
+- **A new permission** is added to the file that owns its card (`pagePermissions.ts` for a page card; `usersAccess.ts` for the Users & Roles card; `checkInAccess.ts` for the Check In card, `supplierAccess.ts`, `projectLeadAccess.ts`, `paymentsReceived.ts`'s `PAYMENTS`, etc.), with a test that fails if a key has no switch,
+  and **any "give once to roles that already hold X" is a named migration constant** (`CHECKIN_MIGRATION`, `PAYMENTS_MIGRATION`, `TEAM_FILES_MIGRATION`…) so existing roles lose nothing. Never assume a role has a new switch.
+
+## Locations (`locations/LocationsSection.tsx`, `LocationForm.tsx`; rules `src/utils/locationForm.ts`; **shared by the form and the server**, so a location can't pass one and fail the other)
+
+- **List**: Name, Address, Primary contact, Region · RDC, Edit / View and Delete (own switches).
+- **Form sections**: **1 Which location is it?** (Full name, Short name, Short code, Region, RDC, profit center / warehouse), **2 Primary contact**, **3 Accounting contact** ("same as primary" or its own), **4 Defaults for customer sales** (Sales person, Price level 1–4, Payment terms
+  C.O.D, Sales tax area / rate, `startingRepFor`), **5 Cost overrides** (avg unit freight, unit overhead %), **6 Who gets the Daily Report PDF every day** (people with a login + other emails, up to 25; `docs/DAILY_REPORT_RULES.md`).
+- **The short name (`name`, e.g. "Charlotte") is the key every other record uses** (assignedLocations, check-ins, Daily Reports…): **set once on create, never renamed** (a renamed location leaves its old Team Files folder and gets a new one). Short code and short name are unique; the **RDC is another location**, and deleting a location clears every other
+  branch's RDC that named it. Address (street, city, 2-letter state, 5-digit ZIP) is required; phone and fax are 10 digits; every text field has a length ceiling.
+- **A location's address and phone print on the Selection Sheet's letterhead** (`letterheadFor`, Kent fallback); the contact line is switched off for now (2026-10-04).
+- **`GET /api/admin/locations`**: the full record (accounting, sales defaults, cost overrides) goes **only to people who can manage locations**; everyone else gets just what prints on a selection sheet and the default sales person. The hidden **Demo** location is sent only to a login assigned to it by name; **a new location read that feeds a dropdown or per-branch screen goes through `locationNames()` / `locationsList()`** (`CLAUDE.md` → Locations: one dropdown).
+
+## Side Nav Order (`navOrder/NavOrderTab.tsx`, `src/utils/navPins.ts`)
+- Admin → **Side Nav Order** (switch `NAV_ORDER`): move modules and pages up / down **for everyone** (Option C + pins; the desktop panel is a fly-out that closes after picking). **Adding a page or module is `navPins.ts`** (and its icon in `src/components/sales/navIcons.ts`);
+  **the phone tab bar and More menu follow it with no phone-specific change** (`phoneNav.ts`, `CLAUDE.md` → Phone tab bar). Personal pins are set on desktop (the user's own data). Anyone who can check in but open no Sales page is sent to `/checkin` (`isCheckInOnly`).
+
+## On a phone
+- Users & Roles is an admin screen used on a computer; tables fold to labelled rows (`data-label` cells). **Not verified on a real phone.**
+
+## Not built / not verified
+- Nothing in the code or `CLAUDE.md` provides a person-level (not role-level) permission override or an audit log of permission changes. **Not verified in the real app with real logins**: the Team access path with a real manager, an invite link end to end,
+  a locked account's Unlock now, the presence list over a day, the location Daily Report list after a rename.
+
+## Where the rules live (never re-implement)
+`src/utils/usersAccess.ts`, `teamAccess.ts`, `userForm.ts`, `locationForm.ts`, `userPresence.ts`, `dailyReportRecipients.ts`, `hiddenLocations.ts`, `navPins.ts`, `phoneNav.ts`; `src/services/teamAccess.ts`, `staffSession.ts`, `passwordHash.ts`, `presence.ts`;
+routes `server.ts` (`/api/admin/users|roles|locations`), `src/routes/userOnboarding.ts`; data `src/db/staff/`; screens `src/features/users/`. Tests: `usersAccess.test.js`, `teamAccess.test.ts`, `userOnboarding.test.ts`, `src/features/users/users.test.tsx`, `permissionGroups.test.ts`, `usersList.test.ts`.

@@ -1,0 +1,172 @@
+# Voice assistant: rules and guidelines
+
+The **voice assistant** lets a rep **log a visit by talking**: a round mic above the + (Dashboard, Customers; the
+Sales Planner is the Dashboard's Calendar tab). It has two halves, so this file is organised by **flow and
+screen**: the **conversation** (the sheet the rep sees), **the server turn**, **saving**, **the failure ladder**,
+and the admin page **Admin → Voice Assistant** (**Words · Usage · Speech test**). Code: screens
+`src/features/voiceAssistant/` (pure state machine `assistantMachine.ts`, `VoiceAssistantButton`, `AssistantSheet`,
+`useAssistant`, `speechDriver.ts` over `speechPlugin.ts`, `views/`), admin `src/features/voiceWords/`, speech test
+`src/features/voiceTest/`, rules `src/utils/assistantVisit.ts` / `assistantContract.ts` / `soundAlike.ts`, server
+`src/routes/assistant.ts` at `/api/assistant`, phone side `mobile/src/speech/`.
+
+**How to use this file.** Before adding, changing or removing anything here, read "Rules that never change", the
+heading of the flow you are touching, then check the change against each "never / always / only" line. If the diff
+makes a line false, fix the line in the same commit. **Change `src/utils/assistantContract.ts` first, additively**,
+and say so in the commit: the website, the phone app and the server all agree on it.
+
+**Source of truth.** This file is the by-flow reading of the "Voice assistant: log a visit by talking" section of
+`CLAUDE.md`, plus `docs/VOICE_ASSISTANT_PLAN.md` (principles, build order, architecture), the contract and the
+feature folders. `CLAUDE.md` has the dates and owner quotes; if the two disagree, `CLAUDE.md` wins and this file
+is fixed. Design canvas at the end.
+
+Standing rules that apply here too: push to `main` only when told; **`visits.by_voice` is in the visit schema, so
+migration `0042_voice_assistant` is applied on Render before a push** that needs it, and the Lambdas are deployed
+after server changes; ≥ 90 % coverage per pushed source file; Postgres only; **nothing here has been run on a real
+iPhone or in a real browser**: say so in every answer about it.
+
+---
+
+## Rules that never change
+
+- **Claude only extracts; code decides.** Haiku fills fields from the words (`assistantVisit.ts` schema, prompt,
+  `cleanSpokenVisit`, `mergeSpokenVisit`; `visitExtract.ts`: 8 s timeout, one retry, a breaker after 3 failures, **no
+  tools**, instruction block cached). **What to ask next is `nextQuestion`** (customer → visit type → notes →
+  outcome → follow-up, only the ones that visit type uses and that weren't skipped) and **the customer is ranked by
+  sound** (`soundAlike.ts` over the shared customer list). **Only the person's tap picks a customer.** Never let the
+  model choose a customer, a type or the next question.
+- **A tap always wins over what was heard**: a picked customer, a chosen type, an edited field.
+- **Nothing is saved without Save on the confirm card.** Cancel works from every state.
+- **No transcripts stored, ever** (owner, 2026-11-27). The words and the draft are never stored or logged; each turn
+  writes **one structured log line** (who, ok, reason, ms, model, token counts) and **one usage row** (user + day →
+  turns, failures, tokens, cost). Never add the text to a log line, a table, an error message or an analytics event.
+- **The visit is saved by the one existing path** (`handleSaveVisit`, its own `_id` so a repeat can't double it, the
+  location reading), now with `byVoice: true`. Never build a second save route for voice.
+- **`byVoice` is kept only from a login holding `use_voice_assistant`**; the server ignores it from anyone else.
+  Visit answers carry `byVoice: boolean`, and the visit shows "logged by voice".
+- **A draft from a client is only text**: the server re-cleans it (`cleanSpokenVisit`) before merging. After a
+  question only the **asked** field is replaced, and only by something actually said; every other field is filled
+  only when it was empty, so a muffled or wandering answer never wipes what was agreed.
+- **Invisible until switched on.** The button shows only with `use_voice_assistant`, an add-visit right **and** a
+  phone whose app build has the Speech plugin: **a browser, and iOS builds 13–16, show nothing**.
+- **Two switches** (Users & Roles → Voice assistant): `use_voice_assistant` (admin; director and manager given once)
+  and `manage_voice_words` (admin). Every route checks one: `/turn` and `GET /words` need *use*; `/voice-words` and
+  `/usage` need *manage* (403 with a plain message otherwise). Never hand-type a permission string: they are
+  constants in `assistantContract.ts`.
+- **Limits** (`assistantContract.ts`, Postgres rate-limit store): **10 turns a minute and 40 a day per person**
+  (429, with `retryAfterSeconds`); body **2,000 characters**; `HINTS_MAX` 100 on-device hints; **503 without
+  `ANTHROPIC_API_KEY`**, and the screen then offers typing. A turn with nothing readable in it (no letters or digits)
+  answers `empty` **without asking Claude or counting against the day**.
+- **A failed turn costs the rep nothing**: usage is written before answering, and if it can't be written the turn
+  still answers. "Didn't hear anything" (`empty`) is not the service failing.
+- **Read visit types from the database** (`useVisitTypes()`; the shown types in the managers' order go into the
+  machine as `types`). Never name a visit type in this module.
+
+---
+
+## The conversation (the sheet)
+
+Phases (`assistantMachine.ts`, pure, no React, no network; every transition and failure is in
+`assistantMachine.test.ts`): **idle → permission → listening → thinking → pick | ask | confirm → saving → saved**,
+with **error**, **typing** and **search** off to the side.
+
+- **Open** checks availability and microphone permission first. Not available → the error screen
+  (`turn-failed / unavailable`); permission denied → "permission-denied" error; undetermined → the permission
+  prompt, then listening.
+- **Listening** shows the live words and level bars; the mic stops by itself (**20 s of quiet, 60 s total**).
+  The iPhone recognizes on the phone; **chunks are joined** (`addResult`) because iOS starts a new chunk after every
+  pause and a closing report can be empty — that twice wiped the text in the speech test, so never replace the words
+  with a chunk.
+- **Thinking** is one turn to `POST /api/assistant/turn`. The first turn has no `draft`; a later turn answers a
+  question and carries the draft so far plus `asking`. `today` is the person's local day; the server accepts it only
+  within a day of its own clock.
+- **Which one?** (`pick`): sound-alike customer cards (name, city, a line of who owns it / which branch). A clear
+  match is taken without asking; a near match asks; **no match** → search the customer list, then **Add customer**.
+- **Ask one**: one question at a time, with the words from `QUESTION_TEXT` ("Which customer?", "What kind of visit
+  was it?", "What happened? Say the notes.", "What was the outcome? Say “none” to skip.", "When should you follow up,
+  and on what?"). A visit type is offered as **up to 4 choices** (`TYPE_CHOICES_SHOWN`) plus a way to see the rest.
+  Skipping a question puts it in `skipped` so it isn't asked again.
+- **Confirm**: the card shows every field; each of visit type, date, notes, outcome, follow-up and follow-up date
+  (`EditableField`) can be edited by hand. Save is the only way on.
+- **Saved**: a bar with **Undo for 10 s** (`UNDO_WINDOW_MS`). Undo working / failed / expired are states, not
+  silent. After saving the visit shows on the customer at once (the visit-save rules in `CLAUDE.md`).
+- **Typing** is always available as the other way in (same turn route, same merge).
+
+---
+
+## The failure ladder
+
+Each step is a state the screen handles (never a blank sheet):
+1. **No Speech plugin** → the button is hidden.
+2. **Permission denied** → says so and points to Settings.
+3. **Nothing heard / "didn't catch that"** → retry, at most **2** (`MAX_RETRIES`); the phone's recognizer code is
+   shown small so a problem can be told apart.
+4. **Claude down, refused, unreadable, busy, over the limit** → the **Add visit form opens with everything said so
+   far in Notes** (`said`). The rep never loses the words.
+5. **No customer match** → search, then Add customer.
+
+Server answers: `TurnResponse` is `{ ok: true, draft }` or `{ ok: false, reason, message }` with reason `empty |
+refused | unreadable | failed | busy`; 429 limit; 503 no key; 403 not switched on.
+
+---
+
+## Admin → Voice Assistant
+
+Opens for `manage_voice_words` or the admin role (nav `voice_assistant`); the server checks too. Three tabs:
+
+**Words** — the list the assistant is taught from (`voice_words`: **heard → meant**, a kind: stone · brand ·
+branch · business · slang · customer · other, active, note).
+- **Hide, don't delete** is the default (a hidden word leaves the glossary and the phone's hints but stays on the
+  list); Delete asks first ("Delete word").
+- `heard` is **unique, case-insensitive** (409 on a duplicate). A **paste dialog** adds many at once.
+- **Seeded once** from `voiceWordsSeed.ts` into an **empty** table only; editing the list afterwards never re-seeds.
+- Search, a Show filter (shown / hidden / all), a Kind filter, the round gold + (Add word). The phone's cached hints
+  go stale by `version` (`GET /api/assistant/words`).
+- **Four layers of word accuracy** are in the plan (on-device hints, the glossary in the prompt, sound-alike
+  customers, the reps' own edits): this list feeds the first two.
+
+**Usage** — per month (‹ ›, can't go past this month): turns, failures, tokens, cost, and **By person**. **Counts and
+cost only, never text.**
+
+**Speech test** — the old Voice Test page (`easysurfaces://speech-test` still opens it): a way to check what the
+phone's recognizer hears. Don't remove it; it is how a bad microphone is told apart from a bad extract.
+
+---
+
+## On a phone
+
+The assistant **is** a phone feature (the iPhone app only). The sheet is pinned to the screen and the keyboard covers
+its bottom — follow "Phones: pop-ups, sheets and the iPhone keyboard" in `CLAUDE.md` (no `visualViewport` sizing,
+cover the whole screen, a drag outside the list moves nothing, 16px text boxes). The button sits **above the round +**
+(`DashboardAddButton`).
+
+---
+
+## Not built / not verified
+
+- **Never run on a real iPhone or in a real browser.** Check: the keyboard with the sheet open, the button above the
+  +, joining speech across a pause, Undo after saving, noisy rooms, 100 hints on-device, the 20 s / 60 s auto-stop.
+- **Spoken comparison** (`scripts/voice-audio-test.ts`, the 28 invented sentences in `scripts/voiceTestCases.ts`,
+  route A = a recognizer's words → Haiku, route B = audio straight to Gemini) has **not been run with a real Gemini
+  key or real recordings**; the Apple reader needs macOS Speech Recognition granted once.
+- Not built: a manager heads-up, calls and resources by voice, learning from reps' fixes, cloud speech with
+  vocabulary, spoken commands, and the canvas's "On site · 0.1 mi" line on the confirm card (the server computes it
+  after the save).
+- The extra rules in the plan (build order A–E) are the roadmap; nothing beyond Phase 0 is promised here.
+
+---
+
+## Where the rules live
+
+| What | Where |
+|---|---|
+| The contract (types, switches, limits, routes, Speech plugin) | `src/utils/assistantContract.ts` — change first |
+| What is asked, merged, cleaned | `src/utils/assistantVisit.ts` (`nextQuestion`, `mergeSpokenVisit`, `cleanSpokenVisit`) |
+| Customer by sound | `src/utils/soundAlike.ts` |
+| The conversation | `src/features/voiceAssistant/assistantMachine.ts` (tested) |
+| The turn, words, usage routes | `src/routes/assistant.ts` |
+| Claude call | `visitExtract.ts` |
+| Words / Usage / Speech test | `src/features/voiceWords/`, `src/features/voiceTest/` |
+| Phone speech | `mobile/src/speech/`, bridge plugin `Speech` |
+| Tables | `voice_words`, `assistant_usage`, `visits.by_voice` (migration `0042`) |
+
+Design canvas: claude.ai artifact **Voice Assistant — Log a Visit** (https://claude.ai/artifact/JLgHcE1NCdLBCJfj9cbZ8i).
