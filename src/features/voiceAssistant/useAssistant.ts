@@ -147,6 +147,9 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     void speech.stopSpeaking?.().catch(() => {});
   }, [state.phase, speech]);
 
+  // Leaving the page (the sheet unmounts without closing) stops the voice too.
+  useEffect(() => () => { void speech.stopSpeaking?.().catch(() => {}); }, [speech]);
+
   const stopVoice = useCallback(() => {
     setSpeakingId(0);
     void speech.stopSpeaking?.().catch(() => {});

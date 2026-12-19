@@ -574,6 +574,27 @@ describe('the conversation (two-way voice)', () => {
     expect(run([{ type: 'HEARD', text: 'x' }], run([open()])).log).toHaveLength(1);
     expect(run([{ type: 'SAY', line: 'wait-location' }], run([open()])).log).toHaveLength(1);
   });
+  it('a correction that changes nothing rests the mic without a second read-back; two failed corrections rest it too', () => {
+    const s = confirm();
+    const t = run([{ type: 'DONE', text: 'thanks see you' }], s);
+    const same = run([{ type: 'TURN_OK', draft: s.draft, rank: null }], t);
+    expect(same.phase).toBe('confirm');
+    expect(same.micPaused).toBe(true);
+    expect(lastAi(same).text).toBe('I didn’t hear a change.');
+    const once = run([{ type: 'TURN_FAILED', why: 'empty' }], t);
+    expect(once.micPaused).toBe(false);
+    const twice = run([{ type: 'DONE', text: 'mumble' }, { type: 'TURN_FAILED', why: 'empty' }], once);
+    expect(twice.micPaused).toBe(true);
+  });
+  it('"Add another" carries the conversation on, with its line numbers, and opens a fresh visit', () => {
+    const saved = run([{ type: 'SAVE', ready: true }, { type: 'SAVE_OK', visitId: 'v1', customerId: 'c1', now: 0 }], confirm());
+    const next = run([{ type: 'ADD_ANOTHER', today: TODAY }], saved);
+    expect(next.phase).toBe('listening');
+    expect(next.customer).toBeNull();
+    expect(next.log.length).toBe(saved.log.length + 1);
+    expect(lastAi(next).id).toBeGreaterThan(lastAi(saved).id);
+    expect(lastAi(next).text).toBe('Tell me about the visit.');
+  });
   it('taps answer too, and go in the conversation', () => {
     const picked = run([{ type: 'PICK_CUSTOMER', customer: TACOMA }], pickState());
     expect(picked.log.some((l) => l.who === 'rep' && l.text === 'Smith Granite · Tacoma')).toBe(true);
@@ -589,6 +610,8 @@ describe('spoken commands', () => {
   it('knows a plain yes / save from a correction', () => {
     for (const t of ['yes', 'Yes, save it', 'yep that\'s right', 'save it please', 'looks good', 'ok go ahead', 'Correct.']) expect(isSaveWords(t)).toBe(true);
     for (const t of ['no', 'yes but change the notes', 'save it as yesterday instead', 'change the outcome', '', 'actually wait']) expect(isSaveWords(t)).toBe(false);
+    // A lone word said to someone nearby must not save the visit.
+    for (const t of ['ok', 'okay', 'sure', 'good', 'right', 'great', 'done', 'perfect']) expect(isSaveWords(t)).toBe(false);
   });
   it('knows cancel', () => {
     for (const t of ['cancel', 'never mind', 'don\'t save it', 'forget it']) expect(isCancelWords(t)).toBe(true);

@@ -77,6 +77,10 @@ iPhone or in a real browser**: say so in every answer about it.
   code, never the AI) presses Save — with the location reading in, else it says so and waits for the tap. "Cancel" closes without
   saving. Anything else said there is a **correction** turn (`asking: 'change'`): every field it names replaces the old one
   (`FIELDS_ASKED.change`); one that can't be read goes back to the card with a line asking to say it again or tap.
+  A lone "ok", "sure", "good", "done" or "great" never saves (someone nearby may have been answered); it takes "yes", "yeah",
+  "save it", "correct", "looks good", "that's right" or "go ahead". Words that change nothing (chat to someone else) rest the mic with
+  "I didn't hear a change." instead of reading the visit again, and so do two corrections in a row that can't be read, so background talk
+  never loops. Closing the sheet stops the voice mid-line; "Add another" keeps the conversation and starts a fresh visit.
 - **"Which one?" by voice** picks a card only when the words fit exactly one (`matchCandidate`: its city, a name part only it has, or its
   order — "the first one"). A muddle never picks: it asks once more, then asks for a tap.
 - **Read visit types from the database** (`useVisitTypes()`; the shown types in the managers' order go into the

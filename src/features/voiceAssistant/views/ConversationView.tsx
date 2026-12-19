@@ -244,7 +244,7 @@ export default function ConversationView({ a, edit, setEdit }: { a: Assistant; e
       {confirming && <LocationLine location={a.location} />}
       <Conversation a={a} />
       <div className="va-dock">
-        <p className="va-dock-caption" role="status">{caption(a)}</p>
+        <p className="va-dock-caption">{caption(a)}</p>
         <div className="va-dock-row">
           {s.phase === 'confirm' || s.phase === 'saving' ? (
             <button type="button" className="va-btn va-btn-ghost va-dock-side" disabled={s.phase === 'saving'} onClick={a.openForm}>Open the form</button>

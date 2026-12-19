@@ -5,7 +5,7 @@ import { visitValuesToSave } from '../../utils/visitForm';
 import type { LocationReading } from '../../utils/visitLocation';
 import type { SoundVerdict } from '../../utils/soundAlike';
 import {
-  addLine, CHANGE_AGAIN, OPENING, PICK_AGAIN, PICK_TAP, pickLine, questionLine, readBackLine, repLine, SAVED, typeLabelOf, WAIT_LOCATION
+  addLine, CHANGE_AGAIN, NO_CHANGE, OPENING, PICK_AGAIN, PICK_TAP, pickLine, questionLine, readBackLine, repLine, SAVED, typeLabelOf, WAIT_LOCATION
 } from './assistantLines';
 import type { LineDraft, LogLine } from './assistantLines';
 
@@ -139,8 +139,9 @@ const norm = (text: string) => String(text || '').toLowerCase().replace(/['’]/
 export function isSaveWords(text: string): boolean {
   const t = norm(text);
   if (!t || /\b(no|not|change|wrong|but|except|actually|wait)\b/.test(t)) return false;
-  return /^(yes|yeah|yep|yup|sure|ok|okay|correct|right|perfect|great|good|all good|looks good|sounds good|thats (right|correct|good|it)|save|save it|save that|save this|save the visit|go ahead|do it|done)( (please|thanks|thank you|save it|thats (right|correct|good|it)|go ahead|looks good|all good))*$/.test(t)
-    || /^(yes|yeah|yep|ok|okay) (save|go ahead|do it)( it| that)?( please| thanks)?$/.test(t);
+  // A lone "ok", "sure", "good" or "right" is not enough: said to someone nearby it would save the visit. "yes" answers "Save it?".
+  return /^(yes|yeah|yep|yup|correct|looks good|sounds good|thats (right|correct)|save|save it|save that|save this|save the visit|go ahead)( (please|thanks|thank you|save it|thats (right|correct)|go ahead|looks good))*$/.test(t)
+    || /^(yes|yeah|yep|ok|okay) (save|go ahead)( it| that)?( please| thanks)?$/.test(t);
 }
 
 /** Said at the read-back to stop without saving. */
@@ -181,6 +182,7 @@ export function matchCandidate(text: string, candidates: Candidate[]): number {
 }
 
 const typeOf = (s: AssistantState): SpokenType | undefined => s.types.find((t) => t.name === s.draft.visitType);
+const sameDraft = (a: SpokenVisit, b: SpokenVisit) => (Object.keys(a) as (keyof SpokenVisit)[]).every((k) => (a[k] || '') === (b[k] || ''));
 const isQuestion = (a: Asking | null): a is Question => !!a && a !== 'change';
 const UNRESOLVED: Question[] = ['notes', 'outcome', 'followUp'];
 
@@ -320,6 +322,10 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
     case 'TURN_OK': {
       if (s.phase !== 'thinking') return s;
       let next: AssistantState = { ...withServerWords(s, e.heard), draft: e.draft, error: null, retries: 0 };
+      // A correction that changed nothing (often words said to someone else): no second read-back, the mic rests until tapped.
+      if (s.asking === 'change' && !e.rank && sameDraft(s.draft, e.draft)) {
+        return resting({ ...next, phase: 'confirm', asking: null, log: addLine(next.log, 'ai', NO_CHANGE) });
+      }
       // A correction that named another customer: the old pick no longer stands, the new name is ranked like the first one.
       if (s.asking === 'change' && e.rank) next = { ...next, customer: null };
       // A question the answer left empty is not asked twice (notes, outcome, follow-up): the person can still fill it on the card.
@@ -343,7 +349,9 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
       const t = withServerWords(s, e.heard);
       // A correction that couldn't be read leaves the visit as it was: back to the card, to say it again or tap the line.
       if (s.asking === 'change' && (e.why === 'empty' || e.why === 'unreadable' || e.why === 'refused')) {
-        return { ...t, phase: 'confirm', asking: null, error: null, micPaused: false, listenSeq: s.listenSeq + 1, log: addLine(t.log, 'ai', CHANGE_AGAIN) };
+        const back: AssistantState = { ...t, phase: 'confirm', asking: null, error: null, misses: s.misses + 1, log: addLine(t.log, 'ai', CHANGE_AGAIN) };
+        // Twice in a row (a noisy room): stop listening rather than loop, until the mic is tapped.
+        return s.misses >= 1 ? resting(back) : { ...back, micPaused: false, listenSeq: s.listenSeq + 1 };
       }
       if (e.why === 'empty' || e.why === 'unreadable') {
         return { ...t, phase: 'error', retries: s.retries + 1, error: { kind: 'nothing-heard', why: e.why } };
@@ -414,7 +422,8 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
     }
     case 'ADD_ANOTHER': {
       if (s.phase !== 'saved') return s;
-      return listening({ ...initialState, types: s.types, today: e.today || s.today, lastResult: 'saved' }, null);
+      // The conversation carries on (its line numbers too, so the voice never mistakes a new line for one already said).
+      return listening({ ...initialState, types: s.types, today: e.today || s.today, lastResult: 'saved', log: s.log }, null);
     }
     default:
       return s;
@@ -433,7 +442,7 @@ function narrate(prev: AssistantState, next: AssistantState): AssistantState {
   const newest = next.log[next.log.length - 1];
   if (newest && newest.who === 'ai' && newest !== prev.log[prev.log.length - 1]) return next;
   let line: LineDraft | null = null;
-  if (next.phase === 'listening' && !next.log.length) line = OPENING;
+  if (next.phase === 'listening' && (!next.log.length || prev.phase === 'saved')) line = OPENING;
   else if (next.phase === 'ask' && isQuestion(next.asking)) {
     const justPicked = !prev.customer && next.customer ? next.customer : null;
     line = questionLine(next.asking, { customerMiss: next.customerMiss, justPicked, heardSomething: prev.phase === 'thinking' && next.asking !== 'customer' });

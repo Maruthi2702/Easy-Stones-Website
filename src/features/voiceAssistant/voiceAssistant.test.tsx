@@ -588,6 +588,21 @@ describe('talking back (two-way voice)', () => {
     expect(screen.getByRole('heading', { name: 'Save it?' })).toBeTruthy();
     expect(speech.speak).not.toHaveBeenCalled();
   });
+  it('words at the read-back that change nothing rest the mic instead of reading the visit again', async () => {
+    const speech = fakeSpeech();
+    await mount(speech);
+    await openSheet();
+    await sayAndFinish(speech, 'visit at cascade fabrication');
+    expect(await screen.findByText('Does this look right?')).toBeTruthy();
+    await waitFor(() => expect(speech.listen).toHaveBeenCalledTimes(2));
+    speech.say('thanks see you later');
+    fireEvent.click(await screen.findByRole('button', { name: 'Done talking' }));
+    expect(await screen.findByRole('heading', { name: /Tap the mic to change something/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Talk' })).toBeTruthy();
+    expect(speech.listen).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Talk' }));
+    await waitFor(() => expect(speech.listen).toHaveBeenCalledTimes(3));
+  });
   it('an app without a voice shows no mute button and stays silent', async () => {
     await mount();
     await openSheet();
@@ -610,6 +625,7 @@ describe('talking back (two-way voice)', () => {
     await waitFor(() => expect(speech.speak).toHaveBeenLastCalledWith('Saved.'));
   });
   it('"cancel" at the read-back closes without saving; anything else is sent as a correction', async () => {
+    turnReply = (body) => reply(200, { ok: true, draft: { ...DRAFT, customerQuery: 'Cascade Fabrication', visitType: TYPES[0].name, notes: body.asking === 'change' ? 'Showed Calacatta Gold' : 'Dropped samples', outcome: 'Wants a quote' } });
     const speech = fakeSpeech();
     const { host } = await mount(speech);
     await openSheet();
@@ -620,7 +636,7 @@ describe('talking back (two-way voice)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Done talking' }));
     await waitFor(() => expect(turns).toHaveLength(2));
     expect(turns[1]).toMatchObject({ asking: 'change', text: 'change the notes to showed calacatta gold', draft: expect.objectContaining({ notes: 'Dropped samples' }) });
-    expect(await screen.findByText('Does this look right?')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Notes: Showed Calacatta Gold/ })).toBeTruthy();
     await waitFor(() => expect(speech.listen).toHaveBeenCalledTimes(3));
     speech.say('cancel');
     fireEvent.click(await screen.findByRole('button', { name: 'Done talking' }));

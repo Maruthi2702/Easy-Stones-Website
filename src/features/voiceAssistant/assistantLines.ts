@@ -100,6 +100,8 @@ export function readBackLine(v: { customer: CandidateLite | null; draft: SpokenV
 
 /** Said when a spoken correction couldn't be understood. */
 export const CHANGE_AGAIN: LineDraft = { text: 'Sorry, I didn’t catch that change.', q: 'Say it again, or tap the line to fix it.', say: 'Sorry, I didn’t catch that change. Say it again, or tap the line to fix it.' };
+/** Said when what was heard at the read-back changed nothing (often words said to someone else). The mic then rests. */
+export const NO_CHANGE: LineDraft = { text: 'I didn’t hear a change.', q: 'Tap the mic to change something, or tap Save visit.', say: 'I didn’t hear a change. Tap the mic to change something, or tap Save visit.' };
 /** Said when the rep says "save it" but the visit's location isn't in yet. */
 export const WAIT_LOCATION: LineDraft = { text: 'I’m still getting your location.', q: 'Tap Save visit when it lights up.', say: 'I’m still getting your location. Tap Save visit when it lights up.' };
 export const SAVED: LineDraft = { text: 'Saved.', say: 'Saved.' };
