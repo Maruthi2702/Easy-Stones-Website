@@ -1635,8 +1635,8 @@ A Lambda sends with its **role**, not Render's key: aws-infra `email.lambdaSend`
 modules and the jobs function `ses:SendEmail` as noreply@ only. SES identities are one per account and region and dev and prod share
 both, so **prod has no email stack**: the identity, DNS records and configuration set belong to the dev one (never destroy it).
 **While SES is in the sandbox** it checks IAM on each recipient's identity too (`sandboxRecipients: true` adds `identity/*`; set it
-false and redeploy once production access is granted) and refuses unverified recipients, so Gmail still sends those. **Not done:**
-the SES production-access request. A deploy of the Lambdas is needed for them to read a changed secret. **If email "isn't arriving",
+false and redeploy once production access is granted) and refuses unverified recipients, so Gmail still sends those. **Production access
+was requested 2026-12-19 (status PENDING; check `aws sesv2 get-account --region us-east-2`, `Details.ReviewDetails`).** A deploy of the Lambdas is needed for them to read a changed secret. **If email "isn't arriving",
 read the `ops` / `jobs` Lambda logs in CloudWatch (`SES failed …` / `Email sent via …`), not only Render's.**
 
 ## Forms: one template, everywhere

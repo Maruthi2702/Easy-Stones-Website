@@ -13,7 +13,7 @@
   secret, (3) a redeploy of the Lambdas from a clean checkout so they cold-start, (4) `sandboxRecipients`, because in the SES sandbox
   IAM is checked on the recipient identity too. Prod has no email stack (one identity per account and region; dev and prod share them).
 - Confirmed in the `ops` Lambda's log: `Email sent via SES to krish@easystones.com` (10:41 UTC).
-- Production access has **not** been requested; until it is, an unverified recipient goes out through Gmail.
+- **Production access requested 2026-12-19** (transactional, website https://easystones.com, status PENDING; AWS usually answers within a day). Until it is approved, an unverified recipient goes out through Gmail. After approval: set `email.lambdaSend.sandboxRecipients: false` in aws-infra `prod.yaml`, redeploy the api stack, and test a send to a personal Gmail.
 
 ---
 
