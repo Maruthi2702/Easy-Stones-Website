@@ -45,6 +45,8 @@ const REPORTS_PER_RUN = 2;
 const LEAD_PREFIXES = ['SFR', 'DET', 'COM'];
 // Detail pages opened at once, unless the source says otherwise.
 const DETAIL_CONCURRENCY = 2;
+// A source with optional details stops asking after this many refusals with none opened.
+const GIVE_UP_AFTER_REFUSALS = 5;
 
 function tallyUnsorted(rows: Loose[], id: string) {
   const rule = RULES[id];
@@ -116,14 +118,23 @@ export function createPermitSync({ readers: given = {}, reports = null, kingRepo
       // (one new permit failing among many already read is just counted).
       const withoutDetails: Loose[] = [];
       let next = 0;
+      let opened = 0;
+      let refused = 0;
+      // A source whose details are only a bonus (rule.detailsOptional) stops asking once its first few pages
+      // all fail: the portal is refusing us, and asking hundreds more times would only hammer it.
+      const gaveUp = () => Boolean(rule.detailsOptional) && opened === 0 && refused >= GIVE_UP_AFTER_REFUSALS;
       const worker = async () => {
         while (next < toRead.length) {
           const row = toRead[next++];
           let detail = null;
-          try {
-            detail = await reader.details(rule.detailIdOf(row));
-          } catch (err) {
-            log.warn?.(`[permits] ${rule.label} ${rule.numberOf(row)}: details failed — ${(err as Error).message}`);
+          if (!gaveUp()) {
+            try {
+              detail = await reader.details(rule.detailIdOf(row));
+              opened++;
+            } catch (err) {
+              refused++;
+              log.warn?.(`[permits] ${rule.label} ${rule.numberOf(row)}: details failed — ${(err as Error).message}`);
+            }
           }
           const p = rule.toPermit(row, detail);
           if (!detail) { withoutDetails.push(p); continue; }
@@ -131,7 +142,13 @@ export function createPermitSync({ readers: given = {}, reports = null, kingRepo
         }
       };
       await Promise.all(Array.from({ length: Math.min(rule.detailConcurrency || DETAIL_CONCURRENCY, toRead.length) }, worker));
-      if (toRead.length && withoutDetails.length === toRead.length && (toRead.length > 1 || !skipped)) throw new Error(rule.detailsError(toRead.length));
+      if (toRead.length && withoutDetails.length === toRead.length && (toRead.length > 1 || !skipped)) {
+        // Nothing opened at all. Usually that means something is wrong, so nothing is saved - unless the details are
+        // only a bonus (Seattle's contractor licence, behind a bot check): then the permits are saved without them
+        // and the next pull asks again (a permit with no details read is never "fresh").
+        if (!rule.detailsOptional) throw new Error(rule.detailsError(toRead.length));
+        log.warn?.(`[permits] ${rule.label}: none of ${toRead.length} detail pages opened — saved the permits without them`);
+      }
       add(await save(id, withoutDetails));
       detailErrors = withoutDetails.length;
     } else {

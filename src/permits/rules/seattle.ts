@@ -98,6 +98,9 @@ export default {
   detailConcurrency: 3,
   // A permit's page is read again once a week, not every morning.
   detailsFreshDays: 7,
+  // The portal page only adds the contractor's licence (for the phone lookup). The city put a Cloudflare bot check in front of it
+  // (2026-12-19: 403 "Just a moment…" to every script, from any address), so a pull saves the permits without it rather than none.
+  detailsOptional: true,
   detailIdOf: (row: Loose) => cleanText(row.permitnum),
   typeOf: (row: Loose) => [row.permitclass, row.permittypedesc],
   categoryFor,
