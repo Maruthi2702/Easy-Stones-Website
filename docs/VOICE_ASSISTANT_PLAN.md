@@ -9,7 +9,10 @@ speech-test findings of 2026-11-28 set every rule here. Design canvas: claude.ai
    question (`nextQuestion`) and saves. Nothing is saved without a tap on the confirm card.
 2. **One sentence is enough.** Ask only for what is missing, one question at a time, mic reopens by itself.
 3. **A wrong word must be one tap to fix.** Every field on the confirm card is tappable.
-4. **No transcripts stored.** Counts and cost only. Audio never leaves the phone (on-device recognition where the iPhone supports it).
+4. **No transcripts stored.** Counts and cost only. Audio never leaves the phone (on-device recognition where the iPhone supports it) —
+   **changed 2026-12-19:** the phone's recognizer kept garbling stone and customer names, and the owner chose to send the recording to a
+   speech-to-text API called straight from our server (no Bedrock). With `OPENAI_API_KEY` set, a new app build records each turn and the
+   server hears it, told the names to expect; the phone's words stay the fallback. Still never stored or logged.
 5. **Invisible until switched on.** Everything ships behind the `use_voice_assistant` switch and a phone that has the Speech plugin; a browser
    and an old app build show nothing and the Add visit form works exactly as today.
 
@@ -27,8 +30,11 @@ Four layers, cheapest first; each is measured on the phone test before the next 
 3. **Sound-alike customer ranking** (`src/utils/soundAlike.ts`, tested): the spoken customer name is matched on sound as well as spelling against the shared
    customer list (`useCustomerOptions`), so "Cascade Fab" still finds Cascade Fabrication.
 4. **Voice words list** (Admin → Voice Words): heard → meant pairs and plain words, edited by admins; seeded from `docs/voice-words-DRAFT.md`.
-   *Held back:* cloud speech with custom vocabulary (audio leaves the phone — owner's privacy call) and "learn from a rep's fix" (stores a few spoken
-   words — needs the owner's OK).
+5. **Server speech-to-text with the names (built 2026-12-19, owner's call on a call that day).** The phone records the turn (one 16 kHz WAV,
+   written over every time) alongside its own words; `POST /turn` takes it as `audio` with `hints` (this rep's recent customers + the
+   company's words); `src/services/speechToText.ts` sends it to OpenAI's transcription API (`gpt-transcribe`, the names as `keywords` and in
+   the prompt), and the server's words go to Claude instead of the phone's. Any failure → the phone's words, as before.
+   *Held back:* "learn from a rep's fix" (stores a few spoken words — needs the owner's OK).
 
 ## Build order (each step shippable and invisible)
 **A. Server (website deploy).** Switch `use_voice_assistant` (Users & Roles → new "Voice assistant" section; given once to admin, director, manager —
@@ -91,7 +97,7 @@ visit appears in the list behind it · every state has the Type instead box and 
 | **D · Admin** | `src/features/voiceWords/**` (Words · Usage · Speech test tabs), nav entry (replaces `voice_test`), its API client | server routes, `mobile/` |
 
 ## Later (not in this build)
-Manager heads-up on a visit, calls and resources by voice, learn-from-fixes, cloud speech with vocabulary, lookups ("what did I log for Smith?"),
+Manager heads-up on a visit, calls and resources by voice, learn-from-fixes, lookups ("what did I log for Smith?"),
 scheduling by voice, reps.
 
 ## Decisions still open (defaults in bold)

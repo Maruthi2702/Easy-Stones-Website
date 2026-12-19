@@ -94,7 +94,11 @@ export function ListenView({ a }: { a: Assistant }) {
           <span className="va-stop" aria-hidden="true" />Done talking
         </button>
       </div>
-      <p className="va-fine">Your phone turns your voice into words. The assistant only gets the words, never a recording.</p>
+      <p className="va-fine">
+        {a.recording
+          ? 'Your voice is sent to be turned into words, so names come out right. The app doesn’t keep the recording.'
+          : 'Your phone turns your voice into words. The assistant only gets the words, never a recording.'}
+      </p>
     </>
   );
 }

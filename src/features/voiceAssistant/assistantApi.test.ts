@@ -143,3 +143,25 @@ describe('buildHints', () => {
     expect(api.buildHints(undefined)).toEqual([]);
   });
 });
+
+describe('the server hearing the recording (2026-12-19)', () => {
+  it('passes on what the server heard, on a good turn and a failed one', async () => {
+    authFetch.mockResolvedValue(reply(200, { ok: true, draft: DRAFT, heard: ' Visited Smith Granite ' }));
+    expect(await api.postTurn({ ...REQUEST, audio: { data: 'AAAA', mime: 'audio/wav' }, hints: ['Smith Granite'] })).toEqual({ ok: true, draft: DRAFT, heard: 'Visited Smith Granite' });
+    expect(JSON.parse(authFetch.mock.calls[0][1].body)).toMatchObject({ audio: { data: 'AAAA', mime: 'audio/wav' }, hints: ['Smith Granite'] });
+    authFetch.mockResolvedValue(reply(200, { ok: false, reason: 'failed', message: 'x', heard: 'Visited Smith Granite' }));
+    expect(await api.postTurn(REQUEST)).toMatchObject({ ok: false, heard: 'Visited Smith Granite' });
+  });
+  it('knows whether the server hears recordings from the word list, and notices the switch even when the words are the same', async () => {
+    expect(api.serverHearsAudio()).toBe(false);
+    authFetch.mockResolvedValue(reply(200, { version: 'v1', hints: ['Quartz'] }));
+    await api.loadWords({ force: true });
+    expect(api.serverHearsAudio()).toBe(false);
+    authFetch.mockResolvedValue(reply(200, { version: 'v1', hints: ['Quartz'], cloudSpeech: true }));
+    await api.loadWords({ force: true });
+    expect(api.serverHearsAudio()).toBe(true);
+    authFetch.mockResolvedValue(reply(200, { version: 'v1', hints: ['Quartz'], cloudSpeech: false }));
+    await api.loadWords({ force: true });
+    expect(api.serverHearsAudio()).toBe(false);
+  });
+});

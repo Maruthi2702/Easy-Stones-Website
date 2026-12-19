@@ -11,8 +11,10 @@ import type { FailureWhy } from './assistantMachine';
  */
 
 export type TurnResult =
-  | { ok: true; draft: SpokenVisit }
-  | { ok: false; reason: FailureWhy; message: string; retryAfterSeconds?: number };
+  | { ok: true; draft: SpokenVisit; heard?: string }
+  | { ok: false; reason: FailureWhy; message: string; retryAfterSeconds?: number; heard?: string };
+
+const heardOf = (body: Record<string, unknown>) => (typeof body.heard === 'string' && body.heard.trim() ? { heard: body.heard.trim() } : {});
 
 const FAILURES = new Set<string>(['empty', 'refused', 'unreadable', 'failed', 'busy']);
 
@@ -38,14 +40,16 @@ export async function postTurn(request: TurnRequest, signal?: AbortSignal): Prom
   if (res.status === 401 || res.status === 403) return { ok: false, reason: 'forbidden', message: message || 'The assistant is not switched on for you.' };
   if (!res.ok) return { ok: false, reason: 'failed', message: message || 'The assistant could not answer.' };
   const answer = body as unknown as Partial<TurnResponse>;
-  if (answer.ok === true && answer.draft && typeof answer.draft === 'object') return { ok: true, draft: answer.draft };
+  if (answer.ok === true && answer.draft && typeof answer.draft === 'object') return { ok: true, draft: answer.draft, ...heardOf(body) };
   const reason = (answer as { reason?: string }).reason;
-  return { ok: false, reason: reason && FAILURES.has(reason) ? (reason as FailureWhy) : 'failed', message };
+  return { ok: false, reason: reason && FAILURES.has(reason) ? (reason as FailureWhy) : 'failed', message, ...heardOf(body) };
 }
 
 // ─── The recognizer's hints ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const WORDS_KEY = 'assistant.words.v1';
+/** Whether this server hears recordings itself (`WordsResponse.cloudSpeech`): read from the cached list, false until it has been read. */
+export const serverHearsAudio = (): boolean => cachedWords()?.cloudSpeech === true;
 /** The server's list is re-read at most this often; between reads the cached copy is used. */
 export const WORDS_REFRESH_MS = 30 * 60 * 1000;
 
@@ -90,7 +94,11 @@ export function loadWords({ force = false }: { force?: boolean } = {}): Promise<
       if (!validWords(data)) return cachedWords();
       checkedAt = Date.now();
       const current = cachedWords();
-      if (!current || current.version !== data.version) keep({ version: data.version, hints: data.hints.map(String) });
+      const cloudSpeech = data.cloudSpeech === true;
+      // The key can be added on the server without any word changing, so `cloudSpeech` is compared as well as the version.
+      if (!current || current.version !== data.version || (current.cloudSpeech === true) !== cloudSpeech) {
+        keep({ version: data.version, hints: data.hints.map(String), ...(cloudSpeech ? { cloudSpeech } : {}) });
+      }
       return cachedWords();
     } catch {
       return cachedWords();

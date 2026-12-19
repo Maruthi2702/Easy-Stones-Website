@@ -173,6 +173,7 @@ import createLocationRequestsRouter from './src/routes/locationRequests.ts';
 import createPushSendRouter from './src/routes/pushSend.ts';
 import createAssistantRouter from './src/routes/assistant.ts';
 import { createVisitExtractor } from './src/services/visitExtract.ts';
+import { createTranscriber } from './src/services/speechToText.ts';
 import { typeStore } from './src/db/types/index.ts';
 import type { SpokenType } from './src/utils/assistantVisit.ts';
 import createPushDevicesRouter from './src/routes/pushDevices.ts';
@@ -3082,10 +3083,12 @@ app.use('/api/push-devices', createPushDevicesRouter({ guard: [authenticate, req
 // An admin's message to people's phones (src/utils/pushSend.ts): needs `send_notifications`, limited to the sender's team.
 app.use('/api/push-send', createPushSendRouter({ authenticate }));
 // The voice assistant (src/routes/assistant.ts, contract in src/utils/assistantContract.ts): off without ANTHROPIC_API_KEY (503);
-// every route checks its own switch. The visit types are the Add visit list (Admin → Visit Types).
+// every route checks its own switch. The visit types are the Add visit list (Admin → Visit Types). With OPENAI_API_KEY the server also
+// hears the phone's recording of a turn (src/services/speechToText.ts); without it the phone's own words are used.
 app.use('/api/assistant', createAssistantRouter({
   authenticate,
   extractor: createVisitExtractor(),
+  transcriber: createTranscriber(),
   visitTypes: () => typeStore('visit', { Model: VisitType as never, countUses: customerData.countVisitTypeUses, replaceUses: customerData.replaceVisitType }).list() as Promise<SpokenType[]>
 }));
 app.use('/api/customers', createCustomerSpsConnectRouter({

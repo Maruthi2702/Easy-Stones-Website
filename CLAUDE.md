@@ -1934,3 +1934,11 @@ Usage (month), Speech test (the old Voice Test, `easysurfaces://speech-test` sti
 check: the keyboard with the sheet open, the button above the +, joining speech across a pause, Undo after saving, noisy rooms, 100 hints on-device,
 the 20 s / 60 s auto-stop. **Spoken comparison (2026-11-28):** `scripts/voice-audio-test.ts` scores the same 28 invented sentences (`scripts/voiceTestCases.ts`, shared with `voice-extract-test.ts`) from voice-memo recordings through route A (a recognizer's words → Haiku; `--apple` uses `scripts/apple-transcribe.swift` on the Mac, or `--transcripts`) and route B (the audio straight to Gemini, `GEMINI_API_KEY` + `--gemini-model`); not run with a real Gemini key or real recordings yet, and the Apple reader crashed in the sandbox until macOS grants Speech Recognition once. Not built: manager heads-up, calls and resources by voice, learning from reps' fixes, cloud speech with vocabulary, spoken
 commands, the canvas's "On site · 0.1 mi" line on the confirm card (the server computes it after the save).
+**Server speech-to-text (2026-12-19, on `claude/voice-visit-logging-ug4ok0`; owner's call on a call: the phone garbled stone and customer names,
+"let's go direct" — an API called from our server, not Bedrock).** With `OPENAI_API_KEY` on the server (and in the Lambda secret; `VOICE_TRANSCRIBE_MODEL`
+optional, default `gpt-transcribe`) and an app build that can record, the phone also records each turn (`mobile/src/speech/core.ts`, `record`, one
+16 kHz WAV written over every turn, read back with fetch + FileReader, no new native module) and `POST /api/assistant/turn` carries it as `audio`
+with `hints`; the server hears it first, telling the speech-to-text the names (`src/services/speechToText.ts`, rules `src/utils/speechToTextRules.ts`,
+both tested) and sends **its** words to Claude, answering them as `heard`. **The phone's words are always the fallback**, so no key / an old build / a
+failure changes nothing. This reverses "audio never leaves the phone": the recording goes to OpenAI for that one call; still never stored or logged
+by us (`stt` source, ms and seconds only), and the listening screen says so. Needs a new app build. Never tried with a real key or on a real iPhone.

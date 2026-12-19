@@ -464,3 +464,21 @@ describe('cancel', () => {
     expect(s.phase).toBe('listening');
   });
 });
+
+describe('the server\'s own words for a recording (2026-12-19)', () => {
+  it('replace the phone\'s words for that turn: the quote and what Notes would get', () => {
+    const s = run([{ type: 'TURN_OK', draft: draft({ customerQuery: 'Smith Granite', notes: 'Dropped samples' }), rank: clear(), heard: 'Log a visit at Smith Granite in Kent' }], thinking('log a visit at smith grant it'));
+    expect(s.heard).toBe('Log a visit at Smith Granite in Kent');
+    expect(s.said).toEqual(['Log a visit at Smith Granite in Kent']);
+  });
+  it('are kept on a failed turn, so the form opens with them', () => {
+    const s = run([{ type: 'TURN_FAILED', why: 'failed', heard: 'Visited Cascade Fabrication' }], thinking('visited cast cade'));
+    expect(s.phase).toBe('error');
+    expect(s.said).toEqual(['Visited Cascade Fabrication']);
+    expect(formPrefill(s).notes).toContain('Visited Cascade Fabrication');
+  });
+  it('leave the phone\'s words alone when there are none', () => {
+    const s = run([{ type: 'TURN_OK', draft: draft({ customerQuery: 'Smith Granite' }), rank: clear(), heard: '  ' }], thinking('log a visit at Smith Granite'));
+    expect(s.heard).toBe('log a visit at Smith Granite');
+  });
+});

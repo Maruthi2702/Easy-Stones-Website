@@ -56,6 +56,15 @@ iPhone or in a real browser**: say so in every answer about it.
   (429, with `retryAfterSeconds`); body **2,000 characters**; `HINTS_MAX` 100 on-device hints; **503 without
   `ANTHROPIC_API_KEY`**, and the screen then offers typing. A turn with nothing readable in it (no letters or digits)
   answers `empty` **without asking Claude or counting against the day**.
+- **Server speech-to-text (2026-12-19)** is on only when the server has `OPENAI_API_KEY` (`GET /words` says `cloudSpeech`) **and** the
+  app build can record (`canRecord`, builds from 2026-12-19). Then the phone records the turn (one file, `assistant-turn.wav`, written
+  over every turn, 16 kHz 16-bit mono) and `POST /turn` carries it as `audio` (base64, ≤ `AUDIO_BYTES_MAX` 2.5 MB, one of `AUDIO_TYPES`)
+  with `hints` (≤ 100: this rep's recent customers, then the company's words). The server hears it first
+  (`src/services/speechToText.ts`: 10 s timeout, one retry, the same breaker) and passes **its** words to Claude, answering them as
+  `heard` (they replace the phone's in the quote and in Notes if the form opens). **The phone's own words are always the fallback**:
+  no key, an old build, a failed call or nothing heard → exactly the old behaviour. A recording sent to a server without the key is
+  ignored. The audio is **never stored or logged**; the log line adds only where the words came from (`stt`), the time and the seconds,
+  and the day's cost adds the recording at list price (`TRANSCRIBE_USD_PER_MINUTE`). The listening screen says the voice is sent.
 - **A failed turn costs the rep nothing**: usage is written before answering, and if it can't be written the turn
   still answers. "Didn't hear anything" (`empty`) is not the service failing.
 - **Read visit types from the database** (`useVisitTypes()`; the shown types in the managers' order go into the
@@ -148,8 +157,10 @@ cover the whole screen, a drag outside the list moves nothing, 16px text boxes).
 - **Spoken comparison** (`scripts/voice-audio-test.ts`, the 28 invented sentences in `scripts/voiceTestCases.ts`,
   route A = a recognizer's words → Haiku, route B = audio straight to Gemini) has **not been run with a real Gemini
   key or real recordings**; the Apple reader needs macOS Speech Recognition granted once.
-- Not built: a manager heads-up, calls and resources by voice, learning from reps' fixes, cloud speech with
-  vocabulary, spoken commands, and the canvas's "On site · 0.1 mi" line on the confirm card (the server computes it
+- Server speech-to-text (2026-12-19) has **never been tried with a real key, a real recording or a real iPhone**: check that
+  `expo-speech-recognition` writes the 16 kHz WAV on iOS, that `audioend` comes, the size and speed of a minute-long turn over the
+  bridge, and the names against the phone's own words.
+- Not built: a manager heads-up, calls and resources by voice, learning from reps' fixes, spoken commands, and the canvas's "On site · 0.1 mi" line on the confirm card (the server computes it
   after the save).
 - The extra rules in the plan (build order A–E) are the roadmap; nothing beyond Phase 0 is promised here.
 
@@ -165,6 +176,7 @@ cover the whole screen, a drag outside the list moves nothing, 16px text boxes).
 | The conversation | `src/features/voiceAssistant/assistantMachine.ts` (tested) |
 | The turn, words, usage routes | `src/routes/assistant.ts` |
 | Claude call | `visitExtract.ts` |
+| Server speech-to-text | `src/services/speechToText.ts`, rules `src/utils/speechToTextRules.ts` |
 | Words / Usage / Speech test | `src/features/voiceWords/`, `src/features/voiceTest/` |
 | Phone speech | `mobile/src/speech/`, bridge plugin `Speech` |
 | Tables | `voice_words`, `assistant_usage`, `visits.by_voice` (migration `0042`) |

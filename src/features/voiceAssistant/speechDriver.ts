@@ -1,4 +1,4 @@
-import type { SpeechAvailability } from '../../utils/assistantContract';
+import type { SpeechAvailability, TurnAudio } from '../../utils/assistantContract';
 import { getSpeech, listen, speechAvailability } from './speechPlugin';
 
 /**
@@ -7,8 +7,8 @@ import { getSpeech, listen, speechAvailability } from './speechPlugin';
  * In a browser, or an app build from before the plugin, `availability()` says not available and the button never shows.
  */
 export interface ListeningHandle {
-  /** Stops and resolves with everything heard (the recognizer's chunks joined). */
-  stop(): Promise<{ text: string }>;
+  /** Stops and resolves with everything heard (the recognizer's chunks joined), and the recording when one was asked for and made. */
+  stop(): Promise<{ text: string; audio?: TurnAudio }>;
   abort(): Promise<void>;
   /** Each returns an unsubscribe. */
   onPartial(cb: (text: string) => void): () => void;
@@ -19,7 +19,8 @@ export interface ListeningHandle {
 export interface SpeechDriver {
   availability(): Promise<SpeechAvailability>;
   requestPermission(): Promise<{ granted: boolean; canAskAgain: boolean }>;
-  listen(options: { hints: string[]; lang?: string }): Promise<ListeningHandle>;
+  /** `record`: also keep the audio for the server's speech-to-text (only asked when the server and the phone both can). */
+  listen(options: { hints: string[]; lang?: string; record?: boolean }): Promise<ListeningHandle>;
 }
 
 const OFF: SpeechAvailability = { available: false, onDevice: false, permission: 'undetermined' };
@@ -32,10 +33,10 @@ export const defaultSpeech: SpeechDriver = {
     try { return (await getSpeech()?.requestPermission()) ?? { granted: false, canAskAgain: false }; } catch { return { granted: false, canAskAgain: false }; }
   },
   async listen(options) {
-    // speechPlugin.listen(hints, { lang }) resolves a handle whose stop() gives the words as a string; the assistant wants { text }.
-    const handle = await listen(options.hints, { lang: options.lang });
+    // speechPlugin.listen resolves a handle whose stopWithAudio() gives { text, audio? }: what the assistant wants.
+    const handle = await listen(options.hints, { lang: options.lang, record: options.record });
     return {
-      stop: async () => ({ text: await handle.stop() }),
+      stop: () => handle.stopWithAudio(),
       abort: () => handle.abort(),
       onPartial: handle.onPartial,
       onLevel: handle.onLevel,
