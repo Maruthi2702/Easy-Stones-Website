@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import {
   cleanSpokenVisit, spokenVisitInstruction, spokenVisitRequest, spokenVisitSchema,
-  type Question, type SpokenType, type SpokenVisit
+  type Asking, type SpokenType, type SpokenVisit
 } from '../utils/assistantVisit.ts';
 
 /**
@@ -32,7 +32,7 @@ export type ExtractOptions = {
   types: SpokenType[];
   today: string;
   /** The question this answers (merged by the route; here it only tells Claude what the words are about). */
-  asking?: Question | null;
+  asking?: Asking | null;
   /** `glossaryText(...)` of the company's voice words ('' for none). */
   glossary?: string;
 };

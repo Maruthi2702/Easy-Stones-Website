@@ -1953,3 +1953,8 @@ with `hints`; the server hears it first, telling the speech-to-text the names (`
 both tested) and sends **its** words to Claude, answering them as `heard`. **The phone's words are always the fallback**, so no key / an old build / a
 failure changes nothing. This reverses "audio never leaves the phone": the recording goes to OpenAI for that one call; still never stored or logged
 by us (`stt` source, ms and seconds only), and the listening screen says so. Needs a new app build. Never tried with a real key or on a real iPhone.
+**Two-way voice (2026-12-19, owner approved the mockup as shown; plan `docs/VOICE_ASSISTANT_V2_PLAN.md`).** One conversation screen (visit card,
+conversation, big mic, mute), lines written by code (`assistantLines.ts`) and spoken in the phone's own voice (expo-speech, `mobile/src/speech/voice.ts`;
+bridge `speak` / `stopSpeaking`, `canSpeak`), never listening while it speaks; "Which one?" by voice (`matchCandidate`), and at the read-back "yes, save
+it" saves (code decides, `isSaveWords`), "cancel" closes, anything else is a correction turn (`asking: 'change'`). Pause 2.5 s. Needs a new app build
+(expo-speech added to `mobile/package.json`); an old build stays silent. Never run on a real iPhone.

@@ -1,5 +1,5 @@
 import type { SpeechAvailability, TurnAudio } from '../../utils/assistantContract';
-import { getSpeech, listen, speechAvailability } from './speechPlugin';
+import { getSpeech, listen, speak, speechAvailability, stopSpeaking } from './speechPlugin';
 
 /**
  * What the assistant needs from the phone's speech recognizer, in one small interface so the hook can be tested with a fake.
@@ -21,6 +21,9 @@ export interface SpeechDriver {
   requestPermission(): Promise<{ granted: boolean; canAskAgain: boolean }>;
   /** `record`: also keep the audio for the server's speech-to-text (only asked when the server and the phone both can). */
   listen(options: { hints: string[]; lang?: string; record?: boolean }): Promise<ListeningHandle>;
+  /** Says a line (only when `availability().canSpeak`); resolves true when said to the end, false when cut off or it couldn't. */
+  speak?(text: string): Promise<boolean>;
+  stopSpeaking?(): Promise<void>;
 }
 
 const OFF: SpeechAvailability = { available: false, onDevice: false, permission: 'undetermined' };
@@ -42,5 +45,7 @@ export const defaultSpeech: SpeechDriver = {
       onLevel: handle.onLevel,
       onError: (cb) => handle.onError((code, message) => cb({ code, message }))
     };
-  }
+  },
+  speak: (text) => speak(text),
+  stopSpeaking: () => stopSpeaking()
 };

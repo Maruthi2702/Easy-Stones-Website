@@ -11,7 +11,7 @@ import { useLocationReading } from '../location';
 import { buildHints, cachedWords, loadWords, postTurn, serverHearsAudio } from './assistantApi';
 import type { TurnAudio } from '../../utils/assistantContract';
 import {
-  assistantReducer, canSave, formPrefill, initialState, saveValues, wantsMic
+  assistantReducer, canSave, formPrefill, initialState, isCancelWords, isSaveWords, saveValues, wantsMic
 } from './assistantMachine';
 import type { AssistantState, Candidate, EditableField, FormPrefill, RankLite } from './assistantMachine';
 import { PAUSE_MS, pauseAfter } from './assistantFormat';
@@ -40,6 +40,12 @@ export const SILENCE_MS = PAUSE_MS;
 export const WORDS_WAIT_MS = 1500;
 /** How long the "Saved" bar stays once Undo is over. */
 export const SAVED_LINGER_MS = 3000;
+/** Where the rep's mute choice is kept on this phone (two-way voice). */
+export const MUTE_KEY = 'assistant.muted';
+
+const readMuted = (): boolean => { try { return window.localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; } };
+const writeMuted = (on: boolean) => { try { window.localStorage.setItem(MUTE_KEY, on ? '1' : '0'); } catch { /* kept for this visit only */ } };
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const denied = (code: unknown): boolean => /denied|not.?allowed|permission|authori[sz]/i.test(String(code ?? ''));
 const toCandidate = (o: Pick<CustomerOption, 'value' | 'label' | 'city'> & Partial<Pick<CustomerOption, 'location' | 'salesRepName'>>): Candidate => {
@@ -85,6 +91,16 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
   const audioRef = useRef<TurnAudio | null>(null);
   // Shown on the listening screen: whether this turn's voice is being recorded for the server (the wording there depends on it).
   const [recordingNow, setRecordingNow] = useState(false);
+  // Two-way voice: whether this phone's app can speak, whether the rep muted it, and which line is being said (0: none).
+  const canSpeakRef = useRef(false);
+  const [canSpeak, setCanSpeak] = useState(false);
+  const [muted, setMuted] = useState(readMuted);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const [speakingId, setSpeakingId] = useState(0);
+  const speaking = speakingId !== 0;
+  const spokenRef = useRef(0);
+  const saveRef = useRef<() => Promise<void>>(async () => {});
   // The last customers this rep opened on this device (Find a customer's list): chips when a name isn't caught, hints for the recognizer.
   const recent = useMemo<Candidate[]>(
     () => recentCustomers(customerOptions, readRecent(host.userId)).map(toCandidate),
@@ -97,6 +113,8 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     if (stateRef.current.phase !== 'idle') return;
     const availability = await speech.availability();
     canRecordRef.current = availability.canRecord === true;
+    canSpeakRef.current = availability.canSpeak === true && typeof speech.speak === 'function';
+    setCanSpeak(canSpeakRef.current);
     audioRef.current = null;
     recentNamesRef.current = recentCustomers(optionsRef.current, readRecent(hostRef.current.userId)).map((o) => o.label);
     // The word list also says whether the server hears recordings: on a first open (nothing cached) wait for it briefly, so the first
@@ -110,13 +128,46 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
   }, [speech]);
   const close = useCallback(() => dispatch({ type: 'CANCEL' }), []);
 
+  // ── The assistant's voice: each new line it adds to the conversation is said, unless muted or the phone can't ───────────────────────
+  const lastAi = useMemo(() => [...state.log].reverse().find((l) => l.who === 'ai') ?? null, [state.log]);
+  useEffect(() => {
+    if (state.phase === 'idle') { spokenRef.current = 0; return; }
+    if (!lastAi || lastAi.id <= spokenRef.current) return;
+    spokenRef.current = lastAi.id;
+    if (lastAi.silent || !canSpeakRef.current || mutedRef.current || !speech.speak) return;
+    const id = lastAi.id;
+    setSpeakingId(id);
+    void speech.speak(lastAi.say).catch(() => false).finally(() => setSpeakingId((cur) => (cur === id ? 0 : cur)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new line (by id) is what is spoken; the phase only resets the count
+  }, [lastAi?.id, state.phase === 'idle']);
+  // Closing (or Cancel from anywhere) stops the voice at once.
+  useEffect(() => {
+    if (state.phase !== 'idle') return;
+    setSpeakingId(0);
+    void speech.stopSpeaking?.().catch(() => {});
+  }, [state.phase, speech]);
+
+  const stopVoice = useCallback(() => {
+    setSpeakingId(0);
+    void speech.stopSpeaking?.().catch(() => {});
+  }, [speech]);
+  const toggleMute = useCallback(() => {
+    const next = !mutedRef.current;
+    writeMuted(next);
+    setMuted(next);
+    if (next) stopVoice();
+  }, [stopVoice]);
+
   const requestPermission = useCallback(async () => {
     const result = await speech.requestPermission();
     dispatch({ type: 'PERMISSION_RESULT', granted: result.granted });
   }, [speech]);
 
   // ── The microphone: open while the first sentence or a question is waiting for an answer ────────────────────────────────────────
-  const micKey = wantsMic(state) ? `${state.phase}:${state.asking ?? ''}:${state.retries}:${state.turns}` : '';
+  // Never while the assistant is speaking: the mic would hear it. A tap on the mic cuts the line off and listens.
+  // A line about to be said counts as speaking already, so the mic never opens for the moment before the voice starts.
+  const aboutToSpeak = Boolean(lastAi && !lastAi.silent && lastAi.id > spokenRef.current && canSpeak && !muted && state.phase !== 'idle');
+  const micKey = wantsMic(state) && !speaking && !aboutToSpeak ? `${state.phase}:${state.asking ?? ''}:${state.retries}:${state.turns}:${state.listenSeq}` : '';
   useEffect(() => {
     if (!micKey) return undefined;
     let cancelled = false;
@@ -140,6 +191,17 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
         } catch { /* use the live words */ }
         if (cancelled) return;
         const text = String(heard || stateRef.current.partial || '').trim();
+        // At the read-back a plain "yes, save it" saves and "cancel" closes, decided here by code; anything else is a correction.
+        if (stateRef.current.phase === 'confirm' && text) {
+          if (isSaveWords(text)) {
+            dispatch({ type: 'HEARD', text });
+            const loc = locationRef.current;
+            if (loc.status === 'ready' && loc.reading) void saveRef.current();
+            else dispatch({ type: 'SAY', line: 'wait-location' });
+            return;
+          }
+          if (isCancelWords(text)) { dispatch({ type: 'CANCEL' }); return; }
+        }
         // The recording goes with this turn only (and only when the phone heard something: "nothing heard" stays a retry).
         audioRef.current = text ? audio : null;
         dispatch({ type: 'DONE', text });
@@ -210,7 +272,9 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
       if (!result.ok) { dispatch({ type: 'TURN_FAILED', why: result.reason, ...(result.heard ? { heard: result.heard } : {}) }); return; }
       // Code picks the customer: the spoken name is ranked against the shared list, by sound as well as spelling.
       let rank: RankLite | null = null;
-      if (!stateRef.current.customer && result.draft.customerQuery) {
+      // A correction that names a different customer is ranked again; otherwise the customer already picked stays.
+      const renamed = s.asking === 'change' && !sameName(result.draft.customerQuery, s.draft.customerQuery);
+      if ((!stateRef.current.customer || renamed) && result.draft.customerQuery) {
         const ranked = rankBySound(optionsRef.current, result.draft.customerQuery, result.draft.cityHint);
         rank = { verdict: ranked.verdict, candidates: ranked.candidates.map((m) => toCandidate(m.option)) };
       }
@@ -233,6 +297,15 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
       dispatch({ type: 'SAVE_FAILED' });
     }
   }, [now]);
+  saveRef.current = save;
+
+  /** The big mic button: cut the assistant off and listen, send what was said, or open a resting mic. */
+  const micTap = useCallback(() => {
+    if (speaking) { stopVoice(); return; }
+    const s = stateRef.current;
+    if (s.mic === 'on') { finishRef.current(); return; }
+    if (s.micPaused) dispatch({ type: 'MIC_RESUME' });
+  }, [speaking, stopVoice]);
 
   const undo = useCallback(async () => {
     const saved = stateRef.current.saved;
@@ -277,6 +350,12 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     customerOptions,
     recent,
     recording: recordingNow,
+    canSpeak,
+    muted,
+    speaking,
+    toggleMute,
+    micTap,
+    restMic: useCallback(() => dispatch({ type: 'MIC_REST' }), []),
     canAddCustomer: Boolean(host.addCustomer),
     open, close, requestPermission, doneTalking, save, undo, openForm, addCustomer,
     typeInstead: useCallback(() => dispatch({ type: 'TYPE_INSTEAD' }), []),

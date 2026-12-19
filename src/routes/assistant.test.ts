@@ -121,6 +121,13 @@ describe('a turn', () => {
     expect(res.body.draft).toEqual({ ...draft, notes: 'They want a quote', outcome: 'Wants a quote' });
     expect(extract.mock.calls[0][1].asking).toBe('notes');
   });
+  it('takes a correction said at the read-back: every field it names replaces the old one', async () => {
+    extract.mockResolvedValue(OK({ notes: 'Showed Calacatta Gold' }));
+    const draft = visit({ customerQuery: 'Smith Granite', visitType: 'Formal Presentation', notes: 'old notes', outcome: 'Wants a quote' });
+    const res = await turn(app(), { text: 'change the notes to showed calacatta gold', today: '2026-11-27', draft, asking: 'change' });
+    expect(res.body.draft).toEqual({ ...draft, notes: 'Showed Calacatta Gold' });
+    expect(extract.mock.calls[0][1].asking).toBe('change');
+  });
   it('re-checks a draft sent by the client like Claude\'s own answer', async () => {
     extract.mockResolvedValue(OK({}));
     const res = await turn(app(), { text: 'skip', today: '2026-11-27', asking: 'outcome', draft: { customerQuery: 'Smith', visitType: 'Made Up', visitDate: '1999-01-01', followUpDate: 'tomorrow', notes: 7, evil: 'x' } });

@@ -51,7 +51,11 @@ beforeEach(() => {
 afterEach(() => { cleanup(); document.body.removeAttribute('style'); });
 
 /** A recognizer you can drive: say words, stop it, break it. */
-function fakeSpeech(over: { available?: boolean; permission?: 'granted' | 'denied' | 'undetermined'; listenError?: Error } = {}) {
+function fakeSpeech(over: { available?: boolean; permission?: 'granted' | 'denied' | 'undetermined'; listenError?: Error; canSpeak?: boolean } = {}) {
+  // The phone's voice (two-way voice): each line waits until the test ends it, like a real line being said.
+  const lines: { text: string; end: (done: boolean) => void }[] = [];
+  const speak = vi.fn((text: string) => new Promise<boolean>((resolve) => { lines.push({ text, end: resolve }); }));
+  const stopSpeaking = vi.fn(async () => { lines.splice(0).forEach((l) => l.end(false)); });
   const partial: Array<(t: string) => void> = [];
   const level: Array<(n: number) => void> = [];
   const error: Array<(e: { code: string; message: string }) => void> = [];
@@ -70,12 +74,15 @@ function fakeSpeech(over: { available?: boolean; permission?: 'granted' | 'denie
   });
   const requestPermission = vi.fn(async () => ({ granted: true, canAskAgain: false }));
   const driver: SpeechDriver = {
-    availability: async () => ({ available: over.available ?? true, onDevice: true, permission: over.permission ?? 'granted' }),
+    availability: async () => ({ available: over.available ?? true, onDevice: true, permission: over.permission ?? 'granted', ...(over.canSpeak ? { canSpeak: true } : {}) }),
     requestPermission,
-    listen
+    listen,
+    ...(over.canSpeak ? { speak, stopSpeaking } : {})
   };
   return {
-    driver, listen, abort, requestPermission,
+    driver, listen, abort, requestPermission, speak, stopSpeaking,
+    /** Ends every line being said, as if the phone finished saying it. */
+    finishSpeaking: async () => { await act(async () => { lines.splice(0).forEach((l) => l.end(true)); }); },
     say: (text: string) => { said = text; act(() => partial.forEach((cb) => cb(text))); },
     level: (n: number) => act(() => level.forEach((cb) => cb(n))),
     fail: (code: string) => act(() => error.forEach((cb) => cb({ code, message: code })))
@@ -145,7 +152,7 @@ describe('listening', () => {
     expect(Array.isArray(hints)).toBe(true);
     speech.say('log a visit at cascade fab');
     await waitFor(() => expect(document.querySelector('.va-last')?.textContent).toBe('fab'));
-    expect(document.querySelector('.va-live')?.textContent).toContain('log a visit at cascade');
+    expect(document.querySelector('.va-you.is-live')?.textContent).toContain('log a visit at cascade');
   });
   it('the logo spins while listening', async () => {
     await mount();
@@ -210,7 +217,8 @@ describe('one sentence, then the card', () => {
     const { speech, host } = await mount();
     await openSheet();
     await sayAndFinish(speech, 'visit at cascade fabrication');
-    const save = (await screen.findByRole('button', { name: 'Save visit' })) as HTMLButtonElement;
+    expect(await screen.findByText('Does this look right?')).toBeTruthy();
+    const save = screen.getByRole('button', { name: 'Save visit' }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     expect(screen.getByText(/Getting your location/)).toBeTruthy();
     fireEvent.click(save);
@@ -313,7 +321,7 @@ describe('two customers that sound alike', () => {
     await openSheet();
     await sayAndFinish(speech, 'visit at zebra plumbing');
     expect(await screen.findByRole('heading', { name: 'I didn’t catch the customer' })).toBeTruthy();
-    expect(screen.getByText(/I heard “Zebra Plumbing”/)).toBeTruthy();
+    expect(within(screen.getByLabelText('Conversation')).getByText(/I heard “Zebra Plumbing”, but I couldn’t find that customer/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Cascade Fabrication/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Search by name/ }));
     const box = await screen.findByRole('textbox', { name: 'Find a customer' });
@@ -397,7 +405,7 @@ describe('the failure ladder', () => {
     await mount(speech);
     await openSheet();
     await waitFor(() => expect(speech.listen).toHaveBeenCalled());
-    await waitFor(() => expect(document.querySelector('.va-bars')).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Done talking' })).toBeTruthy());
     speech.fail('not-allowed');
     expect(await screen.findByText('The microphone is off')).toBeTruthy();
   });
@@ -537,5 +545,100 @@ describe('the server hearing the recording (2026-12-19)', () => {
     await sayAndFinish(speech, 'visited cascade');
     await waitFor(() => expect(turns.length).toBe(1));
     expect(turns[0]).not.toHaveProperty('audio');
+  });
+});
+
+describe('talking back (two-way voice)', () => {
+  it('says the question out loud, and only then opens the mic', async () => {
+    turnReply = () => reply(200, { ok: true, draft: { ...DRAFT, customerQuery: 'Cascade Fabrication', notes: 'Dropped samples' } });
+    const speech = fakeSpeech({ canSpeak: true });
+    await mount(speech);
+    await openSheet();
+    // The opening line is shown, not said: the mic opens at once.
+    await waitFor(() => expect(speech.listen).toHaveBeenCalledTimes(1));
+    expect(speech.speak).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Mute the assistant' })).toBeTruthy();
+    await sayAndFinish(speech, 'cascade fabrication dropped samples');
+    await waitFor(() => expect(speech.speak).toHaveBeenCalledTimes(1));
+    expect(speech.speak.mock.calls[0][0]).toBe('Got it, Cascade Fabrication in Seattle. What kind of visit was it?');
+    expect(screen.getByRole('button', { name: 'Cut in and talk' })).toBeTruthy();
+    expect(speech.listen).toHaveBeenCalledTimes(1);
+    await speech.finishSpeaking();
+    await waitFor(() => expect(speech.listen).toHaveBeenCalledTimes(2));
+  });
+  it('a tap on the mic while it speaks cuts it off and listens', async () => {
+    turnReply = () => reply(200, { ok: true, draft: { ...DRAFT, customerQuery: 'Cascade Fabrication', notes: 'Dropped samples' } });
+    const speech = fakeSpeech({ canSpeak: true });
+    await mount(speech);
+    await openSheet();
+    await sayAndFinish(speech, 'cascade fabrication dropped samples');
+    fireEvent.click(await screen.findByRole('button', { name: 'Cut in and talk' }));
+    expect(speech.stopSpeaking).toHaveBeenCalled();
+    await waitFor(() => expect(speech.listen).toHaveBeenCalledTimes(2));
+  });
+  it('mute stops the voice, is remembered on the phone, and the lines still show', async () => {
+    const speech = fakeSpeech({ canSpeak: true });
+    await mount(speech);
+    await openSheet();
+    fireEvent.click(await screen.findByRole('button', { name: 'Mute the assistant' }));
+    expect(window.localStorage.getItem('assistant.muted')).toBe('1');
+    expect(screen.getByRole('button', { name: 'Turn the assistant’s voice on' })).toBeTruthy();
+    await sayAndFinish(speech, 'visit at cascade fabrication');
+    expect(await screen.findByText('Does this look right?')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Save it?' })).toBeTruthy();
+    expect(speech.speak).not.toHaveBeenCalled();
+  });
+  it('an app without a voice shows no mute button and stays silent', async () => {
+    await mount();
+    await openSheet();
+    expect(screen.queryByRole('button', { name: 'Mute the assistant' })).toBeNull();
+  });
+  it('reads the visit back, and "yes, save it" saves it', async () => {
+    const speech = fakeSpeech({ canSpeak: true });
+    const { host } = await mount(speech);
+    await openSheet();
+    await sayAndFinish(speech, 'visit at cascade fabrication');
+    await waitFor(() => expect(speech.speak).toHaveBeenCalledTimes(1));
+    expect(speech.speak.mock.calls[0][0]).toMatch(/^Cascade Fabrication in Seattle, unscheduled sales call, today\. Dropped samples\. Outcome: wants a quote\. Save it\?$/);
+    await speech.finishSpeaking();
+    await waitFor(() => expect(speech.listen).toHaveBeenCalledTimes(2));
+    speech.say('yes save it');
+    fireEvent.click(await screen.findByRole('button', { name: 'Done talking' }));
+    await waitFor(() => expect(host.saveVisit).toHaveBeenCalledTimes(1));
+    expect(turns).toHaveLength(1);
+    expect(await screen.findByRole('status', { name: 'Visit saved' })).toBeTruthy();
+    await waitFor(() => expect(speech.speak).toHaveBeenLastCalledWith('Saved.'));
+  });
+  it('"cancel" at the read-back closes without saving; anything else is sent as a correction', async () => {
+    const speech = fakeSpeech();
+    const { host } = await mount(speech);
+    await openSheet();
+    await sayAndFinish(speech, 'visit at cascade fabrication');
+    expect(await screen.findByText('Does this look right?')).toBeTruthy();
+    await waitFor(() => expect(speech.listen).toHaveBeenCalledTimes(2));
+    speech.say('change the notes to showed calacatta gold');
+    fireEvent.click(await screen.findByRole('button', { name: 'Done talking' }));
+    await waitFor(() => expect(turns).toHaveLength(2));
+    expect(turns[1]).toMatchObject({ asking: 'change', text: 'change the notes to showed calacatta gold', draft: expect.objectContaining({ notes: 'Dropped samples' }) });
+    expect(await screen.findByText('Does this look right?')).toBeTruthy();
+    await waitFor(() => expect(speech.listen).toHaveBeenCalledTimes(3));
+    speech.say('cancel');
+    fireEvent.click(await screen.findByRole('button', { name: 'Done talking' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(host.saveVisit).not.toHaveBeenCalled();
+  });
+  it('"Which one?" can be answered by saying the city', async () => {
+    turnReply = () => reply(200, { ok: true, draft: { ...DRAFT, customerQuery: 'Smith Granite', visitType: TYPES[2].name, notes: 'Dropped samples' } });
+    const speech = fakeSpeech();
+    await mount(speech);
+    await openSheet();
+    await sayAndFinish(speech, 'smith granite resource placement');
+    expect(await screen.findByRole('heading', { name: 'Which one?' })).toBeTruthy();
+    await waitFor(() => expect(speech.listen).toHaveBeenCalledTimes(2));
+    speech.say('the one in tacoma');
+    fireEvent.click(await screen.findByRole('button', { name: 'Done talking' }));
+    expect(await screen.findByText('Does this look right?')).toBeTruthy();
+    expect(screen.getAllByRole('listitem')[0].textContent).toContain('Tacoma');
+    expect(turns).toHaveLength(1);
   });
 });

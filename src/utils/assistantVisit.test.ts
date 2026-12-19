@@ -84,6 +84,13 @@ import { mergeSpokenVisit, plainDraft, spokenVisitInstruction, spokenVisitReques
 const draft = (o: Partial<SpokenVisit> = {}): SpokenVisit => ({ ...EMPTY_SPOKEN_VISIT, ...o });
 
 describe('mergeSpokenVisit', () => {
+  it('a correction said at the read-back (change) replaces every field it names and keeps the rest', () => {
+    const prev = draft({ customerQuery: 'Smith Granite', visitType: 'Quick Note', notes: 'Dropped samples.', visitDate: '2026-11-27' });
+    expect(mergeSpokenVisit(prev, draft({ notes: 'Showed Calacatta Gold', visitDate: '2026-11-26' }), 'change'))
+      .toEqual(draft({ customerQuery: 'Smith Granite', visitType: 'Quick Note', notes: 'Showed Calacatta Gold', visitDate: '2026-11-26' }));
+    expect(mergeSpokenVisit(prev, draft(), 'change')).toEqual(prev);
+    expect(spokenVisitRequest({ today: '2026-11-28', asking: 'change', text: 'no it was yesterday' })).toMatch(/correction/);
+  });
   it('replaces only the asked field, and only with something said', () => {
     const prev = draft({ customerQuery: 'Smith Granite', visitType: 'Quick Note', notes: 'Dropped samples.' });
     expect(mergeSpokenVisit(prev, draft({ notes: 'Second try notes', visitType: 'Formal Presentation' }), 'notes'))

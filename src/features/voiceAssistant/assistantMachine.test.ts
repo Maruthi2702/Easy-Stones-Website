@@ -86,7 +86,8 @@ describe('listening and thinking', () => {
     expect(isSpinning(confirm())).toBe(false);
   });
   it('ignores words that arrive in another state', () => {
-    const s = confirm();
+    const s = run([open(), { type: 'DONE', text: 'log a visit' }]);
+    expect(s.phase).toBe('thinking');
     expect(assistantReducer(s, { type: 'PARTIAL', text: 'x' })).toBe(s);
     expect(assistantReducer(s, { type: 'DONE', text: 'x' })).toBe(s);
   });
@@ -105,8 +106,15 @@ describe('the recognizer failing', () => {
     expect(canRetry(s)).toBe(true);
   });
   it('is ignored when nothing is listening', () => {
-    const s = confirm();
+    const s = run([open(), { type: 'DONE', text: 'log a visit' }]);
     expect(assistantReducer(s, { type: 'MIC_FAILED', denied: true })).toBe(s);
+  });
+  it('at the read-back a failed mic only rests it (the card and Save stay); a refused permission still shows the steps', () => {
+    const s = confirm();
+    const rested = assistantReducer(s, { type: 'MIC_FAILED', denied: false });
+    expect(rested.phase).toBe('confirm');
+    expect(rested.micPaused).toBe(true);
+    expect(assistantReducer(s, { type: 'MIC_FAILED', denied: true }).phase).toBe('error');
   });
 });
 
@@ -480,5 +488,125 @@ describe('the server\'s own words for a recording (2026-12-19)', () => {
   it('leave the phone\'s words alone when there are none', () => {
     const s = run([{ type: 'TURN_OK', draft: draft({ customerQuery: 'Smith Granite' }), rank: clear(), heard: '  ' }], thinking('log a visit at Smith Granite'));
     expect(s.heard).toBe('log a visit at Smith Granite');
+  });
+});
+
+// ─── Two-way voice (2026-12-19) ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+import { isCancelWords, isSaveWords, matchCandidate } from './assistantMachine';
+
+const aiLines = (s: AssistantState) => s.log.filter((l) => l.who === 'ai');
+const lastAi = (s: AssistantState) => aiLines(s)[aiLines(s).length - 1];
+const pickState = () => run([{ type: 'TURN_OK', draft: draft({ customerQuery: 'Smith Granite', visitType: TYPES[0].name, notes: 'n', outcome: 'o' }), rank: { verdict: 'ambiguous', candidates: [KENT, TACOMA] } }], thinking());
+
+describe('the conversation (two-way voice)', () => {
+  it('opens with a line that is shown but not said, and logs the rep\'s words', () => {
+    const s = run([open()]);
+    expect(s.log).toHaveLength(1);
+    expect(s.log[0]).toMatchObject({ who: 'ai', silent: true });
+    expect(thinking('visit at smith').log.map((l) => l.who)).toEqual(['ai', 'rep']);
+  });
+  it('a question acknowledges the customer it just understood', () => {
+    const s = run([{ type: 'TURN_OK', draft: draft({ customerQuery: 'Smith Granite' }), rank: clear() }], thinking());
+    expect(s.asking).toBe('type');
+    expect(lastAi(s)).toMatchObject({ text: 'Got it, Smith Granite in Kent.', q: 'What kind of visit was it?' });
+  });
+  it('the read-back is said on reaching the card, and "Saved" after saving', () => {
+    const s = confirm();
+    expect(lastAi(s).q).toBe('Save it?');
+    expect(lastAi(s).text).toContain('Smith Granite in Kent');
+    const saved = run([{ type: 'SAVE', ready: true }, { type: 'SAVE_OK', visitId: 'v1', customerId: 'c1', now: 0 }], s);
+    expect(lastAi(saved).say).toBe('Saved.');
+  });
+  it('the mic stays open at "Which one?" and the read-back, and rests when nothing is said', () => {
+    const s = confirm();
+    expect(wantsMic(s)).toBe(true);
+    const quiet = run([{ type: 'DONE', text: '' }], s);
+    expect(quiet.phase).toBe('confirm');
+    expect(quiet.micPaused).toBe(true);
+    expect(wantsMic(quiet)).toBe(false);
+    const again = run([{ type: 'MIC_RESUME' }], quiet);
+    expect(wantsMic(again)).toBe(true);
+    expect(again.listenSeq).toBe(quiet.listenSeq + 1);
+    expect(run([{ type: 'MIC_REST' }], again).micPaused).toBe(true);
+    expect(run([{ type: 'MIC_REST' }], run([open()])).micPaused).toBe(false);
+  });
+  it('"Which one?" is answered by voice: by place, by order, and a muddle never picks', () => {
+    const s = pickState();
+    expect(s.phase).toBe('pick');
+    expect(lastAi(s).q).toBe('Which one?');
+    expect(run([{ type: 'DONE', text: 'the one in Tacoma' }], s).customer).toEqual(TACOMA);
+    expect(run([{ type: 'DONE', text: 'the first one' }], s).customer).toEqual(KENT);
+    const miss = run([{ type: 'DONE', text: 'hmm not sure' }], s);
+    expect(miss.phase).toBe('pick');
+    expect(miss.customer).toBeNull();
+    expect(lastAi(miss).q).toBe('Say the city, or tap one.');
+    expect(miss.listenSeq).toBe(s.listenSeq + 1);
+    const twice = run([{ type: 'DONE', text: 'still not sure' }], miss);
+    expect(twice.micPaused).toBe(true);
+    expect(lastAi(twice).q).toBe('Tap the one you mean.');
+    expect(run([{ type: 'DONE', text: '' }], s).micPaused).toBe(true);
+  });
+  it('anything else said at the read-back is sent as a correction; one that can\'t be read goes back to the card', () => {
+    const s = confirm();
+    const t = run([{ type: 'DONE', text: 'no it was yesterday' }], s);
+    expect(t.phase).toBe('thinking');
+    expect(t.asking).toBe('change');
+    const back = run([{ type: 'TURN_FAILED', why: 'unreadable' }], t);
+    expect(back.phase).toBe('confirm');
+    expect(back.asking).toBeNull();
+    expect(lastAi(back).q).toBe('Say it again, or tap the line to fix it.');
+    const fixed = run([{ type: 'TURN_OK', draft: { ...s.draft, visitDate: '2026-11-27' }, rank: null }], t);
+    expect(fixed.phase).toBe('confirm');
+    expect(fixed.customer).toEqual(KENT);
+    expect(lastAi(fixed).text).toContain('yesterday');
+    // A correction naming another customer is ranked again.
+    const renamed = run([{ type: 'TURN_OK', draft: { ...s.draft, customerQuery: 'Smith Granite' }, rank: { verdict: 'ambiguous', candidates: [KENT, TACOMA] } }], t);
+    expect(renamed.phase).toBe('pick');
+    // A server failure on a correction is still the ordinary failure.
+    expect(run([{ type: 'TURN_FAILED', why: 'failed' }], t).phase).toBe('error');
+  });
+  it('a heard command rests the mic and logs the words; the location line is said only on the card', () => {
+    const s = confirm();
+    const heard = run([{ type: 'HEARD', text: 'yes save it' }], s);
+    expect(heard.micPaused).toBe(true);
+    expect(heard.log[heard.log.length - 1]).toMatchObject({ who: 'rep', text: 'yes save it' });
+    expect(lastAi(run([{ type: 'SAY', line: 'wait-location' }], heard)).q).toBe('Tap Save visit when it lights up.');
+    expect(run([{ type: 'HEARD', text: 'x' }], run([open()])).log).toHaveLength(1);
+    expect(run([{ type: 'SAY', line: 'wait-location' }], run([open()])).log).toHaveLength(1);
+  });
+  it('taps answer too, and go in the conversation', () => {
+    const picked = run([{ type: 'PICK_CUSTOMER', customer: TACOMA }], pickState());
+    expect(picked.log.some((l) => l.who === 'rep' && l.text === 'Smith Granite · Tacoma')).toBe(true);
+    const asked = run([{ type: 'TURN_OK', draft: draft({ customerQuery: 'Smith Granite' }), rank: clear() }], thinking());
+    const typed = run([{ type: 'PICK_TYPE', name: TYPES[3].name }], asked);
+    expect(typed.log.some((l) => l.who === 'rep' && l.text === 'Formal presentation')).toBe(true);
+    const skipped = run([{ type: 'SKIP' }], typed);
+    expect(skipped.log.some((l) => l.who === 'rep' && l.text === 'Skip')).toBe(true);
+  });
+});
+
+describe('spoken commands', () => {
+  it('knows a plain yes / save from a correction', () => {
+    for (const t of ['yes', 'Yes, save it', 'yep that\'s right', 'save it please', 'looks good', 'ok go ahead', 'Correct.']) expect(isSaveWords(t)).toBe(true);
+    for (const t of ['no', 'yes but change the notes', 'save it as yesterday instead', 'change the outcome', '', 'actually wait']) expect(isSaveWords(t)).toBe(false);
+  });
+  it('knows cancel', () => {
+    for (const t of ['cancel', 'never mind', 'don\'t save it', 'forget it']) expect(isCancelWords(t)).toBe(true);
+    for (const t of ['yes', 'cancel the follow up', '']) expect(isCancelWords(t)).toBe(false);
+  });
+  it('matches a card by place, by a name part only it has, or by order — never two', () => {
+    const a: Candidate = { id: 'a', label: 'Summit Stone Works', city: 'Kent' };
+    const b: Candidate = { id: 'b', label: 'Summit Stone Works', city: 'Bellingham' };
+    const c: Candidate = { id: 'c', label: 'Cascade Granite', city: '' };
+    expect(matchCandidate('Bellingham', [a, b])).toBe(1);
+    expect(matchCandidate('the one in kent', [a, b])).toBe(0);
+    expect(matchCandidate('number two', [a, b])).toBe(1);
+    expect(matchCandidate('the last one', [a, b, c])).toBe(2);
+    expect(matchCandidate('cascade', [a, c])).toBe(1);
+    expect(matchCandidate('kent or bellingham', [a, b])).toBe(-1);
+    expect(matchCandidate('the first or second', [a, b])).toBe(-1);
+    expect(matchCandidate('the fifth one', [a, b])).toBe(-1);
+    expect(matchCandidate('', [a, b])).toBe(-1);
+    expect(matchCandidate('kent', [])).toBe(-1);
   });
 });

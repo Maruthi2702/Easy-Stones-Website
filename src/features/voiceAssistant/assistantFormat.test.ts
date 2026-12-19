@@ -14,8 +14,9 @@ describe('pauseAfter: how long a quiet spell may last before the words are sent'
   it('waits longer when only a few words have been said', () => {
     expect(pauseAfter('log a visit')).toBe(THINKING_PAUSE_MS);
   });
-  it('is longer than it used to be (1.8 s cut people off mid-thought)', () => {
-    expect(PAUSE_MS).toBeGreaterThanOrEqual(3500);
+  it('is short enough to feel like a conversation, but never back to the 1.8 s that cut people off mid-thought', () => {
+    expect(PAUSE_MS).toBeGreaterThanOrEqual(2500);
+    expect(PAUSE_MS).toBeLessThan(5000);
     expect(THINKING_PAUSE_MS).toBeGreaterThan(PAUSE_MS);
     expect(pauseAfter('')).toBe(PAUSE_MS);
   });

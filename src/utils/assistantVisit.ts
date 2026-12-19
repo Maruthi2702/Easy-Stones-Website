@@ -57,7 +57,8 @@ export const weekdayOf = (ymd: string): string => {
 };
 
 /** What the rep is told to expect next, as the prompt puts it to Claude (the screen's own words are QUESTION_TEXT, below). */
-const ASKED_ABOUT: Record<Question, string> = {
+const ASKED_ABOUT: Record<Asking, string> = {
+  change: 'a correction to the visit that was just read back to them: fill ONLY the fields they say should change (e.g. "no, it was yesterday" is visitDate; "change the notes to …" is notes; "it was Smith Granite" is customerQuery) and leave every other field ""',
   customer: 'the customer ("Which customer?"): their answer is the customer\'s name (customerQuery), and a city or area said with it goes in cityHint',
   type: 'what kind of visit it was: their answer is the visit type (visitType, from the list)',
   notes: 'what happened: their whole answer is the notes (notes)',
@@ -65,8 +66,10 @@ const ASKED_ABOUT: Record<Question, string> = {
   followUp: 'the follow-up: their answer is what to do (followUp) and when (followUpDate)'
 };
 
-/** The fields each question is about. A later answer replaces these (when it has something to say) and only fills the others. */
-export const FIELDS_ASKED: Record<Question, (keyof SpokenVisit)[]> = {
+/** The fields each question is about. A later answer replaces these (when it has something to say) and only fills the others.
+ *  A correction (`change`, said at the read-back) may replace any field the rep names. */
+export const FIELDS_ASKED: Record<Asking, (keyof SpokenVisit)[]> = {
+  change: ['customerQuery', 'cityHint', 'visitType', 'visitDate', 'notes', 'outcome', 'followUp', 'followUpDate'],
   customer: ['customerQuery', 'cityHint'],
   type: ['visitType'],
   notes: ['notes'],
@@ -95,7 +98,7 @@ export function spokenVisitInstruction(types: SpokenType[], glossary: string = '
 }
 
 /** The part that is about this request: today, the question the rep just answered (if any), and their words in a fenced block. */
-export function spokenVisitRequest({ today, asking, text: said }: { today: string; asking?: Question | null; text: string }): string {
+export function spokenVisitRequest({ today, asking, text: said }: { today: string; asking?: Asking | null; text: string }): string {
   // A rep can't close the fence early: the markers are removed from what they said.
   const fenced = said.replace(/<\/?\s*transcript\s*>/gi, ' ').slice(0, 2000);
   return [
@@ -149,6 +152,9 @@ export function cleanSpokenVisit(raw: unknown, { types, today }: { types: Spoken
 export const spokenIsEmpty = (s: SpokenVisit) => Object.values(s).every((v) => !v);
 
 export type Question = 'customer' | 'type' | 'notes' | 'outcome' | 'followUp';
+/** What a turn answers: one of the questions, or `change` — a correction said after the visit was read back (2026-12-19, two-way voice). */
+export type Asking = Question | 'change';
+export const ASKINGS: readonly Asking[] = ['customer', 'type', 'notes', 'outcome', 'followUp', 'change'];
 
 /**
  * The next thing to ask, or null when the draft is ready to confirm. Always in this order, and only for what the
@@ -195,7 +201,7 @@ export function plainDraft(raw: unknown): SpokenVisit {
  * rep actually said, so a muffled answer never wipes what is there; every other field is filled only when it was empty, so a
  * wandering answer can't overwrite the customer or the notes already agreed. With no `asking` it only fills.
  */
-export function mergeSpokenVisit(prev: unknown, next: SpokenVisit, asking?: Question | null): SpokenVisit {
+export function mergeSpokenVisit(prev: unknown, next: SpokenVisit, asking?: Asking | null): SpokenVisit {
   const base = plainDraft(prev);
   const replaced = new Set<keyof SpokenVisit>(asking ? FIELDS_ASKED[asking] : []);
   const out = { ...base };
