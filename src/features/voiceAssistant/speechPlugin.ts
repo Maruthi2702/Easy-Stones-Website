@@ -28,7 +28,9 @@ export async function speechAvailability(): Promise<SpeechAvailability> {
       available: answer.available, onDevice: !!answer.onDevice,
       permission: answer.permission === 'granted' || answer.permission === 'denied' ? answer.permission : 'undetermined',
       // Builds before 2026-12-19 leave it out: they can't record, so the phone's own words are used.
-      ...(answer.canRecord === true ? { canRecord: true } : {})
+      ...(answer.canRecord === true ? { canRecord: true } : {}),
+      // Builds before the two-way voice leave it out: the assistant then shows its lines without saying them.
+      ...(answer.canSpeak === true ? { canSpeak: true } : {})
     };
   } catch {
     return NO_SPEECH;
@@ -96,4 +98,30 @@ export async function listen(hints: string[], options: { lang?: string; record?:
     onLevel: subscribe(level),
     onError: subscribe(error)
   };
+}
+
+/** How long a line may take before the website stops waiting for it (the phone caps its own lines too). */
+const SPEAK_WAIT_MS = 75_000;
+
+/**
+ * Says a line in the phone's own voice and resolves when it is over (true: said to the end; false: cut off, failed, or a build
+ * without a voice). Never throws.
+ */
+export async function speak(text: string): Promise<boolean> {
+  try {
+    const speech = getSpeech();
+    if (typeof speech.speak !== 'function') return false;
+    const answer = await Promise.race([
+      speech.speak({ text }),
+      new Promise<{ done: boolean }>((resolve) => setTimeout(() => resolve({ done: false }), SPEAK_WAIT_MS))
+    ]);
+    return answer?.done === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Cuts off a line being said. Never throws. */
+export async function stopSpeaking(): Promise<void> {
+  try { await getSpeech().stopSpeaking?.(); } catch { /* nothing was playing, or an old build */ }
 }

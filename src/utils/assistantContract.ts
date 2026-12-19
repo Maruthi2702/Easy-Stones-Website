@@ -3,9 +3,9 @@
  * from the screens or the server — so each side can be built and tested on its own. Plan: docs/VOICE_ASSISTANT_PLAN.md. Additive changes only:
  * if a side needs something different, change it here first and say so in the commit.
  */
-import type { Question, SpokenVisit } from './assistantVisit.ts';
+import type { Asking, Question, SpokenVisit } from './assistantVisit.ts';
 
-export type { Question, SpokenVisit };
+export type { Asking, Question, SpokenVisit };
 
 /** Users & Roles switches (own section "Voice assistant"). Admin holds both; director and manager are given `use_voice_assistant` once. */
 export const USE_VOICE_ASSISTANT = 'use_voice_assistant';
@@ -42,7 +42,8 @@ export interface TurnRequest {
   text: string;
   today: string;
   draft?: SpokenVisit;
-  asking?: Question | null;
+  /** The question this turn answers, or `change` for a correction said at the read-back (every field said replaces the old one). */
+  asking?: Asking | null;
   /** The recording of this turn, when the phone made one and the server said `cloudSpeech`. */
   audio?: TurnAudio;
   /** The names to expect (this rep's customers, the company's words), ≤ HINTS_MAX: they steer the server's speech-to-text. */
@@ -111,6 +112,9 @@ export interface SpeechAvailability {
   permission: 'granted' | 'denied' | 'undetermined';
   /** Builds from 2026-12-19 on can also record the turn (`start({ record: true })`); older builds leave it out. */
   canRecord?: boolean;
+  /** Builds with the two-way voice (2026-12-19, v2) can also SPEAK a line (`speak`, the iPhone's own voice); older builds leave it out
+   *  and the assistant stays silent, showing its lines as text. */
+  canSpeak?: boolean;
 }
 export interface SpeechPlugin {
   available(): Promise<SpeechAvailability>;
@@ -121,6 +125,11 @@ export interface SpeechPlugin {
    *  `record` was asked and it is under AUDIO_BYTES_MAX (older builds never send `audio`). */
   stop(): Promise<{ text: string; audio?: TurnAudio }>;
   abort(): Promise<void>;
+  /** Says a line out loud in the phone's own voice (only when `canSpeak`). Resolves when it has finished (`done: true`), or was cut off
+   *  by `stopSpeaking`, a newer line or an error (`done: false`). Never listens and speaks at once: the website stops the mic first. */
+  speak?(options: { text: string }): Promise<{ done: boolean }>;
+  /** Stops a line being said (the rep tapped the mic to cut in, or closed the assistant). */
+  stopSpeaking?(): Promise<void>;
   /** Events: `partial` { text } (everything heard so far), `level` { level } (0..1, for the animation), `error` { code, message }. */
   addListener(event: 'partial' | 'level' | 'error', handler: (data: any) => void): Promise<{ remove: () => Promise<void> }>;
 }

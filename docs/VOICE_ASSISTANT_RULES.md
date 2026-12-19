@@ -67,6 +67,22 @@ iPhone or in a real browser**: say so in every answer about it.
   and the day's cost adds the recording at list price (`TRANSCRIBE_USD_PER_MINUTE`). The listening screen says the voice is sent.
 - **A failed turn costs the rep nothing**: usage is written before answering, and if it can't be written the turn
   still answers. "Didn't hear anything" (`empty`) is not the service failing.
+- **Two-way voice (2026-12-19, owner's go-ahead on the mockup "Voice assistant redesign mockup").** The assistant SPEAKS its lines
+  in the phone's own voice (expo-speech, `mobile/src/speech/voice.ts`; free, works offline) and shows them as a conversation. **What it
+  says is written by code** (`assistantLines.ts`, tested), never by the AI. **It never listens while it speaks** (the hook keeps the mic
+  shut until a line is over; the phone's plugin also stops one for the other). A tap on the mic while it speaks cuts it off and
+  listens. A **mute** button (shown only when the app can speak) is remembered on the phone (`assistant.muted`); muted, the lines still
+  show. An app build without the voice (`canSpeak` missing) works exactly as before, silently.
+- **Saving by voice** is allowed only at the read-back, after the whole visit was said: a plain "yes / save it" (`isSaveWords`, decided by
+  code, never the AI) presses Save — with the location reading in, else it says so and waits for the tap. "Cancel" closes without
+  saving. Anything else said there is a **correction** turn (`asking: 'change'`): every field it names replaces the old one
+  (`FIELDS_ASKED.change`); one that can't be read goes back to the card with a line asking to say it again or tap.
+  A lone "ok", "sure", "good", "done" or "great" never saves (someone nearby may have been answered); it takes "yes", "yeah",
+  "save it", "correct", "looks good", "that's right" or "go ahead". Words that change nothing (chat to someone else) rest the mic with
+  "I didn't hear a change." instead of reading the visit again, and so do two corrections in a row that can't be read, so background talk
+  never loops. Closing the sheet stops the voice mid-line; "Add another" keeps the conversation and starts a fresh visit.
+- **"Which one?" by voice** picks a card only when the words fit exactly one (`matchCandidate`: its city, a name part only it has, or its
+  order — "the first one"). A muddle never picks: it asks once more, then asks for a tap.
 - **Read visit types from the database** (`useVisitTypes()`; the shown types in the managers' order go into the
   machine as `types`). Never name a visit type in this module.
 
@@ -81,7 +97,12 @@ with **error**, **typing** and **search** off to the side.
 - **Open** checks availability and microphone permission first. Not available → the error screen
   (`turn-failed / unavailable`); permission denied → "permission-denied" error; undetermined → the permission
   prompt, then listening.
-- **Listening** shows the live words and level bars; the mic stops by itself (**20 s of quiet, 60 s total**).
+- **One screen** (2026-12-19): the visit card on top (fills in as it is understood, a tick per line; at the read-back each line is a
+  button that fixes it), the conversation under it (`views/ConversationView.tsx`, the newest assistant question is the sheet's
+  heading), and one big mic between Type instead / Open the form and Save visit. Permission, typing, search and problems keep their own
+  views. A sentence counts as finished after **2.5 s** of quiet (4.5 s after "and", "um", a comma or only a few words; `PAUSE_MS`) —
+  never back to the 1.8 s that cut people off.
+- **Listening** shows the live words; the mic stops by itself (**20 s of quiet, 60 s total**).
   The iPhone recognizes on the phone; **chunks are joined** (`addResult`) because iOS starts a new chunk after every
   pause and a closing report can be empty — that twice wiped the text in the speech test, so never replace the words
   with a chunk.
@@ -157,6 +178,9 @@ cover the whole screen, a drag outside the list moves nothing, 16px text boxes).
 - **Spoken comparison** (`scripts/voice-audio-test.ts`, the 28 invented sentences in `scripts/voiceTestCases.ts`,
   route A = a recognizer's words → Haiku, route B = audio straight to Gemini) has **not been run with a real Gemini
   key or real recordings**; the Apple reader needs macOS Speech Recognition granted once.
+- The two-way voice (2026-12-19) has **never run on a real iPhone**: check that a line plays loud through the speaker with the ring
+  switch on silent, through AirPods and CarPlay; that the first word after a line isn't clipped and the mic doesn't hear the line; the
+  2.5 s pause in a quiet room and a noisy yard; "yes, save it" and a correction at the read-back. Needs a new app build (expo-speech).
 - Server speech-to-text (2026-12-19) has **never been tried with a real key, a real recording or a real iPhone**: check that
   `expo-speech-recognition` writes the 16 kHz WAV on iOS, that `audioend` comes, the size and speed of a minute-long turn over the
   bridge, and the names against the phone's own words.
@@ -174,6 +198,8 @@ cover the whole screen, a drag outside the list moves nothing, 16px text boxes).
 | What is asked, merged, cleaned | `src/utils/assistantVisit.ts` (`nextQuestion`, `mergeSpokenVisit`, `cleanSpokenVisit`) |
 | Customer by sound | `src/utils/soundAlike.ts` |
 | The conversation | `src/features/voiceAssistant/assistantMachine.ts` (tested) |
+| What the assistant says | `src/features/voiceAssistant/assistantLines.ts` (tested) |
+| The phone's voice | `mobile/src/speech/voice.ts` (tested), `expoVoice.ts`, bridge calls `speak` / `stopSpeaking` |
 | The turn, words, usage routes | `src/routes/assistant.ts` |
 | Claude call | `visitExtract.ts` |
 | Server speech-to-text | `src/services/speechToText.ts`, rules `src/utils/speechToTextRules.ts` |

@@ -21,9 +21,9 @@ export function splitLastWord(text: string): { head: string; last: string } {
 }
 
 /** How long a quiet spell is allowed before a sentence counts as finished. */
-export const PAUSE_MS = 5000;
+export const PAUSE_MS = 2500;
 /** The longer wait when it sounds like the person is still thinking (a sentence that stopped on "and", "um", a comma, or only a few words so far). */
-export const THINKING_PAUSE_MS = 8000;
+export const THINKING_PAUSE_MS = 4500;
 const UNFINISHED_END = /(?:^|\s)(?:and|but|so|um+|uh+|er|erm|like|the|a|an|to|with|for|of|at|on|in|about|because|then|that|they|we|i|he|she|also|or|if|when|was|were|is|are|just|which|from)$/i;
 
 /** How long to wait in silence after these words before sending them (the Done button always sends at once). */

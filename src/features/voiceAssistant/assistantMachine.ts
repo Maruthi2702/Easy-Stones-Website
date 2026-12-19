@@ -1,8 +1,13 @@
 import { EMPTY_SPOKEN_VISIT, nextQuestion, QUESTION_TEXT } from '../../utils/assistantVisit';
-import type { Question, SpokenType, SpokenVisit } from '../../utils/assistantVisit';
+import type { Asking, Question, SpokenType, SpokenVisit } from '../../utils/assistantVisit';
+import { visitFieldsOf } from '../../utils/typeLists';
 import { visitValuesToSave } from '../../utils/visitForm';
 import type { LocationReading } from '../../utils/visitLocation';
 import type { SoundVerdict } from '../../utils/soundAlike';
+import {
+  addLine, CHANGE_AGAIN, NO_CHANGE, OPENING, PICK_AGAIN, PICK_TAP, pickLine, questionLine, readBackLine, repLine, SAVED, typeLabelOf, WAIT_LOCATION
+} from './assistantLines';
+import type { LineDraft, LogLine } from './assistantLines';
 
 /**
  * The voice assistant's conversation as a PURE state machine (plan: docs/VOICE_ASSISTANT_PLAN.md, "The conversation" and
@@ -41,8 +46,8 @@ export interface AssistantState {
   candidates: Candidate[];
   /** The shown visit types, in the managers' order (useVisitTypes().active). */
   types: SpokenType[];
-  /** The question the mic is open for; null for the first sentence. */
-  asking: Question | null;
+  /** The question the mic is open for; null for the first sentence; `change` while a correction said at the read-back is worked out. */
+  asking: Asking | null;
   skipped: Question[];
   /** The words of the turn in flight / last. */
   heard: string;
@@ -63,6 +68,14 @@ export interface AssistantState {
   today: string;
   /** Turns sent this session (for the limit message and the tests). */
   turns: number;
+  /** The conversation (two-way voice): the assistant's lines and the rep's words, oldest first. The hook says each new assistant line. */
+  log: LogLine[];
+  /** The mic is resting at "Which one?" or the read-back (nothing said for a while, or a command was heard); a tap on the mic opens it. */
+  micPaused: boolean;
+  /** Spoken choices at "Which one?" that matched no card. */
+  misses: number;
+  /** Bumped to open the mic again in the same state (a tap on the mic, a choice to say again). */
+  listenSeq: number;
 }
 
 export const MAX_RETRIES = 2;
@@ -72,7 +85,7 @@ export const TYPE_CHOICES_SHOWN = 4;
 export const initialState: AssistantState = Object.freeze({
   phase: 'idle', from: null, draft: { ...EMPTY_SPOKEN_VISIT }, customer: null, candidates: [], types: [], asking: null, skipped: [],
   heard: '', said: [], partial: '', mic: 'off', customerMiss: '', retries: 0, error: null, saved: null, undo: 'ready', lastResult: null,
-  today: '', turns: 0
+  today: '', turns: 0, log: [], micPaused: false, misses: 0, listenSeq: 0
 }) as AssistantState;
 
 export type AssistantEvent =
@@ -83,6 +96,14 @@ export type AssistantEvent =
   | { type: 'MIC_FAILED'; denied: boolean; code?: string }
   | { type: 'PARTIAL'; text: string }
   | { type: 'DONE'; text: string }
+  /** A command was heard at the read-back ("yes, save it"): the rep's words go in the conversation and the mic rests while the hook acts. */
+  | { type: 'HEARD'; text: string }
+  /** The assistant says a fixed line the hook decided on (the location isn't in yet). */
+  | { type: 'SAY'; line: 'wait-location' }
+  /** A tap on the resting mic: listen again. */
+  | { type: 'MIC_RESUME' }
+  /** Rest the mic at "Which one?" / the read-back (the rep opened a line to fix it by hand). */
+  | { type: 'MIC_REST' }
   | { type: 'TYPE_INSTEAD' }
   | { type: 'SUBMIT_TYPED'; text: string }
   | { type: 'BACK' }
@@ -112,7 +133,57 @@ export function isSkipWords(text: string): boolean {
     || /^(no|none|nothing)( thanks| thank you)?$/.test(t);
 }
 
+const norm = (text: string) => String(text || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** Said at the read-back to save: "yes", "save it", "yep that's right", "looks good"… (a whole answer, not a word inside a correction). */
+export function isSaveWords(text: string): boolean {
+  const t = norm(text);
+  if (!t || /\b(no|not|change|wrong|but|except|actually|wait)\b/.test(t)) return false;
+  // A lone "ok", "sure", "good" or "right" is not enough: said to someone nearby it would save the visit. "yes" answers "Save it?".
+  return /^(yes|yeah|yep|yup|correct|looks good|sounds good|thats (right|correct)|save|save it|save that|save this|save the visit|go ahead)( (please|thanks|thank you|save it|thats (right|correct)|go ahead|looks good))*$/.test(t)
+    || /^(yes|yeah|yep|ok|okay) (save|go ahead)( it| that)?( please| thanks)?$/.test(t);
+}
+
+/** Said at the read-back to stop without saving. */
+export function isCancelWords(text: string): boolean {
+  return /^(cancel|cancel it|cancel that|stop|forget it|never ?mind|dont save( it)?|do not save( it)?|close|discard( it)?|delete( it)?)( please| thanks)?$/.test(norm(text));
+}
+
+const ORDINALS: [RegExp, number | 'last'][] = [
+  [/\b(first|1|1st|top)\b/, 0], [/\b(second|two|2|2nd)\b/, 1], [/\b(third|three|3|3rd)\b/, 2],
+  [/\b(fourth|four|4|4th)\b/, 3], [/\b(fifth|five|5|5th)\b/, 4], [/\b(last|bottom)\b/, 'last']
+];
+const STOP = new Set(['the', 'one', 'in', 'at', 'a', 'an', 'of', 'and', 'inc', 'llc', 'co', 'company', 'its', 'it', 'is', 'that', 'this']);
+/**
+ * Which "Which one?" card a spoken answer means, or -1: by place ("the one in Kent", "Bellingham") or by order ("the first one",
+ * "number two"). Only an answer that fits exactly one card counts, so a muddle never picks the wrong customer.
+ */
+export function matchCandidate(text: string, candidates: Candidate[]): number {
+  const t = norm(text);
+  if (!t || !candidates.length) return -1;
+  const words = new Set(t.split(' ').filter((w) => !STOP.has(w)));
+  const tokens = (v: string) => norm(v).split(' ').filter((w) => w && !STOP.has(w));
+  const fits = (v: string) => { const k = tokens(v); return k.length > 0 && k.every((w) => words.has(w)); };
+  const byCity = candidates.map((c, i) => (c.city && fits(c.city) ? i : -1)).filter((i) => i >= 0);
+  if (byCity.length === 1) return byCity[0];
+  // A name part only one card has ("the Seattle Granite one").
+  const unique = candidates.map((c, i) => {
+    const mine = tokens(c.label).filter((w) => !candidates.some((o, j) => j !== i && tokens(o.label).includes(w)));
+    return mine.length && mine.some((w) => words.has(w)) ? i : -1;
+  }).filter((i) => i >= 0);
+  if (byCity.length === 0 && unique.length === 1) return unique[0];
+  if (byCity.length > 1 || unique.length > 1) return -1;
+  // "one" is usually filler ("the second one"); it means the first card only when no other order word was said ("number one").
+  let hits = ORDINALS.filter(([re]) => re.test(t));
+  if (!hits.length && /\bone\b/.test(t)) hits = [ORDINALS[0]];
+  if (hits.length !== 1) return -1;
+  const at = hits[0][1] === 'last' ? candidates.length - 1 : (hits[0][1] as number);
+  return at < candidates.length ? at : -1;
+}
+
 const typeOf = (s: AssistantState): SpokenType | undefined => s.types.find((t) => t.name === s.draft.visitType);
+const sameDraft = (a: SpokenVisit, b: SpokenVisit) => (Object.keys(a) as (keyof SpokenVisit)[]).every((k) => (a[k] || '') === (b[k] || ''));
+const isQuestion = (a: Asking | null): a is Question => !!a && a !== 'change';
 const UNRESOLVED: Question[] = ['notes', 'outcome', 'followUp'];
 
 /** What the draft still lacks, after a customer / type / answer changed: ask it, or go to the confirm card. */
@@ -123,21 +194,27 @@ function advance(s: AssistantState): AssistantState {
     s.skipped
   );
   return {
-    ...s, partial: '', mic: 'off', candidates: [], from: null, error: null,
+    ...s, partial: '', mic: 'off', candidates: [], from: null, error: null, micPaused: false, misses: 0,
     phase: q ? 'ask' : 'confirm', asking: q
   };
 }
 
 const listening = (s: AssistantState, asking: Question | null): AssistantState =>
-  ({ ...s, phase: asking ? 'ask' : 'listening', asking, partial: '', mic: 'off', error: null, from: null });
+  ({ ...s, phase: asking ? 'ask' : 'listening', asking, partial: '', mic: 'off', error: null, from: null, micPaused: false });
 
 /** The turn is sent: the words go to the server, the card shows as a skeleton. */
 function sendTurn(s: AssistantState, text: string): AssistantState {
   const words = text.trim();
-  return { ...s, phase: 'thinking', heard: words, said: [...s.said, words], partial: '', mic: 'off', turns: s.turns + 1, error: null, from: null };
+  return {
+    ...s, phase: 'thinking', heard: words, said: [...s.said, words], partial: '', mic: 'off', turns: s.turns + 1, error: null, from: null,
+    log: addLine(s.log, 'rep', repLine(words))
+  };
 }
 
 const isAnswering = (s: AssistantState) => s.phase === 'listening' || s.phase === 'ask';
+/** The mic may be open: answering, or (two-way voice) choosing a card or answering the read-back by voice. */
+const isHearing = (s: AssistantState) => isAnswering(s) || s.phase === 'pick' || s.phase === 'confirm';
+const resting = (s: AssistantState): AssistantState => ({ ...s, mic: 'off', partial: '', micPaused: true });
 
 /**
  * The server heard the recording itself (its speech-to-text knows the customer and stone names): its words replace the phone's for this
@@ -146,10 +223,12 @@ const isAnswering = (s: AssistantState) => s.phase === 'listening' || s.phase ==
 function withServerWords(s: AssistantState, heard: string | undefined): AssistantState {
   const words = String(heard ?? '').replace(/\s+/g, ' ').trim();
   if (!words || words === s.heard) return s;
-  return { ...s, heard: words, said: s.said.length ? [...s.said.slice(0, -1), words] : [words] };
+  const last = s.log[s.log.length - 1];
+  const log = last?.who === 'rep' ? [...s.log.slice(0, -1), { ...last, text: words, say: words }] : s.log;
+  return { ...s, heard: words, said: s.said.length ? [...s.said.slice(0, -1), words] : [words], log };
 }
 
-export function assistantReducer(s: AssistantState, e: AssistantEvent): AssistantState {
+function step(s: AssistantState, e: AssistantEvent): AssistantState {
   // Cancel works from every state.
   if (e.type === 'CANCEL') return { ...initialState, lastResult: 'cancelled' };
 
@@ -168,28 +247,60 @@ export function assistantReducer(s: AssistantState, e: AssistantEvent): Assistan
       return e.granted ? listening(s, null) : { ...s, phase: 'error', error: { kind: 'permission-denied' } };
     }
     case 'MIC':
-      return isAnswering(s) ? { ...s, mic: e.on ? 'on' : 'off' } : s;
+      return isHearing(s) ? { ...s, mic: e.on ? 'on' : 'off' } : s;
+    case 'MIC_RESUME':
+      return isHearing(s) ? { ...s, micPaused: false, mic: 'off', partial: '', misses: s.phase === 'pick' ? 0 : s.misses, listenSeq: s.listenSeq + 1 } : s;
+    case 'MIC_REST':
+      return isHearing(s) && !isAnswering(s) && !s.micPaused ? resting(s) : s;
     case 'MIC_FAILED': {
-      if (!isAnswering(s)) return s;
+      if (!isHearing(s)) return s;
       if (e.denied) return { ...s, phase: 'error', mic: 'off', partial: '', error: { kind: 'permission-denied' } };
+      // At "Which one?" or the read-back the cards and the Save button are still there: the mic just rests.
+      if (!isAnswering(s)) return resting(s);
       return { ...s, phase: 'error', mic: 'off', partial: '', retries: s.retries + 1, error: { kind: 'nothing-heard', code: e.code || undefined } };
     }
     case 'PARTIAL':
-      return isAnswering(s) ? { ...s, partial: e.text } : s;
+      return isHearing(s) && !s.micPaused ? { ...s, partial: e.text } : s;
+
+    case 'HEARD': {
+      if (s.phase !== 'confirm') return s;
+      const words = e.text.trim();
+      return resting(words ? { ...s, log: addLine(s.log, 'rep', repLine(words)) } : s);
+    }
+    case 'SAY': {
+      if (s.phase !== 'confirm') return s;
+      return resting({ ...s, log: addLine(s.log, 'ai', WAIT_LOCATION) });
+    }
 
     case 'DONE':
     case 'SUBMIT_TYPED': {
       const typing = s.phase === 'typing';
-      const allowed = isAnswering(s) || typing || (e.type === 'SUBMIT_TYPED' && (s.phase === 'error' || s.phase === 'pick' || s.phase === 'permission'));
+      const allowed = isAnswering(s) || typing || (e.type === 'SUBMIT_TYPED' && (s.phase === 'error' || s.phase === 'pick' || s.phase === 'permission'))
+        || (e.type === 'DONE' && (s.phase === 'pick' || s.phase === 'confirm'));
       if (!allowed) return s;
       const words = e.text.trim();
+      // Two-way voice: an answer at "Which one?" picks a card by its place or order; at the read-back it is a correction.
+      if (s.phase === 'pick' && e.type === 'DONE') {
+        if (!words) return resting(s);
+        const at = matchCandidate(words, s.candidates);
+        const heard = { ...s, log: addLine(s.log, 'rep', repLine(words)) };
+        if (at >= 0) return advance({ ...heard, customer: s.candidates[at], customerMiss: '' });
+        if (s.misses < 1) return { ...heard, misses: s.misses + 1, partial: '', mic: 'off', listenSeq: s.listenSeq + 1, log: addLine(heard.log, 'ai', PICK_AGAIN) };
+        return resting({ ...heard, misses: s.misses + 1, log: addLine(heard.log, 'ai', PICK_TAP) });
+      }
+      if (s.phase === 'confirm') {
+        if (!words) return resting(s);
+        return sendTurn({ ...s, asking: 'change', micPaused: false }, words);
+      }
       if (!words) {
         // Nothing heard: retry twice, then the ladder offers typing / the form. An empty typed box just stays.
         if (typing) return s;
         return { ...s, phase: 'error', mic: 'off', partial: '', retries: s.retries + 1, error: { kind: 'nothing-heard' } };
       }
       // "skip" / "none" to a notes / outcome / follow-up question needs no server turn.
-      if (s.asking && UNRESOLVED.includes(s.asking) && isSkipWords(words)) return advance({ ...s, skipped: [...s.skipped, s.asking] });
+      if (isQuestion(s.asking) && UNRESOLVED.includes(s.asking) && isSkipWords(words)) {
+        return advance({ ...s, skipped: [...s.skipped, s.asking], log: addLine(s.log, 'rep', repLine(words)) });
+      }
       return sendTurn(s, words);
     }
 
@@ -205,14 +316,20 @@ export function assistantReducer(s: AssistantState, e: AssistantEvent): Assistan
       if (s.phase !== 'typing' && s.phase !== 'search') return s;
       const back = s.from;
       if (back === 'confirm' || back === 'pick' || back === 'error' || back === 'permission') return { ...s, phase: back, from: null };
-      return listening(s, back === 'ask' ? s.asking : null);
+      return listening(s, back === 'ask' && isQuestion(s.asking) ? s.asking : null);
     }
 
     case 'TURN_OK': {
       if (s.phase !== 'thinking') return s;
       let next: AssistantState = { ...withServerWords(s, e.heard), draft: e.draft, error: null, retries: 0 };
+      // A correction that changed nothing (often words said to someone else): no second read-back, the mic rests until tapped.
+      if (s.asking === 'change' && !e.rank && sameDraft(s.draft, e.draft)) {
+        return resting({ ...next, phase: 'confirm', asking: null, log: addLine(next.log, 'ai', NO_CHANGE) });
+      }
+      // A correction that named another customer: the old pick no longer stands, the new name is ranked like the first one.
+      if (s.asking === 'change' && e.rank) next = { ...next, customer: null };
       // A question the answer left empty is not asked twice (notes, outcome, follow-up): the person can still fill it on the card.
-      if (s.asking && UNRESOLVED.includes(s.asking)) {
+      if (isQuestion(s.asking) && UNRESOLVED.includes(s.asking)) {
         const got = s.asking === 'followUp' ? (e.draft.followUp || e.draft.followUpDate) : e.draft[s.asking as 'notes' | 'outcome'];
         if (!String(got || '').trim()) next = { ...next, skipped: [...s.skipped, s.asking] };
       }
@@ -230,6 +347,12 @@ export function assistantReducer(s: AssistantState, e: AssistantEvent): Assistan
     case 'TURN_FAILED': {
       if (s.phase !== 'thinking') return s;
       const t = withServerWords(s, e.heard);
+      // A correction that couldn't be read leaves the visit as it was: back to the card, to say it again or tap the line.
+      if (s.asking === 'change' && (e.why === 'empty' || e.why === 'unreadable' || e.why === 'refused')) {
+        const back: AssistantState = { ...t, phase: 'confirm', asking: null, error: null, misses: s.misses + 1, log: addLine(t.log, 'ai', CHANGE_AGAIN) };
+        // Twice in a row (a noisy room): stop listening rather than loop, until the mic is tapped.
+        return s.misses >= 1 ? resting(back) : { ...back, micPaused: false, listenSeq: s.listenSeq + 1 };
+      }
       if (e.why === 'empty' || e.why === 'unreadable') {
         return { ...t, phase: 'error', retries: s.retries + 1, error: { kind: 'nothing-heard', why: e.why } };
       }
@@ -239,17 +362,19 @@ export function assistantReducer(s: AssistantState, e: AssistantEvent): Assistan
     case 'RETRY': {
       if (s.phase !== 'error' || s.error?.kind === 'turn-failed' || s.error?.kind === 'permission-denied') return s;
       if (s.retries > MAX_RETRIES) return s;
-      return listening(s, s.asking);
+      return listening(s, isQuestion(s.asking) ? s.asking : null);
     }
 
     case 'PICK_CUSTOMER': {
       if (!(s.phase === 'pick' || s.phase === 'search' || s.phase === 'confirm' || s.phase === 'ask')) return s;
-      return advance({ ...s, customer: e.customer, customerMiss: '' });
+      const said = [e.customer.label, e.customer.city].filter(Boolean).join(' · ');
+      return advance({ ...s, customer: e.customer, customerMiss: '', log: addLine(s.log, 'rep', repLine(said)) });
     }
     case 'PICK_TYPE': {
       if (!s.types.some((t) => t.name === e.name)) return s;
       if (!(s.phase === 'ask' || s.phase === 'confirm')) return s;
-      return advance({ ...s, draft: { ...s.draft, visitType: e.name } });
+      const log = s.phase === 'ask' ? addLine(s.log, 'rep', repLine(typeLabelOf(s.types, e.name))) : s.log;
+      return advance({ ...s, draft: { ...s.draft, visitType: e.name }, log });
     }
     case 'EDIT': {
       if (s.phase !== 'confirm') return s;
@@ -262,13 +387,13 @@ export function assistantReducer(s: AssistantState, e: AssistantEvent): Assistan
       return { ...s, draft, skipped: e.field === 'followUp' || e.field === 'followUpDate' ? [...new Set([...s.skipped, 'followUp' as Question])] : s.skipped };
     }
     case 'SKIP': {
-      if (s.phase !== 'ask' || !s.asking || !UNRESOLVED.includes(s.asking)) return s;
-      return advance({ ...s, skipped: [...s.skipped, s.asking] });
+      if (s.phase !== 'ask' || !isQuestion(s.asking) || !UNRESOLVED.includes(s.asking)) return s;
+      return advance({ ...s, skipped: [...s.skipped, s.asking], log: addLine(s.log, 'rep', repLine('Skip')) });
     }
 
     case 'SAVE': {
       if (s.phase !== 'confirm' || !e.ready || !s.customer || !s.draft.visitType) return s;
-      return { ...s, phase: 'saving' };
+      return { ...s, phase: 'saving', mic: 'off', partial: '', micPaused: true };
     }
     case 'SAVE_OK': {
       if (s.phase !== 'saving') return s;
@@ -297,24 +422,54 @@ export function assistantReducer(s: AssistantState, e: AssistantEvent): Assistan
     }
     case 'ADD_ANOTHER': {
       if (s.phase !== 'saved') return s;
-      return listening({ ...initialState, types: s.types, today: e.today || s.today, lastResult: 'saved' }, null);
+      // The conversation carries on (its line numbers too, so the voice never mistakes a new line for one already said).
+      return listening({ ...initialState, types: s.types, today: e.today || s.today, lastResult: 'saved', log: s.log }, null);
     }
     default:
       return s;
   }
 }
 
+/**
+ * The assistant's side of the conversation: when the sheet moves to a new question, "Which one?", the read-back or Saved, its line
+ * goes in the log (assistantLines.ts writes the words; the hook says them). A state the assistant already spoke for adds nothing.
+ */
+function narrate(prev: AssistantState, next: AssistantState): AssistantState {
+  if (next === prev || next.phase === 'idle') return next;
+  const moved = prev.phase !== next.phase || prev.asking !== next.asking || prev.customerMiss !== next.customerMiss || prev.candidates !== next.candidates;
+  if (!moved) return next;
+  // The step already said what fits (a correction that couldn't be read, a choice to say again): nothing more.
+  const newest = next.log[next.log.length - 1];
+  if (newest && newest.who === 'ai' && newest !== prev.log[prev.log.length - 1]) return next;
+  let line: LineDraft | null = null;
+  if (next.phase === 'listening' && (!next.log.length || prev.phase === 'saved')) line = OPENING;
+  else if (next.phase === 'ask' && isQuestion(next.asking)) {
+    const justPicked = !prev.customer && next.customer ? next.customer : null;
+    line = questionLine(next.asking, { customerMiss: next.customerMiss, justPicked, heardSomething: prev.phase === 'thinking' && next.asking !== 'customer' });
+  } else if (next.phase === 'pick') line = pickLine(next.candidates, next.draft.customerQuery);
+  else if (next.phase === 'confirm' && (prev.phase !== 'confirm' || prev.customer !== next.customer)) {
+    const t = typeOf(next);
+    const f = t ? visitFieldsOf(t) : undefined;
+    line = readBackLine({ customer: next.customer, draft: next.draft, types: next.types, today: next.today, fields: f ? { notes: f.notes, outcome: f.outcome, followUp: f.followUp } : undefined });
+  } else if (next.phase === 'saved' && prev.phase === 'saving') line = SAVED;
+  return line ? { ...next, log: addLine(next.log, 'ai', line) } : next;
+}
+
+export function assistantReducer(s: AssistantState, e: AssistantEvent): AssistantState {
+  return narrate(s, step(s, e));
+}
+
 // ─── Selectors ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The logo spins only while the assistant is working or hearing: listening, thinking, a question with the mic open, saving. */
 export const isSpinning = (s: AssistantState): boolean =>
-  s.phase === 'listening' || s.phase === 'thinking' || s.phase === 'saving' || (s.phase === 'ask' && s.mic === 'on');
+  s.phase === 'listening' || s.phase === 'thinking' || s.phase === 'saving' || ((s.phase === 'ask' || s.phase === 'pick' || s.phase === 'confirm') && s.mic === 'on');
 
-/** The mic should be open: the first sentence, or a question being asked. */
-export const wantsMic = (s: AssistantState): boolean => s.phase === 'listening' || s.phase === 'ask';
+/** The mic should be open: the first sentence, a question being asked, and (two-way voice) "Which one?" and the read-back until it rests. */
+export const wantsMic = (s: AssistantState): boolean => isHearing(s) && !s.micPaused;
 
 export const questionText = (s: AssistantState): string => {
-  if (!s.asking) return '';
+  if (!isQuestion(s.asking)) return '';
   if (s.asking === 'customer' && s.customerMiss) return 'I didn’t catch the customer';
   return QUESTION_TEXT[s.asking];
 };

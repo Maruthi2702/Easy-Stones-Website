@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { Volume2, VolumeX, X } from 'lucide-react';
 import useIsPhone, { prefersReducedMotion } from '../../components/shared/form/useIsPhone';
 import { FormLayerContext } from '../../components/shared/form/formLayer';
 import { lockPage, unlockPage } from '../../components/shared/pageLock';
 import '../../components/shared/form/FormModal.css';
-import { questionText } from './assistantMachine';
+import { isSpinning, questionText } from './assistantMachine';
 import type { Assistant } from './useAssistant';
-import ConfirmView from './views/ConfirmView';
-import type { EditTarget } from './views/ConfirmView';
-import { ListenView, ThinkingView } from './views/ListenView';
+import ConversationView from './views/ConversationView';
+import type { EditTarget } from './views/ConversationView';
 import Logo from './views/Logo';
-import PickView from './views/PickView';
 import { ErrorView, PermissionView } from './views/ProblemViews';
 import SavedBar from './views/SavedBar';
 import { SearchView, TextEditView, TypedView } from './views/TypeSearchViews';
@@ -25,6 +23,8 @@ const CAPTION: Record<string, string> = {
   permission: 'Microphone', listening: 'Listening', thinking: 'Thinking', pick: 'Which one?', confirm: 'Check and save', saving: 'Saving',
   search: 'Find a customer', typing: 'Type it', error: 'Voice assistant', saved: 'Saved'
 };
+/** The phases the one conversation screen shows (two-way voice); the others (permission, typing, search, problems) keep their own view. */
+const CONVERSATION = new Set(['listening', 'ask', 'thinking', 'pick', 'confirm', 'saving']);
 
 /**
  * The assistant's pop-up: a centred card on a tablet or computer, and on a phone a bottom sheet pinned to the screen
@@ -38,7 +38,9 @@ const CAPTION: Record<string, string> = {
 export default function AssistantSheet({ a }: { a: Assistant }) {
   const s = a.state;
   const phone = useIsPhone();
-  const [edit, setEdit] = useState<EditTarget>(null);
+  const [edit, setEditState] = useState<EditTarget>(null);
+  // Fixing a line by hand rests the mic, so what is typed isn't heard as a spoken correction.
+  const setEdit = useCallback((t: EditTarget) => { if (t) a.restMic(); setEditState(t); }, [a]);
   const [layer, setLayer] = useState<HTMLElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -49,9 +51,10 @@ export default function AssistantSheet({ a }: { a: Assistant }) {
   const bar = s.phase === 'saved';
   const modal = open && !bar;
   const textEdit = s.phase === 'confirm' && (edit === 'notes' || edit === 'outcome' || edit === 'followUp') ? edit : null;
-  const tall = phone && (s.phase === 'typing' || s.phase === 'search' || textEdit !== null);
+  const convo = CONVERSATION.has(s.phase) && textEdit === null;
+  const tall = phone && (s.phase === 'typing' || s.phase === 'search' || textEdit !== null || convo);
 
-  useEffect(() => { if (s.phase !== 'confirm') setEdit(null); }, [s.phase]);
+  useEffect(() => { if (s.phase !== 'confirm') setEditState(null); }, [s.phase]);
 
   // Lock the page behind (so the keyboard can't scroll it), focus the sheet, give focus back on close.
   useEffect(() => {
@@ -101,7 +104,7 @@ export default function AssistantSheet({ a }: { a: Assistant }) {
   }, [modal, layer]);
 
   // The voice level drives --lvl on the sheet (bars, logo pulse) a frame at a time, with no React renders.
-  const hearing = s.phase === 'listening' || (s.phase === 'ask' && s.mic === 'on');
+  const hearing = CONVERSATION.has(s.phase) && s.mic === 'on';
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!hearing || !wrap || prefersReducedMotion()) return undefined;
@@ -135,32 +138,38 @@ export default function AssistantSheet({ a }: { a: Assistant }) {
     return createPortal(<div ref={setWrap} className="va-wrap fm-tokens is-bar"><SavedBar a={a} /></div>, document.body);
   }
 
-  const asking = s.phase === 'ask' ? questionText(s) : '';
-  const announcement = s.phase === 'ask' ? asking : (CAPTION[s.phase] || '');
+  // A screen reader hears the assistant's newest line (the phone's voice says it aloud too, unless muted).
+  const lastAi = [...s.log].reverse().find((l) => l.who === 'ai');
+  const announcement = convo ? [lastAi?.text, lastAi?.q].filter(Boolean).join(' ') || questionText(s) : (CAPTION[s.phase] || '');
   let body;
   if (textEdit) body = <TextEditView key={textEdit} a={a} field={textEdit} onClose={() => setEdit(null)} />;
   else if (s.phase === 'permission') body = <PermissionView a={a} />;
-  else if (s.phase === 'listening' || s.phase === 'ask') body = <ListenView a={a} />;
-  else if (s.phase === 'thinking') body = <ThinkingView a={a} />;
-  else if (s.phase === 'pick') body = <PickView a={a} />;
-  else if (s.phase === 'confirm' || s.phase === 'saving') body = <ConfirmView a={a} edit={edit} setEdit={setEdit} />;
+  else if (convo) body = <ConversationView a={a} edit={edit} setEdit={setEdit} />;
   else if (s.phase === 'search') body = <SearchView a={a} />;
   else if (s.phase === 'typing') body = <TypedView a={a} />;
   else body = <ErrorView a={a} />;
 
-  const caption = s.phase === 'ask' && s.customer ? [s.customer.label, s.customer.city].filter(Boolean).join(' · ') : (CAPTION[s.phase] || '');
+  const caption = s.phase === 'ask' ? (s.customer ? [s.customer.label, s.customer.city].filter(Boolean).join(' · ') : 'Log a visit') : (CAPTION[s.phase] || '');
 
   return createPortal(
     <FormLayerContext.Provider value={layer}>
       <div ref={setWrap} className="va-wrap fm-tokens" data-phase={s.phase}>
         <button type="button" className="va-scrim" aria-label="Close the assistant" tabIndex={-1} onClick={a.close} />
-        <div ref={sheetRef} className={`va-sheet${tall ? ' is-tall' : ''}`} role="dialog" aria-modal="true" aria-labelledby="va-caption" tabIndex={-1}>
+        <div ref={sheetRef} className={`va-sheet${tall ? ' is-tall' : ''}${convo ? ' is-convo' : ''}`} role="dialog" aria-modal="true" aria-labelledby="va-caption" tabIndex={-1}>
           <div className="va-grab" aria-hidden="true" onPointerDown={onGrabDown} onPointerMove={onGrabMove} onPointerUp={onGrabUp} onPointerCancel={onGrabUp}><span /></div>
           <div className="va-head">
-            <div className="va-caption" id="va-caption"><Logo spinning={hearing || s.phase === 'thinking' || s.phase === 'saving'} size={22} />{caption}</div>
-            <button type="button" className="va-x" aria-label="Close" onClick={a.close}><X size={16} aria-hidden="true" /></button>
+            <div className="va-caption" id="va-caption"><Logo spinning={isSpinning(s)} size={22} />{caption}</div>
+            <div className="va-head-btns">
+              {a.canSpeak && (
+                <button type="button" className={`va-mute${a.muted ? ' is-muted' : ''}`} aria-pressed={a.muted} aria-label={a.muted ? 'Turn the assistant’s voice on' : 'Mute the assistant'} onClick={a.toggleMute}>
+                  {a.muted ? <VolumeX size={17} aria-hidden="true" /> : <Volume2 size={17} aria-hidden="true" />}
+                  <span>{a.muted ? 'Muted' : 'Sound on'}</span>
+                </button>
+              )}
+              <button type="button" className="va-x" aria-label="Close" onClick={a.close}><X size={16} aria-hidden="true" /></button>
+            </div>
           </div>
-          <div className="va-body va-scroll" key={`${s.phase}:${s.asking ?? ''}:${textEdit ?? ''}`}>{body}</div>
+          <div className={`va-body${convo ? ' is-convo' : ' va-scroll'}`} key={convo ? 'convo' : `${s.phase}:${s.asking ?? ''}:${textEdit ?? ''}`}>{body}</div>
           <div className="va-sr" role="status" aria-live="polite">{announcement}</div>
         </div>
       </div>

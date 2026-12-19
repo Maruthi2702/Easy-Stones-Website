@@ -11,7 +11,7 @@ import {
   type TurnFailure, type TurnResponse, type UsageResponse, type VoiceWord, type WordsResponse
 } from '../utils/assistantContract.ts';
 import {
-  cleanSpokenVisit, mergeSpokenVisit, spokenIsEmpty, type Question, type SpokenType, type SpokenVisit
+  cleanSpokenVisit, mergeSpokenVisit, spokenIsEmpty, ASKINGS, type Asking, type SpokenType, type SpokenVisit
 } from '../utils/assistantVisit.ts';
 import { activeTypes } from '../utils/typeLists.ts';
 import { cleanVoiceWordInput, glossaryFrom, glossaryText, hintsFrom, monthOf, turnCostUsd, wordsVersion } from '../utils/voiceWords.ts';
@@ -50,7 +50,7 @@ export function todayFor(claimed: unknown, nowMs: number): string {
   return pacificDay(nowMs);
 }
 
-const QUESTIONS: readonly Question[] = ['customer', 'type', 'notes', 'outcome', 'followUp'];
+const QUESTIONS: readonly Asking[] = ASKINGS;
 const MESSAGES: Record<TurnFailure, string> = {
   empty: 'Didn’t catch that. Try again, or type it instead.',
   refused: 'Couldn’t understand that. Try again, or type it instead.',
@@ -112,7 +112,7 @@ export default function createAssistantRouter({
   const perDay = limiter('assistant-turn-day', 24 * 60 * 60 * 1000, limits.perDay ?? TURNS_PER_DAY, 'You’ve reached today’s limit for the voice assistant. Type it instead.');
 
   // ── POST /turn ───────────────────────────────────────────────────────────────────────────────────────────────────
-  type Turn = { text: string; today: string; draft?: unknown; asking: Question | null; audio?: { buffer: Buffer; mime: string }; hints?: unknown };
+  type Turn = { text: string; today: string; draft?: unknown; asking: Asking | null; audio?: { buffer: Buffer; mime: string }; hints?: unknown };
   const checkBody: RequestHandler = (req, res, next) => {
     const b = req.body;
     if (!b || typeof b !== 'object' || Array.isArray(b)) return res.status(400).json({ message: 'Send what was said.' });
