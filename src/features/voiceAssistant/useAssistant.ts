@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useCustomerOptions } from '../../api/customerOptions';
 import { useVisitTypes } from '../../api/typeLists';
 import { formatForDateInput } from '../../utils/dateUtils';
@@ -8,7 +8,8 @@ import { spokenIsEmpty } from '../../utils/assistantVisit';
 import type { SpokenType } from '../../utils/assistantVisit';
 import type { CustomerOption } from '../../utils/customerOptions';
 import { useLocationReading } from '../location';
-import { buildHints, cachedWords, loadWords, postTurn } from './assistantApi';
+import { buildHints, cachedWords, loadWords, postTurn, serverHearsAudio } from './assistantApi';
+import type { TurnAudio } from '../../utils/assistantContract';
 import {
   assistantReducer, canSave, formPrefill, initialState, saveValues, wantsMic
 } from './assistantMachine';
@@ -35,6 +36,8 @@ export type AssistantHost = {
 
 /** After the person stops talking for this long (with something said) the turn is sent; `pauseAfter` gives longer to someone who sounds mid-thought. */
 export const SILENCE_MS = PAUSE_MS;
+/** On the first open, how long to wait for the word list (it says whether to record) before listening anyway. */
+export const WORDS_WAIT_MS = 1500;
 /** How long the "Saved" bar stays once Undo is over. */
 export const SAVED_LINGER_MS = 3000;
 
@@ -77,6 +80,11 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
   const handleRef = useRef<ListeningHandle | null>(null);
   const finishRef = useRef<() => void>(() => {});
   const recentNamesRef = useRef<string[]>([]);
+  // Whether this phone's app build can record a turn (2026-12-19 on), and the recording of the turn being sent (used once, then dropped).
+  const canRecordRef = useRef(false);
+  const audioRef = useRef<TurnAudio | null>(null);
+  // Shown on the listening screen: whether this turn's voice is being recorded for the server (the wording there depends on it).
+  const [recordingNow, setRecordingNow] = useState(false);
   // The last customers this rep opened on this device (Find a customer's list): chips when a name isn't caught, hints for the recognizer.
   const recent = useMemo<Candidate[]>(
     () => recentCustomers(customerOptions, readRecent(host.userId)).map(toCandidate),
@@ -88,8 +96,13 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
   const open = useCallback(async () => {
     if (stateRef.current.phase !== 'idle') return;
     const availability = await speech.availability();
+    canRecordRef.current = availability.canRecord === true;
+    audioRef.current = null;
     recentNamesRef.current = recentCustomers(optionsRef.current, readRecent(hostRef.current.userId)).map((o) => o.label);
-    void loadWords();
+    // The word list also says whether the server hears recordings: on a first open (nothing cached) wait for it briefly, so the first
+    // turn can be recorded too; after that the cached copy answers at once and is refreshed behind.
+    if (cachedWords()) void loadWords();
+    else await Promise.race([loadWords(), new Promise((r) => setTimeout(r, WORDS_WAIT_MS))]);
     dispatch({
       type: 'OPEN', today: formatForDateInput(new Date()), types: typesRef.current,
       available: availability.available, permission: availability.permission
@@ -109,6 +122,7 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     let cancelled = false;
     let stopped = false;
     let handle: ListeningHandle | null = null;
+    let recording = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe: Array<() => void> = [];
 
@@ -118,15 +132,27 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
       clearTimeout(timer);
       void (async () => {
         let heard = '';
-        try { heard = handle ? (await handle.stop()).text : ''; } catch { /* use the live words */ }
+        let audio: TurnAudio | null = null;
+        try {
+          const answer = handle ? await handle.stop() : null;
+          heard = answer?.text ?? '';
+          audio = recording ? answer?.audio ?? null : null;
+        } catch { /* use the live words */ }
         if (cancelled) return;
-        dispatch({ type: 'DONE', text: String(heard || stateRef.current.partial || '').trim() });
+        const text = String(heard || stateRef.current.partial || '').trim();
+        // The recording goes with this turn only (and only when the phone heard something: "nothing heard" stays a retry).
+        audioRef.current = text ? audio : null;
+        dispatch({ type: 'DONE', text });
       })();
     };
 
     void (async () => {
       try {
-        const opened = await speech.listen({ hints: buildHints(cachedWords(), recentNamesRef.current) });
+        audioRef.current = null;
+        // Record the turn only when the server hears recordings (it has OPENAI_API_KEY) and this app build can make one.
+        recording = canRecordRef.current && serverHearsAudio();
+        setRecordingNow(recording);
+        const opened = await speech.listen({ hints: buildHints(cachedWords(), recentNamesRef.current), ...(recording ? { record: true } : {}) });
         if (cancelled) { void opened.abort().catch(() => {}); return; }
         handle = opened;
         handleRef.current = opened;
@@ -175,16 +201,20 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     const controller = new AbortController();
     const s = stateRef.current;
     const sendDraft = !(spokenIsEmpty(s.draft) && !s.asking);
-    void postTurn({ text: s.heard, today: s.today, ...(sendDraft ? { draft: s.draft } : {}), asking: s.asking }, controller.signal).then((result) => {
+    // A recording made for this turn goes with it, with the names to expect; a typed turn has none.
+    const audio = audioRef.current;
+    audioRef.current = null;
+    const withAudio = audio ? { audio, hints: buildHints(cachedWords(), recentNamesRef.current) } : {};
+    void postTurn({ text: s.heard, today: s.today, ...(sendDraft ? { draft: s.draft } : {}), asking: s.asking, ...withAudio }, controller.signal).then((result) => {
       if (turnRef.current !== id || controller.signal.aborted) return;
-      if (!result.ok) { dispatch({ type: 'TURN_FAILED', why: result.reason }); return; }
+      if (!result.ok) { dispatch({ type: 'TURN_FAILED', why: result.reason, ...(result.heard ? { heard: result.heard } : {}) }); return; }
       // Code picks the customer: the spoken name is ranked against the shared list, by sound as well as spelling.
       let rank: RankLite | null = null;
       if (!stateRef.current.customer && result.draft.customerQuery) {
         const ranked = rankBySound(optionsRef.current, result.draft.customerQuery, result.draft.cityHint);
         rank = { verdict: ranked.verdict, candidates: ranked.candidates.map((m) => toCandidate(m.option)) };
       }
-      dispatch({ type: 'TURN_OK', draft: result.draft, rank });
+      dispatch({ type: 'TURN_OK', draft: result.draft, rank, ...(result.heard ? { heard: result.heard } : {}) });
     });
     return () => { controller.abort(); turnRef.current += 1; };
   }, [thinkingTurn]);
@@ -246,10 +276,11 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     typesLoaded: visitTypes.loaded,
     customerOptions,
     recent,
+    recording: recordingNow,
     canAddCustomer: Boolean(host.addCustomer),
     open, close, requestPermission, doneTalking, save, undo, openForm, addCustomer,
     typeInstead: useCallback(() => dispatch({ type: 'TYPE_INSTEAD' }), []),
-    submitTyped: useCallback((text: string) => dispatch({ type: 'SUBMIT_TYPED', text }), []),
+    submitTyped: useCallback((text: string) => { audioRef.current = null; dispatch({ type: 'SUBMIT_TYPED', text }); }, []),
     back: useCallback(() => dispatch({ type: 'BACK' }), []),
     openSearch: useCallback(() => dispatch({ type: 'OPEN_SEARCH' }), []),
     pickCustomer: useCallback((customer: Candidate) => dispatch({ type: 'PICK_CUSTOMER', customer }), []),

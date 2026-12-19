@@ -86,8 +86,8 @@ export type AssistantEvent =
   | { type: 'TYPE_INSTEAD' }
   | { type: 'SUBMIT_TYPED'; text: string }
   | { type: 'BACK' }
-  | { type: 'TURN_OK'; draft: SpokenVisit; rank: RankLite | null }
-  | { type: 'TURN_FAILED'; why: FailureWhy }
+  | { type: 'TURN_OK'; draft: SpokenVisit; rank: RankLite | null; /** The server's own words for the recording, when it heard one. */ heard?: string }
+  | { type: 'TURN_FAILED'; why: FailureWhy; heard?: string }
   | { type: 'PICK_CUSTOMER'; customer: Candidate }
   | { type: 'OPEN_SEARCH' }
   | { type: 'PICK_TYPE'; name: string }
@@ -138,6 +138,16 @@ function sendTurn(s: AssistantState, text: string): AssistantState {
 }
 
 const isAnswering = (s: AssistantState) => s.phase === 'listening' || s.phase === 'ask';
+
+/**
+ * The server heard the recording itself (its speech-to-text knows the customer and stone names): its words replace the phone's for this
+ * turn, in the quote and in what goes to Notes if the form has to open. Without them the phone's words stay.
+ */
+function withServerWords(s: AssistantState, heard: string | undefined): AssistantState {
+  const words = String(heard ?? '').replace(/\s+/g, ' ').trim();
+  if (!words || words === s.heard) return s;
+  return { ...s, heard: words, said: s.said.length ? [...s.said.slice(0, -1), words] : [words] };
+}
 
 export function assistantReducer(s: AssistantState, e: AssistantEvent): AssistantState {
   // Cancel works from every state.
@@ -200,7 +210,7 @@ export function assistantReducer(s: AssistantState, e: AssistantEvent): Assistan
 
     case 'TURN_OK': {
       if (s.phase !== 'thinking') return s;
-      let next: AssistantState = { ...s, draft: e.draft, error: null, retries: 0 };
+      let next: AssistantState = { ...withServerWords(s, e.heard), draft: e.draft, error: null, retries: 0 };
       // A question the answer left empty is not asked twice (notes, outcome, follow-up): the person can still fill it on the card.
       if (s.asking && UNRESOLVED.includes(s.asking)) {
         const got = s.asking === 'followUp' ? (e.draft.followUp || e.draft.followUpDate) : e.draft[s.asking as 'notes' | 'outcome'];
@@ -219,11 +229,12 @@ export function assistantReducer(s: AssistantState, e: AssistantEvent): Assistan
     }
     case 'TURN_FAILED': {
       if (s.phase !== 'thinking') return s;
+      const t = withServerWords(s, e.heard);
       if (e.why === 'empty' || e.why === 'unreadable') {
-        return { ...s, phase: 'error', retries: s.retries + 1, error: { kind: 'nothing-heard', why: e.why } };
+        return { ...t, phase: 'error', retries: s.retries + 1, error: { kind: 'nothing-heard', why: e.why } };
       }
       // The assistant can't help: the ordinary form opens with the words in Notes.
-      return { ...s, phase: 'error', error: { kind: 'turn-failed', why: e.why } };
+      return { ...t, phase: 'error', error: { kind: 'turn-failed', why: e.why } };
     }
     case 'RETRY': {
       if (s.phase !== 'error' || s.error?.kind === 'turn-failed' || s.error?.kind === 'permission-denied') return s;

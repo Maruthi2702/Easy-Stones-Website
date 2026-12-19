@@ -490,3 +490,52 @@ describe('the Voice chip', () => {
     expect(container.innerHTML).toBe('');
   });
 });
+
+describe('the server hearing the recording (2026-12-19)', () => {
+  /** A phone build that can record, answering a recording with its words. */
+  function recordingSpeech() {
+    const s = fakeSpeech();
+    const driver: SpeechDriver = {
+      ...s.driver,
+      availability: async () => ({ available: true, onDevice: true, permission: 'granted', canRecord: true }),
+      listen: async (o) => {
+        const h = await s.listen(o);
+        return { ...h, stop: async () => ({ ...(await h.stop()), audio: { data: 'UklGRg==', mime: 'audio/wav' } }) };
+      }
+    };
+    return { ...s, driver };
+  }
+  const serverHears = (on: boolean) => {
+    const base = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init?: { body?: string }) =>
+      (String(url).includes('/api/assistant/words') ? reply(200, { version: 'v1', hints: ['Calacatta Gold'], cloudSpeech: on }) : base(url, init)));
+  };
+
+  it('records the turn and sends it with the names, then shows what the server heard', async () => {
+    serverHears(true);
+    turnReply = () => reply(200, { ok: true, heard: 'Visited Cascade Fabrication', draft: { ...DRAFT, customerQuery: 'Cascade Fabrication', visitType: TYPES[0].name, notes: 'Dropped samples', outcome: 'Wants a quote' } });
+    const speech = recordingSpeech();
+    await mount(speech);
+    await openSheet();
+    await waitFor(() => expect(speech.listen).toHaveBeenCalled());
+    expect(speech.listen.mock.calls[0][0]).toMatchObject({ record: true });
+    expect(await screen.findByText(/Your voice is sent to be turned into words/)).toBeTruthy();
+    await sayAndFinish(speech, 'visited cast cade');
+    await waitFor(() => expect(turns.length).toBe(1));
+    expect(turns[0]).toMatchObject({ text: 'visited cast cade', audio: { data: 'UklGRg==', mime: 'audio/wav' } });
+    expect(turns[0].hints).toEqual(expect.arrayContaining(['Calacatta Gold']));
+    expect((await screen.findAllByText(/Cascade Fabrication/)).length).toBeGreaterThan(0);
+  });
+
+  it('does not record when the server can\'t hear recordings, or for a typed turn', async () => {
+    serverHears(false);
+    const speech = recordingSpeech();
+    await mount(speech);
+    await openSheet();
+    await waitFor(() => expect(speech.listen).toHaveBeenCalled());
+    expect(speech.listen.mock.calls[0][0]).not.toHaveProperty('record');
+    await sayAndFinish(speech, 'visited cascade');
+    await waitFor(() => expect(turns.length).toBe(1));
+    expect(turns[0]).not.toHaveProperty('audio');
+  });
+});

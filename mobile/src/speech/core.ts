@@ -1,4 +1,4 @@
-import { HINTS_MAX, type SpeechAvailability } from '../../../src/utils/assistantContract';
+import { AUDIO_BYTES_MAX, HINTS_MAX, RECORDING_SAMPLE_RATE, type SpeechAvailability, type TurnAudio } from '../../../src/utils/assistantContract';
 import { addResult, emptyHeard, heardText, type HeardState } from './heard';
 
 /**
@@ -11,6 +11,11 @@ import { addResult, emptyHeard, heardText, type HeardState } from './heard';
  * answers empty when words were heard (it waits for the recognizer's last result / end, at most STOP_WAIT_MS); a forgotten mic stops by
  * itself (20 s of quiet after speech, 60 s in all) and keeps what it heard for the next `stop()`; a new `start()` aborts the old session
  * and waits for its end before the new one begins, so a late event of the old one can't land in the new one.
+ *
+ * Recording (2026-12-19): `start({ record: true })` also has the recognizer keep the audio in ONE file (16 kHz 16-bit mono WAV, written over
+ * every turn), and `stop()` then answers it as base64 too, so the server's speech-to-text can hear the names the phone gets wrong. The
+ * file is read only after the recognizer says the audio ended (`audioend`, at most AUDIO_WAIT_MS); a missing, unreadable or too big
+ * file just means no audio — the words are answered as always.
  */
 export const STOP_WAIT_MS = 1500;
 export const SILENCE_STOP_MS = 20_000;
@@ -20,6 +25,9 @@ export const START_WAIT_MS = 3000;
 export const ABORT_WAIT_MS = 500;
 export const FATAL_SETTLE_MS = 1000;
 export const DEFAULT_LANG = 'en-US';
+export const AUDIO_WAIT_MS = 1500;
+/** The one file a turn is recorded into (the recognizer's cache folder), written over each time so no older turn is kept. */
+export const RECORDING_FILE = 'assistant-turn.wav';
 
 export type PermissionState = { granted: boolean; canAskAgain: boolean; status: 'granted' | 'denied' | 'undetermined' };
 export type RecognizerEvents = {
@@ -28,6 +36,8 @@ export type RecognizerEvents = {
   volumechange: { value: number };
   error: { error: string; message: string };
   end: null;
+  /** With `recordingOptions.persist`, where the audio was written (null without it). */
+  audioend: { uri?: string | null };
 };
 export type RecognizerStart = {
   lang: string;
@@ -37,6 +47,7 @@ export type RecognizerStart = {
   requiresOnDeviceRecognition: boolean;
   contextualStrings?: string[];
   volumeChangeEventOptions: { enabled: boolean; intervalMillis: number };
+  recordingOptions?: { persist: boolean; outputFileName: string; outputSampleRate: number; outputEncoding: 'pcmFormatInt16' };
 };
 export interface Recognizer {
   start(options: RecognizerStart): void;
@@ -47,6 +58,10 @@ export interface Recognizer {
   requestPermissions(): Promise<PermissionState>;
   supportsOnDevice(): boolean;
   isAvailable(): boolean;
+}
+/** Reads the recorded file (the app's side; a fake in tests). */
+export interface AudioFiles {
+  readBase64(uri: string): Promise<string>;
 }
 export interface Clock {
   now(): number;
@@ -59,7 +74,18 @@ export type SpeechEvents = {
   level: { level: number };
   error: { code: string; message: string };
 };
-export type StartOptions = { hints: string[]; lang?: string; /** Prefer on-device recognition when the phone supports it (default true). */ onDevice?: boolean };
+export type StartOptions = {
+  hints: string[];
+  lang?: string;
+  /** Prefer on-device recognition when the phone supports it (default true). */
+  onDevice?: boolean;
+  /** Also keep the audio and answer it from `stop()` (needs the controller's `files`). */
+  record?: boolean;
+};
+export type StopAnswer = { text: string; audio?: TurnAudio };
+
+/** base64 characters → bytes. */
+const base64Bytes = (b64: string) => Math.floor((b64.length * 3) / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0);
 
 /** Hints for the recognizer: trimmed, no empties, no repeats (any case), at most HINTS_MAX. */
 export function cleanHints(hints: unknown): string[] {
@@ -97,16 +123,23 @@ type Session = {
   /** Nothing more will arrive: `text` is final and `stop()` answers it at once. */
   finished: boolean;
   onEnd: (() => void)[];
+  /** Recording this session, where the audio landed once the recognizer says, and the one answer for it. */
+  record: boolean;
+  audioUri: string | null;
+  audioWaiting: (() => void)[];
+  audioOff: (() => void) | null;
+  audio: Promise<TurnAudio | undefined> | null;
 };
 
 export class SpeechController {
   private readonly rec: Recognizer;
   private readonly clock: Clock;
+  private readonly files: AudioFiles | null;
   private session: Session | null = null;
   private gen = 0;
   private readonly listeners: { [K in keyof SpeechEvents]: Set<(d: SpeechEvents[K]) => void> } = { partial: new Set(), level: new Set(), error: new Set() };
 
-  constructor(rec: Recognizer, clock: Clock) { this.rec = rec; this.clock = clock; }
+  constructor(rec: Recognizer, clock: Clock, files: AudioFiles | null = null) { this.rec = rec; this.clock = clock; this.files = files; }
 
   on<K extends keyof SpeechEvents>(event: K, fn: (d: SpeechEvents[K]) => void): () => void {
     const set = this.listeners[event] as Set<(d: SpeechEvents[K]) => void>;
@@ -125,7 +158,7 @@ export class SpeechController {
     let available = false; let onDevice = false;
     try { available = this.rec.isAvailable(); } catch { /* not available */ }
     try { onDevice = available && this.rec.supportsOnDevice(); } catch { /* unknown */ }
-    return { available, onDevice, permission };
+    return { available, onDevice, permission, canRecord: available && !!this.files };
   }
 
   async requestPermission(): Promise<{ granted: boolean; canAskAgain: boolean }> {
@@ -137,7 +170,7 @@ export class SpeechController {
   async start(options: StartOptions): Promise<void> {
     const gen = ++this.gen;
     const old = this.session;
-    if (old) { this.session = null; await this.settle(old); }
+    if (old) { this.session = null; await this.settle(old); this.dropAudio(old); }
     if (gen !== this.gen) return;                       // a newer start() took over while the old session was ending
 
     let perm = await this.rec.getPermissions();
@@ -145,7 +178,11 @@ export class SpeechController {
     if (gen !== this.gen) return;
     if (!perm.granted) throw Object.assign(new Error('Microphone or speech recognition is off for this app.'), { code: 'not-allowed' });
 
-    const s: Session = { heard: emptyHeard, lastSent: '', off: [], timers: {}, lastLevelAt: 0, errored: false, discarded: false, stopping: null, finished: false, onEnd: [] };
+    const record = !!options.record && !!this.files;
+    const s: Session = {
+      heard: emptyHeard, lastSent: '', off: [], timers: {}, lastLevelAt: 0, errored: false, discarded: false, stopping: null, finished: false, onEnd: [],
+      record, audioUri: null, audioWaiting: [], audioOff: null, audio: null
+    };
     this.session = s;
     let began!: () => void;
     const beganP = new Promise<void>((r) => { began = r; });
@@ -156,6 +193,8 @@ export class SpeechController {
     s.off.push(this.rec.on('volumechange', (e) => this.onVolume(s, e.value)));
     s.off.push(this.rec.on('error', (e) => this.onError(s, e.error, e.message)));
     s.off.push(this.rec.on('end', () => this.onEnd(s)));
+    // Kept past `end` (the audio may be reported just after it) until stop() has read it or the session is thrown away.
+    if (record) s.audioOff = this.rec.on('audioend', (e) => { s.audioUri = typeof e?.uri === 'string' && e.uri ? e.uri : null; const w = s.audioWaiting; s.audioWaiting = []; for (const fn of w) fn(); });
     s.timers.total = this.clock.after(() => this.autoStop(s, 'The microphone was on for a minute, so it stopped.'), TOTAL_STOP_MS);
 
     const supported = (() => { try { return this.rec.supportsOnDevice(); } catch { return false; } })();
@@ -168,11 +207,13 @@ export class SpeechController {
         addsPunctuation: false,
         requiresOnDeviceRecognition: supported && options.onDevice !== false,
         contextualStrings: hints.length ? hints : undefined,
-        volumeChangeEventOptions: { enabled: true, intervalMillis: LEVEL_EVERY_MS }
+        volumeChangeEventOptions: { enabled: true, intervalMillis: LEVEL_EVERY_MS },
+        ...(record ? { recordingOptions: { persist: true, outputFileName: RECORDING_FILE, outputSampleRate: RECORDING_SAMPLE_RATE, outputEncoding: 'pcmFormatInt16' as const } } : {})
       });
     } catch (e) {
       cancelBegan();
       this.finish(s);
+      this.dropAudio(s);
       this.session = null;
       throw e;
     }
@@ -180,12 +221,15 @@ export class SpeechController {
     cancelBegan();
   }
 
-  /** Everything heard, the recognizer's chunks joined. Waits for its last result / end (at most STOP_WAIT_MS). Never empty if words were heard. */
-  async stop(): Promise<{ text: string }> {
+  /** Everything heard, the recognizer's chunks joined. Waits for its last result / end (at most STOP_WAIT_MS). Never empty if words were heard.
+   *  When recording, also the audio (after `audioend`, at most AUDIO_WAIT_MS more), or no `audio` when it can't be had. */
+  async stop(): Promise<StopAnswer> {
     const s = this.session;
     if (!s) return { text: '' };
-    if (s.finished) return { text: heardText(s.heard) };
-    return { text: await this.beginStop(s) };
+    const text = s.finished ? heardText(s.heard) : await this.beginStop(s);
+    if (!s.record) return { text };
+    const audio = await this.audioOf(s);
+    return audio ? { text, audio } : { text };
   }
 
   /** Stops at once and drops the session; a `stop()` still waiting is answered with what was heard. */
@@ -193,7 +237,39 @@ export class SpeechController {
     this.gen++;
     const s = this.session;
     this.session = null;
-    if (s) await this.settle(s);
+    if (s) { await this.settle(s); this.dropAudio(s); }
+  }
+
+  // ─── recording ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  private audioOf(s: Session): Promise<TurnAudio | undefined> {
+    return (s.audio ??= (async () => {
+      try {
+        if (!s.audioUri && s.audioOff) {
+          await new Promise<void>((resolve) => {
+            let cancel = () => {};
+            const done = () => { cancel(); resolve(); };
+            s.audioWaiting.push(done);
+            cancel = this.clock.after(() => { s.audioWaiting = s.audioWaiting.filter((f) => f !== done); resolve(); }, AUDIO_WAIT_MS);
+          });
+        }
+        const uri = s.audioUri;
+        if (!uri || !this.files) return undefined;
+        const data = (await this.files.readBase64(uri)).replace(/^data:[^,]*,/, '').replace(/\s+/g, '');
+        if (!data || base64Bytes(data) > AUDIO_BYTES_MAX) return undefined;
+        return { data, mime: 'audio/wav' };
+      } catch {
+        return undefined;
+      } finally {
+        this.dropAudio(s);
+      }
+    })());
+  }
+
+  private dropAudio(s: Session) {
+    s.audioOff?.();
+    s.audioOff = null;
+    const w = s.audioWaiting; s.audioWaiting = [];
+    for (const fn of w) fn();
   }
 
   // ─── inside ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

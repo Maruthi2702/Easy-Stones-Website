@@ -15,8 +15,20 @@ export const TURN_TEXT_MAX = 2000;
 /** Per person. The day is a rolling 24 h (Postgres rate-limit store); the minute guards a stuck button. */
 export const TURNS_PER_DAY = 40;
 export const TURNS_PER_MINUTE = 10;
-/** Apple's limit on the phrases handed to the recognizer. */
+/** Apple's limit on the phrases handed to the recognizer (and the most the server passes on to its speech-to-text). */
 export const HINTS_MAX = 100;
+
+// ─── Server speech-to-text (2026-12-19) ──────────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * The phone's own recognizer misheard stone and customer names, so a phone that can record sends the turn's AUDIO with the words it heard.
+ * The server turns the audio into words itself (src/services/speechToText.ts, told the customer and stone names to expect) and uses those;
+ * the phone's words stay the fallback when the server can't. Off unless the server has OPENAI_API_KEY (`WordsResponse.cloudSpeech`).
+ * The audio is passed straight through: never stored, never logged.
+ */
+export const AUDIO_BYTES_MAX = 2_500_000;          // a minute of 16 kHz 16-bit mono WAV is about 1.9 MB
+export const RECORDING_SAMPLE_RATE = 16_000;
+export const AUDIO_TYPES = ['audio/wav', 'audio/x-wav', 'audio/wave', 'audio/mp4', 'audio/m4a', 'audio/x-m4a', 'audio/mpeg', 'audio/webm', 'audio/ogg', 'audio/flac'] as const;
+export type TurnAudio = { /** base64, no data: prefix */ data: string; mime: string };
 
 // ─── POST /api/assistant/turn ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /**
@@ -26,18 +38,24 @@ export const HINTS_MAX = 100;
  * The transcript is never stored or logged.
  */
 export interface TurnRequest {
+  /** What the phone heard. May be "" when `audio` is sent (the server's words are used). */
   text: string;
   today: string;
   draft?: SpokenVisit;
   asking?: Question | null;
+  /** The recording of this turn, when the phone made one and the server said `cloudSpeech`. */
+  audio?: TurnAudio;
+  /** The names to expect (this rep's customers, the company's words), ≤ HINTS_MAX: they steer the server's speech-to-text. */
+  hints?: string[];
 }
 
 export type TurnFailure = 'empty' | 'refused' | 'unreadable' | 'failed' | 'busy';
 export type TurnResponse =
-  | { ok: true; draft: SpokenVisit }
-  | { ok: false; reason: TurnFailure; message: string };
+  | { ok: true; draft: SpokenVisit; /** The server's own words for the audio, when it used them (the sheet shows them as what was said). */ heard?: string }
+  | { ok: false; reason: TurnFailure; message: string; heard?: string };
 /** HTTP: 200 with the body above (a model failure is `ok:false`, not an error); 400 bad body; 401/403 no login / no `use_voice_assistant`;
- *  429 limit reached (body `{ message, retryAfterSeconds? }`); 503 the server has no ANTHROPIC_API_KEY (the screen offers typing). */
+ *  429 limit reached (body `{ message, retryAfterSeconds? }`); 503 the server has no ANTHROPIC_API_KEY (the screen offers typing).
+ *  400 also for audio that isn't base64, isn't one of AUDIO_TYPES, or is over AUDIO_BYTES_MAX. */
 
 // ─── GET /api/assistant/words ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** What the phone's recognizer is told to expect (`hints`, ≤ HINTS_MAX, hardest first) and what Claude is told to correct (kept on the
@@ -46,6 +64,8 @@ export interface WordsResponse {
   /** Changes whenever any voice word changes; the app re-reads when it differs from its copy. */
   version: string;
   hints: string[];
+  /** True when the server turns recorded audio into words (OPENAI_API_KEY is set): the phone then records each turn and sends it. */
+  cloudSpeech?: boolean;
 }
 
 // ─── Voice words (Admin → Voice Assistant → Words) — need `manage_voice_words` ───────────────────────────────────────────────────────────
@@ -89,14 +109,17 @@ export interface SpeechAvailability {
   available: boolean;
   onDevice: boolean;
   permission: 'granted' | 'denied' | 'undetermined';
+  /** Builds from 2026-12-19 on can also record the turn (`start({ record: true })`); older builds leave it out. */
+  canRecord?: boolean;
 }
 export interface SpeechPlugin {
   available(): Promise<SpeechAvailability>;
   requestPermission(): Promise<{ granted: boolean; canAskAgain: boolean }>;
-  /** Starts listening. Resolves once listening has begun. */
-  start(options: { hints: string[]; lang?: string }): Promise<void>;
-  /** Stops and resolves with everything heard, the recognizer's chunks joined (`addResult` / `heardText`). */
-  stop(): Promise<{ text: string }>;
+  /** Starts listening. Resolves once listening has begun. `record` also keeps the audio (one file, overwritten every turn). */
+  start(options: { hints: string[]; lang?: string; record?: boolean }): Promise<void>;
+  /** Stops and resolves with everything heard, the recognizer's chunks joined (`addResult` / `heardText`), and the recording when
+   *  `record` was asked and it is under AUDIO_BYTES_MAX (older builds never send `audio`). */
+  stop(): Promise<{ text: string; audio?: TurnAudio }>;
   abort(): Promise<void>;
   /** Events: `partial` { text } (everything heard so far), `level` { level } (0..1, for the animation), `error` { code, message }. */
   addListener(event: 'partial' | 'level' | 'error', handler: (data: any) => void): Promise<{ remove: () => Promise<void> }>;

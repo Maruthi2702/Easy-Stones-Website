@@ -4,6 +4,7 @@ import rateLimit from 'express-rate-limit';
 import { PostgresRateLimitStore } from '../services/rateLimitStore.ts';
 import { staffDirectory, type Directory } from '../services/locationTracking.ts';
 import type { VisitExtractor } from '../services/visitExtract.ts';
+import type { Transcriber } from '../services/speechToText.ts';
 import * as store from '../db/voiceAssistant/index.ts';
 import {
   MANAGE_VOICE_WORDS, TURNS_PER_DAY, TURNS_PER_MINUTE, TURN_TEXT_MAX, USE_VOICE_ASSISTANT,
@@ -14,11 +15,13 @@ import {
 } from '../utils/assistantVisit.ts';
 import { activeTypes } from '../utils/typeLists.ts';
 import { cleanVoiceWordInput, glossaryFrom, glossaryText, hintsFrom, monthOf, turnCostUsd, wordsVersion } from '../utils/voiceWords.ts';
+import { decodeAudio, speechKeywords, speechPrompt, transcribeCostUsd, wavSeconds } from '../utils/speechToTextRules.ts';
 
 /**
  * The voice assistant's server side (2026-11-28; docs/VOICE_ASSISTANT_PLAN.md, the contract is src/utils/assistantContract.ts).
  *
  *   POST   /api/assistant/turn              one spoken turn → the draft visit, or why not        needs use_voice_assistant
+ *                                           (with `audio`, the server's speech-to-text hears it first; the phone's words are the fallback)
  *   GET    /api/assistant/words             { version, hints } for the phone's recognizer        needs use_voice_assistant
  *   GET    /api/assistant/voice-words       the list (Admin → Voice Words)                        needs manage_voice_words
  *   POST   /api/assistant/voice-words       add a word            PATCH /:id   edit    DELETE /:id   remove
@@ -60,6 +63,8 @@ type Options = {
   authenticate: RequestHandler;
   /** null when ANTHROPIC_API_KEY isn't set: turns answer 503 and the screen offers typing. */
   extractor: VisitExtractor | null;
+  /** null when OPENAI_API_KEY isn't set: audio is ignored and the phone's own words are used (as before 2026-12-19). */
+  transcriber?: Transcriber | null;
   /** The Add visit types (name, label, active, fields); the assistant offers only the shown ones. */
   visitTypes: () => Promise<SpokenType[]>;
   directory?: Directory;
@@ -70,7 +75,7 @@ type Options = {
 };
 
 export default function createAssistantRouter({
-  authenticate, extractor, visitTypes, directory = staffDirectory,
+  authenticate, extractor, transcriber = null, visitTypes, directory = staffDirectory,
   limits = {}, now = Date.now, log = (line) => console.log(line)
 }: Options) {
   const router = express.Router();
@@ -107,7 +112,7 @@ export default function createAssistantRouter({
   const perDay = limiter('assistant-turn-day', 24 * 60 * 60 * 1000, limits.perDay ?? TURNS_PER_DAY, 'You’ve reached today’s limit for the voice assistant. Type it instead.');
 
   // ── POST /turn ───────────────────────────────────────────────────────────────────────────────────────────────────
-  type Turn = { text: string; today: string; draft?: unknown; asking: Question | null };
+  type Turn = { text: string; today: string; draft?: unknown; asking: Question | null; audio?: { buffer: Buffer; mime: string }; hints?: unknown };
   const checkBody: RequestHandler = (req, res, next) => {
     const b = req.body;
     if (!b || typeof b !== 'object' || Array.isArray(b)) return res.status(400).json({ message: 'Send what was said.' });
@@ -116,10 +121,18 @@ export default function createAssistantRouter({
     if (typeof b.today !== 'string') return res.status(400).json({ message: 'Send today’s date.' });
     if (b.draft !== undefined && b.draft !== null && (typeof b.draft !== 'object' || Array.isArray(b.draft))) return res.status(400).json({ message: 'The draft is not valid.' });
     if (b.asking !== undefined && b.asking !== null && !QUESTIONS.includes(b.asking)) return res.status(400).json({ message: 'The question is not valid.' });
+    if (b.hints !== undefined && !Array.isArray(b.hints)) return res.status(400).json({ message: 'The hints are not valid.' });
+    // A recording is used only when this server can hear it; otherwise it is ignored (an app may send one before the server is set up).
+    let audio: Turn['audio'];
+    if (b.audio !== undefined && b.audio !== null && transcriber) {
+      const decoded = decodeAudio(b.audio);
+      if (!decoded.ok) return res.status(400).json({ message: decoded.message });
+      audio = { buffer: decoded.buffer, mime: decoded.mime };
+    }
     const text = b.text.replace(/\s+/g, ' ').trim();
-    // Nothing to read: no need to ask Claude, or to count it against the day.
-    if (!/[\p{L}\p{N}]/u.test(text)) return res.json({ ok: false, reason: 'empty', message: MESSAGES.empty } satisfies TurnResponse);
-    res.locals.turn = { text, today: todayFor(b.today, now()), draft: b.draft ?? undefined, asking: b.asking ?? null } satisfies Turn;
+    // Nothing to read and nothing to hear: no need to ask anyone, or to count it against the day.
+    if (!audio && !/[\p{L}\p{N}]/u.test(text)) return res.json({ ok: false, reason: 'empty', message: MESSAGES.empty } satisfies TurnResponse);
+    res.locals.turn = { text, today: todayFor(b.today, now()), draft: b.draft ?? undefined, asking: b.asking ?? null, audio, hints: b.hints } satisfies Turn;
     next();
   };
 
@@ -128,18 +141,23 @@ export default function createAssistantRouter({
       const turn = res.locals.turn as Turn;
       const userId = personOf(req);
       const started = now();
+      // Where the words came from: 'phone' (no recording), 'server' (the speech-to-text heard it), 'phone-fallback' (it couldn't).
+      const stt: { source: 'phone' | 'server' | 'phone-fallback'; ms: number; seconds: number } = { source: 'phone', ms: 0, seconds: 0 };
       const finish = async (answer: TurnResponse, info: { model: string; usage?: { input: number; output: number; cacheRead: number; cacheWrite: number }; ms?: number }) => {
         const usage = info.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
         const reason = answer.ok ? '' : answer.reason;
         const ms = info.ms ?? now() - started;
-        // One line a turn: who, whether it worked, why not, how long, which model, how many tokens. No words.
-        log(JSON.stringify({ evt: 'assistant-turn', userId, ok: answer.ok, reason, ms, model: info.model, inTokens: usage.input + usage.cacheWrite, outTokens: usage.output, cacheRead: usage.cacheRead }));
+        // One line a turn: who, whether it worked, why not, how long, which model, how many tokens, where the words came from. No words.
+        log(JSON.stringify({
+          evt: 'assistant-turn', userId, ok: answer.ok, reason, ms, model: info.model, inTokens: usage.input + usage.cacheWrite, outTokens: usage.output, cacheRead: usage.cacheRead,
+          ...(turn.audio ? { stt: stt.source, sttMs: stt.ms, sttModel: transcriber?.model || '', audioSeconds: stt.seconds } : {})
+        }));
         // A turn that never reached Claude's answer (down, refused, unreadable) counts as failed; "didn't hear anything" is not the service failing.
         const failed = !answer.ok && reason !== 'empty';
         // Written before answering (a serverless instance may stop the moment it has answered); a failure here never costs the rep their turn.
         await store.recordTurn({
           userId, day: pacificDay(now()), ok: !failed, input: usage.input + usage.cacheWrite, output: usage.output, cacheRead: usage.cacheRead,
-          costUsd: turnCostUsd({ input: usage.input + usage.cacheWrite, output: usage.output, cacheRead: usage.cacheRead })
+          costUsd: turnCostUsd({ input: usage.input + usage.cacheWrite, output: usage.output, cacheRead: usage.cacheRead }) + (stt.source === 'server' ? transcribeCostUsd(stt.seconds) : 0)
         }).catch((err) => console.error('[assistant] usage not written:', err instanceof Error ? err.name : 'error'));
         res.json(answer);
       };
@@ -149,12 +167,25 @@ export default function createAssistantRouter({
         const words = await loadSnapshot().catch((err) => { console.error('[assistant] words not read:', err instanceof Error ? err.name : 'error'); return null; });
         // A draft from a client is only text: re-check it like Claude's own answer before anything is merged into it.
         const prev: SpokenVisit | undefined = turn.draft === undefined ? undefined : cleanSpokenVisit(turn.draft, { types, today: turn.today });
-        const result = await extractor!.extract(turn.text, { types, today: turn.today, asking: turn.asking, glossary: words?.glossary || '' });
-        if (!result.ok) return await finish({ ok: false, reason: result.reason, message: MESSAGES[result.reason] }, { model: extractor!.model, usage: result.usage, ms: result.ms });
+        // The recording first, told the names to expect; the phone's own words whenever that doesn't give anything.
+        let spoken = turn.text;
+        let heard: string | undefined;
+        if (turn.audio && transcriber) {
+          stt.seconds = wavSeconds(turn.audio.buffer);
+          const keywords = speechKeywords(turn.hints, words?.hints ?? []);
+          const out = await transcriber.transcribe(turn.audio.buffer, { mime: turn.audio.mime, prompt: speechPrompt(keywords), keywords });
+          stt.ms = out.ms;
+          if (out.ok && /[\p{L}\p{N}]/u.test(out.text)) { spoken = out.text.slice(0, TURN_TEXT_MAX); heard = spoken; stt.source = 'server'; }
+          else stt.source = 'phone-fallback';
+        }
+        if (!/[\p{L}\p{N}]/u.test(spoken)) return await finish({ ok: false, reason: 'empty', message: MESSAGES.empty }, { model: extractor!.model });
+        const withHeard = heard ? { heard } : {};
+        const result = await extractor!.extract(spoken, { types, today: turn.today, asking: turn.asking, glossary: words?.glossary || '' });
+        if (!result.ok) return await finish({ ok: false, reason: result.reason, message: MESSAGES[result.reason], ...withHeard }, { model: extractor!.model, usage: result.usage, ms: result.ms });
         const merged = mergeSpokenVisit(prev, result.visit, turn.asking);
         // First thing said and nothing in it: say so. (After a question, "nothing new" is a fine answer — "skip" — and keeps the draft.)
-        if (!prev && !turn.asking && spokenIsEmpty(merged)) return await finish({ ok: false, reason: 'empty', message: MESSAGES.empty }, { model: result.model, usage: result.usage, ms: result.ms });
-        return await finish({ ok: true, draft: merged }, { model: result.model, usage: result.usage, ms: result.ms });
+        if (!prev && !turn.asking && spokenIsEmpty(merged)) return await finish({ ok: false, reason: 'empty', message: MESSAGES.empty, ...withHeard }, { model: result.model, usage: result.usage, ms: result.ms });
+        return await finish({ ok: true, draft: merged, ...withHeard }, { model: result.model, usage: result.usage, ms: result.ms });
       } catch (err) {
         console.error('[assistant] turn failed:', err instanceof Error ? err.name : 'error');
         return await finish({ ok: false, reason: 'failed', message: MESSAGES.failed }, { model: extractor?.model || '' });
@@ -165,7 +196,7 @@ export default function createAssistantRouter({
   router.get('/words', authenticate, canUse, async (_req, res) => {
     try {
       const { version, hints } = await loadSnapshot();
-      res.json({ version, hints } satisfies WordsResponse);
+      res.json({ version, hints, cloudSpeech: Boolean(transcriber) } satisfies WordsResponse);
     } catch (err) { fail(res, 'words', err); }
   });
 

@@ -15,6 +15,7 @@ import { assistantUsage, voiceWords } from '../db/schema/voiceAssistant.ts';
 import { rateLimitHits } from '../db/schema/rateLimits.ts';
 import createAssistantRouter, { todayFor } from './assistant.ts';
 import type { VisitExtractor, ExtractResult } from '../services/visitExtract.ts';
+import type { Transcriber } from '../services/speechToText.ts';
 import { EMPTY_SPOKEN_VISIT, type SpokenType, type SpokenVisit } from '../utils/assistantVisit.ts';
 import { HINTS_MAX } from '../utils/assistantContract.ts';
 
@@ -34,7 +35,7 @@ let extractor: VisitExtractor | null;
 
 const app = (opts: Partial<Parameters<typeof createAssistantRouter>[0]> = {}) => {
   const a = express();
-  a.use(express.json());
+  a.use(express.json({ limit: '10mb' })); // the server's own limit is 200 MB; recordings are a few MB
   const authenticate = (req: Request, _res: Response, next: NextFunction) => { (req as Request & { user: unknown; userId: string }).user = { ...user }; (req as Request & { userId: string }).userId = user.id; next(); };
   a.use('/api/assistant', createAssistantRouter({
     authenticate, extractor, visitTypes: async () => types, now: () => NOW,
@@ -307,5 +308,105 @@ describe('Admin → Voice Words', () => {
     }
     expect((await request(a).patch(api('/' + b.body.id)).send({})).status).toBe(400);
     expect((await request(a).patch(api('/' + b.body.id)).send({ heard: 'unique' , meant: 'Unique' })).status).toBe(400);
+  });
+});
+
+// ─── The server hears the recording (2026-12-19) ───────────────────────────────────────────────────────────────────────────────────────
+describe('a turn with a recording', () => {
+  /** A real 16 kHz 16-bit mono WAV of `seconds` of silence. */
+  const wav = (seconds: number) => {
+    const data = Buffer.alloc(16_000 * 2 * seconds);
+    const h = Buffer.alloc(44);
+    h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVE', 8); h.write('fmt ', 12); h.writeUInt32LE(16, 16);
+    h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(16_000, 24); h.writeUInt32LE(32_000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+    h.write('data', 36); h.writeUInt32LE(data.length, 40);
+    return Buffer.concat([h, data]).toString('base64');
+  };
+  const transcribe = vi.fn<Transcriber['transcribe']>();
+  const transcriber: Transcriber = { model: 'gpt-transcribe', transcribe };
+  beforeEach(() => { transcribe.mockReset(); });
+
+  it('uses the server\'s words instead of the phone\'s, tells the speech-to-text the names, and says what it heard', async () => {
+    transcribe.mockResolvedValue({ ok: true, text: 'Visited Cascade Fabrication, they loved Calacatta Gold.', ms: 900 });
+    extract.mockResolvedValue(OK({ customerQuery: 'Cascade Fabrication', notes: 'Loved Calacatta Gold' }));
+    const res = await turn(app({ transcriber }), { text: 'visited cast cade fab', today: '2026-11-27', audio: { data: wav(2), mime: 'audio/wav' }, hints: ['Cascade Fabrication', 'Smith <Granite>'] });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ ok: true, heard: 'Visited Cascade Fabrication, they loved Calacatta Gold.' });
+    expect(extract.mock.calls[0][0]).toBe('Visited Cascade Fabrication, they loved Calacatta Gold.');
+    const [audio, opts] = transcribe.mock.calls[0];
+    expect(audio.length).toBe(44 + 64_000);
+    expect(opts.mime).toBe('audio/wav');
+    // The phone's names first (cleaned), then the company's own words.
+    expect(opts.keywords.slice(0, 2)).toEqual(['Cascade Fabrication', 'Smith Granite']);
+    expect(opts.keywords.length).toBeGreaterThan(2);
+    expect(opts.prompt).toContain('Cascade Fabrication');
+  });
+
+  it('falls back to the phone\'s words when the speech-to-text fails or hears nothing', async () => {
+    extract.mockResolvedValue(OK({ customerQuery: 'Cascade' }));
+    transcribe.mockResolvedValueOnce({ ok: false, reason: 'failed', ms: 10_000 });
+    const a = await turn(app({ transcriber }), { text: 'visited cascade', today: '2026-11-27', audio: { data: wav(1), mime: 'audio/wav' } });
+    expect(a.body.ok).toBe(true);
+    expect(a.body.heard).toBeUndefined();
+    expect(extract.mock.calls[0][0]).toBe('visited cascade');
+    transcribe.mockResolvedValueOnce({ ok: true, text: '  ...  ', ms: 400 });
+    await turn(app({ transcriber }), { text: 'visited cascade again', today: '2026-11-27', audio: { data: wav(1), mime: 'audio/wav' } });
+    expect(extract.mock.calls[1][0]).toBe('visited cascade again');
+  });
+
+  it('can hear a turn the phone heard nothing of; nothing from either is "empty" without asking Claude', async () => {
+    transcribe.mockResolvedValueOnce({ ok: true, text: 'Visited Smith Granite', ms: 500 });
+    extract.mockResolvedValue(OK({ customerQuery: 'Smith Granite' }));
+    expect((await turn(app({ transcriber }), { text: '', today: '2026-11-27', audio: { data: wav(1), mime: 'audio/wav' } })).body.ok).toBe(true);
+    transcribe.mockResolvedValueOnce({ ok: true, text: '', ms: 500 });
+    const res = await turn(app({ transcriber }), { text: '', today: '2026-11-27', audio: { data: wav(1), mime: 'audio/wav' } });
+    expect(res.body).toMatchObject({ ok: false, reason: 'empty' });
+    expect(extract).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a recording when the server has no speech-to-text (the phone\'s words, as before)', async () => {
+    extract.mockResolvedValue(OK({ customerQuery: 'Cascade' }));
+    const res = await turn(app(), { text: 'visited cascade', today: '2026-11-27', audio: { data: 'not base64!', mime: 'audio/wav' } });
+    expect(res.status).toBe(200);
+    expect(extract.mock.calls[0][0]).toBe('visited cascade');
+    expect((await turn(app(), { text: '', today: '2026-11-27', audio: { data: wav(1), mime: 'audio/wav' } })).body.reason).toBe('empty');
+  });
+
+  it.each([
+    ['not base64', { data: 'not base64!', mime: 'audio/wav' }],
+    ['an unknown kind', { data: wav(1), mime: 'video/mp4' }],
+    ['too long', { data: Buffer.alloc(2_600_000).toString('base64'), mime: 'audio/wav' }],
+    ['not an object', 'hello']
+  ])('refuses a recording that is %s with 400, before anyone hears it', async (_n, audio) => {
+    const res = await turn(app({ transcriber }), { text: 'hi', today: '2026-11-27', audio });
+    expect(res.status).toBe(400);
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(extract).not.toHaveBeenCalled();
+  });
+
+  it('refuses hints that are not a list', async () => {
+    expect((await turn(app({ transcriber }), { text: 'hi', today: '2026-11-27', hints: 'Cascade' })).status).toBe(400);
+  });
+
+  it('adds the recording\'s estimated cost to the day, and logs where the words came from — never the words', async () => {
+    transcribe.mockResolvedValue({ ok: true, text: 'Visited Cascade Fabrication secret words', ms: 700 });
+    extract.mockResolvedValue(OK({ customerQuery: 'Cascade Fabrication' }));
+    const lines: string[] = [];
+    await turn(app({ transcriber, log: (l) => lines.push(l) }), { text: 'phone words', today: '2026-11-27', audio: { data: wav(60), mime: 'audio/wav' } });
+    const line = JSON.parse(lines[0]);
+    expect(line).toMatchObject({ stt: 'server', sttMs: 700, sttModel: 'gpt-transcribe', audioSeconds: 60 });
+    expect(lines.join('\n')).not.toMatch(/secret|phone words|Cascade/);
+    const [row] = await db.select().from(assistantUsage);
+    const claudeOnly = (100 * 1 + 900 * 1 * 0.1 + 40 * 5) / 1_000_000; // checked loosely below: the recording adds $0.006 a minute
+    expect(row.costUsd).toBeGreaterThan(0.006);
+    expect(row.costUsd).toBeLessThan(0.006 + claudeOnly + 0.001);
+  });
+});
+
+describe('GET /words says whether the server hears recordings', () => {
+  it('cloudSpeech follows the speech-to-text being set up', async () => {
+    expect((await request(app()).get('/api/assistant/words')).body.cloudSpeech).toBe(false);
+    const transcriber: Transcriber = { model: 'gpt-transcribe', transcribe: vi.fn() };
+    expect((await request(app({ transcriber })).get('/api/assistant/words')).body.cloudSpeech).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ABORT_WAIT_MS, LEVEL_EVERY_MS, SILENCE_STOP_MS, STOP_WAIT_MS, TOTAL_STOP_MS, SpeechController, cleanHints, levelFor
+  ABORT_WAIT_MS, AUDIO_WAIT_MS, LEVEL_EVERY_MS, SILENCE_STOP_MS, STOP_WAIT_MS, TOTAL_STOP_MS, SpeechController, cleanHints, levelFor
 } from './core';
 import { addResult, emptyHeard, heardText } from './heard';
 import { FakeClock, FakeRecognizer, flush } from './fakes';
@@ -301,13 +301,13 @@ describe('available and permission', () => {
   it('reports on-device and the permission without asking', async () => {
     const { rec, ctl } = setup();
     rec.perm = { granted: false, canAskAgain: true, status: 'undetermined' };
-    expect(await ctl.available()).toEqual({ available: true, onDevice: true, permission: 'undetermined' });
+    expect(await ctl.available()).toEqual({ available: true, onDevice: true, permission: 'undetermined', canRecord: false });
     expect(rec.perm.granted).toBe(false);
     rec.perm = { granted: false, canAskAgain: false, status: 'denied' };
     expect((await ctl.available()).permission).toBe('denied');
     rec.perm = { granted: true, canAskAgain: true, status: 'granted' };
     rec.onDevice = false;
-    expect(await ctl.available()).toEqual({ available: true, onDevice: false, permission: 'granted' });
+    expect(await ctl.available()).toEqual({ available: true, onDevice: false, permission: 'granted', canRecord: false });
   });
   it('is unavailable where the recognizer is', async () => {
     const { rec, ctl } = setup();
@@ -329,5 +329,89 @@ describe('cleanHints', () => {
     expect(cleanHints([' a  b ', 'A B', 5, '', 'c'])).toEqual(['a b', 'c']);
     expect(cleanHints(Array.from({ length: 150 }, (_, i) => `word ${i}`))).toHaveLength(100);
     expect(cleanHints(undefined)).toEqual([]);
+  });
+});
+
+// ─── Recording the turn for the server's speech-to-text (2026-12-19) ──────────────────────────────────────────────────────────────────
+describe('recording', () => {
+  const files = (data = 'UklGRgAAAABXQVZF') => {
+    const read: string[] = [];
+    return { read, readBase64: async (uri: string) => { read.push(uri); return `data:audio/wav;base64,${data}`; } };
+  };
+  function recSetup(f = files()) {
+    const rec = new FakeRecognizer();
+    const clock = new FakeClock();
+    return { rec, clock, f, ctl: new SpeechController(rec, clock, f) };
+  }
+
+  it('says it can record only with files to read', async () => {
+    expect((await recSetup().ctl.available()).canRecord).toBe(true);
+    expect((await setup().ctl.available()).canRecord).toBe(false);
+  });
+
+  it('asks the recognizer for one 16 kHz 16-bit file only when recording', async () => {
+    const { rec, ctl } = recSetup();
+    await ctl.start({ hints: [] });
+    expect(rec.started[0].recordingOptions).toBeUndefined();
+    await ctl.start({ hints: [], record: true });
+    expect(rec.started[1].recordingOptions).toEqual({ persist: true, outputFileName: 'assistant-turn.wav', outputSampleRate: 16000, outputEncoding: 'pcmFormatInt16' });
+  });
+
+  it('answers the words and the audio once the recognizer says where it is (after or before end)', async () => {
+    const { rec, ctl, f } = recSetup();
+    await ctl.start({ hints: [], record: true });
+    rec.said('visited cascade', true);
+    const p = ctl.stop();
+    rec.emit('end', null);
+    await flush();
+    rec.emit('audioend', { uri: 'file:///cache/assistant-turn.wav' });
+    expect(await p).toEqual({ text: 'visited cascade', audio: { data: 'UklGRgAAAABXQVZF', mime: 'audio/wav' } });
+    expect(f.read).toEqual(['file:///cache/assistant-turn.wav']);
+    expect(rec.listeners()).toBe(0);
+
+    await ctl.start({ hints: [], record: true });
+    rec.said('second', true);
+    rec.emit('audioend', { uri: 'file:///cache/assistant-turn.wav' });
+    const q = ctl.stop();
+    rec.emit('end', null);
+    expect((await q).audio?.mime).toBe('audio/wav');
+  });
+
+  it('gives the words without audio when the audio never comes, can\'t be read, or is too big', async () => {
+    const a = recSetup();
+    await a.ctl.start({ hints: [], record: true });
+    a.rec.said('hello', true);
+    const p = a.ctl.stop();
+    a.rec.emit('end', null);
+    await flush();
+    a.clock.advance(AUDIO_WAIT_MS);
+    expect(await p).toEqual({ text: 'hello' });
+
+    const b = recSetup({ read: [], readBase64: async () => { throw new Error('gone'); } });
+    await b.ctl.start({ hints: [], record: true });
+    b.rec.said('hello', true);
+    b.rec.emit('audioend', { uri: 'file:///x.wav' });
+    const q = b.ctl.stop(); b.rec.emit('end', null);
+    expect(await q).toEqual({ text: 'hello' });
+
+    const c = recSetup(files('A'.repeat(4_000_000)));
+    await c.ctl.start({ hints: [], record: true });
+    c.rec.said('hello', true);
+    c.rec.emit('audioend', { uri: 'file:///x.wav' });
+    const r = c.ctl.stop(); c.rec.emit('end', null);
+    expect(await r).toEqual({ text: 'hello' });
+  });
+
+  it('never answers audio for a session that was not recording, and drops the listener on abort', async () => {
+    const { rec, ctl, f } = recSetup();
+    await ctl.start({ hints: [] });
+    rec.said('no recording', true);
+    rec.emit('audioend', { uri: 'file:///x.wav' });
+    const p = ctl.stop(); rec.emit('end', null);
+    expect(await p).toEqual({ text: 'no recording' });
+    expect(f.read).toEqual([]);
+    await ctl.start({ hints: [], record: true });
+    await ctl.abort();
+    expect(rec.listeners()).toBe(0);
   });
 });
