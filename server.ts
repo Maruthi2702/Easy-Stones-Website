@@ -68,6 +68,7 @@ import * as customerData from './src/db/customers/index.ts';
 const { resolveDuplicates, undoDuplicates } = customerData;
 import { areasOnPostgres, pingPostgres } from './src/db/appDb.ts';
 import { mongoWanted, postgresOnlyProblems } from './src/lambda/boot.ts';
+import { renderJobsOff, timerOnRender, unknownJobNames } from './src/jobs/renderJobs.ts';
 import { startReferenceSync } from './src/db/reference/referenceSync.ts';
 import { customerWritesPauseGate, customerWritesPaused } from './src/utils/customerWritesPause.ts';
 import { deliveriesWritesPauseGate, deliveriesWritesPaused } from './src/utils/deliveriesWritesPause.ts';
@@ -547,7 +548,7 @@ function announcePresence() {
     io?.to(PRESENCE_VIEWERS_ROOM).emit('presence_update', list);
   }, 1000);
 }
-if (!IS_LAMBDA) setInterval(announcePresence, 60 * 1000).unref();
+if (!IS_LAMBDA && timerOnRender('announcePresence')) setInterval(announcePresence, 60 * 1000).unref();
 
 // A tab closed (or signed in as someone else). When it was their last one the
 // moment they last used the app is their "last seen".
@@ -718,43 +719,53 @@ async function startServer() {
       // JOBS=off (a local test server): none of the timers and jobs below.
       if (process.env.JOBS === 'off') return console.log('⏸️ JOBS=off: no freight, holds, auto-submit, permit, SPS resume or keep-alive jobs');
 
+      // RENDER_JOBS_OFF (src/jobs/renderJobs.ts): jobs whose timer stays off here because their AWS schedule runs them.
+      const jobsOff = [...renderJobsOff()];
+      if (jobsOff.length) console.log(`⏸️ RENDER_JOBS_OFF: Render does not run ${jobsOff.join(', ')} (the AWS schedule does)`);
+      const typos = unknownJobNames();
+      if (typos.length) console.warn(`⚠️ RENDER_JOBS_OFF names no job (still running on Render): ${typos.join(', ')}`);
+
       // Accounting's freight catch-up: now, then every 10 minutes.
-      reconcileFreight();
-      setInterval(reconcileFreight, 10 * 60 * 1000).unref();
+      if (timerOnRender('reconcileFreight')) {
+        reconcileFreight();
+        setInterval(reconcileFreight, 10 * 60 * 1000).unref();
+      }
 
       // Holds: note what expired, free slabs 7 days after expiry — now, then every 5 minutes.
-      runHoldExpiry();
-      setInterval(runHoldExpiry, 5 * 60 * 1000).unref();
+      if (timerOnRender('runHoldExpiry')) {
+        runHoldExpiry();
+        setInterval(runHoldExpiry, 5 * 60 * 1000).unref();
+      }
 
       // A day nobody signed off is closed out at 11:59 PM on the branch's own
       // clock, so the figures stop being editable once the day is over.
-      startAutoSubmitDailyReports();
+      if (timerOnRender('startAutoSubmitDailyReports')) startAutoSubmitDailyReports();
 
       // Location points are kept 90 days (src/utils/locationTracking.ts); older ones are deleted nightly.
-      startLocationRetention();
-      startFollowUpPush();
+      if (timerOnRender('startLocationRetention')) startLocationRetention();
+      if (timerOnRender('startFollowUpPush')) startFollowUpPush();
       // Missing card receipts: day-2 and day-3 reminders, checked hourly (src/utils/receiptReminders.ts).
-      startMissingReceiptReminders();
+      if (timerOnRender('startMissingReceiptReminders')) startMissingReceiptReminders();
       // Visit schedule reminders (src/jobs/visitDueReminders.ts): each branch's chosen days, 8 AM on its clock.
-      startVisitDueReminders();
+      if (timerOnRender('startVisitDueReminders')) startVisitDueReminders();
 
       // Permits: the first pull reads six months back straight away; then one
       // pull a day from 5:00 AM Pacific (src/permits/sync.ts).
       // Not while Permits is being copied (PERMITS_WRITES_PAUSED): a pull mid-copy would spoil the check.
       if (permitsWritesPaused()) console.log('⏸ Permits writes are paused: the morning pull is not started.');
-      else permitSync.start();
+      else if (timerOnRender('permitSync.start')) permitSync.start();
 
       // An SPS import that was writing when the server stopped carries on
       // from where it left off (src/services/spsImportRunner.ts).
-      resumeRunningImports()
+      if (timerOnRender('resumeRunningImports')) resumeRunningImports()
         .then((n) => { if (n) console.log(`↻ Resuming ${n} SPS import${n === 1 ? '' : 's'}`); })
         .catch((err) => console.error('Could not resume SPS imports:', err));
 
       // Map pins a bulk import left pending (the process stopped, or the batch ran past what it could wait for) carry on.
-      resumePendingGeocoding();
+      if (timerOnRender('resumePendingGeocoding')) resumePendingGeocoding();
 
       // Download receipts for audit: ZIPs a request still waits for (src/services/receiptAudit.ts).
-      startReceiptAuditSweep();
+      if (timerOnRender('startReceiptAuditSweep')) startReceiptAuditSweep();
 
       // Keep-Alive Mechanism for Render Free Tier
       const keepAliveInterval = 5 * 60 * 1000;
@@ -3492,6 +3503,7 @@ const runHoldExpiry = async () => {
   try {
     const r = await holdExpiry.run();
     if (r.noted || r.released) console.log('[holds] expiry:', r);
+    return r;
   } catch (err) {
     console.error('[holds] expiry run failed:', (err as Error)?.message || err);
   } finally {

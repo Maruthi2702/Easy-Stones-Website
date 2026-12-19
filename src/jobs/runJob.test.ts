@@ -30,12 +30,19 @@ describe('running a job under its lease', () => {
   const deps = (s: ServerJobs, holder = 'h1', invoke = vi.fn(async () => {})) => ({ holder, server: s, invoke, db, log: quiet });
 
   it('runs the job, keeps how it went and lets go of the lease', async () => {
-    const run = vi.fn(async () => {});
+    const run = vi.fn(async () => ({ noted: 2, released: 1 }));
     const r = await runJob('hold-expiry', {}, deps(server({ runHoldExpiry: run })));
     expect(run).toHaveBeenCalledOnce();
     expect(r).toMatchObject({ job: 'hold-expiry', ok: true });
     const l = await leaseOf('hold-expiry', db);
-    expect(l?.lastOk).toBe(true); expect(l?.lastNote).toBe('done'); expect(l!.leasedUntil.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(l?.lastOk).toBe(true); expect(l!.leasedUntil.getTime()).toBeLessThanOrEqual(Date.now());
+    // The note says what the run did, so a quiet log still shows the job is working.
+    expect(l?.lastNote).toBe('{"noted":2,"released":1}');
+  });
+  it('notes "skipped" when hold expiry did nothing (already running, or holds writes paused)', async () => {
+    const r = await runJob('hold-expiry', {}, deps(server({ runHoldExpiry: vi.fn(async () => undefined) })));
+    expect(r).toMatchObject({ job: 'hold-expiry', ok: true });
+    expect((await leaseOf('hold-expiry', db))?.lastNote).toBe('skipped');
   });
   it('does nothing when another run holds the job', async () => {
     let release!: () => void;

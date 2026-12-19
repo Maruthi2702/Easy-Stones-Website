@@ -71,7 +71,7 @@ export const JOB_SPECS = {
   'hold-expiry': {
     about: 'Holds: note what expired, free slabs 7 days after expiry',
     schedule: { rate: 'rate(5 minutes)' }, leaseMs: 4 * MIN,
-    run: async ({ server }) => { await server.runHoldExpiry(); }
+    run: async ({ server }) => text(await server.runHoldExpiry(), 'skipped') // {"noted":n,"released":n}, kept in job_leases.last_note
   },
   'daily-report-auto-submit': {
     about: 'Daily Report: sign off each branch\'s day at 11:59 PM on its own clock',

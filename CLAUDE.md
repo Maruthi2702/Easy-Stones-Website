@@ -1307,6 +1307,15 @@ version until provisioned concurrency is READY) — wait, don't edit the alias. 
 The secret `easy-surfaces/prod/app` is rewritten whole by `scripts/lambda-secrets.ts` (export Render's env first; it
 reuses FORWARD_SECRET / RELAY_SECRET from the file), and a Lambda reads it only at a cold start.
 
+**Moving a timer from Render to AWS (2026-12-19, on `feat/render-jobs-off`).** Every Render timer has a job in `src/jobs/registry.ts`
+and a paused EventBridge schedule. To move one: (1) enable its schedule in aws-infra (`api.workers.enabledSchedules`, deploy the api
+stack, check the aliases); (2) let both run if the job is safe from two places (hold expiry is — `src/holds/expiry.ts`; the Daily
+Report auto-submit and every reminder are **not**, so for those do 1 and 3 in the same window); (3) set `RENDER_JOBS_OFF=<job>,…` on
+Render (`src/jobs/renderJobs.ts`, tested: a name that is not a job is warned about and ignored, so a typo never switches one off).
+`JOBS=off` still stops them all (local). **A job off on Render with its schedule paused is run by nobody** — check
+`job_leases.last_note` or the jobs Lambda's log after the change. Hold expiry's note is its counts (`{"noted":n,"released":n}`),
+`skipped` when it did nothing.
+
 ## TypeScript and Node 24 (2026-10-23, on `feat/typescript`)
 
 The plan is `MIGRATION_NOTES.md` §1. Render runs `node server.ts` on **Node
