@@ -679,13 +679,28 @@ process.on('uncaughtException', (err) => {
 });
 }
 
+/** No MongoDB: a model call that still reaches for it fails at once (no buffering), and every area must be on Postgres. */
+async function startPostgresOnly(): Promise<void> {
+  mongoose.set('bufferCommands', false);
+  const problems = postgresOnlyProblems();
+  if (problems.length) throw new Error(`Postgres-only start refused: ${problems.join('; ')}`);
+  await pingPostgres();
+}
+
 // STARTUP WRAPPER
 async function startServer() {
-  console.log(`📡 Connecting to MongoDB Atlas (Wait for Ready)...`);
   try {
-    await mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/easy-stones', mongoOptions);
-    console.log('✅ Connected to MongoDB Atlas');
-    console.log('Connection Ready State:', mongoose.connection.readyState);
+    if (mongoWanted()) {
+      console.log(`📡 Connecting to MongoDB Atlas (Wait for Ready)...`);
+      await mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/easy-stones', mongoOptions);
+      console.log('✅ Connected to MongoDB Atlas');
+      console.log('Connection Ready State:', mongoose.connection.readyState);
+    } else {
+      // MONGO_URI unset or 'off' (src/lambda/boot.ts): Postgres only, like a Lambda. Refuse to start rather than
+      // run with an area still on MongoDB, whose first call would fail at once with no connection.
+      await startPostgresOnly();
+      console.log('🐘 MongoDB is off (no MONGO_URI): running on Postgres only');
+    }
 
     // The data seeds and migrations (src/services/startupSeeds.ts) — the same code the Lambda `startup-seeds` job runs.
     await runStartupSeeds();
@@ -752,7 +767,7 @@ async function startServer() {
       }, keepAliveInterval);
     });
   } catch (err) {
-    console.error('❌ MongoDB initial connection fatal error:', err);
+    console.error('❌ Start-up fatal error (database connection or Postgres-only check):', err);
     process.exit(1);
   }
 }
@@ -768,10 +783,7 @@ export function databaseReady(): Promise<unknown> {
   // so a model call that still reaches for Mongo must fail at once, not wait ten seconds.
   lambdaConnection ??= (async () => {
     if (!mongoWanted()) {
-      mongoose.set('bufferCommands', false);
-      const problems = postgresOnlyProblems();
-      if (problems.length) throw new Error(`Postgres-only start refused: ${problems.join('; ')}`);
-      await pingPostgres();
+      await startPostgresOnly();
       return;
     }
     await mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/easy-stones', mongoOptions);
@@ -4537,7 +4549,7 @@ app.get('/api/health', async (req: Request, res: Response) => {
     dbPing = `error: ${(err as Error).message}`;
   }
   // Postgres is the database now; a Lambda with no Mongo says so instead of "disconnected".
-  const mongoUsed = !IS_LAMBDA || mongoWanted();
+  const mongoUsed = mongoWanted();
   let postgresPing = 'not used';
   if (process.env.DATABASE_URL) {
     try { await pingPostgres(); postgresPing = 'success'; } catch (err) { postgresPing = `error: ${(err as Error).message}`; }

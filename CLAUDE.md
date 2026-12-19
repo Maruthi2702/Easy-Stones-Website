@@ -1593,6 +1593,14 @@ tables, the time rules and what the first copy found are in `src/db/README.md`. 
 field on a customer, visit, resource, contact, schedule or the activity log needs its
 column (`src/db/schema/`, then `npx drizzle-kit generate`) and its line in the copy
 (`src/db/copy/`), or the copy silently leaves it behind.
+**Render can run with MongoDB off (2026-12-19, on `feat/render-no-mongo-boot`).** `startServer()` connects Mongo only when
+`mongoWanted()` (`src/lambda/boot.ts`: `MONGO_URI` set and not `off`), the same rule a Lambda uses. With it unset the server
+runs Postgres-only (`startPostgresOnly()` in `server.ts`: no buffering, every `DB_<AREA>` must be `postgres` or the start is
+refused, Postgres pinged) and `/api/health` says `dbStatus: "not used"`. **Removing `MONGO_URI` on Render is therefore the
+switch** — don't unset it until the models and `mongo.ts` files are gone or confirmed unused (DB_MOVE_CHECKLIST.md, Mongo
+retirement). Checked with a scratch Postgres and no keys: boot, 110 GET routes, sign-in, role / location / user / customer
+writes, Socket.IO and the jobs; never against a copy of live data.
+
 ## Email: Amazon SES first, Gmail as the backup (2026-11-08, on `feat/ses-email`)
 
 Every email goes through `sendEmail` in `src/services/emailService.ts` (owner's call):
