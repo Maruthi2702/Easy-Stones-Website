@@ -13,7 +13,7 @@
   secret, (3) a redeploy of the Lambdas from a clean checkout so they cold-start, (4) `sandboxRecipients`, because in the SES sandbox
   IAM is checked on the recipient identity too. Prod has no email stack (one identity per account and region; dev and prod share them).
 - Confirmed in the `ops` Lambda's log: `Email sent via SES to krish@easystones.com` (10:41 UTC).
-- **Production access requested 2026-12-19** (transactional, website https://easystones.com, status PENDING; AWS usually answers within a day). Until it is approved, an unverified recipient goes out through Gmail. After approval: set `email.lambdaSend.sandboxRecipients: false` in aws-infra `prod.yaml`, redeploy the api stack, and test a send to a personal Gmail.
+- **Production access requested 2026-12-19, granted the same day.** `sandboxRecipients: false` is deployed (aws-infra `aefa09e`). A Selection Sheet to a personal Gmail address logged `Email sent via SES` in the `ops` Lambda log and arrived in the inbox from Easy Surfaces <noreply@easystones.com>, with no warning.
 
 ---
 
@@ -78,7 +78,7 @@ Pass looks like:
 - The sender name reads "Easy Surfaces".
 - Render logs show no "SES failed ... trying Gmail" line.
 
-If it fails: Render logs show which of SES / Gmail failed. While SES is in its sandbox it refuses recipients that aren't verified, and Gmail then sends them. That is the expected fallback, not a bug.
+If it fails: Render logs show which of SES / Gmail failed. Only if SES is back in a sandbox does it refuse recipients that aren't verified, and Gmail then sends them. (Production access was granted 2026-12-19, so this should not happen now.)
 
 ## 6. Request SES production access (10 min, then SES reviews it)
 SES console -> Account dashboard -> Request production access.

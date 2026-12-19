@@ -1617,7 +1617,7 @@ SES (`SES_FROM_EMAIL`, an address on the domain the aws-infra `email` stack veri
 `SES_CONFIGURATION_SET`; the AWS_* key on Render) and, if SES isn't set up or refuses
 or fails, the Gmail SMTP account (`SMTP_*`). Resend is gone. Both get the same
 nodemailer message, so attachments and Reply-To behave alike; the result says `via`.
-While SES is in its sandbox it refuses unverified recipients and Gmail sends them. A
+(Until production access was granted, SES refused unverified recipients and Gmail sent them.) A
 new email goes through `sendEmail` — never its own transport. Tests: `emailSend.test.ts`.
 Every email is sent as **Easy Surfaces** (owner, 2026-11-08; `SENDER_NAME` in
 `src/utils/emailSender.ts` — callers add a word, `${SENDER_NAME} Check-In`), from
@@ -1634,9 +1634,7 @@ from Render's env, so Render needs them too or the next rewrite drops them) — 
 A Lambda sends with its **role**, not Render's key: aws-infra `email.lambdaSend` (branch `feat/lambda-ses-send`) gives the external API
 modules and the jobs function `ses:SendEmail` as noreply@ only. SES identities are one per account and region and dev and prod share
 both, so **prod has no email stack**: the identity, DNS records and configuration set belong to the dev one (never destroy it).
-**While SES is in the sandbox** it checks IAM on each recipient's identity too (`sandboxRecipients: true` adds `identity/*`; set it
-false and redeploy once production access is granted) and refuses unverified recipients, so Gmail still sends those. **Production access
-was requested 2026-12-19 (status PENDING; check `aws sesv2 get-account --region us-east-2`, `Details.ReviewDetails`).** A deploy of the Lambdas is needed for them to read a changed secret. **If email "isn't arriving",
+**Production access granted 2026-12-19** (the sandbox is over, so SES sends to any recipient; aws-infra `email.lambdaSend.sandboxRecipients: false`, deployed; the Lambda roles hold only the domain, `noreply@` and the configuration set). A Selection Sheet to a personal Gmail address went through SES (`Email sent via SES` in the `ops` log) and arrived in the inbox as Easy Surfaces <noreply@easystones.com>. If SES is ever back in a sandbox, set `sandboxRecipients: true` (it adds `identity/*`) or every unverified recipient falls back to Gmail. A deploy of the Lambdas is needed for them to read a changed secret. **If email "isn't arriving",
 read the `ops` / `jobs` Lambda logs in CloudWatch (`SES failed …` / `Email sent via …`), not only Render's.**
 
 ## Forms: one template, everywhere
