@@ -1626,6 +1626,19 @@ records are in, SES sends from a single verified address (aws-infra `email.verif
 and Outlook shows "via amazonses.com" with an "unverified sender" warning — tested
 2026-11-08 — so Render's SES settings wait for the DNS.
 
+**Live since 2026-12-19, sent as `noreply@easystones.com`** (runbook and what went wrong: `docs/SES_GO_LIVE.md`). The domain is
+verified (DKIM, MAIL FROM `mail.`), a test to Outlook passed SPF, DKIM and DMARC. **Where the server runs decides where the
+settings live:** the API runs on Lambda, so `SES_FROM_EMAIL=noreply@easystones.com` and `SES_CONFIGURATION_SET=easy-surfaces-dev-email`
+must be in the **Lambda secret** `easy-surfaces/prod/app` (a Lambda reads it at a cold start; `scripts/lambda-secrets.ts` rewrites it
+from Render's env, so Render needs them too or the next rewrite drops them) — Render's own env only covers what Render itself sends.
+A Lambda sends with its **role**, not Render's key: aws-infra `email.lambdaSend` (branch `feat/lambda-ses-send`) gives the external API
+modules and the jobs function `ses:SendEmail` as noreply@ only. SES identities are one per account and region and dev and prod share
+both, so **prod has no email stack**: the identity, DNS records and configuration set belong to the dev one (never destroy it).
+**While SES is in the sandbox** it checks IAM on each recipient's identity too (`sandboxRecipients: true` adds `identity/*`; set it
+false and redeploy once production access is granted) and refuses unverified recipients, so Gmail still sends those. **Production access
+was requested 2026-12-19 (status PENDING; check `aws sesv2 get-account --region us-east-2`, `Details.ReviewDetails`).** A deploy of the Lambdas is needed for them to read a changed secret. **If email "isn't arriving",
+read the `ops` / `jobs` Lambda logs in CloudWatch (`SES failed …` / `Email sent via …`), not only Render's.**
+
 ## Forms: one template, everywhere
 
 Every form (add/edit modals, Delivery, Visit, Lost Sale, imports, POD,

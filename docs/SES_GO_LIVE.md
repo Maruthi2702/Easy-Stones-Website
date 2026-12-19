@@ -1,4 +1,23 @@
-# SES go-live: Friday 2026-12-04
+# SES go-live
+
+## What actually happened (2026-12-19) — read this before the plan below, which is the original and is out of date
+
+- Went live as **`noreply@easystones.com`** straight away (the IAM policy already allowed it; the `krish@` step was skipped).
+- The 5 DNS records were added in GoDaddy. MAIL FROM went green about a minute after re-submitting `put-email-identity-mail-from-attributes`;
+  DKIM stayed **FAILED** (SES stops checking after 72 h and the records had not existed for six weeks) until
+  `put-email-identity-dkim-signing-attributes --signing-attributes-origin AWS_SES --signing-attributes NextSigningKeyLength=RSA_2048_BIT`
+  restarted it; it kept the same three tokens and went green in about a minute, so no DNS change was needed.
+- A direct SES test to Outlook passed `spf`, `dkim` (easystones.com and amazonses.com), `dmarc`, `compauth=pass`.
+- **The Render variables alone did nothing**: the API runs on Lambda and reads `easy-surfaces/prod/app`. The fix was (1) aws-infra
+  `email.lambdaSend` so the Lambda roles may send (a role, not Render's IAM user, signs the call), (2) the two `SES_*` keys in that
+  secret, (3) a redeploy of the Lambdas from a clean checkout so they cold-start, (4) `sandboxRecipients`, because in the SES sandbox
+  IAM is checked on the recipient identity too. Prod has no email stack (one identity per account and region; dev and prod share them).
+- Confirmed in the `ops` Lambda's log: `Email sent via SES to krish@easystones.com` (10:41 UTC).
+- **Production access requested 2026-12-19** (transactional, website https://easystones.com, status PENDING; AWS usually answers within a day). Until it is approved, an unverified recipient goes out through Gmail. After approval: set `email.lambdaSend.sandboxRecipients: false` in aws-infra `prod.yaml`, redeploy the api stack, and test a send to a personal Gmail.
+
+---
+
+# Original plan: Friday 2026-12-04
 
 Goal: app email goes out through Amazon SES from `krish@easystones.com` with DKIM and SPF passing, Gmail stays the backup.
 Later: swap the sender to `noreply@easystones.com` (see the end).
