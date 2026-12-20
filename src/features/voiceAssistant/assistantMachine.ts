@@ -113,6 +113,9 @@ export interface AssistantState {
 export const MAX_RETRIES = 2;
 export const UNDO_WINDOW_MS = 10_000;
 export const TYPE_CHOICES_SHOWN = 4;
+/** An answer to "What kind of visit?" this long is a story, not a type (a type is a few words: "sales meeting", "drop-off"). */
+export const STORY_MIN_WORDS = 8;
+const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length;
 
 export const initialState: AssistantState = Object.freeze({
   phase: 'idle', from: null, draft: { ...EMPTY_SPOKEN_VISIT }, customer: null, candidates: [], types: [], asking: null, skipped: [],
@@ -131,6 +134,8 @@ export type AssistantEvent =
       easy?: { firstName: string; greeting: GreetingKind; actions: EasyAction[]; waiting: number }; visitId?: string }
   /** The nearby list arrived (or the recent customers, without a location). */
   | { type: 'NEARBY'; cards: Candidate[]; rough: boolean }
+  /** The visit types arrived or changed (Admin → Visit Types) while the sheet is open: a first open can come before the list loads. */
+  | { type: 'TYPES'; types: SpokenType[] }
   | { type: 'PICK_ACTION'; id: EasyActionId }
   /** Words said at the customer list, with how they rank against the whole customer list (the hook ranks them, on the phone). */
   | { type: 'CUSTOMER_HEARD'; text: string; rank: RankLite }
@@ -241,6 +246,8 @@ export function matchCandidate(text: string, candidates: Candidate[]): number {
 }
 
 const typeOf = (s: AssistantState): SpokenType | undefined => s.types.find((t) => t.name === s.draft.visitType);
+/** The same list, fields included (a manager may change what a type records): a few small records, so compared whole. */
+const sameTypes = (a: SpokenType[], b: SpokenType[]) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const sameDraft = (a: SpokenVisit, b: SpokenVisit) => (Object.keys(a) as (keyof SpokenVisit)[]).every((k) => (a[k] || '') === (b[k] || ''));
 const isQuestion = (a: Asking | null): a is Question => !!a && a !== 'change' && a !== 'story';
 const UNRESOLVED: Question[] = ['notes', 'outcome', 'followUp'];
@@ -340,6 +347,12 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
       const nearby = { cards: e.cards, rough: e.rough, loading: false };
       return s.phase === 'customers' ? { ...s, nearby, candidates: e.cards } : { ...s, nearby };
     }
+    case 'TYPES': {
+      if (s.phase === 'idle' || sameTypes(s.types, e.types)) return s;
+      const next = { ...s, types: e.types };
+      // Waiting on "What kind of visit?" for a type the turn already found (the list wasn't in yet): the card can move on now.
+      return s.phase === 'ask' && s.asking === 'type' && typeOf(next) ? advance(next) : next;
+    }
     case 'PICK_ACTION': {
       if (!(s.phase === 'greeting' || s.phase === 'menu') || !s.easy?.actions.some((a) => a.id === e.id)) return s;
       const label = s.easy.actions.find((a) => a.id === e.id)!.label;
@@ -416,6 +429,9 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
       if (s.phase === 'ask' && s.asking === 'type' && words) {
         const name = matchTypeWords(words, s.types);
         if (name) return advance({ ...s, draft: { ...s.draft, visitType: name }, log: addLine(s.log, 'rep', repLine(words)) });
+        // Easy: the whole story told instead of a type ("Met the customer, …"). It is sorted as the story, so notes, outcome and the
+        // follow-up land where they belong; the server may find the type in it too, and if not the type is asked after.
+        if (s.easy && !s.storyAsked && wordCount(words) >= STORY_MIN_WORDS) return sendTurn({ ...s, asking: 'story' }, words);
       }
       // "Tell me how it went" answered with "nothing" / "skip": the card opens as it is.
       if (s.phase === 'ask' && s.asking === 'story' && isSkipWords(words)) {

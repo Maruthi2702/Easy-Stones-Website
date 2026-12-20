@@ -102,3 +102,15 @@ describe('failing and recovering', () => {
     expect(createVisitExtractor({ apiKey: '' })).toBeNull();
   });
 });
+
+describe('the answer is checked against the words it came from (2026-12-20)', () => {
+  it('a follow-up with a word the rep never said comes back as the rep\'s own words, with the day they said', async () => {
+    const said = 'dropped samples, I need to call them about the par for the 27th';
+    const guessed = { ...GOOD, followUp: 'Call about the color palette', followUpSaid: 'I need to call them about the par for the 27th', followUpDate: '2026-11-30', outcomeSaid: '' };
+    const create = vi.fn(async () => reply({ content: [{ type: 'text', text: JSON.stringify(guessed) }] }));
+    const { extractor } = extractorWith(create);
+    const r = await extractor.extract(said, { types: [{ name: 'Quick Note', label: 'Quick note', active: true, fields: { notes: true, outcome: true, followUp: 'optional' } }], today });
+    expect(r.ok && r.visit.followUp).toBe('Call them about the par for the 27th');
+    expect(r.ok && r.visit.followUpDate).toBe('2026-11-27');
+  });
+});

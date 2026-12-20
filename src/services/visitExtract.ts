@@ -131,7 +131,7 @@ export function createVisitExtractor({
       if (!block || block.type !== 'text' || response!.stop_reason === 'max_tokens') return { ok: false, reason: 'unreadable', message: UNREADABLE, ms: took(), usage };
       let raw: unknown;
       try { raw = JSON.parse(block.text); } catch { return { ok: false, reason: 'unreadable', message: UNREADABLE, ms: took(), usage }; }
-      return { ok: true, visit: cleanSpokenVisit(raw, { types: opts.types, today: opts.today }), usage, model: response!.model, ms: took() };
+      return { ok: true, visit: cleanSpokenVisit(raw, { types: opts.types, today: opts.today, said: spoken }), usage, model: response!.model, ms: took() };
     }
   };
 }

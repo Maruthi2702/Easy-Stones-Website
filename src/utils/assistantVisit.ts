@@ -9,6 +9,7 @@
  */
 import { normalizeVisitDate } from './visitDates.ts';
 import { visitFieldsOf, type TypeLike } from './typeLists.ts';
+import { followUpDayFrom, groundField } from './spokenGrounding.ts';
 
 /** What Claude answers. Every field is required; "" means it wasn't said. */
 export type SpokenVisit = {
@@ -36,7 +37,7 @@ export function spokenVisitSchema(types: SpokenType[]) {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['customerQuery', 'cityHint', 'visitType', 'visitDate', 'notes', 'outcome', 'followUp', 'followUpDate'],
+    required: ['customerQuery', 'cityHint', 'visitType', 'visitDate', 'notes', 'outcome', 'outcomeSaid', 'followUp', 'followUpSaid', 'followUpDate'],
     properties: {
       customerQuery: { type: 'string', description: 'The customer or company as the person said it, e.g. "Smith Granite"; "" if no customer was named.' },
       cityHint: { type: 'string', description: 'A city or area said to tell two customers apart (e.g. "Kent"); "" if none was said.' },
@@ -44,7 +45,9 @@ export function spokenVisitSchema(types: SpokenType[]) {
       visitDate: { type: 'string', description: 'The day the visit happened as YYYY-MM-DD ("today", "yesterday", "Tuesday" resolved from today); "" if not said.' },
       notes: { type: 'string', description: 'What happened, in the person\'s own words, tidied: no filler, no invented detail. "" if nothing was said about it.' },
       outcome: { type: 'string', description: 'The result only when the person stated one (e.g. "Wants a quote", "Not interested"); "" otherwise.' },
-      followUp: { type: 'string', description: 'What to do next, only when the person said there is a follow-up (e.g. "Send quote"); "" otherwise.' },
+      outcomeSaid: { type: 'string', description: 'The rep\'s exact words the outcome comes from, copied from the transcript unchanged; "" when outcome is "".' },
+      followUp: { type: 'string', description: 'What to do next, only when the person said there is a follow-up (e.g. "Send quote"), using only their words; "" otherwise.' },
+      followUpSaid: { type: 'string', description: 'The rep\'s exact words the follow-up comes from (what to do and when), copied from the transcript unchanged; "" when followUp is "".' },
       followUpDate: { type: 'string', description: 'The day the follow-up is due as YYYY-MM-DD, a future day resolved from today ("Friday" = the next Friday after today); "" if no day was said.' }
     }
   };
@@ -93,6 +96,8 @@ export function spokenVisitInstruction(types: SpokenType[], glossary: string = '
     'Dates: "Friday" for a follow-up means the next Friday after today; "yesterday" and "Tuesday" for the visit mean the most recent such day.',
     'customerQuery is only the customer\'s name as spoken (fix an obvious speech-recognition slip only if the right name is unmistakable). Do not include the city in it.',
     'notes: keep the rep\'s own facts and wording, remove "um", repeats and the instruction itself ("log a visit at…"). Do not add advice or summaries.',
+    'outcome and followUp: a few words made only from the rep\'s own words. If a word sounds mis-heard and you can\'t tell what it was, keep their words as said; never fill it with a guess or with words from another part of what they said. Copy the words each came from into outcomeSaid / followUpSaid.',
+    'followUpDate: a day of the month said with the follow-up ("on the 27th") is that day; "next week" with no day is the Monday of next week.',
     'visitType: choose from this list only when it clearly fits, else "":',
     list || '(no visit types)',
     glossary
@@ -151,13 +156,16 @@ export const FURTHEST_FOLLOW_UP_DAYS = 365;
  * the future / over OLDEST_VISIT_DAYS back, a follow-up before today or over a year out), a type that isn't on the
  * shown list. A follow-up date with no follow-up words is kept: a date alone is still a follow-up.
  */
-export function cleanSpokenVisit(raw: unknown, { types, today }: { types: SpokenType[]; today: string }): SpokenVisit {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof SpokenVisit, unknown>>;
+export function cleanSpokenVisit(raw: unknown, { types, today, said }: { types: SpokenType[]; today: string; said?: string }): SpokenVisit {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof SpokenVisit | 'outcomeSaid' | 'followUpSaid', unknown>>;
   const shown = new Set(activeOnly(types).map((t) => t.name));
   const visitType = text(r.visitType, 200);
   const visitDay = normalizeVisitDate(text(r.visitDate, 10));
   const visitOk = !!visitDay && daysBetween(visitDay, today) >= 0 && daysBetween(visitDay, today) <= OLDEST_VISIT_DAYS;
-  const followDay = normalizeVisitDate(text(r.followUpDate, 10));
+  // Claude's answer (not a draft sent back by a client) comes with what was said: its outcome and follow-up are checked against it.
+  const grounded = typeof said === 'string';
+  const followQuote = text(r.followUpSaid, 500);
+  const followDay = normalizeVisitDate(grounded ? followUpDayFrom(text(r.followUpDate, 10), followQuote, said, today) : text(r.followUpDate, 10));
   const followOk = !!followDay && daysBetween(today, followDay) >= 0 && daysBetween(today, followDay) <= FURTHEST_FOLLOW_UP_DAYS;
   return {
     customerQuery: text(r.customerQuery, 120),
@@ -165,8 +173,8 @@ export function cleanSpokenVisit(raw: unknown, { types, today }: { types: Spoken
     visitType: shown.has(visitType) ? visitType : '',
     visitDate: visitOk ? visitDay! : '',
     notes: text(r.notes),
-    outcome: text(r.outcome, 500),
-    followUp: text(r.followUp, 500),
+    outcome: grounded ? groundField(text(r.outcome, 500), text(r.outcomeSaid, 500), said).slice(0, 500) : text(r.outcome, 500),
+    followUp: grounded ? groundField(text(r.followUp, 500), followQuote, said).slice(0, 500) : text(r.followUp, 500),
     followUpDate: followOk ? followDay! : ''
   };
 }

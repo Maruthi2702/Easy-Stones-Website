@@ -311,3 +311,50 @@ describe('Easy with no signal', () => {
     expect(host.openForm.mock.calls[0][0].notes).toContain('dropped the quartz samples');
   });
 });
+
+describe('Easy when the visit types load late (Krish\'s test, build 23)', () => {
+  const withTypes = (answer: () => unknown) => {
+    authFetch.mockImplementation(async (url: string, init?: { body?: string }) => {
+      const u = String(url);
+      if (u.includes('/api/customers/dropdown')) return reply(200, CUSTOMERS);
+      if (u.includes('/api/visit-types')) return answer();
+      if (u.includes('/api/assistant/words')) return reply(200, { version: 'v1', hints: [] });
+      if (u.includes('/api/assistant/nearby')) return reply(200, { customers: NEAR, rough: false, tracked: false });
+      if (u.includes('/api/assistant/turn')) { const body = JSON.parse(init?.body || '{}'); turns.push(body); return turnReply(body); }
+      return reply(404, {});
+    });
+  };
+  const typeCalls = () => authFetch.mock.calls.filter(([u]) => String(u).includes('/api/visit-types')).length;
+
+  it('a story told before the list landed reaches the read-back once it lands, with Save ready', async () => {
+    let release: (v: unknown) => void = () => {};
+    const gate = new Promise((r) => { release = r; });
+    withTypes(() => gate);
+    turnReply = () => reply(200, { ok: true, draft: { ...STORY_DRAFT, customerQuery: 'Cascade Fabrication', visitType: TYPES[1].name } });
+    const { speech } = await mount();
+    await openSheet();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log a visit' }));
+    await talk(speech, 'the first one', 2);
+    expect(await screen.findByRole('heading', { name: 'What kind of visit do you want to log today?' })).toBeTruthy();
+    await talk(speech, 'met the customer they have good potential and I will call them next week to follow up', 3);
+    await waitFor(() => expect(turns).toHaveLength(1));
+    expect(turns[0]).toMatchObject({ asking: 'story' });
+    await act(async () => { release(reply(200, { types: TYPES })); });
+    expect(await screen.findByText('Does this look right?')).toBeTruthy();
+    const save = screen.getByRole('button', { name: 'Save visit' }) as HTMLButtonElement;
+    await waitFor(() => expect(save.disabled).toBe(false));
+  });
+
+  it('a list that failed to load is asked for again when Easy opens, and its types show', async () => {
+    let fail = true;
+    withTypes(() => (fail ? reply(500, {}) : reply(200, { types: TYPES })));
+    const { speech } = await mount();
+    await waitFor(() => expect(typeCalls()).toBe(1));
+    fail = false;
+    await openSheet();
+    await waitFor(() => expect(typeCalls()).toBe(2));
+    fireEvent.click(await screen.findByRole('button', { name: 'Log a visit' }));
+    await talk(speech, 'the first one', 2);
+    expect(await screen.findByRole('button', { name: 'Scheduled sales meeting' })).toBeTruthy();
+  });
+});
