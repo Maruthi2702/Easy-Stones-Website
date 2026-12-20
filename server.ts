@@ -156,7 +156,8 @@ import { createContractorRegistry } from './src/permits/contractors.ts';
 import { canViewCustomerProfile, canExportCustomers, canDeleteCustomers, basicCustomer } from './src/utils/customerAccess.ts';
 import { hasSalesPage } from './src/utils/navPins.ts';
 import createRoutePlannerFiltersRouter from './src/routes/routePlannerFilters.ts';
-import createCustomerMapRouter from './src/routes/customerMap.ts';
+import createCustomerMapRouter, { scopedPins } from './src/routes/customerMap.ts';
+import { trail as locationTrail } from './src/db/locationPoints/index.ts';
 import createPinnedTabsRouter from './src/routes/pinnedTabs.ts';
 import createNavOrderRouter from './src/routes/navOrder.ts';
 import createTypeListRouter from './src/routes/typeLists.ts';
@@ -3089,7 +3090,11 @@ app.use('/api/assistant', createAssistantRouter({
   authenticate,
   extractor: createVisitExtractor(),
   transcriber: createTranscriber(),
-  visitTypes: () => typeStore('visit', { Model: VisitType as never, countUses: customerData.countVisitTypeUses, replaceUses: customerData.replaceVisitType }).list() as Promise<SpokenType[]>
+  visitTypes: () => typeStore('visit', { Model: VisitType as never, countUses: customerData.countVisitTypeUses, replaceUses: customerData.replaceVisitType }).list() as Promise<SpokenType[]>,
+  // The product catalog's names: recognizer hints and the names a story's mis-heard words are fixed against (src/utils/nameFix.ts).
+  catalogNames: async () => (await small.listProductNames()).map((p: Loose) => String(p.name || '')),
+  // Easy's nearby list: the Route Planner's own shared pins and scope, and the rep's own trail (src/utils/easyNearby.ts).
+  nearby: { pinsFor: scopedPins({ read: (build: () => Promise<Loose[]>) => cachedList('customerMap', build) }), trail: locationTrail }
 }));
 app.use('/api/customers', createCustomerSpsConnectRouter({
   authenticate,

@@ -63,7 +63,8 @@ const ASKED_ABOUT: Record<Asking, string> = {
   type: 'what kind of visit it was: their answer is the visit type (visitType, from the list)',
   notes: 'what happened: their whole answer is the notes (notes)',
   outcome: 'the outcome: their whole answer is the outcome (outcome); "none", "no", "skip" or "nothing" means outcome ""',
-  followUp: 'the follow-up: their answer is what to do (followUp) and when (followUpDate)'
+  followUp: 'the follow-up: their answer is what to do (followUp) and when (followUpDate)',
+  story: 'how the visit went, told as one story ("Go ahead, tell me how it went"). Sort it: notes = what was discussed or done, in their words; outcome = only a result they stated (a new opportunity, an order, a quote wanted, not interested); followUp = only a next step they said they will take ("I\'ll call him next week" is followUp "Call him"), with followUpDate the real day it falls on; visitDate only if they said the visit was on another day'
 };
 
 /** The fields each question is about. A later answer replaces these (when it has something to say) and only fills the others.
@@ -74,7 +75,8 @@ export const FIELDS_ASKED: Record<Asking, (keyof SpokenVisit)[]> = {
   type: ['visitType'],
   notes: ['notes'],
   outcome: ['outcome'],
-  followUp: ['followUp', 'followUpDate']
+  followUp: ['followUp', 'followUpDate'],
+  story: ['notes', 'outcome', 'followUp', 'followUpDate', 'visitDate']
 };
 
 /**
@@ -98,16 +100,37 @@ export function spokenVisitInstruction(types: SpokenType[], glossary: string = '
 }
 
 /** The part that is about this request: today, the question the rep just answered (if any), and their words in a fenced block. */
-export function spokenVisitRequest({ today, asking, text: said }: { today: string; asking?: Asking | null; text: string }): string {
+export function spokenVisitRequest({ today, asking, text: said, type }: { today: string; asking?: Asking | null; text: string; type?: SpokenType | null }): string {
   // A rep can't close the fence early: the markers are removed from what they said.
   const fenced = said.replace(/<\/?\s*transcript\s*>/gi, ' ').slice(0, 2000);
   return [
     `Today is ${weekdayOf(today)} ${today}.`,
     asking ? `The rep was just asked about ${ASKED_ABOUT[asking]}. Treat their words as the answer to that; fill another field only if they clearly said it too.` : 'This is the first thing the rep said about the visit.',
+    type ? typeFieldsLine(type) : '',
     '<transcript>',
     fenced,
     '</transcript>'
-  ].join('\n');
+  ].filter(Boolean).join('\n');
+}
+
+/** What the chosen type records (Admin → Visit Types), so a story isn't sorted into a field the type doesn't have. */
+export function typeFieldsLine(type: SpokenType): string {
+  const f = visitFieldsOf(type);
+  const kept = [f.notes && 'notes', f.outcome && 'outcome', f.followUp !== 'none' && 'followUp and followUpDate'].filter(Boolean);
+  return `This visit is a "${type.label || type.name}"; it records ${kept.length ? kept.join(', ') : 'none of notes, outcome or follow-up'}. Leave every other of those fields "".`;
+}
+
+/** The draft without the fields its type doesn't record (Admin → Visit Types), so nothing is shown or saved that the type can't hold. */
+export function keepTypeFields(draft: SpokenVisit, type: SpokenType | null | undefined): SpokenVisit {
+  if (!type) return draft;
+  const f = visitFieldsOf(type);
+  return {
+    ...draft,
+    notes: f.notes ? draft.notes : '',
+    outcome: f.outcome ? draft.outcome : '',
+    followUp: f.followUp === 'none' ? '' : draft.followUp,
+    followUpDate: f.followUp === 'none' ? '' : draft.followUpDate
+  };
 }
 
 /** The whole instruction in one piece, for a benchmark or a test (the server sends it as the two parts above). */
@@ -153,8 +176,8 @@ export const spokenIsEmpty = (s: SpokenVisit) => Object.values(s).every((v) => !
 
 export type Question = 'customer' | 'type' | 'notes' | 'outcome' | 'followUp';
 /** What a turn answers: one of the questions, or `change` — a correction said after the visit was read back (2026-12-19, two-way voice). */
-export type Asking = Question | 'change';
-export const ASKINGS: readonly Asking[] = ['customer', 'type', 'notes', 'outcome', 'followUp', 'change'];
+export type Asking = Question | 'change' | 'story';
+export const ASKINGS: readonly Asking[] = ['customer', 'type', 'notes', 'outcome', 'followUp', 'change', 'story'];
 
 /**
  * The next thing to ask, or null when the draft is ready to confirm. Always in this order, and only for what the

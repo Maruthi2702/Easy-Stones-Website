@@ -8,7 +8,12 @@ import { spokenIsEmpty } from '../../utils/assistantVisit';
 import type { SpokenType } from '../../utils/assistantVisit';
 import type { CustomerOption } from '../../utils/customerOptions';
 import { useLocationReading } from '../location';
-import { buildHints, cachedWords, loadWords, postTurn, serverHearsAudio } from './assistantApi';
+import { buildHints, cachedWords, loadNearby, loadWords, postTurn, serverHearsAudio } from './assistantApi';
+import { newVisitId } from '../../utils/visitForm';
+import { actionsFor, firstNameOf, GREETED_KEY, greetingKind, nearbyCards } from './easyFlow';
+import type { EasyActionId } from './easyFlow';
+import { useEasyOutbox } from './useEasyOutbox';
+import type { LocationReading } from '../../utils/visitLocation';
 import type { TurnAudio } from '../../utils/assistantContract';
 import {
   assistantReducer, canSave, formPrefill, initialState, isCancelWords, isSaveWords, saveValues, wantsMic
@@ -28,6 +33,10 @@ import type { ListeningHandle, SpeechDriver } from './speechDriver';
  */
 export type AssistantHost = {
   userId: string | null;
+  /** The signed-in person's name, for Easy's greeting ("Hey Krish"). The first word is used. */
+  userName?: string | null;
+  /** false: no greeting, menu or nearby list; the first sentence is listened for straight away (the assistant before Easy). Default on. */
+  easy?: boolean;
   saveVisit: (values: Record<string, unknown>) => Promise<{ ok: boolean; visitId: string; customerId: string; image?: string[] }>;
   /** Deletes the visit just saved (Undo) and takes it off the screen; true when it is gone. */
   undoVisit: (visitId: string, customerId: string) => Promise<boolean>;
@@ -60,6 +69,11 @@ const toCandidate = (o: Pick<CustomerOption, 'value' | 'label' | 'city'> & Parti
   return { id: String(o.value), label: o.label, city: o.city || '', ...(note ? { note } : {}) };
 };
 
+const readGreeted = (userId: string | null): string | null => { try { return window.localStorage.getItem(GREETED_KEY(userId)); } catch { return null; } };
+const writeGreeted = (userId: string | null, day: string) => { try { window.localStorage.setItem(GREETED_KEY(userId), day); } catch { /* greeted in full again next time */ } };
+/** A stop's time on the rep's own clock ("2:10 PM"). */
+const clockOf = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+
 const readRecent = (userId: string | null): string[] => {
   try {
     const ids = JSON.parse(window.localStorage.getItem(recentKey(userId)) || '[]');
@@ -88,6 +102,32 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
   const locationRef = useRef(location);
   locationRef.current = location;
 
+  // The nearby list, once per visit (a fresh open, or Log another): with the location when there is one, recent customers when there
+  // isn't or the list can't be read. It loads behind the greeting, so the customer step never waits on it.
+  const nearbyFor = useRef('');
+  const locStatus = location.status;
+  useEffect(() => {
+    const s = stateRef.current;
+    if (!s.easy || !s.visitId || s.phase === 'idle' || nearbyFor.current === s.visitId) return undefined;
+    const reading = locationRef.current.reading;
+    const recentCards = () => recentRef.current.map((c) => ({ ...c, note: 'Recent' }));
+    if (locStatus === 'blocked') {
+      nearbyFor.current = s.visitId;
+      dispatch({ type: 'NEARBY', cards: recentCards(), rough: false });
+      return undefined;
+    }
+    if (locStatus !== 'ready' && locStatus !== 'slow') return undefined;
+    nearbyFor.current = s.visitId;
+    const controller = new AbortController();
+    const skip = lastSavedCustomerRef.current ? [lastSavedCustomerRef.current] : [];
+    void loadNearby({ ...(reading ? { lat: reading.lat, lng: reading.lng, accuracy: reading.accuracyM } : {}), today: s.today, skip }, controller.signal).then((answer) => {
+      if (controller.signal.aborted) return;
+      const cards = answer && answer.customers.length ? nearbyCards(answer.customers, clockOf) : recentCards();
+      dispatch({ type: 'NEARBY', cards, rough: Boolean(answer?.rough) });
+    });
+    return () => controller.abort();
+  }, [state.visitId, state.phase === 'idle', locStatus]);
+
   // The voice level (0..1) for the logo's pulse. A ref, not state: it changes every few milliseconds and must not re-render.
   const levelRef = useRef(0);
   const handleRef = useRef<ListeningHandle | null>(null);
@@ -114,6 +154,19 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read when the list or the person changes; `state.phase` so a fresh open sees the latest opens
     [customerOptions, host.userId, state.phase === 'idle']
   );
+  const recentRef = useRef(recent);
+  recentRef.current = recent;
+
+  // ── Easy: visits kept with no signal (useEasyOutbox), and the nearby list loaded while Easy says hello ─────────────────────────
+  const outbox = useEasyOutbox(host.userId, now);
+  const outboxRef = useRef(outbox);
+  outboxRef.current = outbox;
+  /** The reading a kept visit was said at: a checked visit is saved with it, not with where the rep is now. */
+  const reviewReadingRef = useRef<LocationReading | null>(null);
+  const lastSavedCustomerRef = useRef('');
+
+  /** The names the recognizers are told to expect: the customers on Easy's list first, then the rep's recent ones. */
+  const hintNames = () => [...stateRef.current.nearby.cards.map((c) => c.label), ...recentNamesRef.current];
 
   // ── Opening ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   const open = useCallback(async () => {
@@ -128,9 +181,20 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     // turn can be recorded too; after that the cached copy answers at once and is refreshed behind.
     if (cachedWords()) void loadWords();
     else await Promise.race([loadWords(), new Promise((r) => setTimeout(r, WORDS_WAIT_MS))]);
+    // Opening Easy is a moment to send what was kept with no signal (it may be back).
+    void outboxRef.current.syncAll(true);
+    const today = formatForDateInput(new Date());
+    const userId = hostRef.current.userId;
+    const greeting = greetingKind(readGreeted(userId), today);
+    writeGreeted(userId, today);
+    reviewReadingRef.current = null;
+    lastSavedCustomerRef.current = '';
     dispatch({
-      type: 'OPEN', today: formatForDateInput(new Date()), types: typesRef.current,
-      available: availability.available, permission: availability.permission
+      type: 'OPEN', today, types: typesRef.current, available: availability.available, permission: availability.permission, visitId: newVisitId(),
+      // Logging a visit is the one action today: the button only shows to someone who may add a visit (VoiceAssistantButton).
+      ...(hostRef.current.easy === false ? {} : {
+        easy: { firstName: firstNameOf(hostRef.current.userName), greeting, actions: actionsFor(() => true), waiting: outboxRef.current.entries.length }
+      })
     });
   }, [speech]);
   const close = useCallback(() => dispatch({ type: 'CANCEL' }), []);
@@ -203,6 +267,12 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
         const text = String(heard || stateRef.current.partial || '').trim();
         // "Add a photo": the iPhone needs a tap to open the camera, so the assistant points at the button (no server turn).
         if (text && isPhotoWords(text)) { dispatch({ type: 'PHOTO_WORDS', text }); return; }
+        // Easy's customer list: "the second one", "the one in Kent", or a name, ranked here against every customer the rep has.
+        if (stateRef.current.phase === 'customers') {
+          const ranked = text ? rankBySound(optionsRef.current, text) : { verdict: 'none' as const, candidates: [] };
+          dispatch({ type: 'CUSTOMER_HEARD', text, rank: { verdict: ranked.verdict, candidates: ranked.candidates.map((m) => toCandidate(m.option)) } });
+          return;
+        }
         // At the read-back a plain "yes, save it" saves and "cancel" closes, decided here by code; anything else is a correction.
         if (stateRef.current.phase === 'confirm' && text) {
           if (isSaveWords(text)) {
@@ -226,7 +296,7 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
         // Record the turn only when the server hears recordings (it has OPENAI_API_KEY) and this app build can make one.
         recording = canRecordRef.current && serverHearsAudio();
         setRecordingNow(recording);
-        const opened = await speech.listen({ hints: buildHints(cachedWords(), recentNamesRef.current), ...(recording ? { record: true } : {}) });
+        const opened = await speech.listen({ hints: buildHints(cachedWords(), hintNames()), ...(recording ? { record: true } : {}) });
         if (cancelled) { void opened.abort().catch(() => {}); return; }
         handle = opened;
         handleRef.current = opened;
@@ -278,7 +348,7 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     // A recording made for this turn goes with it, with the names to expect; a typed turn has none.
     const audio = audioRef.current;
     audioRef.current = null;
-    const withAudio = audio ? { audio, hints: buildHints(cachedWords(), recentNamesRef.current) } : {};
+    const withAudio = audio ? { audio, hints: buildHints(cachedWords(), hintNames()) } : {};
     void postTurn({ text: s.heard, today: s.today, ...(sendDraft ? { draft: s.draft } : {}), asking: s.asking, ...withAudio }, controller.signal).then((result) => {
       if (turnRef.current !== id || controller.signal.aborted) return;
       if (!result.ok) { dispatch({ type: 'TURN_FAILED', why: result.reason, ...(result.heard ? { heard: result.heard } : {}) }); return; }
@@ -308,7 +378,9 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
   // ── Saving, and the ten seconds to undo it ───────────────────────────────────────────────────────────────────────────────────────
   const save = useCallback(async () => {
     const s = stateRef.current;
-    const loc = locationRef.current;
+    // A visit kept with no signal is saved with where it was said.
+    const kept = s.reviewing ? reviewReadingRef.current : null;
+    const loc = kept ? { status: 'ready' as const, reading: kept } : locationRef.current;
     if (!canSave(s, loc.status === 'ready' && Boolean(loc.reading))) return;
     dispatch({ type: 'SAVE', ready: true });
     // Photos still being made smaller or going up finish first (one that fails is saved as the file itself), so none is lost.
@@ -316,6 +388,11 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     const values = saveValues(stateRef.current, loc.reading);
     try {
       const result = await hostRef.current.saveVisit(values);
+      if (result.ok) {
+        // A checked visit is out of the outbox only once it is saved (its own id: a repeat answers "already saved").
+        if (stateRef.current.reviewing) outboxRef.current.remove(stateRef.current.visitId);
+        lastSavedCustomerRef.current = result.customerId;
+      }
       dispatch(result.ok
         ? { type: 'SAVE_OK', visitId: result.visitId, customerId: result.customerId, now: now(), ...(result.image ? { image: result.image } : {}) }
         : { type: 'SAVE_FAILED' });
@@ -399,6 +476,28 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     // eslint-disable-next-line react-hooks/exhaustive-deps -- savedKey names exactly what the timers depend on
   }, [savedKey]);
 
+  // ── No signal: the words go in the outbox (text only), with what was already picked and where it was said ─────────────────────
+  useEffect(() => {
+    if (state.phase !== 'kept') return;
+    const s = stateRef.current;
+    const ok = outboxRef.current.keep({
+      id: s.visitId || newVisitId(), userId: hostRef.current.userId || '', createdAt: now(), day: s.today, said: s.said,
+      customer: s.customer ? { id: s.customer.id, label: s.customer.label, city: s.customer.city } : null,
+      typeName: s.draft.visitType, draft: s.draft, reading: locationRef.current.reading, state: 'waiting', attempts: 0, nextTryAt: 0, leaseUntil: 0
+    });
+    // The outbox is full (or this phone won't store it): the ordinary form opens with the words instead, so nothing is lost.
+    if (!ok) { hostRef.current.openForm(formPrefill(s)); dispatch({ type: 'CANCEL' }); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arriving at 'kept'
+  }, [state.phase === 'kept']);
+
+  const reviewWaiting = useCallback(() => {
+    const entry = outboxRef.current.ready[0];
+    if (!entry || !entry.draft) return;
+    reviewReadingRef.current = entry.reading;
+    const customer = entry.customer ? { id: entry.customer.id, label: entry.customer.label, city: entry.customer.city } : null;
+    dispatch({ type: 'REVIEW', visit: { id: entry.id, customer, draft: { ...entry.draft, visitType: entry.typeName || entry.draft.visitType }, said: entry.said, day: entry.day } });
+  }, []);
+
   // ── The ladder's last rung: the ordinary form, with the words ────────────────────────────────────────────────────────────────────
   const openForm = useCallback(() => {
     hostRef.current.openForm(formPrefill(stateRef.current));
@@ -412,6 +511,8 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
   return {
     state,
     location,
+    /** Save may go ahead on location grounds: a reading now, or (checking a kept visit) the one it was said at. */
+    locationReady: (state.reviewing && Boolean(reviewReadingRef.current)) || (location.status === 'ready' && Boolean(location.reading)),
     levelRef,
     types: shownTypes,
     typesLoaded: visitTypes.loaded,
@@ -438,7 +539,10 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     edit: useCallback((field: EditableField, value: string) => dispatch({ type: 'EDIT', field, value }), []),
     skip: useCallback(() => dispatch({ type: 'SKIP' }), []),
     retry: useCallback(() => dispatch({ type: 'RETRY' }), []),
-    addAnother: useCallback(() => dispatch({ type: 'ADD_ANOTHER', today: formatForDateInput(new Date()) }), [])
+    addAnother: useCallback(() => { reviewReadingRef.current = null; dispatch({ type: 'ADD_ANOTHER', today: formatForDateInput(new Date()), visitId: newVisitId() }); }, []),
+    pickAction: useCallback((id: EasyActionId) => dispatch({ type: 'PICK_ACTION', id }), []),
+    reviewWaiting,
+    waitingReady: outbox.ready.length
   };
 }
 

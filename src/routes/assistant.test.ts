@@ -247,7 +247,7 @@ describe('what a rep says is never kept', () => {
       expect(printed).not.toMatch(/ZEBRA|Quimby|quartzite/i);
       expect(lines).toHaveLength(3);
     } finally { spies.forEach((s) => s.mockRestore()); }
-    for (const l of lines) expect(Object.keys(JSON.parse(l)).sort()).toEqual(['cacheRead', 'evt', 'inTokens', 'model', 'ms', 'ok', 'outTokens', 'reason', 'userId']);
+    for (const l of lines) expect(Object.keys(JSON.parse(l)).sort()).toEqual(['cacheRead', 'evt', 'inTokens', 'model', 'ms', 'namesFixed', 'ok', 'outTokens', 'reason', 'userId']);
     const tables = JSON.stringify([await db.select().from(assistantUsage), await db.select().from(rateLimitHits), await listWords(db)]);
     expect(tables).not.toMatch(/ZEBRA|Quimby/i);
   });
@@ -255,7 +255,7 @@ describe('what a rep says is never kept', () => {
     extract.mockResolvedValue(OK({ notes: 'x' }));
     const lines: string[] = [];
     await turn(app({ log: (l) => lines.push(l) }), { text: 'hello there', today: '2026-11-27' });
-    expect(JSON.parse(lines[0])).toEqual({ evt: 'assistant-turn', userId: 'u1', ok: true, reason: '', ms: 321, model: 'claude-haiku-5-5', inTokens: 100, outTokens: 40, cacheRead: 900 });
+    expect(JSON.parse(lines[0])).toEqual({ evt: 'assistant-turn', userId: 'u1', ok: true, reason: '', ms: 321, model: 'claude-haiku-5-5', inTokens: 100, outTokens: 40, cacheRead: 900, namesFixed: 0 });
   });
 });
 
@@ -265,7 +265,7 @@ describe('GET /words', () => {
     expect(first.hints.length).toBeLessThanOrEqual(HINTS_MAX);
     expect(first.hints.slice(0, 3)).toEqual(['Calacatta', 'Statuario', 'Arabesco']);
     expect(first.hints).not.toContain('Demo');
-    expect(first.version).toMatch(/^[0-9a-z]+-[0-9a-f]+$/);
+    expect(first.version).toMatch(/^[0-9a-z]+-[0-9a-f]+\.[0-9a-f]{8}$/);
     user = { id: 'adm', permissions: ['use_voice_assistant', 'manage_voice_words'] };
     const a = app();
     const created = await request(a).post('/api/assistant/voice-words').send({ heard: 'smitty', meant: 'Smith Granite', kind: 'customer' });
@@ -415,5 +415,57 @@ describe('GET /words says whether the server hears recordings', () => {
     expect((await request(app()).get('/api/assistant/words')).body.cloudSpeech).toBe(false);
     const transcriber: Transcriber = { model: 'gpt-transcribe', transcribe: vi.fn() };
     expect((await request(app({ transcriber })).get('/api/assistant/words')).body.cloudSpeech).toBe(true);
+  });
+});
+
+describe('a story turn (2026-12-20, Easy)', () => {
+  it('tells Claude the picked type and keeps only the fields that type records', async () => {
+    extract.mockResolvedValue(OK({ notes: 'Talked samples', outcome: 'Wants a quote', followUp: 'Call', followUpDate: '2026-12-02' }));
+    const res = await turn(app(), { text: 'it went well', today: '2026-11-27', asking: 'story', draft: visit({ customerQuery: 'Summit', visitType: 'Quick Note' }) });
+    expect(res.status).toBe(200);
+    expect(extract.mock.calls[0][1]).toMatchObject({ asking: 'story', type: { name: 'Quick Note' } });
+    expect(res.body.draft).toMatchObject({ customerQuery: 'Summit', visitType: 'Quick Note', notes: 'Talked samples', outcome: '', followUp: '', followUpDate: '' });
+  });
+  it('fills every story field for a type that records them', async () => {
+    extract.mockResolvedValue(OK({ notes: 'Program', outcome: 'New opportunity', followUp: 'Call him', followUpDate: '2026-12-02' }));
+    const res = await turn(app(), { text: 'story', today: '2026-11-27', asking: 'story', draft: visit({ customerQuery: 'Summit', visitType: 'Formal Presentation' }) });
+    expect(res.body.draft).toMatchObject({ outcome: 'New opportunity', followUp: 'Call him', followUpDate: '2026-12-02' });
+  });
+  it('passes no type when none is picked yet', async () => {
+    extract.mockResolvedValue(OK({ notes: 'x' }));
+    await turn(app(), { text: 'story', today: '2026-11-27', asking: 'story' });
+    expect(extract.mock.calls[0][1].type).toBeNull();
+  });
+});
+
+describe('the product catalog (2026-12-20, Easy)', () => {
+  const catalogNames = async () => ['Taj Mahal', 'Statuario Venato', 'Cosmic Black Leathered'];
+  it('adds the catalog names to the hints after the admins\' words, and the version follows the catalog', async () => {
+    const plain = (await request(app()).get('/api/assistant/words')).body;
+    const withCatalog = (await request(app({ catalogNames })).get('/api/assistant/words')).body;
+    expect(withCatalog.hints.slice(0, 3)).toEqual(plain.hints.slice(0, 3));
+    expect(withCatalog.version).not.toBe(plain.version);
+    const small = (await request(app({ catalogNames: async () => ['Taj Mahal'] })).get('/api/assistant/words')).body;
+    expect(small.hints).toContain('Taj Mahal');
+  });
+  it('fixes a mis-heard catalog or customer name before Claude reads the words, and counts it in the log', async () => {
+    extract.mockResolvedValue(OK({ notes: 'x' }));
+    const lines: string[] = [];
+    await turn(app({ catalogNames, log: (l) => lines.push(l) }), { text: 'met at sum it counter tops and showed cosmic black leather', today: '2026-11-27', hints: ['Summit Countertops'] });
+    expect(extract.mock.calls[0][0]).toBe('met at Summit Countertops and showed Cosmic Black Leathered');
+    expect(JSON.parse(lines[0]).namesFixed).toBe(2);
+  });
+  it('leaves a phrase the admins listed as heard → meant to Claude\'s glossary', async () => {
+    extract.mockResolvedValue(OK({ notes: 'x' }));
+    const heard = (await listWords(db)).find((w) => w.heard)!;
+    await turn(app({ catalogNames: async () => [heard.meant] }), { text: `we showed ${heard.heard} today`, today: '2026-11-27' });
+    expect(extract.mock.calls[0][0]).toBe(`we showed ${heard.heard} today`);
+  });
+  it('still answers when the catalog cannot be read', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    extract.mockResolvedValue(OK({ notes: 'x' }));
+    const res = await turn(app({ catalogNames: async () => { throw new Error('down'); } }), { text: 'hello there', today: '2026-11-27' });
+    expect(res.body.ok).toBe(true);
+    spy.mockRestore();
   });
 });

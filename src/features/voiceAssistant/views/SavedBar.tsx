@@ -41,7 +41,7 @@ export default function SavedBar({ a }: { a: Assistant }) {
           <Camera size={16} aria-hidden="true" />Add photos
         </button>
       )}
-      <button type="button" className="va-bar-btn va-bar-main" onClick={a.addAnother}>Add another</button>
+      <button type="button" className="va-bar-btn va-bar-main" onClick={a.addAnother}>{s.easy ? 'Log another nearby' : 'Add another'}</button>
       <button type="button" className="va-bar-x" aria-label="Close" onClick={a.close}><X size={16} aria-hidden="true" /></button>
     </div>
   );

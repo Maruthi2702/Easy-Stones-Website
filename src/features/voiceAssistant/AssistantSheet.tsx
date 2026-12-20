@@ -13,6 +13,7 @@ import type { EditTarget } from './views/ConversationView';
 import Logo from './views/Logo';
 import { ErrorView, PermissionView } from './views/ProblemViews';
 import SavedBar from './views/SavedBar';
+import { KeptView } from './views/EasyViews';
 import { AddPhotosSheet } from './views/PhotoParts';
 import { SearchView, TextEditView, TypedView } from './views/TypeSearchViews';
 import './VoiceAssistant.css';
@@ -22,10 +23,11 @@ const DRAG_CLOSE_PX = 90;
 
 const CAPTION: Record<string, string> = {
   permission: 'Microphone', listening: 'Listening', thinking: 'Thinking', pick: 'Which one?', confirm: 'Check and save', saving: 'Saving',
-  search: 'Find a customer', typing: 'Type it', error: 'Easy', saved: 'Saved'
+  search: 'Find a customer', typing: 'Type it', error: 'Easy', saved: 'Saved',
+  greeting: 'Hello', menu: 'How can I help?', customers: 'Which customer?', kept: 'No signal'
 };
 /** The phases the one conversation screen shows (two-way voice); the others (permission, typing, search, problems) keep their own view. */
-const CONVERSATION = new Set(['listening', 'ask', 'thinking', 'pick', 'confirm', 'saving']);
+const CONVERSATION = new Set(['listening', 'ask', 'thinking', 'pick', 'confirm', 'saving', 'greeting', 'menu', 'customers']);
 
 /**
  * The assistant's pop-up: a centred card on a tablet or computer, and on a phone a bottom sheet pinned to the screen
@@ -149,6 +151,7 @@ export default function AssistantSheet({ a }: { a: Assistant }) {
   else if (convo) body = <ConversationView a={a} edit={edit} setEdit={setEdit} />;
   else if (s.phase === 'search') body = <SearchView a={a} />;
   else if (s.phase === 'typing') body = <TypedView a={a} />;
+  else if (s.phase === 'kept') body = <KeptView a={a} />;
   else body = <ErrorView a={a} />;
 
   const caption = s.phase === 'ask' ? (s.customer ? [s.customer.label, s.customer.city].filter(Boolean).join(' · ') : 'Log a visit') : (CAPTION[s.phase] || '');

@@ -476,6 +476,7 @@ const SalesPage = () => {
                     placement={crmTab === 'customers' && !selectedCustomerId ? 'list' : 'plus'}
                     host={{
                         userId: currentUserId,
+                        userName: (currentUser?.displayName || currentUser?.name || currentUser?.username || '') as string,
                         saveVisit: visitEditor.handleSaveVisit,
                         undoVisit: visitEditor.handleUndoVisit,
                         openForm: visitEditor.handleAddVisitPrefilled,

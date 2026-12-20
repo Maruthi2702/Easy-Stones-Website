@@ -224,3 +224,32 @@ Design canvas: claude.ai artifact **Voice Assistant — Log a Visit** (https://c
   because an iPhone won't open the camera without a tap. "Open the form" carries the photos into the Add visit form.
 - The assistant is called **Easy** on screen (header, button, mute and problem texts). Not verified on a real iPhone: the camera from the web view,
   HEIC photos, a slow upload on cell signal.
+
+## Easy's full flow and offline mode (2026-12-20)
+
+Design written first: `docs/VOICE_ASSISTANT_EASY_ARCHITECTURE.md` (components, latency budget, offline sync, failure modes, test plan).
+
+- **Greeting** (`easyFlow.ts`, code-written, no network): "Hey Krish, how's your day going?" the first open of the day, "Hi Krish, what's next?"
+  later that day (`easy.greeted.<user>` in localStorage). Visits waiting from no signal are said first. Small talk gets one line back
+  ("Glad to hear it."), then the **menu** from the actions registry `EASY_ACTIONS` (today only Log a visit). First words that already tell
+  the visit ("log a visit at Summit, we dropped samples") skip the small talk and the menu (`readOpening`).
+- **Which customer**: `GET /api/assistant/nearby` (`src/utils/easyNearby.ts`, tested), loaded while Easy says hello: today's stops not logged
+  (for a tracked rep: a stay of 10+ minutes within 150 m of a customer in the last 3 hours, no visit there today) first, then up to 5 nearest
+  customers the rep may see (the Route Planner's pins cache and scope, `scopedPins`), rooftop/street precision only, within 25 miles. A box
+  around the point rules most pins out before any distance is worked out. No location or no answer: the rep's recent customers. Picked by
+  number, place, name (ranked on the phone, `rankBySound`) or tap; a name the phone can't place goes to the server; "Someone else" searches.
+- **Visit type**: the managers' types (Admin → Visit Types) as chips, the first three said; a spoken label is matched on the phone
+  (`matchTypeWords`), else the server.
+- **The story**: "Go ahead, tell me how it went." One turn with `asking: 'story'`; the server tells Claude the chosen type's fields and keeps
+  only those (`typeFieldsLine`, `keepTypeFields`). After it, only a REQUIRED missing field is asked (a follow-up that is 'always'); empty notes
+  keep the rep's own words. The read-back is short (`gist`: the outcome, else the notes' first 12 words).
+- **Saving**: the visit's id is chosen when the visit starts (`newVisitId`, `state.visitId`) and sent as `_id`; `handleSaveVisit` keeps a
+  caller's 24-hex id, so a retry or replay answers "already saved". After saving: "Log another one nearby?" with the same list minus that customer.
+- **Name cleanup** (`src/utils/nameFix.ts`, server): before Claude, a phrase that sounds like exactly one catalog product name (products
+  table) or one of the rep's customer hints is replaced; never on a tie, never on a filler-word edge, never a phrase on the admins' heard list.
+  Catalog names also join the recognizer hints (after the admins' words, ≤100). The log line counts `namesFixed`, never words.
+- **No signal** (`easyOutbox.ts`, `useEasyOutbox.ts`): a turn failing with `network` keeps the words as TEXT in localStorage per person
+  (`easy.outbox.<user>`, ≤20, never audio) with the visit id, customer, type and reading. Sent one at a time when Easy opens, when the phone
+  says it's online, and every minute while showing (backoff 1 → 30 min otherwise; a 60 s lease covers an app closed mid-send). Sending only
+  FILLS the card; the rep checks it ("Check the waiting visit") and taps Save, under the kept id and reading. A full outbox opens the form.
+- `host.easy === false` turns all of this off (the assistant as before). No new app build; the server parts need the Lambdas redeployed.

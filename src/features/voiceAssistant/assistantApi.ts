@@ -1,7 +1,7 @@
 import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
 import { HINTS_MAX } from '../../utils/assistantContract';
-import type { TurnRequest, TurnResponse, WordsResponse } from '../../utils/assistantContract';
+import type { NearbyResponse, TurnRequest, TurnResponse, WordsResponse } from '../../utils/assistantContract';
 import type { SpokenVisit } from '../../utils/assistantVisit';
 import type { FailureWhy } from './assistantMachine';
 
@@ -132,4 +132,41 @@ export function buildHints(words: WordsResponse | null | undefined, recentNames:
     if (out.length >= HINTS_MAX) break;
   }
   return out;
+}
+
+// ─── Easy's nearby list ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** How long the nearby list may take before Easy carries on without it (recent customers instead). */
+export const NEARBY_TIMEOUT_MS = 4000;
+
+/**
+ * The customers near the phone, stops not logged first (GET /api/assistant/nearby). Never throws: no signal, a slow answer, or any
+ * failure is null, and the screen offers the rep's recent customers instead.
+ */
+export async function loadNearby(
+  q: { lat?: number; lng?: number; accuracy?: number; today: string; skip?: string[] },
+  signal?: AbortSignal
+): Promise<NearbyResponse | null> {
+  const params = new URLSearchParams({ today: q.today });
+  if (Number.isFinite(q.lat) && Number.isFinite(q.lng)) { params.set('lat', String(q.lat)); params.set('lng', String(q.lng)); }
+  if (Number.isFinite(q.accuracy)) params.set('accuracy', String(Math.round(q.accuracy!)));
+  if (q.skip?.length) params.set('skip', q.skip.slice(0, 20).join(','));
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), NEARBY_TIMEOUT_MS);
+  const onAbort = () => timeout.abort();
+  signal?.addEventListener('abort', onAbort);
+  try {
+    const res = await authFetch(`${API_URL}/api/assistant/nearby?${params}`, { signal: timeout.signal });
+    if (!res.ok) return null;
+    const body = await asJson(res);
+    if (!Array.isArray(body.customers)) return null;
+    const customers = (body.customers as unknown[]).filter((c): c is NearbyResponse['customers'][number] =>
+      Boolean(c) && typeof (c as { id?: unknown }).id === 'string' && typeof (c as { label?: unknown }).label === 'string');
+    return { customers, rough: body.rough === true, tracked: body.tracked === true };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
 }

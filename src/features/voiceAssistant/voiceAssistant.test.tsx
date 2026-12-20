@@ -2,7 +2,9 @@
 // The assistant's screens with a fake speech recognizer and a fake server: when the button shows, every state the sheet draws,
 // the save, the undo, the failure ladder, Esc and focus. (No real browser or phone: see the manual checks in the commit message.)
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// A busy machine (the whole suite, coverage) can take more than the default second to draw a step: wait up to five.
+configure({ asyncUtilTimeout: 5000 });
 import { stubGeolocation } from '../location/testing/geolocation';
 import type { SpeechDriver } from './speechDriver';
 
@@ -105,8 +107,10 @@ function fakeSpeech(over: { available?: boolean; permission?: 'granted' | 'denie
   };
 }
 
+/** The assistant as it was before Easy (no greeting, menu or nearby list): what most of these tests are about. Easy has its own tests. */
 const makeHost = () => ({
   userId: 'u1',
+  easy: false,
   saveVisit: vi.fn(async (_values: Record<string, unknown>) => ({ ok: true, visitId: 'v-new', customerId: 'c3' })),
   undoVisit: vi.fn(async (_visitId: string, _customerId: string) => true),
   openForm: vi.fn(),
@@ -290,10 +294,11 @@ describe('asking, one question at a time', () => {
     expect(screen.getByRole('button', { name: 'Scheduled sales meeting' })).toBeTruthy();
     await waitFor(() => expect(speech.listen).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByText('Listening for your answer…')).toBeTruthy());
-    speech.say('a scheduled meeting');
+    // Words that name no type outright go to the server (a type said by its label is matched on the phone: see the Easy tests).
+    speech.say('the usual kind');
     fireEvent.click(await screen.findByRole('button', { name: /Done talking/ }));
     await waitFor(() => expect(turns.length).toBe(2));
-    expect(turns[1]).toMatchObject({ text: 'a scheduled meeting', asking: 'type', draft: expect.objectContaining({ notes: 'Dropped samples' }) });
+    expect(turns[1]).toMatchObject({ text: 'the usual kind', asking: 'type', draft: expect.objectContaining({ notes: 'Dropped samples' }) });
     expect(await screen.findByText('Does this look right?')).toBeTruthy();
   });
 
