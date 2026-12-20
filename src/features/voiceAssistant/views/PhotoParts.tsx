@@ -32,7 +32,7 @@ export function PhotosRow({ a }: { a: Assistant }) {
             )}
           </div>
         ))}
-        <button type="button" className={`va-photos-add${s.photoHint ? ' is-lit' : ''}`} disabled={saving} onClick={() => a.openPhotos('visit')}>
+        <button type="button" className={`va-photos-add${s.photoHint ? ' is-lit' : ''}${n ? '' : ' is-first'}`} disabled={saving} onClick={() => a.openPhotos('visit')}>
           <Camera size={20} aria-hidden="true" />{n ? 'Add' : 'Add photos'}
         </button>
       </div>
@@ -64,7 +64,7 @@ export function AddPhotosSheet({ a }: { a: Assistant }) {
             <h2 id="va-ap-title" className="va-ap-title">Add photos</h2>
             <p className="va-ap-sub">{where}</p>
           </div>
-          <button type="button" className="va-x" aria-label="Close" onClick={a.closePhotos}><X size={16} aria-hidden="true" /></button>
+          <button type="button" className="fm-close" aria-label="Close" title="Close" onClick={a.closePhotos}><X size={18} strokeWidth={2.4} aria-hidden="true" /></button>
         </div>
         <div className="va-ap-tiles">
           <button type="button" className="va-ap-tile is-main" onClick={() => camera.current?.click()}>

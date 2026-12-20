@@ -253,3 +253,25 @@ Design written first: `docs/VOICE_ASSISTANT_EASY_ARCHITECTURE.md` (components, l
   says it's online, and every minute while showing (backoff 1 → 30 min otherwise; a 60 s lease covers an app closed mid-send). Sending only
   FILLS the card; the rep checks it ("Check the waiting visit") and taps Save, under the kept id and reading. A full outbox opens the form.
 - `host.easy === false` turns all of this off (the assistant as before). No new app build; the server parts need the Lambdas redeployed.
+
+### Fixes after Krish's test on build 23 (2026-12-20)
+
+- **The visit types reach the open sheet** (`TYPES` event in `assistantMachine.ts`, fed by `useAssistant.ts`): Easy could open before
+  Admin → Visit Types had loaded, and the sheet kept the empty list for the whole visit, so a story that found the type still asked
+  "What kind of visit?", the card stayed "Filling in" and Save stayed dim. Now the list goes to the sheet whenever it lands or changes; a
+  turn waiting on the type moves to the read-back the moment the list arrives, and a list that failed to load is asked for again on open.
+- **A story told at "What kind of visit?"** (8 words or more, no type matched on the phone) is sent as the story (`asking: 'story'`), so
+  notes, outcome and follow-up are sorted; the type is asked after it only if the story didn't name one. Short answers are still type answers.
+- **Outcome and follow-up stay the rep's words** (`src/utils/spokenGrounding.ts`, tested, run on the server in `cleanSpokenVisit`): Claude
+  also returns the exact words each came from (`outcomeSaid`, `followUpSaid`). Code checks the quote is really in what was said and every
+  meaningful word of the tidied field is in the quote; otherwise the rep's own words are used ("I need to call them…" → "Call them…"), and
+  a field with nothing said behind it is left empty. No second AI call. Notes are not checked this way (they are a longer tidy).
+- **A day of the month said with the follow-up is its date** ("on the 27th", "January 5th": the next such day from today), over a date
+  worked out from "next week". A bare number ("27 slabs") or a year ("2027") is never a day; two different days said is not clear, so
+  Claude's date stands. "Next week" with no day is the Monday of next week (prompt).
+- **Screen layout** (`VoiceAssistant.css`, pinned by `voiceAssistantLayout.test.ts`): the header is one line (a long customer name ends
+  in "…", whole in its title and on the card; the sound button is the speaker icon alone, crossed out when muted, and the ✕ is the form template's `.fm-close`, Krish 2026-12-20); the visit card gives way and
+  scrolls inside itself so the conversation keeps at least 150px and Easy's question always shows; a long value shows four lines (a tap
+  opens all of it); the first Add photos button is a 44px row; the logo pulses while Easy works instead of turning edge-on (it showed as a
+  thin sliver and read as another logo). Not seen in a real browser or on a real iPhone yet.
+- Not fixed: the speech-to-text's own slips ("Me the customer" for "Met the customer"); Claude still tidies them in the notes.

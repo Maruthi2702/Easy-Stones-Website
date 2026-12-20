@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useCustomerOptions } from '../../api/customerOptions';
-import { useVisitTypes } from '../../api/typeLists';
+import { loadTypes, useVisitTypes } from '../../api/typeLists';
 import { formatForDateInput } from '../../utils/dateUtils';
 import { recentCustomers, recentKey } from '../../utils/customerQuickSearch';
 import { rankBySound } from '../../utils/soundAlike';
@@ -92,9 +92,19 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
   const optionsRef = useRef(customerOptions);
   optionsRef.current = customerOptions;
   const visitTypes = useVisitTypes();
-  const shownTypes = useMemo(() => visitTypes.active as SpokenType[], [visitTypes.active]);
+  // Kept the same array until the list itself changes (`types` is the shared store's), so the sheet is told only of a real change.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `active` is worked out from `types` on every render
+  const shownTypes = useMemo(() => visitTypes.active as SpokenType[], [visitTypes.types]);
   const typesRef = useRef(shownTypes);
   typesRef.current = shownTypes;
+  const typesLoadedRef = useRef(visitTypes.loaded);
+  typesLoadedRef.current = visitTypes.loaded;
+  // The visit types reach the open sheet whenever they arrive or change: a first open can come before the list has loaded, and a
+  // turn that found the type must not ask for it again because the phone's list was still empty (Krish's test, 2026-12-20).
+  const sheetIsOpen = state.phase !== 'idle';
+  useEffect(() => {
+    if (sheetIsOpen) dispatch({ type: 'TYPES', types: shownTypes });
+  }, [shownTypes, sheetIsOpen]);
 
   // The visit's location: looking from the moment the sheet opens until it closes (the confirm card shows it; Save waits for it).
   const sheetOpen = state.phase !== 'idle' && state.phase !== 'saved';
@@ -179,6 +189,8 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     recentNamesRef.current = recentCustomers(optionsRef.current, readRecent(hostRef.current.userId)).map((o) => o.label);
     // The word list also says whether the server hears recordings: on a first open (nothing cached) wait for it briefly, so the first
     // turn can be recorded too; after that the cached copy answers at once and is refreshed behind.
+    // A list that failed to load (no signal when the page opened) is asked for again; it reaches the sheet when it lands.
+    if (!typesLoadedRef.current) void loadTypes('visit');
     if (cachedWords()) void loadWords();
     else await Promise.race([loadWords(), new Promise((r) => setTimeout(r, WORDS_WAIT_MS))]);
     // Opening Easy is a moment to send what was kept with no signal (it may be back).
