@@ -11,6 +11,7 @@
     "ios": {
       "bundleIdentifier": "app.easysurfaces",
       "associatedDomains": [
+        "applinks:app.easystones.com",
         "applinks:easystones.onrender.com"
       ],
       "supportsTablet": true,
