@@ -3,7 +3,9 @@
 // name, the nearby list (and recent customers when there is no location or no answer), a type said, the story, the save under the visit's
 // own id, no signal keeping the words as text, the outbox filling the card once the signal is back, and checking and saving it once.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// A busy machine (the whole suite, coverage) can take more than the default second to draw a step: wait up to five.
+configure({ asyncUtilTimeout: 5000 });
 import { stubGeolocation } from '../location/testing/geolocation';
 import type { SpeechDriver } from './speechDriver';
 
@@ -213,6 +215,31 @@ describe('Easy, start to finish', () => {
     expect(await screen.findByRole('button', { name: /Someone else/ })).toBeTruthy();
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(nearbyAsked).toHaveLength(0);
+  });
+});
+
+describe('Easy\'s lists', () => {
+  it('says it is still looking while the list loads, and shows a customer with no city', async () => {
+    let answer: (v: unknown) => void = () => {};
+    nearbyReply = () => new Promise((r) => { answer = r; });
+    await mount();
+    await openSheet();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log a visit' }));
+    expect((await screen.findAllByText('Finding customers near you…')).length).toBeGreaterThan(0);
+    await act(async () => { answer(reply(200, { customers: [{ id: 'c9', label: 'Northwest Granite', city: '', miles: 0 }], rough: true, tracked: false })); });
+    expect(await screen.findByText('No city on file')).toBeTruthy();
+    expect(screen.getAllByText('Customers around here:').length).toBeGreaterThan(0);
+  });
+  it('names how many visits are waiting', async () => {
+    const id = (n: number) => n.toString(16).padStart(24, '0');
+    const draft = { ...DRAFT, customerQuery: 'Smith Granite', visitType: TYPES[0].name, notes: 'x' };
+    writeOutbox('u1', [1, 2].map((n) => ({
+      id: id(n), userId: 'u1', createdAt: n, day: '2026-12-20', said: ['x'], customer: { id: 'c1', label: 'Smith Granite', city: 'Kent' },
+      typeName: TYPES[0].name, draft, reading: null, state: 'ready' as const, attempts: 1, nextTryAt: 0, leaseUntil: 0
+    })));
+    await mount();
+    await openSheet();
+    expect(await screen.findByRole('button', { name: /Check 2 waiting visits/ })).toBeTruthy();
   });
 });
 

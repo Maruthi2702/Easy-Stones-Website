@@ -1,7 +1,7 @@
 # Easy: the voice assistant's next steps (plan, 2026-12-20)
 
-Owner's asks from the voice call of 2026-12-19 (Krish). **Plan only: nothing here is built** except the name "Easy" on screen and photos
-(both on branch `claude/project-thread-q5ll21`). Rules of today's assistant: `docs/VOICE_ASSISTANT_RULES.md`.
+Owner's asks from the voice call of 2026-12-19 (Krish). **Built 2026-12-20** (branch `claude/easy-offline`): the whole flow below, name
+cleanup and offline mode. Not built: "Hey Easy" and the Siri shortcut (they need a new app build, and "Hey Easy" a paid licence). Rules of today's assistant: `docs/VOICE_ASSISTANT_RULES.md`.
 
 ## One rule above all: nothing hard-coded
 

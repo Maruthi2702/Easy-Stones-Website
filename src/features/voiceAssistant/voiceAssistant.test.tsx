@@ -2,7 +2,9 @@
 // The assistant's screens with a fake speech recognizer and a fake server: when the button shows, every state the sheet draws,
 // the save, the undo, the failure ladder, Esc and focus. (No real browser or phone: see the manual checks in the commit message.)
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// A busy machine (the whole suite, coverage) can take more than the default second to draw a step: wait up to five.
+configure({ asyncUtilTimeout: 5000 });
 import { stubGeolocation } from '../location/testing/geolocation';
 import type { SpeechDriver } from './speechDriver';
 

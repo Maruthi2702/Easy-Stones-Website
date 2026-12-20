@@ -81,3 +81,59 @@ describe('two screens with the outbox open', () => {
     expect(postTurn).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('the edges', () => {
+  it('refuses a new entry when the outbox is full', () => {
+    writeOutbox('u1', Array.from({ length: 20 }, (_, i) => entry(i + 1, { state: 'ready' as const, draft: DRAFT })));
+    const { result } = renderHook(() => useEasyOutbox('u1'));
+    let ok = true;
+    act(() => { ok = result.current.keep(entry(99)); });
+    expect(ok).toBe(false);
+    expect(readOutbox('u1')).toHaveLength(20);
+  });
+  it('keeps what was understood, with the words, when a card without a type can\'t be sorted', async () => {
+    writeOutbox('u1', [entry(1, { typeName: '', customer: null, draft: { ...DRAFT, visitType: 'Old', notes: '' } })]);
+    postTurn.mockResolvedValue({ ok: false, reason: 'failed', message: 'x' });
+    const { result } = renderHook(() => useEasyOutbox('u1'));
+    await waitFor(() => expect(result.current.ready).toHaveLength(1));
+    expect(readOutbox('u1')[0].draft).toMatchObject({ visitType: 'Old', notes: 'we dropped samples' });
+    expect(postTurn.mock.calls[0][0].asking).toBeNull();
+  });
+  it('tries every minute while the page shows, never while it is hidden, and only one send at a time', async () => {
+    vi.useFakeTimers();
+    try {
+      writeOutbox('u1', [entry(1, { nextTryAt: Date.now() + 30_000 })]);
+      postTurn.mockResolvedValue({ ok: true, draft: DRAFT });
+      const { result } = renderHook(() => useEasyOutbox('u1'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      // The mount try sends it (Easy opened = a reason to try); a second, concurrent call finds the sender busy.
+      expect(postTurn).toHaveBeenCalledTimes(1);
+      writeOutbox('u1', [entry(2, { nextTryAt: Date.now() + 30_000 })]);
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(postTurn).toHaveBeenCalledTimes(1);
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(postTurn).toHaveBeenCalledTimes(2);
+      void result;
+    } finally {
+      vi.useRealTimers();
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    }
+  });
+});
+
+describe('one send at a time on one screen', () => {
+  it('a second sync while one is sending does nothing, and an answer for a card with no type keeps the server\'s type', async () => {
+    writeOutbox('u1', [entry(1, { typeName: '', customer: null, nextTryAt: Date.now() + 3_600_000 })]);
+    let release: (v: unknown) => void = () => {};
+    postTurn.mockImplementation(() => new Promise((r) => { release = r; }));
+    const { result } = renderHook(() => useEasyOutbox('u1'));
+    await waitFor(() => expect(postTurn).toHaveBeenCalledTimes(1));
+    await act(async () => { await result.current.syncAll(true); });
+    expect(postTurn).toHaveBeenCalledTimes(1);
+    await act(async () => { release({ ok: true, draft: DRAFT }); });
+    await waitFor(() => expect(result.current.ready).toHaveLength(1));
+    expect(readOutbox('u1')[0].draft!.visitType).toBe('Other');
+  });
+});
