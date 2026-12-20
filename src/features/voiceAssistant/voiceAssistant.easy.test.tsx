@@ -358,3 +358,36 @@ describe('Easy when the visit types load late (Krish\'s test, build 23)', () => 
     expect(await screen.findByRole('button', { name: 'Scheduled sales meeting' })).toBeTruthy();
   });
 });
+
+describe('Easy\'s screen layout (Krish\'s screenshots, build 23)', () => {
+  it('a long customer name sits in its own one-line part of the header, whole in its title', async () => {
+    const long = { _id: 'c9', company: 'Fossil Granite and Quartz Countertops of the Pacific Northwest LLC', city: 'Aubrey' };
+    authFetch.mockImplementation(async (url: string) => {
+      const u = String(url);
+      if (u.includes('/api/customers/dropdown')) return reply(200, [...CUSTOMERS, long]);
+      if (u.includes('/api/visit-types')) return reply(200, { types: TYPES });
+      if (u.includes('/api/assistant/words')) return reply(200, { version: 'v1', hints: [] });
+      if (u.includes('/api/assistant/nearby')) return reply(200, { customers: [{ id: 'c9', label: long.company, city: 'Aubrey', miles: 0 }], rough: false, tracked: false });
+      return reply(404, {});
+    });
+    const { speech } = await mount(fakeSpeech({ canSpeak: false }));
+    await openSheet();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log a visit' }));
+    await talk(speech, 'the first one', 2);
+    await waitFor(() => expect(document.querySelector('.va-caption-text')?.textContent).toBe(`${long.company} · Aubrey`));
+    expect(document.querySelector('.va-caption-text')?.getAttribute('title')).toBe(`${long.company} · Aubrey`);
+    // The name, the dot and the logo are siblings of the text, so only the customer's part is cut short.
+    expect(document.querySelector('.va-caption .va-name')?.textContent).toBe('Easy');
+  });
+  it('the visit card and Easy\'s question show together, and the first Add photos is the compact one', async () => {
+    const { speech } = await mount();
+    await openSheet();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log a visit' }));
+    await talk(speech, 'the first one', 2);
+    expect(await screen.findByRole('heading', { name: 'What kind of visit do you want to log today?' })).toBeTruthy();
+    const view = document.querySelector('.va-convo-view')!;
+    expect(view.querySelector('.va-vcard')).toBeTruthy();
+    expect(view.querySelector('.va-convo')).toBeTruthy();
+    expect(document.querySelector('.va-photos-add')?.classList.contains('is-first')).toBe(true);
+  });
+});

@@ -269,4 +269,9 @@ Design written first: `docs/VOICE_ASSISTANT_EASY_ARCHITECTURE.md` (components, l
 - **A day of the month said with the follow-up is its date** ("on the 27th", "January 5th": the next such day from today), over a date
   worked out from "next week". A bare number ("27 slabs") or a year ("2027") is never a day; two different days said is not clear, so
   Claude's date stands. "Next week" with no day is the Monday of next week (prompt).
+- **Screen layout** (`VoiceAssistant.css`, pinned by `voiceAssistantLayout.test.ts`): the header is one line (a long customer name ends
+  in "…", whole in its title and on the card; "Sound on" never wraps, and under 380px it is the icon alone); the visit card gives way and
+  scrolls inside itself so the conversation keeps at least 150px and Easy's question always shows; a long value shows four lines (a tap
+  opens all of it); the first Add photos button is a 44px row; the logo pulses while Easy works instead of turning edge-on (it showed as a
+  thin sliver and read as another logo). Not seen in a real browser or on a real iPhone yet.
 - Not fixed: the speech-to-text's own slips ("Me the customer" for "Met the customer"); Claude still tidies them in the notes.

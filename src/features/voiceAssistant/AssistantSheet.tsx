@@ -163,7 +163,7 @@ export default function AssistantSheet({ a }: { a: Assistant }) {
         <div ref={sheetRef} className={`va-sheet${tall ? ' is-tall' : ''}${convo ? ' is-convo' : ''}`} role="dialog" aria-modal="true" aria-labelledby="va-caption" tabIndex={-1}>
           <div className="va-grab" aria-hidden="true" onPointerDown={onGrabDown} onPointerMove={onGrabMove} onPointerUp={onGrabUp} onPointerCancel={onGrabUp}><span /></div>
           <div className="va-head">
-            <div className="va-caption" id="va-caption"><Logo spinning={isSpinning(s)} size={22} /><span className="va-name">Easy</span>{caption && <span className="va-caption-sep" aria-hidden="true">·</span>}{caption}</div>
+            <div className="va-caption" id="va-caption"><Logo spinning={isSpinning(s)} size={22} /><span className="va-name">Easy</span>{caption && <span className="va-caption-sep" aria-hidden="true">·</span>}{caption && <span className="va-caption-text" title={caption}>{caption}</span>}</div>
             <div className="va-head-btns">
               {a.canSpeak && (
                 <button type="button" className={`va-mute${a.muted ? ' is-muted' : ''}`} aria-pressed={a.muted} aria-label={a.muted ? 'Turn Easy’s voice on' : 'Mute Easy'} onClick={a.toggleMute}>

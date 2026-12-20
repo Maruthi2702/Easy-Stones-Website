@@ -32,7 +32,7 @@ export function PhotosRow({ a }: { a: Assistant }) {
             )}
           </div>
         ))}
-        <button type="button" className={`va-photos-add${s.photoHint ? ' is-lit' : ''}`} disabled={saving} onClick={() => a.openPhotos('visit')}>
+        <button type="button" className={`va-photos-add${s.photoHint ? ' is-lit' : ''}${n ? '' : ' is-first'}`} disabled={saving} onClick={() => a.openPhotos('visit')}>
           <Camera size={20} aria-hidden="true" />{n ? 'Add' : 'Add photos'}
         </button>
       </div>

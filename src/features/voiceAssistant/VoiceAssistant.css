@@ -42,10 +42,11 @@
   animation: va-fade 0.25s ease-out;
 }
 
-/* The mark turns only while the assistant is listening or working. */
+/* The mark moves only while the assistant is listening or working. */
 .va-logo { display: block; height: 24px; width: auto; flex: none; user-select: none; -webkit-user-drag: none; }
-.va-logo.is-spinning { animation: va-turn 1.4s linear infinite; }
-@keyframes va-turn { from { transform: perspective(240px) rotateY(0deg); } to { transform: perspective(240px) rotateY(360deg); } }
+/* A gentle pulse, never a turn: turned edge-on the mark showed as a thin sliver and read as a different logo (Krish, 2026-12-20). */
+.va-logo.is-spinning { animation: va-breathe 1.4s ease-in-out infinite; }
+@keyframes va-breathe { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.14); opacity: 0.7; } }
 
 /* ── The pop-up ───────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 /* Above the dashboard's pop-ups and the phone tab bar, below every form (FormModal 2147483647): like Find a customer. */
@@ -70,7 +71,9 @@
 @keyframes va-up { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 .va-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 6px 20px; }
-.va-caption { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fm-mut); }
+.va-caption { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fm-mut); white-space: nowrap; }
+/* One line whatever its length (a long customer name ends in "…"; the card shows it whole), so the buttons beside it keep their size. */
+.va-caption-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .va-caption .va-logo { transform: scale(calc(1 + var(--lvl) * 0.25)); }
 .va-caption .va-logo.is-spinning { transform: none; }
 .va-x {
@@ -219,15 +222,22 @@ body:not(.light-theme-active) .loc-chip--voice { color: #e6c25e; background: rgb
 
 /* ── One conversation screen (two-way voice, 2026-12-19; mockup: claude.ai artifact "Voice assistant redesign mockup") ─────────── */
 @media (min-width: 640px) { .va-sheet.is-convo { height: min(720px, calc(100% - 32px)); } }
-.va-head-btns { display: flex; align-items: center; gap: 8px; }
+.va-head-btns { flex: none; display: flex; align-items: center; gap: 8px; }
 .va-mute {
   display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--fm-bd);
-  background: var(--fm-in); color: var(--fm-gold-tx); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  background: var(--fm-in); color: var(--fm-gold-tx); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; flex: none;
 }
+/* A narrow phone keeps the icon alone (its label still says Mute / voice on), so the header never wraps. */
+@media (max-width: 379px) { .va-mute { width: 36px; padding: 0; justify-content: center; } .va-mute span { display: none; } }
 .va-mute.is-muted { color: var(--fm-mut); }
 .va-body.is-convo { overflow: hidden; padding-bottom: 12px; gap: 0; }
 .va-convo-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.va-vcard { flex: none; border: 1px solid var(--fm-bd); border-radius: 16px; background: var(--fm-in); padding: 10px 14px 4px; }
+/* The card gives way before the conversation does: it scrolls inside itself once it is taller than its share, so Easy's question and the
+   rep's answer always show whole (a full card hid the question under it, Krish 2026-12-20). */
+.va-vcard {
+  flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--fm-bd); border-radius: 16px; background: var(--fm-in); padding: 10px 14px 4px;
+}
 .va-vcard.is-ready { border-color: var(--fm-gold); }
 .va-vcard-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-bottom: 4px; }
 .va-vcard-title { font-size: 11.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fm-gold-tx); }
@@ -243,8 +253,10 @@ body:not(.light-theme-active) .loc-chip--voice { color: #e6c25e; background: rgb
 .va-vrow-btn > .va-vrow-tick { color: var(--fm-ok); }
 .va-vrow-label { width: 78px; flex: none; padding-top: 1px; font-size: 12.5px; color: var(--fm-mut); }
 .va-vrow-value { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+/* Long notes show their first four lines on the card; a tap on the line opens all of it to read or change. */
+.va-vrow-value { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
 .va-vrow-value.is-empty { font-weight: 500; color: var(--fm-mut); }
-.va-convo { flex: 1 1 auto; min-height: 80px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
+.va-convo { flex: 1 1 auto; min-height: 150px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
 .va-convo-inner { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 0 2px; }
 .va-say { display: flex; gap: 8px; align-items: flex-end; max-width: 90%; }
 .va-say-mark {
@@ -305,6 +317,7 @@ body:not(.light-theme-active) .loc-chip--voice { color: #e6c25e; background: rgb
   min-height: 60px; padding: 0 14px; border-radius: 12px; border: 1.5px dashed var(--fm-gold); background: var(--fm-gold-tint);
   color: var(--fm-gold-tx); display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer;
 }
+.va-photos-add.is-first { min-height: 44px; font-size: 14px; }
 .va-photos-add:disabled { opacity: 0.5; cursor: default; }
 .va-photos-add.is-lit { border-style: solid; animation: va-glow 1.4s ease-in-out infinite; }
 @keyframes va-glow { 0%, 100% { box-shadow: 0 0 0 0 var(--fm-gold-tint); } 50% { box-shadow: 0 0 0 5px var(--fm-gold-bd); } }

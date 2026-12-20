@@ -1977,4 +1977,4 @@ assistant is named Easy on screen. Rules in `docs/VOICE_ASSISTANT_RULES.md`; the
 **Fixes after Krish's first test (2026-12-20, build 23):** the visit types now reach an open Easy sheet when they load (a story no longer
 loops back to "What kind of visit?"), a story told at the type question is sorted as the story, and the outcome and follow-up are checked
 against the rep's own words on the server (`src/utils/spokenGrounding.ts`: Claude quotes its source words, a guessed word falls back to the
-rep's words, a day of the month said is the follow-up date). Rules in `docs/VOICE_ASSISTANT_RULES.md`. Server and website only, no app build.
+rep's words, a day of the month said is the follow-up date). The screen's layout was fixed too (one-line header, the question never under the card, a pulsing logo). Rules in `docs/VOICE_ASSISTANT_RULES.md`. Server and website only, no app build.
