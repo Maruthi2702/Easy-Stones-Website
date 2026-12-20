@@ -23,6 +23,9 @@ import { TIME_OFF_VISIT_TYPE } from '../../utils/locationTracking.ts';
 import { LEVELS, isTrackable } from '../../utils/visitCadence.ts';
 import type { Level, Override, Rules, Weeks, Week } from '../../utils/visitCadence.ts';
 
+/** What a stamp is for (the table's check constraint lists the same). */
+export type ReminderKind = 'rep' | 'summary' | 'manual' | 'follow_up';
+
 const chunk = <T>(list: T[], size = 2000): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
 // ── A branch's rules and settings ────────────────────────────────────────
@@ -246,19 +249,19 @@ export async function timeOffDays(userIds: string[], week: Week, db?: Db): Promi
  * Claims a reminder: true the first time for this person, kind and day, false on every later try. Call it
  * before sending (a crash after it loses one reminder, never doubles one).
  */
-export async function claimReminder(userId: string, kind: 'rep' | 'summary' | 'manual', day: string, db?: Db): Promise<boolean> {
+export async function claimReminder(userId: string, kind: ReminderKind, day: string, db?: Db): Promise<boolean> {
   const d = db ?? await appDb();
   const rows = await d.insert(visitReminderStamps).values({ userId, kind, day }).onConflictDoNothing().returning({ id: visitReminderStamps.userId });
   return rows.length > 0;
 }
 
 /** Gives a claim back when nothing was sent (nobody to reach), so a later try can send. */
-export async function releaseReminder(userId: string, kind: 'rep' | 'summary' | 'manual', day: string, db?: Db) {
+export async function releaseReminder(userId: string, kind: ReminderKind, day: string, db?: Db) {
   const d = db ?? await appDb();
   await d.delete(visitReminderStamps).where(and(eq(visitReminderStamps.userId, userId), eq(visitReminderStamps.kind, kind), eq(visitReminderStamps.day, day)));
 }
 
-export async function reminderSent(userId: string, kind: 'rep' | 'summary' | 'manual', day: string, db?: Db): Promise<boolean> {
+export async function reminderSent(userId: string, kind: ReminderKind, day: string, db?: Db): Promise<boolean> {
   const d = db ?? await appDb();
   const rows = await d.select({ id: visitReminderStamps.userId }).from(visitReminderStamps)
     .where(and(eq(visitReminderStamps.userId, userId), eq(visitReminderStamps.kind, kind), eq(visitReminderStamps.day, day))).limit(1);

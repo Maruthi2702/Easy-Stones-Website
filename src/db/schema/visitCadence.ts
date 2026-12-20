@@ -79,7 +79,8 @@ export const visitCadenceLog = pgTable('visit_cadence_log', {
 /**
  * A reminder already sent, so one hourly run (or two servers, or a retry) never sends it twice. Written BEFORE
  * sending, like the missing-receipt reminders. `kind` 'rep' | 'summary' | 'manual' (a manager's Remind, once per
- * rep per day); `day` is the day it was sent on the branch's clock.
+ * rep per day) | 'follow_up' (the 8 AM "follow-ups due" push, once per person per day, claimed whether or not any
+ * were due, as the old in-memory list was); `day` is the day it was sent on the branch's clock.
  */
 export const visitReminderStamps = pgTable('visit_reminder_stamps', {
   userId: objectId('user_id').notNull(),
@@ -88,5 +89,5 @@ export const visitReminderStamps = pgTable('visit_reminder_stamps', {
   sentAt: moment('sent_at').notNull().defaultNow()
 }, t => [
   primaryKey({ columns: [t.userId, t.kind, t.day] }),
-  check('visit_reminder_stamps_kind', sql`${t.kind} in ('rep', 'summary', 'manual')`)
+  check('visit_reminder_stamps_kind', sql`${t.kind} in ('rep', 'summary', 'manual', 'follow_up')`)
 ]);

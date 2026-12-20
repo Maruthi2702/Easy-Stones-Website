@@ -1,0 +1,2 @@
+ALTER TABLE "visit_reminder_stamps" DROP CONSTRAINT "visit_reminder_stamps_kind";--> statement-breakpoint
+ALTER TABLE "visit_reminder_stamps" ADD CONSTRAINT "visit_reminder_stamps_kind" CHECK ("visit_reminder_stamps"."kind" in ('rep', 'summary', 'manual', 'follow_up'));

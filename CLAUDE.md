@@ -1312,7 +1312,7 @@ and a paused EventBridge schedule. To move one: (1) enable its schedule in aws-i
 stack, check the aliases); (2) let both run if the job is safe from two places (hold expiry is — `src/holds/expiry.ts`; the Daily
 Report auto-submit and every reminder are **not**, so for those do 1 and 3 in the same window); (3) set `RENDER_JOBS_OFF=<job>,…` on
 Render (`src/jobs/renderJobs.ts`, tested: a name that is not a job is warned about and ignored, so a typo never switches one off).
-`JOBS=off` still stops them all (local). **A job off on Render with its schedule paused is run by nobody** — check
+`JOBS=off` still stops them all (local). **A timer that keeps "already done" in memory can't move** (a Lambda forgets it at every cold start): the follow-up push's "sent today" is a `visit_reminder_stamps` row (kind `follow_up`, migration `0056`, claimed before the push), so it is safe from two places; a new job that sends something must claim in the database the same way. **A job off on Render with its schedule paused is run by nobody** — check
 `job_leases.last_note` or the jobs Lambda's log after the change. Hold expiry's note is its counts (`{"noted":n,"released":n}`),
 `skipped` when it did nothing.
 

@@ -136,6 +136,10 @@ describe('visit schedule data layer', () => {
     expect(await claimReminder(maria, 'rep', '2026-11-30', db)).toBe(false);
     expect(await claimReminder(maria, 'rep', '2026-12-03', db)).toBe(true);
     expect(await claimReminder(maria, 'manual', '2026-11-30', db)).toBe(true);
+    // The morning follow-up push is stamped the same way (migration 0056 widened the kind check).
+    expect(await claimReminder(maria, 'follow_up', '2026-11-30', db)).toBe(true);
+    expect(await claimReminder(maria, 'follow_up', '2026-11-30', db)).toBe(false);
+    expect(await claimReminder(daniel, 'follow_up', '2026-11-30', db)).toBe(true);
     expect(await reminderSent(maria, 'rep', '2026-11-30', db)).toBe(true);
     await releaseReminder(maria, 'rep', '2026-11-30', db);
     expect(await reminderSent(maria, 'rep', '2026-11-30', db)).toBe(false);
