@@ -76,12 +76,8 @@
 .va-caption-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .va-caption .va-logo { transform: scale(calc(1 + var(--lvl) * 0.25)); }
 .va-caption .va-logo.is-spinning { transform: none; }
-.va-x {
-  flex: none; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid var(--fm-bd2); background: transparent;
-  color: var(--fm-tx); display: grid; place-items: center; cursor: pointer;
-}
-.va-x:hover { background: var(--fm-hover); }
-.va-x:focus-visible, .va-btn:focus-visible, .va-choice:focus-visible, .va-card:focus-visible, .va-vrow-btn:focus-visible, .va-result:focus-visible, .va-mute:focus-visible, .va-mic-btn:focus-visible,
+/* The sheet's ✕ is the form template's (.fm-close, FormModal.css): a red circle that turns on hover. */
+.va-btn:focus-visible, .va-choice:focus-visible, .va-card:focus-visible, .va-vrow-btn:focus-visible, .va-result:focus-visible, .va-mute:focus-visible, .va-mic-btn:focus-visible,
 .va-chip-btn:focus-visible, .va-bar-btn:focus-visible, .va-bar-x:focus-visible { outline: 2px solid var(--fm-gold); outline-offset: 2px; }
 
 .va-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 4px 20px 22px; overflow-y: auto; overscroll-behavior: contain; }
@@ -224,11 +220,9 @@ body:not(.light-theme-active) .loc-chip--voice { color: #e6c25e; background: rgb
 @media (min-width: 640px) { .va-sheet.is-convo { height: min(720px, calc(100% - 32px)); } }
 .va-head-btns { flex: none; display: flex; align-items: center; gap: 8px; }
 .va-mute {
-  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--fm-bd);
-  background: var(--fm-in); color: var(--fm-gold-tx); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; flex: none;
+  flex: none; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid var(--fm-bd);
+  display: grid; place-items: center; background: var(--fm-in); color: var(--fm-gold-tx); cursor: pointer;
 }
-/* A narrow phone keeps the icon alone (its label still says Mute / voice on), so the header never wraps. */
-@media (max-width: 379px) { .va-mute { width: 36px; padding: 0; justify-content: center; } .va-mute span { display: none; } }
 .va-mute.is-muted { color: var(--fm-mut); }
 .va-body.is-convo { overflow: hidden; padding-bottom: 12px; gap: 0; }
 .va-convo-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }

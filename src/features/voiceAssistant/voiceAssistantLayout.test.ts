@@ -26,12 +26,13 @@ describe('the header stays one line', () => {
     expect(rule('.va-caption')).toMatchObject({ 'white-space': 'nowrap', 'min-width': '0', flex: '1 1 auto' });
     expect(rule('.va-caption-text')).toMatchObject({ overflow: 'hidden', 'text-overflow': 'ellipsis', 'min-width': '0' });
   });
-  it('the Sound on button keeps its size and its word on one line', () => {
-    expect(rule('.va-mute')).toMatchObject({ 'white-space': 'nowrap', flex: 'none' });
+  it('the sound button is the speaker icon alone, a fixed circle beside the ✕', () => {
+    expect(rule('.va-mute')).toMatchObject({ flex: 'none', width: '36px', height: '36px', 'border-radius': '50%' });
     expect(rule('.va-head-btns')).toMatchObject({ flex: 'none' });
+    expect(CSS).not.toMatch(/\.va-mute span/);
   });
-  it('on a narrow phone the button is the icon alone', () => {
-    expect(rule('.va-mute span', '@media (max-width: 379px)')).toMatchObject({ display: 'none' });
+  it('the ✕ is the form template\'s, not a look of its own', () => {
+    expect(CSS).not.toMatch(/\.va-x\s*\{/);
   });
 });
 

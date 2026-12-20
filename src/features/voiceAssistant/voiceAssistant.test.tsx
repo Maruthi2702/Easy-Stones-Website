@@ -603,9 +603,16 @@ describe('talking back (two-way voice)', () => {
     const speech = fakeSpeech({ canSpeak: true });
     await mount(speech);
     await openSheet();
-    fireEvent.click(await screen.findByRole('button', { name: 'Mute Easy' }));
+    const mute = await screen.findByRole('button', { name: 'Mute Easy' });
+    // The speaker icon alone, on or off (no words beside it); the ✕ next to it is the form template's.
+    expect(mute.textContent).toBe('');
+    expect(mute.querySelector('svg')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close' }).classList.contains('fm-close')).toBe(true);
+    fireEvent.click(mute);
     expect(window.localStorage.getItem('assistant.muted')).toBe('1');
-    expect(screen.getByRole('button', { name: 'Turn Easy’s voice on' })).toBeTruthy();
+    const unmute = screen.getByRole('button', { name: 'Turn Easy’s voice on' });
+    expect(unmute.textContent).toBe('');
+    expect(unmute.getAttribute('aria-pressed')).toBe('true');
     await sayAndFinish(speech, 'visit at cascade fabrication');
     expect(await screen.findByText('Does this look right?')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Save it?' })).toBeTruthy();

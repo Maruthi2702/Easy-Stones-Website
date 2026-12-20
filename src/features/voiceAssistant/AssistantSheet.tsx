@@ -166,12 +166,12 @@ export default function AssistantSheet({ a }: { a: Assistant }) {
             <div className="va-caption" id="va-caption"><Logo spinning={isSpinning(s)} size={22} /><span className="va-name">Easy</span>{caption && <span className="va-caption-sep" aria-hidden="true">·</span>}{caption && <span className="va-caption-text" title={caption}>{caption}</span>}</div>
             <div className="va-head-btns">
               {a.canSpeak && (
-                <button type="button" className={`va-mute${a.muted ? ' is-muted' : ''}`} aria-pressed={a.muted} aria-label={a.muted ? 'Turn Easy’s voice on' : 'Mute Easy'} onClick={a.toggleMute}>
-                  {a.muted ? <VolumeX size={17} aria-hidden="true" /> : <Volume2 size={17} aria-hidden="true" />}
-                  <span>{a.muted ? 'Muted' : 'Sound on'}</span>
+                // The icon alone, on or off (Krish, 2026-12-20): the speaker, crossed out while Easy is muted. Its name says which.
+                <button type="button" className={`va-mute${a.muted ? ' is-muted' : ''}`} aria-pressed={a.muted} aria-label={a.muted ? 'Turn Easy’s voice on' : 'Mute Easy'} title={a.muted ? 'Easy is muted' : 'Easy speaks'} onClick={a.toggleMute}>
+                  {a.muted ? <VolumeX size={18} aria-hidden="true" /> : <Volume2 size={18} aria-hidden="true" />}
                 </button>
               )}
-              <button type="button" className="va-x" aria-label="Close" onClick={a.close}><X size={16} aria-hidden="true" /></button>
+              <button type="button" className="fm-close" aria-label="Close" title="Close (Esc)" onClick={a.close}><X size={18} strokeWidth={2.4} aria-hidden="true" /></button>
             </div>
           </div>
           <div className={`va-body${convo ? ' is-convo' : ' va-scroll'}`} key={convo ? 'convo' : `${s.phase}:${s.asking ?? ''}:${textEdit ?? ''}`}>{body}</div>
