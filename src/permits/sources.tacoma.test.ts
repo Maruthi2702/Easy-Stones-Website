@@ -10,7 +10,7 @@ const noSleep = async () => {};
 const json = (body: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
 
 const NEW_HOME = {
-  objectid: 102960, permit_number: 'BLDRN25-0306', permit_type: 'Building', permit_subtype: 'Residential', permit_category: 'New Building',
+  OBJECTID: 102960, permit_number: 'BLDRN25-0306', permit_type: 'Building', permit_subtype: 'Residential', permit_category: 'New Building',
   current_status: 'Permit Issued', application_date: Date.UTC(2025, 10, 11), issued_date: Date.UTC(2026, 9, 19),
   applicant_name: 'WC STUDIO ARCHITECTURE AGENCY', address_line_1: '820 N UNION AVE', zip: '98406', parcel_number: '2545100011',
   description: 'NEW CONSTRUCTION THREE-STORY HOUSEPLEX WITH 6 DWELLING UNITS.', valuation: 787362, housing_units: 6,
@@ -57,11 +57,11 @@ describe('Tacoma reader', () => {
       const p = new URL(url).searchParams;
       calls.push(Object.fromEntries(p));
       if (p.get('returnCountOnly') === 'true') return json({ count: 3 });
-      return json({ features: [{ attributes: { objectid: 1 } }, { attributes: { objectid: 2 } }] });
+      return json({ features: [{ attributes: { OBJECTID: 1 } }, { attributes: { OBJECTID: 2 } }] });
     };
     await expect(createTacomaSource({ fetchImpl, sleep: noSleep }).issuedSince('2026-10-01')).rejects.toThrow(/said 3 permits but sent 2/);
     expect(calls[0].where).toBe("issued_date >= DATE '2026-10-01' AND permit_type = 'Building'");
-    expect(calls[1].orderByFields).toBe('objectid');
+    expect(calls[1].orderByFields).toBe('OBJECTID');
     expect(() => tacomaWhere("2026-10-01' OR 1=1 --")).toThrow();
   });
 });

@@ -14,12 +14,17 @@ import type { Loose } from '../../types/records.ts';
  * plumbing, fire protection and demolitions are trades, not leads, and so is
  * everything that isn't a Building permit (utility, right-of-way, site, signs).
  * The layer's dates are calendar days stored as midnight UTC, so they're read as UTC.
+ *
+ * 2026-12-20: the city moved the layer to the service "Accela_Permit_Data_(Tacoma)_DEV" (the old
+ * address answered "Invalid URL" and every pull failed) and its id field is now `OBJECTID`. Same
+ * columns, 95k rows, current to the day. The "_DEV" is the city's own name for it: if it vanishes
+ * again, list the account's services (services3.arcgis.com/SCwJH1pD8WSn5T5y) for the new name.
  */
 import { key, typeMap, typeSet, cleanText, dayOf, money, count, isFinalOnly, tidyContacts } from '../common.ts';
 
-export const TACOMA_LAYER = 'https://services3.arcgis.com/SCwJH1pD8WSn5T5y/arcgis/rest/services/accela_permit_data/FeatureServer/0';
+export const TACOMA_LAYER = 'https://services3.arcgis.com/SCwJH1pD8WSn5T5y/arcgis/rest/services/Accela_Permit_Data_(Tacoma)_DEV/FeatureServer/0';
 export const TACOMA_FIELDS = Object.freeze([
-  'objectid', 'permit_number', 'permit_type', 'permit_subtype', 'permit_category', 'current_status', 'application_date',
+  'OBJECTID', 'permit_number', 'permit_type', 'permit_subtype', 'permit_category', 'current_status', 'application_date',
   'issued_date', 'applicant_name', 'address_line_1', 'zip', 'description', 'parcel_number', 'valuation', 'housing_units', 'link'
 ]);
 export const TACOMA_PERMIT_TYPE = 'Building';
@@ -50,7 +55,7 @@ export function tacomaPermit(attrs: Loose) {
   return {
     source: 'tacoma',
     permitNumber: cleanText(attrs.permit_number),
-    externalId: attrs.objectid === null || attrs.objectid === undefined ? '' : String(attrs.objectid),
+    externalId: attrs.OBJECTID === null || attrs.OBJECTID === undefined ? '' : String(attrs.OBJECTID),
     category: categoryFor(attrs.permit_subtype, attrs.permit_category),
     type: cleanText(attrs.permit_subtype),
     subtype: cleanText(attrs.permit_category),

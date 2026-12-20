@@ -17,5 +17,5 @@ export const tacomaWhere = (since: string) => {
 };
 
 export function createTacomaSource({ layer = TACOMA_LAYER, ...opts }: Loose = {}) {
-  return createArcgisReader({ layer, name: 'Tacoma', fields: TACOMA_FIELDS, where: tacomaWhere, idField: 'objectid', ...opts });
+  return createArcgisReader({ layer, name: 'Tacoma', fields: TACOMA_FIELDS, where: tacomaWhere, idField: 'OBJECTID', ...opts });
 }
