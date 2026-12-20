@@ -1,0 +1,278 @@
+# Retiring Render (checklist)
+
+Written 2026-12-20. Read by whoever changes Render's settings (the owner) and by whoever finishes the code clean-up.
+
+**Where things stand (checked 2026-12-20, not from notes):** `app.easystones.com` is CloudFront (site from S3) with `/api` going
+straight to the Lambdas and `/ws` to the WebSocket API. Render (`easystones.onrender.com`, service `easystones`) still answers and
+still does everything below that is **not yet moved**. `easystones.com` is the unrelated Next.js marketing site on Netlify and is
+not part of this.
+
+**Done so far (2026-12-20, checked against the live hosts, `git log` and AWS):**
+- `main` is `a4e2a48d`; Render runs it. **The Lambdas run it too**: realtime, jobs and all 7 API modules were deployed from a clean
+  checkout of that commit (`lambda-deploy.ts --all`, exit 0), and `app.easystones.com/api/health` answered `commit: a4e2a48` six
+  times in a row. A second deploy of the same commit followed at 20:59 UTC (not mine; harmless).
+- In that commit: the permits Refresh handed to the jobs function (`361e2feb`), the online list forwarded (no `!` left in
+  `src/lambda/modules.ts`), the quiet relay and `lambda-secrets.ts --no-relay`, and the jobs function's cap 4 → 6 (`93018b5c`,
+  code only: see 1a).
+- `render.yaml`'s `FRONTEND_URL` is `app.easystones.com` (`5c9e483e`). The Lambda secret already had it.
+- `app.easystones.com/privacy`, `/supplier` and `/.well-known/apple-app-site-association` answer 200.
+- Signed out, `/api/user/me`, `/api/admin/users/presence`, `/api/permits/meta` and `/api/customers/dropdown` answer 401 from the
+  Lambdas (not the 503 placeholder).
+- **Still on Render until the owner edits Render's `LAMBDA_ROUTES`:** `!/api/permits/refresh` and `!/api/admin/users/presence`.
+
+**The rule for the whole list:** each step is reversible until step 6. Do them in order, one per quiet window, and don't start the
+next until the checks of the one before pass. Steps marked **(owner)** are changes in Render, GoDaddy, Google, Apple or AWS
+consoles that only the owner can make. Steps marked **(code)** are commits.
+
+---
+
+## 0. Gate: is anyone still using Render?
+
+Nothing below may start until this is answered. Render's logs are not readable from here; the owner reads them.
+
+- [ ] **(owner)** Render → `easystones` → Logs / Metrics: over at least **7 days**, what still arrives at Render
+      (`/sales`, `/api/...`, `/socket.io`, `/ws`-less sockets, `/privacy`, `/supplier`, `/checkin`)? Note the busiest paths and the
+      hours. Anything on `/api` is staff on an old tab, an old iOS build, or a link someone saved.
+- [ ] **(owner)** iOS builds: **build 24** (the first that shows `app.easystones.com`) is submitted, approved and installed by
+      every tracked / app-using person. App Store Connect → TestFlight / Builds → who is still on 23 or older? Builds 23 and
+      older load `https://easystones.onrender.com` inside the app; they break the day Render stops answering. Either everyone
+      updates, or the old host stays up as a redirect (step 5).
+- [ ] Decide: **hard stop** (older builds break) or **redirect host** (step 5). Write the answer here: ______
+
+## 1. Move what only Render does
+
+### 1a. Timers still on Render
+
+Already on AWS only (`RENDER_JOBS_OFF`): `hold-expiry`, `freight-catch-up`, `location-retention`, `sps-import-sweep`,
+`customer-geocoding`, `receipt-audit-zips`. Still run **from Render's timers**: each of these sends mail / push or
+changes state, so the AWS schedule and Render's switch must change **in the same window** (`src/jobs/renderJobs.ts`; a job off on
+Render with its schedule paused is run by nobody — check `job_leases.last_note` after).
+
+- [ ] `daily-report-auto-submit` (11:59 PM at each branch). Pick a window away from 11:59 PM at every branch.
+- [ ] `follow-up-push` (already safe from two places: `visit_reminder_stamps`).
+- [ ] `missing-receipt-reminders` (its switch is **off**: nothing sends; moving it changes nothing visible).
+- [ ] `visit-due-reminders` (**no reminder email or push is sent until the owner says**: keep that true after the move).
+- [ ] `realtime-tick`: needs `REALTIME_MODE=websocket` on Render (the Lambda secret already has it) — see 1c.
+- [ ] `permits-tick` + `permit-checks`: tried 2026-12-19 and rolled back (Seattle's portal blocked Lambda). The Seattle fix is on
+      main (`detailsOptional`). Test **every** source from Lambda before enabling, in a window that is not 5:00 AM Pacific.
+      Until this is done, **do not retire Render**: nobody else pulls permits.
+- For each: enable its schedule in aws-infra (`api.workers.enabledSchedules`, update `onLambda` in
+  `test/lambda-app.test.ts`, `npm run verify` + `npm run format:check`), deploy the api stack, **check every module's `live`
+  alias and redeploy the Lambdas** (CLAUDE.md, "Deploying server code"), then add the name to Render's `RENDER_JOBS_OFF`.
+- [ ] When every job in `JOB_SPECS` that has a schedule is off on Render: Render's log shows no timer lines at start-up.
+- [ ] **Jobs function cap 4 → 6** (`93018b5c`, on `main`, deployed as code only): `WORKER_CONCURRENCY` in `src/lambda/modules.ts` feeds
+      `config/lambda-app.yaml`; the function's real limit changes only after `node scripts/lambda-infra-config.ts --write <aws-infra>` and
+      `npx cdk deploy easy-surfaces-prod-api -c env=prod` in aws-infra, then **check every module's `live` alias and redeploy** (CLAUDE.md).
+      Until then Refresh's 29 permit pulls still hit the old cap of 4 and Lambda retries the throttled ones.
+
+### 1b. Start-up seeds and migrations
+
+Render runs `runStartupSeeds()` at every start (`server.ts` ~line 709); the Lambda equivalent is the on-demand job
+`startup-seeds` (`node scripts/lambda-seeds.ts [--migrations apply]`, schedule `null`). Once Render is gone **nothing runs them
+by itself**.
+
+- [ ] The script exists and is complete (`scripts/lambda-seeds.ts`: `check` by default, `--migrations apply` runs pending
+      migrations, safe to repeat, exit 1 on failure; its header says to run it after every deploy that adds a migration or a
+      permission grant). **CLAUDE.md does not mention it yet**: add it to "Deploying server code" as step 2b, and replace every
+      "run `npm run pg:migrate -- --apply` on Render" in CLAUDE.md / the rules docs with it once Render is gone (AWS credentials
+      work from this Mac: `aws sts get-caller-identity` answers for account 533848567248).
+- [ ] Run it once now and confirm it answers the same notes Render's start-up does (roles, `NEW_PERMISSION_GRANTS`, type lists,
+      colours). A seed that fills an empty table (type lists, voice words) will not refill an emptied one — that is the same as
+      today.
+
+### 1c. Live updates (Socket.IO)
+
+- [ ] **(owner)** Render `REALTIME_MODE=websocket` (the Lambda secret already has it; `lambda-secrets.ts` rewrites the secret from
+      Render's env and would put the old value back).
+- [ ] Two tabs on `app.easystones.com`: change something in one, the other updates; Users & Roles → Online shows people.
+- [ ] Old tabs / kiosks still on `easystones.onrender.com` use Socket.IO: they stop updating when Render goes (gate 0).
+
+### 1d. Big uploads (over 5 MB)
+
+Render accepted them; Lambda can't. `STAGED_UPLOADS=on` sends them browser → S3 instead (code and bucket are live; **never tried
+by a signed-in browser**).
+
+- [ ] **(owner)** Render `STAGED_UPLOADS=on` (it is in the Lambda secret).
+- [ ] Upload a real 20 MB file from `app.easystones.com` (Team Files, a visit photo, a receipt PDF) and a 150 MB Team Files file.
+      S3's CORS list already includes `app.easystones.com`.
+
+### 1e. `/api/permits/refresh`
+
+**Decided 2026-12-20 (owner): forward it.** Code is on `main` (`361e2feb`): Refresh hands each source to the jobs function
+(`src/permits/syncOnLambda.ts`, `permitHandOff` in `server.ts` needs `BACKGROUND_JOBS_FUNCTION`), `modules.ts` no longer excludes
+the route. Steps after that:
+
+- [x] **Lambdas deployed 2026-12-20** from a clean checkout of `a4e2a48d` (`npm run lambda:verify` first: 418 tests, typecheck clean;
+      then `LAMBDA_ENV=prod node scripts/lambda-deploy.ts --all`). `/api/health` `commit` on a Lambda is `a4e2a48`. The **permits**
+      module has `BACKGROUND_JOBS_FUNCTION=easy-surfaces-prod-jobs` and its role holds `lambda:InvokeFunction` on it (read-only check).
+- [ ] **(owner)** Render's `LAMBDA_ROUTES`: remove `!/api/permits/refresh`. Until then Render answers Refresh itself. Then press Refresh
+      as a login with Refresh rights (see the next-but-one item for what to look for).
+- [x] **Online list (`/api/admin/users/presence`): code done, on `main` and deployed 2026-12-20** — the `!` entry is gone from `WAVES`
+      (`src/lambda/modules.ts`, test in `modules.test.ts`); the WebSocket function already writes `lastSeenAt`
+      (`touchLastSeen` in `src/realtime/handlers.ts`: on hello, on activity after 5 min, on the last tab closing).
+- [ ] **(owner)** Remove `!/api/admin/users/presence` from Render's `LAMBDA_ROUTES`, then check Users & Roles → Online shows the right
+      people and "Last seen" moves. **Never run from a Lambda yet** (only the signed-out 401 was seen). Original analysis: it is the other route Render keeps. Read from `server.ts`
+      (`onlineNow`, ~line 528): on a Lambda Socket.IO's own list is empty and, with `REALTIME_MODE=websocket`, the route merges in
+      the tabs kept in Postgres (`lambdaRuntime.signedInConnections`), so it should work from a Lambda — **never run there**. To
+      do: **(code)** drop `'!/api/admin/users/presence'` from `WAVES` in `src/lambda/modules.ts` (+ its test and the comment), deploy
+      the Lambdas, **(owner)** remove it from Render's `LAMBDA_ROUTES`, then check Users & Roles → Online shows the right people
+      and that "last seen" still updates (`savePresenceLastSeen` is in the Socket.IO path: confirm the WebSocket function writes
+      `lastSeenAt` too — read before trusting). ______
+- [ ] Press Refresh as a login with Refresh rights: 202, the screen shows running, every source gets a `kind: manual` run, none fails
+      but Seattle's license pages (403, saved without them). Manual Refresh does not run the county checks (8 AM job does).
+
+### 1f. Anything else Render serves itself
+
+- [ ] Render's own `/api` handling when a Lambda is unreachable (the forwarder falls back, per MONGO_OFF_RUNBOOK): after Render is
+      gone that fallback is gone — an unreachable Lambda is just an error. Confirm the Lambda alarms (CloudWatch errors /
+      throttles per `easy-surfaces-prod-api-<module>`, API Gateway 5xx on `qqfepwjewe`) page someone.
+
+## 2. Every address that still names Render
+
+Search again before ticking (`grep -rn "onrender.com"` outside `node_modules`); the list below is what was found 2026-12-20.
+
+- [ ] **(owner)** Render's own `FRONTEND_URL` → `https://app.easystones.com`. The Lambda secret is already set, and
+      `render.yaml` now says it (`5c9e483e`, **done**), but `render.yaml`'s `value` only applies if the service is managed by the
+      Blueprint: open Render → Environment and **read the actual value** (the next `lambda-secrets.ts` rewrite copies Render's
+      value over the secret).
+- [ ] **Links already sent.** Invite and temporary-password links (7 days), supplier invites (7 days), card-receipt and
+      check-in emails, Selection Sheet emails and anything else with `https://easystones.onrender.com/...` in it. They keep
+      working only while Render answers. Check what mail in the last 30 days contained a Render link; decide whether the
+      redirect host (step 5) covers them.
+- [ ] **Printed / posted QR codes and NFC tags for the self check-in** (`?location=<Branch>`): do any encode
+      `easystones.onrender.com/checkin?...`? If yes, reprint (or keep the redirect host) before shutdown. The QR modal makes
+      new ones from the page's own address, so a code made while signed in at `app.easystones.com` is already right.
+- [ ] **Saved bookmarks, installed home-screen sites (PWA), kiosk tablets.** They keep their sign-in per address: staff sign in
+      again on the new host, kiosks need their page re-opened at `app.easystones.com/checkin?location=...`.
+- [ ] **App Store privacy URL.** `docs/IOS_APP_STORE.md` says to keep `https://easystones.onrender.com/privacy` up while the app
+      is in review. **(owner)** Change the Privacy Policy URL in App Store Connect to `https://app.easystones.com/privacy`
+      (and any Support URL), then check the page opens there (**it does: `app.easystones.com/privacy` answers 200, checked 2026-12-20**; the owner step of
+      changing the URL in App Store Connect is still open). Google Play's listing the same, if one exists.
+- [ ] **Google sign-in for calendars** (`GOOGLE_CLIENT_ID`, `src/routes/schedule.ts`): **(owner)** in Google Cloud Console →
+      Credentials, the OAuth client's authorised redirect URIs and JavaScript origins must list `app.easystones.com`; check
+      whether it still lists only Render's.
+- [ ] **Google Maps key** HTTP-referrer list contains `https://app.easystones.com/*` (Route Planner map loads, Locate works,
+      Add customer address autocomplete). Keep Render's entry until step 6.
+- [ ] **Anything outside this repo** that calls the API on Render's address: SPS or other import jobs, Zapier / scripts,
+      the Netlify marketing site's forms, monitoring pings (e.g. an uptime check on `/api/health`), the `keepAlive` ping.
+- [ ] `mobile/app.json` lists `applinks:app.easystones.com` and `applinks:easystones.onrender.com`. Keep both until step 6; the
+      Render one comes out in the first build after it (needs an app build; a link tapped from an old email then opens the
+      browser, not the app).
+- [ ] The old Capacitor shell still points at Render: `capacitor.config.ts`, `android/.../capacitor.config.json`,
+      `ios/App/App/App.entitlements`, `ios/App/App/AppRelease.entitlements` and `ios/App/App/NativeLogin/SignInService.swift`
+      (`https://easystones.onrender.com`). `mobile/` replaced it; Android has never run on a real phone. **(code)** Change or
+      delete them in the clean-up (step 7). `mobile/README.md` line 23 only shows an example preview address.
+
+## 3. Server settings that must not break
+
+- [ ] `originGuard` / CORS `allowedOrigins` (`server.ts` ~816): they are built from `FRONTEND_URL` + the named origins. After step
+      2 the allowed list holds `app.easystones.com`; confirm a write from the new host (any save) succeeds and a write from
+      `https://easystones.onrender.com.evil.example` is still refused (tests exist in `originGuard.test.ts`).
+- [ ] Lambda secret `easy-surfaces/prod/app`: after Render is gone, **the secret is the only copy of the production settings**.
+      `scripts/lambda-secrets.ts` already reads a file (`--from <env file>`, not Render), so paste Render's whole environment into one
+      before deleting Render (Render → Environment → export) and keep it in the password manager. **But it also requires
+      `--relay-url https://<render host>/api/internal/relay` and always writes `RELAY_URL`** (`planSecret`): after Render that
+      argument has no valid value. **(code)** Make `--relay-url` optional and drop `RELAY_URL` from the secret in the same change
+      that removes the relay (step 7), or each secret rewrite after retirement fails. **Done 2026-12-20 (on `main`, tested):
+      `--no-relay`, see 3b; the checklist item is the owner's export of Render's environment.**
+      That includes keys only Render has: `CLOUDINARY_*`, `AWS_*` access keys (Lambda uses its role), `SMTP_*`, `GOOGLE_*`,
+      `VITE_*` build keys (now in your local `.env` for `npm run site:release`).
+- [ ] `FORWARD_SECRET` / `RELAY_SECRET`: only for Render → API Gateway. After Render is gone the API's own check keeps
+      working through CloudFront's origin secret. Confirm a direct call to the API Gateway address without it still answers 403.
+- [ ] MongoDB: `MONGO_URI=off` is set on Render and in the Lambda secret since 2026-12-20. **Atlas can close after 2027-01-01**
+      (a separate decision; the Mongo models and `mongo.ts` files are still in the code).
+
+### 3b. The Lambda → Render relay (not on the first list)
+
+`src/lambda/relay.ts` sends every Socket.IO `emit` **and every cache bust** from a Lambda to Render's
+`POST /api/internal/relay` (5-second timeout per send, before the function returns). WebSocket mode replaces the live updates; it
+**does not obviously replace the cache busts** for Render's in-memory caches (the customer dropdown's 10-minute cache incident is
+in CLAUDE.md).
+
+- [x] **Read 2026-12-20:** the relay's busts (`customers`, `users`, `products`) only empty **Render's** memory. On Lambda the
+      same caches are versioned in Postgres (`lambdaCache`, `src/services/versionedCache.ts`; the memory cache is skipped when
+      `IS_LAMBDA`), and each write bumps the version itself. So once Render serves none of those routes, nothing is lost by dropping
+      the relay.
+- [ ] During the step 4 suspension watch for slow requests: with Render down every emit / bust still tries the relay and waits for
+      its answer or the 5-second timeout. If saves become 5 s slower, blank `RELAY_URL` in the Lambda secret (+ redeploy: a
+      Lambda reads it at a cold start) before judging the dry run. That is the reason to fix this **before** suspending, not after.
+- [x] **(code, on `main` and deployed 2026-12-20)** `src/lambda/relay.ts`: with neither `RELAY_URL` nor `RELAY_SECRET` **and** `REALTIME_MODE=websocket` the
+      relay drops its queue quietly (a half-set pair, or any Socket.IO mode, still warns once). Tests in `relay.test.ts`.
+- [x] **(code, on `main` 2026-12-20; a script, nothing to deploy)** `scripts/lambda-secrets.ts --no-relay` writes the secret without `RELAY_URL` / `RELAY_SECRET` (it
+      warns unless the file says `REALTIME_MODE=websocket`); one of `--relay-url` / `--no-relay` is required, never both.
+- [ ] **(owner, when ready)** To take Render out of the save path **before** suspending it: put Render's env in a file with
+      `REALTIME_MODE=websocket`, run `node scripts/lambda-secrets.ts --from <file> --no-relay --env prod --dry-run`, then for real,
+      then redeploy the Lambdas (a Lambda reads the secret at a cold start). **Not needed while Render still runs the sockets**: this
+      would stop Render's old tabs from getting live updates.
+
+## 4. Dry run: make Render do nothing, without deleting it
+
+Do this only after steps 1–3 are ticked. It is the real test that nothing still depends on Render.
+
+- [ ] **(owner)** Render → `easystones` → **Suspend service** (not Delete). Nothing is lost; **Resume** restores it in
+      minutes. Do it early evening, not near 5:00 AM Pacific or 11:59 PM at any branch.
+- [ ] Immediately: sign in at `app.easystones.com`, open the Dashboard, today's Daily Report, the Delivery board, Customers, a
+      customer profile; upload one photo to a visit; change something with a second tab open (live update); Locate / Route
+      Planner map; send a Selection Sheet email to yourself; open `/checkin?location=<Branch>` as a kiosk would.
+- [ ] iPhone on build 24: open the app, Team Location shows the tracked person's latest point, a push arrives (Admin → Send
+      Notification to yourself), a universal link from an email opens the app.
+- [ ] Next morning: the 5:00 AM permit pull ran (if moved), hold expiry has run every 5 minutes, freight and geocoding ran
+      (`job_leases.last_note`), and last night's Daily Reports were submitted at 11:59 PM. CloudWatch: 0 errors, no throttles.
+- [ ] **If anything is wrong:** Resume the Render service; fix; try again. Nothing was changed by suspending it.
+
+## 5. If older builds or old links must keep working: a redirect host
+
+Only if gate 0 says people still arrive at Render. A suspended service shows Render's error page, not a redirect.
+
+- [ ] Option A: keep Render running on its smallest plan with `FRONTEND_URL` on the new host and a redirect of every `GET` to
+      `https://app.easystones.com<same path>` (the app's old builds still can't follow it: a WebView builds on one host).
+- [ ] Option B: point an address you control (e.g. a CNAME `go.easystones.com`) at the CloudFront distribution and give it a
+      redirect function. Cheaper, no server; needs a certificate (us-east-1 by hand, same as `app`) and a CDK change.
+- [ ] Decide how long (e.g. until 90 days after build 24 shipped, or until Render's logs show nothing for 30 days).
+
+## 6. Cut the cord (irreversible parts)
+
+Only after the dry run (step 4) has run **at least a week** without anyone having to Resume.
+
+- [ ] Final export of Render's environment, saved outside Render (step 3).
+- [ ] **(owner)** Delete the Render service (or keep it suspended; suspended services may still bill — check the plan).
+- [ ] **(owner)** Remove Render's entries from: Google Maps referrer list, Google OAuth client, S3 staged-upload CORS origins
+      (`files.stagedUploads.origins`, aws-infra), the Lambda secret's `FORWARD_SECRET` / `RELAY_SECRET` and the API Gateway
+      route that only Render used.
+- [ ] **(owner)** Turn off Render's billing and its auto-deploy hook from GitHub (a push to `main` should deploy nothing on
+      Render; the Lambdas and the site have their own deploy commands).
+- [ ] Update `memory`: "Render retired on <date>".
+
+## 7. Code clean-up (one commit per item, tests green)
+
+Nothing here runs before step 6; each is a deletion that needs `grep -rn` of every user first (CLAUDE.md, RULES_INDEX.md).
+
+- [ ] The forwarder: `LAMBDA_ROUTES`, `forwardSpec`, the forward / relay secrets and Render's fallback path (`server.ts` ~891–902,
+      `src/lambda/modules.ts`, `scripts/lambda-secrets.ts`).
+- [ ] Socket.IO and presence in `server.ts` (`REALTIME_MODE=websocket` becomes the only mode), the `keepAlive` timer, the
+      Render-only server timers once their jobs are the only copy (`SERVER_TIMERS`, `RENDER_JOBS_OFF`, `renderJobs.ts`).
+- [ ] The boot path that only Render uses (`startServer`, `startPostgresOnly`, `mongoWanted`) — **keep what the Lambda
+      handler shares**.
+- [ ] `render.yaml` (its `FRONTEND_URL` is already `app.easystones.com`; the file itself goes), `capacitor.config.ts`, the
+      `android/` and `ios/` Capacitor files listed in step 2, `applinks:easystones.onrender.com`,
+      `RENDER_EXTERNAL_URL` fallbacks (`siteBase` helpers in `src/routes/*.ts`), `docs/IOS_APP_STORE.md` and
+      `docs/MONGO_OFF_RUNBOOK.md` wording.
+- [ ] CLAUDE.md "Deploying server code: Render AND the Lambdas" and "Render start command" memory: rewrite for Lambda-only
+      deploys, with `lambda-seeds.ts` in the steps.
+- [ ] `MIGRATION_NOTES.md` / `DB_MOVE_CHECKLIST.md`: tick "Render retired".
+
+---
+
+## Not verified (as of 2026-12-20, after the Lambda deploy)
+
+- Render's traffic, the build of each phone, and whether any QR code or email in circulation names Render's address.
+- Every signed-in screen on `app.easystones.com` (the owner reported the site "working"; maps, uploads and the Online list were
+  not itemised).
+- Big uploads from a signed-in browser; a real Android phone; the permits pull from Lambda for every source.
+- The permits Refresh from a Lambda (deployed, but nothing was pressed live; Render still answers the route) and the online list from
+  a Lambda (deployed, only the signed-out 401 seen).
+- The quiet relay and `--no-relay`: unit-tested only; `--no-relay` has not been run against the real secret.
+- Coverage of the changed files (≥ 90 % rule): not measured, the coverage provider produced no report.
+- That Render's dashboard value of `FRONTEND_URL` matches `render.yaml`.
+- The online list and `lastSeenAt` from a Lambda (read in `server.ts`, never run), and what the relay's cache busts do for Render.
+- That `scripts/lambda-seeds.ts` produces the same result as Render's start-up on live data.

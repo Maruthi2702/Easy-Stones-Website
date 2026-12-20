@@ -74,8 +74,12 @@ export const HEADROOM_CONNECTIONS = 10;
  * 2 of 4) moved sales from 12 to 18 runs. The total is 163 of 170 connections, as before. At 12, a Dashboard opening (a dozen calls at once,
  * most of them cold starts) was throttled: 4 refused in one minute at 9:45 AM Pacific on 2026-12-07.
  * More than this needs a bigger RDS instance or RDS Proxy, not another trade.
+ *
+ * 2026-12-20: jobs 4 → 6, the last of the spare room (total 169 of 170, the 10 headroom still inside it). Reason: Refresh on
+ * the Permits page starts one `permit-source` run per source (29) at once; at 4 the rest were refused and retried by Lambda (160
+ * throttles in two minutes). They finished, but a wider cap shortens the wait. 7 or more fails modules.test.ts: RDS Proxy first.
  */
-export const WORKER_CONCURRENCY = { jobs: 4, realtime: 4 } as const;
+export const WORKER_CONCURRENCY = { jobs: 6, realtime: 4 } as const;
 
 export const DEFAULT_MODULE: ModuleName = 'sales';
 
@@ -201,7 +205,7 @@ export function isModuleName(value: unknown): value is ModuleName {
 /**
  * Rollout waves: what `LAMBDA_ROUTES` on Render holds at each stage (cumulative). A wave
  * only ever adds prefixes, so moving back is removing them. `!` entries stay on Render
- * inside a prefix (only the online list now: Permits' refresh moved 2026-12-20, it hands the pulls to the jobs function).
+ * inside a prefix (none now: Permits' refresh moved 2026-12-20 and the online list 2026-12-20, see below; the syntax stays for a future one).
  * Wave 4 holds sign-in last: the one place a mistake locks everybody out.
  */
 export const WAVES: ReadonlyArray<{ wave: number; name: string; add: readonly string[] }> = [
@@ -221,8 +225,10 @@ export const WAVES: ReadonlyArray<{ wave: number; name: string; add: readonly st
   ] },
   { wave: 4, name: 'Daily Report, then sign-in and users', add: [
     '/api/daily-reports', '/api/customer', '/api/auth', '/api/user', '/api/nav-order',
-    // Who is online lives in Render's memory (its Socket.IO tabs); on Lambda it would always answer an empty list.
-    '/api/admin/users', '!/api/admin/users/presence', '/api/admin/roles', '/api/admin/locations'
+    // The online list (`GET /api/admin/users/presence`) is forwarded too: with REALTIME_MODE websocket or both, a Lambda reads the
+    // tabs the WebSocket API keeps in Postgres (`onlineNow` in server.ts). With REALTIME_MODE=socketio it would answer an empty
+    // list, so keep it on Render (`!/api/admin/users/presence`) in that mode.
+    '/api/admin/users', '/api/admin/roles', '/api/admin/locations'
   ] }
 ];
 

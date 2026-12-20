@@ -111,6 +111,14 @@ describe('rollout waves', () => {
     expect(forwardSpec(1).split(',').length).toBeLessThan(forwardSpec(2).split(',').length);
     expect(forwardSpec(2).startsWith(forwardSpec(1))).toBe(true);
   });
+  it('leave nothing on Render inside a forwarded prefix: the online list and Permits Refresh are forwarded', () => {
+    const spec = forwardSpec(4);
+    expect(spec).not.toContain('!');
+    expect(parseLambdaRoutes(spec).exclude).toEqual([]);
+    expect(shouldForward('/api/admin/users/presence', parseLambdaRoutes(spec))).toBe(true);
+    expect(shouldForward('/api/permits/refresh', parseLambdaRoutes(spec))).toBe(true);
+  });
+
   it('produce a LAMBDA_ROUTES the forwarder reads without complaint', () => {
     const parsed = parseLambdaRoutes(forwardSpec(4));
     expect(parsed.invalid).toEqual([]);

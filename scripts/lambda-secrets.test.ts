@@ -80,6 +80,22 @@ describe('planSecret', () => {
     expect(w.join(' ')).toMatch(/this machine/);
   });
 
+  it('--no-relay writes neither RELAY_URL nor RELAY_SECRET, and still keeps the others', () => {
+    const plan = planSecret({ ...base, REALTIME_MODE: 'websocket', RELAY_SECRET: 'r', RELAY_URL: 'http://old', FORWARD_SECRET: 'f' }, { noRelay: true, random: () => 'NEW' });
+    expect(plan.secret).not.toHaveProperty('RELAY_URL');
+    expect(plan.secret).not.toHaveProperty('RELAY_SECRET');
+    expect(plan.secret).toMatchObject({ FORWARD_SECRET: 'f', EDGE_SECRET: 'NEW', REALTIME_MODE: 'websocket' });
+    expect(plan.generated).toEqual(['EDGE_SECRET']);
+    expect(plan.warnings).toEqual([]);
+  });
+
+  it('--no-relay warns unless live updates are on the WebSocket API only; the two relay choices never combine or go missing', () => {
+    expect(planSecret({ ...base, REALTIME_MODE: 'both' }, { noRelay: true }).warnings.join(' ')).toMatch(/REALTIME_MODE/);
+    expect(planSecret({ ...base }, { noRelay: true }).warnings.join(' ')).toMatch(/REALTIME_MODE/);
+    expect(() => planSecret(base, { noRelay: true, relayUrl })).toThrow(/pick one/);
+    expect(() => planSecret(base, {})).toThrow(/--no-relay/);
+  });
+
   it('dry run lists names only, never values, and calls nothing', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lambda-secrets-test-'));
     const file = path.join(dir, 'env');

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRelay } from './relay.ts';
 import { messageProblem } from '../server/socketRelay.ts';
 import type { RelayMessage } from './relay.ts';
@@ -87,6 +87,45 @@ describe('relay', () => {
     expect(unset.calls).toHaveLength(0);
     expect(unset.log.warn).toHaveBeenCalledTimes(1);
     expect(unset.relay.pending()).toHaveLength(0);
+  });
+
+  describe('with no Render to relay to', () => {
+    const saved = process.env.REALTIME_MODE;
+    const mode = (m: string | undefined) => { if (m === undefined) delete process.env.REALTIME_MODE; else process.env.REALTIME_MODE = m; };
+    afterEach(() => mode(saved));
+
+    it('drops the queue quietly when neither setting is there and live updates go over the WebSocket API only', async () => {
+      mode('websocket');
+      const r = setup({ url: () => undefined, secret: () => undefined });
+      r.relay.io.emit('customer_update');
+      r.relay.bust('customers');
+      await r.relay.flush();
+      expect(r.calls).toHaveLength(0);
+      expect(r.log.warn).not.toHaveBeenCalled();
+      expect(r.log.error).not.toHaveBeenCalled();
+      expect(r.relay.pending()).toHaveLength(0);
+    });
+
+    it('still warns (once) when Socket.IO is in use, or when only one of the two settings is missing', async () => {
+      for (const [m, url, secret] of [['both', undefined, undefined], ['socketio', undefined, undefined], ['websocket', undefined, 's'], ['websocket', 'https://x/api/internal/relay', undefined]] as const) {
+        mode(m);
+        const r = setup({ url: () => url, secret: () => secret });
+        r.relay.io.emit('a');
+        await r.relay.flush();
+        r.relay.io.emit('b');
+        await r.relay.flush();
+        expect(r.calls).toHaveLength(0);
+        expect(r.log.warn).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it('still sends when both are set, whatever the mode', async () => {
+      mode('websocket');
+      const r = setup();
+      r.relay.io.emit('a');
+      await r.relay.flush();
+      expect(r.calls).toHaveLength(1);
+    });
   });
 
   it('splits big batches under Render’s 1 MB and drops one message too big alone', async () => {

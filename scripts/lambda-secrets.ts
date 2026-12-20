@@ -2,6 +2,7 @@
  * Fill the Lambda's app secret (`easy-surfaces/<env>/app`, us-east-2) from an env file.
  *
  *   node scripts/lambda-secrets.ts --from <env file> --relay-url https://<render host>/api/internal/relay [--env dev] [--dry-run] [--keep KEY,KEY]
+ *   node scripts/lambda-secrets.ts --from <env file> --no-relay [...]     once Render is retired: no RELAY_URL / RELAY_SECRET (needs REALTIME_MODE=websocket)
  *
  * Keeps only the keys the server reads at run time (SERVER_KEYS — checked against the
  * code by scripts/lambda-secrets.test.ts), drops the rest (PORT, NODE_ENV, RENDER_*,
@@ -97,6 +98,8 @@ export const DROPPED_ON_PURPOSE: Record<string, string> = {
 export const DROPPED_PREFIXES = ['RENDER_', 'VITE_', 'AWS_LAMBDA_', 'npm_'];
 
 export const ADDED_KEYS = ['FORWARD_SECRET', 'RELAY_SECRET', 'EDGE_SECRET', 'RELAY_URL'] as const;
+/** With no relay (Render retired): neither of these is written. */
+const RELAY_KEYS = ['RELAY_SECRET', 'RELAY_URL'] as const;
 
 /** A dotenv-style file → { KEY: value }. Comments, blank lines, `export `, quotes, \n in "…". */
 export function parseEnvFile(text: string): Record<string, string> {
@@ -133,13 +136,19 @@ export interface Plan {
   warnings: string[];
 }
 
-export function planSecret(env: Record<string, string>, { relayUrl, keep = [], random = () => crypto.randomBytes(32).toString('base64url') }: { relayUrl: string; keep?: string[]; random?: () => string }): Plan {
-  if (!relayUrl) throw new Error('--relay-url is required (https://<render host>/api/internal/relay).');
-  let url: URL;
-  try { url = new URL(relayUrl); } catch { throw new Error('--relay-url is not a URL.'); }
+export function planSecret(env: Record<string, string>, { relayUrl = '', noRelay = false, keep = [], random = () => crypto.randomBytes(32).toString('base64url') }: { relayUrl?: string; noRelay?: boolean; keep?: string[]; random?: () => string }): Plan {
+  // Either point the Lambdas at Render's relay, or say there is no Render to relay to (--no-relay): never silently neither.
+  if (noRelay && relayUrl) throw new Error('--relay-url and --no-relay together: pick one.');
+  if (!noRelay && !relayUrl) throw new Error('--relay-url is required (https://<render host>/api/internal/relay), or --no-relay once Render is retired.');
   const warnings: string[] = [];
-  if (url.protocol !== 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(url.hostname)) warnings.push('RELAY_URL is not https.');
-  if (!url.pathname.endsWith('/api/internal/relay')) warnings.push('RELAY_URL does not end in /api/internal/relay.');
+  if (noRelay) {
+    if (String(env.REALTIME_MODE ?? '').toLowerCase() !== 'websocket') warnings.push('--no-relay with REALTIME_MODE not "websocket": live updates would reach nobody. Set REALTIME_MODE=websocket in the file first.');
+  } else {
+    let url: URL;
+    try { url = new URL(relayUrl); } catch { throw new Error('--relay-url is not a URL.'); }
+    if (url.protocol !== 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(url.hostname)) warnings.push('RELAY_URL is not https.');
+    if (!url.pathname.endsWith('/api/internal/relay')) warnings.push('RELAY_URL does not end in /api/internal/relay.');
+  }
 
   const allowed = new Set<string>([...SERVER_KEYS, ...keep]);
   const secret: Record<string, string> = {};
@@ -151,10 +160,11 @@ export function planSecret(env: Record<string, string>, { relayUrl, keep = [], r
   }
   const generated: string[] = [];
   for (const key of ['FORWARD_SECRET', 'RELAY_SECRET', 'EDGE_SECRET']) {
+    if (noRelay && key === 'RELAY_SECRET') continue;
     if (env[key]) secret[key] = env[key];
     else { secret[key] = random(); generated.push(key); }
   }
-  secret.RELAY_URL = relayUrl;
+  if (!noRelay) secret.RELAY_URL = relayUrl;
   const missing = SERVER_KEYS.filter((k) => !(k in secret));
   for (const k of ['MONGO_URI', 'JWT_SECRET']) if (!secret[k]) throw new Error(`${k} is missing from the env file — the server can't start without it.`);
   if (!secret.FRONTEND_URL) warnings.push('FRONTEND_URL is not set: links in emails sent from Lambda fall back to the request origin only (Render\'s RENDER_EXTERNAL_URL is not copied).');
@@ -205,17 +215,18 @@ export async function putSecretValue(secretId: string, secretString: string, {
 export async function main(argv = process.argv.slice(2)) {
   const from = argValue(argv, '--from');
   const relayUrl = argValue(argv, '--relay-url') || '';
+  const noRelay = argv.includes('--no-relay');
   const env = argValue(argv, '--env') || 'dev';
   const dryRun = argv.includes('--dry-run');
   const keep = (argValue(argv, '--keep') || '').split(',').map((s) => s.trim()).filter(Boolean);
-  if (!from) throw new Error('usage: node scripts/lambda-secrets.ts --from <env file> --relay-url <url> [--env dev] [--dry-run] [--keep KEY,KEY]');
+  if (!from) throw new Error('usage: node scripts/lambda-secrets.ts --from <env file> (--relay-url <url> | --no-relay) [--env dev] [--dry-run] [--keep KEY,KEY]');
   if (!/^[a-z0-9-]+$/.test(env)) throw new Error('--env must be like dev / prod.');
 
-  const plan = planSecret(parseEnvFile(fs.readFileSync(path.resolve(from), 'utf8')), { relayUrl, keep });
+  const plan = planSecret(parseEnvFile(fs.readFileSync(path.resolve(from), 'utf8')), { relayUrl, noRelay, keep });
   const secretId = secretIdFor(env);
   console.log(`Secret ${secretId} (${REGION})${dryRun ? ' — DRY RUN, nothing sent' : ''}\n`);
   console.log(`Kept (${plan.kept.length}): ${plan.kept.join(', ') || '—'}`);
-  console.log(`Added: ${ADDED_KEYS.join(', ')}${plan.generated.length ? ` (${plan.generated.join(', ')} ${dryRun ? 'would be' : ''} generated)` : ''}`);
+  console.log(`Added: ${ADDED_KEYS.filter((k) => !noRelay || !(RELAY_KEYS as readonly string[]).includes(k)).join(', ')}${plan.generated.length ? ` (${plan.generated.join(', ')} ${dryRun ? 'would be' : ''} generated)` : ''}`);
   console.log(`Dropped (${plan.dropped.length}):`);
   for (const k of plan.dropped) console.log(`  ${k} — ${dropReason(k)}`);
   if (plan.missing.length) console.log(`Not in the file (optional unless that feature is used on Lambda): ${plan.missing.join(', ')}`);

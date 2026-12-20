@@ -59,7 +59,11 @@ Render env: `LAMBDA_API_URL` (API Gateway base URL, no trailing slash), `LAMBDA_
 
 ### Lambda → Render (the relay, `POST /api/internal/relay`, `src/server/socketRelay.ts`)
 
-Lambda env: `RELAY_URL` (`https://<render host>/api/internal/relay`), `RELAY_SECRET`.
+Lambda env: `RELAY_URL` (`https://<render host>/api/internal/relay`), `RELAY_SECRET`. **Both absent with `REALTIME_MODE=websocket`
+= relay off** (2026-12-20, for when Render is retired): the queue is dropped without a warning; any other half-set or Socket.IO
+mode still warns once per instance. Write that secret with `scripts/lambda-secrets.ts --no-relay`.
+The online list (`GET /api/admin/users/presence`) is forwarded like the rest of `/api/admin/users`: a Lambda reads the WebSocket
+API's tabs from Postgres (`onlineNow`, server.ts); the WebSocket function writes `lastSeenAt` itself (`touchLastSeen`).
 Render env: `RELAY_SECRET`. Unset secret on Render = the route answers 404.
 
 - Header `x-relay-secret: <RELAY_SECRET>` (compared with `timingSafeEqual`), else 403.
@@ -181,8 +185,7 @@ As built (2026-11-08):
   77 MB unzipped. sharp 0.32's binaries come from GitHub releases (cached in
   `~/.cache/easy-surfaces-lambda`, `LAMBDA_BUILD_CACHE`).
 - Not the same on Lambda: delivery updates for a ticket with no branch reach only the
-  all-branches room (Render reads the open rooms from Socket.IO), presence and
-  `/api/admin/users/presence` are Render's, rate-limit counts are per instance (Render
+  all-branches room (Render reads the open rooms from Socket.IO), rate-limit counts are per instance (Render
   counts every forwarded request first), work a route leaves running after its answer
   (background geocoding, an SPS import's `runItems`) may be frozen with the instance.
 
