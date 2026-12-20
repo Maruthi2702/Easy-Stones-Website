@@ -7,11 +7,18 @@ straight to the Lambdas and `/ws` to the WebSocket API. Render (`easystones.onre
 still does everything below that is **not yet moved**. `easystones.com` is the unrelated Next.js marketing site on Netlify and is
 not part of this.
 
-**Update 2026-12-20 (evening), checked against the live hosts and `git log`:**
-- Render runs commit `5c9e483` (`render.yaml`'s `FRONTEND_URL` is now `app.easystones.com`). **The Lambdas still run `9b202e4`**,
-  so they do **not** yet have `361e2feb` (the permits Refresh handed to the jobs function): deploy them before step 1e's owner steps.
-- `app.easystones.com/privacy`, `/supplier` and `/.well-known/apple-app-site-association` all answer 200.
-- Still on Render by design: `!/api/admin/users/presence` (the one `!` entry left in `src/lambda/modules.ts`).
+**Done so far (2026-12-20, checked against the live hosts, `git log` and AWS):**
+- `main` is `a4e2a48d`; Render runs it. **The Lambdas run it too**: realtime, jobs and all 7 API modules were deployed from a clean
+  checkout of that commit (`lambda-deploy.ts --all`, exit 0), and `app.easystones.com/api/health` answered `commit: a4e2a48` six
+  times in a row. A second deploy of the same commit followed at 20:59 UTC (not mine; harmless).
+- In that commit: the permits Refresh handed to the jobs function (`361e2feb`), the online list forwarded (no `!` left in
+  `src/lambda/modules.ts`), the quiet relay and `lambda-secrets.ts --no-relay`, and the jobs function's cap 4 → 6 (`93018b5c`,
+  code only: see 1a).
+- `render.yaml`'s `FRONTEND_URL` is `app.easystones.com` (`5c9e483e`). The Lambda secret already had it.
+- `app.easystones.com/privacy`, `/supplier` and `/.well-known/apple-app-site-association` answer 200.
+- Signed out, `/api/user/me`, `/api/admin/users/presence`, `/api/permits/meta` and `/api/customers/dropdown` answer 401 from the
+  Lambdas (not the 503 placeholder).
+- **Still on Render until the owner edits Render's `LAMBDA_ROUTES`:** `!/api/permits/refresh` and `!/api/admin/users/presence`.
 
 **The rule for the whole list:** each step is reversible until step 6. Do them in order, one per quiet window, and don't start the
 next until the checks of the one before pass. Steps marked **(owner)** are changes in Render, GoDaddy, Google, Apple or AWS
@@ -53,6 +60,10 @@ Render with its schedule paused is run by nobody — check `job_leases.last_note
   `test/lambda-app.test.ts`, `npm run verify` + `npm run format:check`), deploy the api stack, **check every module's `live`
   alias and redeploy the Lambdas** (CLAUDE.md, "Deploying server code"), then add the name to Render's `RENDER_JOBS_OFF`.
 - [ ] When every job in `JOB_SPECS` that has a schedule is off on Render: Render's log shows no timer lines at start-up.
+- [ ] **Jobs function cap 4 → 6** (`93018b5c`, on `main`, deployed as code only): `WORKER_CONCURRENCY` in `src/lambda/modules.ts` feeds
+      `config/lambda-app.yaml`; the function's real limit changes only after `node scripts/lambda-infra-config.ts --write <aws-infra>` and
+      `npx cdk deploy easy-surfaces-prod-api -c env=prod` in aws-infra, then **check every module's `live` alias and redeploy** (CLAUDE.md).
+      Until then Refresh's 29 permit pulls still hit the old cap of 4 and Lambda retries the throttled ones.
 
 ### 1b. Start-up seeds and migrations
 
@@ -91,20 +102,16 @@ by a signed-in browser**).
 (`src/permits/syncOnLambda.ts`, `permitHandOff` in `server.ts` needs `BACKGROUND_JOBS_FUNCTION`), `modules.ts` no longer excludes
 the route. Steps after that:
 
-- [ ] **(code, owner runs)** Deploy the Lambdas from a clean checkout of `main` (`npm run lambda:verify`, then
-      `LAMBDA_ENV=prod node scripts/lambda-deploy.ts --all`; CLAUDE.md "Deploying server code"). Confirm `/api/health` `commit` on a
-      Lambda is `361e2fe` or later. Check the **permits** module has `BACKGROUND_JOBS_FUNCTION` in its environment (without it Refresh
-      answers 503) and its role may invoke the jobs function (aws-infra). **Checked read-only 2026-12-20: both are true** —
-      `easy-surfaces-prod-api-permits` has `BACKGROUND_JOBS_FUNCTION=easy-surfaces-prod-jobs` and its role holds
-      `lambda:InvokeFunction` on `easy-surfaces-prod-jobs`. Its live alias was last deployed 2026-12-20 20:24 UTC, before
-      `361e2feb` (20:31 UTC), so the redeploy is still needed.
-- [ ] **(owner)** Render's `LAMBDA_ROUTES`: remove `!/api/permits/refresh`. Until then Render answers Refresh itself. **Leave
-      `!/api/admin/users/presence`** until the next item is decided.
-- [ ] **Online list (`/api/admin/users/presence`):** **code done 2026-12-20, uncommitted** — the `!` entry is gone from `WAVES`
+- [x] **Lambdas deployed 2026-12-20** from a clean checkout of `a4e2a48d` (`npm run lambda:verify` first: 418 tests, typecheck clean;
+      then `LAMBDA_ENV=prod node scripts/lambda-deploy.ts --all`). `/api/health` `commit` on a Lambda is `a4e2a48`. The **permits**
+      module has `BACKGROUND_JOBS_FUNCTION=easy-surfaces-prod-jobs` and its role holds `lambda:InvokeFunction` on it (read-only check).
+- [ ] **(owner)** Render's `LAMBDA_ROUTES`: remove `!/api/permits/refresh`. Until then Render answers Refresh itself. Then press Refresh
+      as a login with Refresh rights (see the next-but-one item for what to look for).
+- [x] **Online list (`/api/admin/users/presence`): code done, on `main` and deployed 2026-12-20** — the `!` entry is gone from `WAVES`
       (`src/lambda/modules.ts`, test in `modules.test.ts`); the WebSocket function already writes `lastSeenAt`
-      (`touchLastSeen` in `src/realtime/handlers.ts`: on hello, on activity after 5 min, on the last tab closing). Remaining: deploy the
-      Lambdas, **(owner)** remove `!/api/admin/users/presence` from Render's `LAMBDA_ROUTES`, then check Users & Roles → Online and
-      "Last seen" (below). Original note: it is the other route Render keeps. Read from `server.ts`
+      (`touchLastSeen` in `src/realtime/handlers.ts`: on hello, on activity after 5 min, on the last tab closing).
+- [ ] **(owner)** Remove `!/api/admin/users/presence` from Render's `LAMBDA_ROUTES`, then check Users & Roles → Online shows the right
+      people and "Last seen" moves. **Never run from a Lambda yet** (only the signed-out 401 was seen). Original analysis: it is the other route Render keeps. Read from `server.ts`
       (`onlineNow`, ~line 528): on a Lambda Socket.IO's own list is empty and, with `REALTIME_MODE=websocket`, the route merges in
       the tabs kept in Postgres (`lambdaRuntime.signedInConnections`), so it should work from a Lambda — **never run there**. To
       do: **(code)** drop `'!/api/admin/users/presence'` from `WAVES` in `src/lambda/modules.ts` (+ its test and the comment), deploy
@@ -166,8 +173,8 @@ Search again before ticking (`grep -rn "onrender.com"` outside `node_modules`); 
       before deleting Render (Render → Environment → export) and keep it in the password manager. **But it also requires
       `--relay-url https://<render host>/api/internal/relay` and always writes `RELAY_URL`** (`planSecret`): after Render that
       argument has no valid value. **(code)** Make `--relay-url` optional and drop `RELAY_URL` from the secret in the same change
-      that removes the relay (step 7), or each secret rewrite after retirement fails. **Done in code 2026-12-20 (uncommitted):
-      `--no-relay`, see 3b.**
+      that removes the relay (step 7), or each secret rewrite after retirement fails. **Done 2026-12-20 (on `main`, tested):
+      `--no-relay`, see 3b; the checklist item is the owner's export of Render's environment.**
       That includes keys only Render has: `CLOUDINARY_*`, `AWS_*` access keys (Lambda uses its role), `SMTP_*`, `GOOGLE_*`,
       `VITE_*` build keys (now in your local `.env` for `npm run site:release`).
 - [ ] `FORWARD_SECRET` / `RELAY_SECRET`: only for Render → API Gateway. After Render is gone the API's own check keeps
@@ -189,9 +196,9 @@ in CLAUDE.md).
 - [ ] During the step 4 suspension watch for slow requests: with Render down every emit / bust still tries the relay and waits for
       its answer or the 5-second timeout. If saves become 5 s slower, blank `RELAY_URL` in the Lambda secret (+ redeploy: a
       Lambda reads it at a cold start) before judging the dry run. That is the reason to fix this **before** suspending, not after.
-- [x] **(code, uncommitted)** `src/lambda/relay.ts`: with neither `RELAY_URL` nor `RELAY_SECRET` **and** `REALTIME_MODE=websocket` the
+- [x] **(code, on `main` and deployed 2026-12-20)** `src/lambda/relay.ts`: with neither `RELAY_URL` nor `RELAY_SECRET` **and** `REALTIME_MODE=websocket` the
       relay drops its queue quietly (a half-set pair, or any Socket.IO mode, still warns once). Tests in `relay.test.ts`.
-- [x] **(code, uncommitted)** `scripts/lambda-secrets.ts --no-relay` writes the secret without `RELAY_URL` / `RELAY_SECRET` (it
+- [x] **(code, on `main` 2026-12-20; a script, nothing to deploy)** `scripts/lambda-secrets.ts --no-relay` writes the secret without `RELAY_URL` / `RELAY_SECRET` (it
       warns unless the file says `REALTIME_MODE=websocket`); one of `--relay-url` / `--no-relay` is required, never both.
 - [ ] **(owner, when ready)** To take Render out of the save path **before** suspending it: put Render's env in a file with
       `REALTIME_MODE=websocket`, run `node scripts/lambda-secrets.ts --from <file> --no-relay --env prod --dry-run`, then for real,
@@ -256,14 +263,16 @@ Nothing here runs before step 6; each is a deletion that needs `grep -rn` of eve
 
 ---
 
-## Not verified (as of 2026-12-20, evening)
+## Not verified (as of 2026-12-20, after the Lambda deploy)
 
 - Render's traffic, the build of each phone, and whether any QR code or email in circulation names Render's address.
 - Every signed-in screen on `app.easystones.com` (the owner reported the site "working"; maps, uploads and the Online list were
   not itemised).
 - Big uploads from a signed-in browser; a real Android phone; the permits pull from Lambda for every source.
-- The permits Refresh from a Lambda (`361e2feb` is not deployed to them yet; its tests ran, nothing was pressed live) and that the
-  permits module can reach the jobs function.
+- The permits Refresh from a Lambda (deployed, but nothing was pressed live; Render still answers the route) and the online list from
+  a Lambda (deployed, only the signed-out 401 seen).
+- The quiet relay and `--no-relay`: unit-tested only; `--no-relay` has not been run against the real secret.
+- Coverage of the changed files (≥ 90 % rule): not measured, the coverage provider produced no report.
 - That Render's dashboard value of `FRONTEND_URL` matches `render.yaml`.
 - The online list and `lastSeenAt` from a Lambda (read in `server.ts`, never run), and what the relay's cache busts do for Render.
 - That `scripts/lambda-seeds.ts` produces the same result as Render's start-up on live data.
