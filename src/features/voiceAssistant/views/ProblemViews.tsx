@@ -5,10 +5,10 @@ import type { FailureWhy } from '../assistantMachine';
 import type { Assistant } from '../useAssistant';
 
 const WORDS: Record<string, { title: string; body: string }> = {
-  unavailable: { title: 'The assistant isn’t available right now', body: 'Your words are kept, so the visit form opens with them filled in.' },
-  network: { title: 'No signal right now', body: 'The assistant needs a connection. Your words are kept, so the visit form opens with them filled in.' },
-  limit: { title: 'You’ve used today’s turns', body: 'The assistant has a daily limit for each person. Your words are kept, so the visit form opens with them filled in.' },
-  forbidden: { title: 'The assistant isn’t switched on for you', body: 'Ask an admin to turn on Voice assistant for your role. The visit form opens with your words in the meantime.' },
+  unavailable: { title: 'Easy isn’t available right now', body: 'Your words are kept, so the visit form opens with them filled in.' },
+  network: { title: 'No signal right now', body: 'Easy needs a connection. Your words are kept, so the visit form opens with them filled in.' },
+  limit: { title: 'You’ve used today’s turns', body: 'Easy has a daily limit for each person. Your words are kept, so the visit form opens with them filled in.' },
+  forbidden: { title: 'Easy isn’t switched on for you', body: 'Ask an admin to turn on Voice assistant for your role. The visit form opens with your words in the meantime.' },
   default: { title: 'I couldn’t work that out', body: 'Your words are kept, so the visit form opens with them filled in.' }
 };
 

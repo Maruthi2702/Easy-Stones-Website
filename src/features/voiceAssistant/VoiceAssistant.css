@@ -287,4 +287,69 @@ body:not(.light-theme-active) .loc-chip--voice { color: #e6c25e; background: rgb
   .va-logo.is-spinning, .va-spin, .va-caret, .va-mic-ring, .va-wave i { animation: none; }
   .va-bar-drain { animation: none; transform: scaleX(0.5); }
 }
+/* ── Photos on a voice visit (2026-12-20; mockup "Adding photos"): the card's Photos row, the Add photos sheet, the saved bar's button ── */
+.va-photos { display: flex; flex-direction: column; gap: 8px; padding: 9px 0 4px; }
+.va-photos-head { display: flex; align-items: baseline; gap: 10px; }
+.va-photos-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.va-thumb { position: relative; width: 60px; height: 60px; flex: none; border-radius: 12px; border: 1px solid var(--fm-bd2); background: var(--fm-bg2, var(--fm-card)); }
+.va-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 11px; display: block; }
+.va-thumb-file { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--fm-gold-tx); }
+.va-thumb-file small { max-width: 54px; font-size: 9.5px; color: var(--fm-mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.va-thumb-busy { position: absolute; inset: 0; border-radius: 11px; display: grid; place-items: center; background: rgba(0, 0, 0, 0.5); color: #fff; }
+.va-thumb-x {
+  position: absolute; top: -9px; right: -9px; width: 26px; height: 26px; padding: 0; border-radius: 50%; display: grid; place-items: center;
+  border: 2px solid var(--fm-card); background: var(--fm-tx); color: var(--fm-card); cursor: pointer;
+}
+.va-thumb-x::before { content: ''; position: absolute; inset: -9px; }
+.va-photos-add {
+  min-height: 60px; padding: 0 14px; border-radius: 12px; border: 1.5px dashed var(--fm-gold); background: var(--fm-gold-tint);
+  color: var(--fm-gold-tx); display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer;
+}
+.va-photos-add:disabled { opacity: 0.5; cursor: default; }
+.va-photos-add.is-lit { border-style: solid; animation: va-glow 1.4s ease-in-out infinite; }
+@keyframes va-glow { 0%, 100% { box-shadow: 0 0 0 0 var(--fm-gold-tint); } 50% { box-shadow: 0 0 0 5px var(--fm-gold-bd); } }
+.va-photos-note { margin: 0; font-size: 12.5px; color: var(--fm-mut); }
+.va-thumb-x:focus-visible, .va-photos-add:focus-visible, .va-ap-tile:focus-visible, .va-ap-row:focus-visible { outline: 2px solid var(--fm-gold); outline-offset: 2px; }
+
+.va-ap-wrap { position: fixed; inset: 0; z-index: 2147483001; display: flex; align-items: center; justify-content: center; padding: 16px; color: var(--fm-tx); font-family: inherit; }
+.va-ap-scrim { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; cursor: default; background: var(--fm-sheet-scrim); animation: va-fade 0.2s ease-out; }
+.va-ap {
+  position: relative; width: 420px; max-width: 100%; padding: 16px 18px 20px; border-radius: 22px; background: var(--fm-card);
+  border: 1px solid var(--fm-gold-bd); box-shadow: var(--fm-shadow); animation: va-rise 0.26s ease-out;
+}
+.va-ap-grab { display: none; }
+.va-ap-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.va-ap-title { margin: 0; font-size: 19px; font-weight: 700; }
+.va-ap-sub { margin: 3px 0 0; font-size: 13px; color: var(--fm-mut); }
+.va-ap-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.va-ap-tile {
+  min-height: 118px; padding: 14px; border-radius: 18px; border: 1px solid var(--fm-bd2); background: var(--fm-bg2, var(--fm-card)); color: var(--fm-tx);
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 10px; font: inherit; text-align: left; cursor: pointer;
+}
+.va-ap-tile strong { display: block; font-size: 16px; }
+.va-ap-tile small { display: block; margin-top: 2px; font-size: 12px; color: var(--fm-mut); }
+.va-ap-icon { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--fm-gold-tint); color: var(--fm-gold-tx); }
+.va-ap-tile.is-main { border: 1.5px solid var(--fm-gold); background: var(--fm-gold-soft, var(--fm-gold-tint)); }
+.va-ap-tile.is-main .va-ap-icon { background: var(--fm-gold); color: var(--fm-on-gold); }
+.va-ap-row {
+  width: 100%; min-height: 52px; margin-top: 10px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--fm-bd2); background: transparent;
+  color: var(--fm-tx); display: flex; align-items: center; gap: 12px; font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer;
+}
+.va-ap-row > svg { color: var(--fm-gold-tx); }
+.va-ap-fine { margin: 14px 0 0; font-size: 12px; color: var(--fm-mut); }
+.va-ap-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.va-bar-photos { display: inline-flex; align-items: center; gap: 4px; }
+.va-bar-photos.is-bad { color: var(--fm-err); }
+.va-bar-photo { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 640px) {
+  .va-ap-wrap { padding: 0; align-items: flex-end; }
+  .va-ap { width: 100%; border-radius: 26px 26px 0 0; border-width: 1px 0 0; padding: 10px 18px calc(24px + env(safe-area-inset-bottom, 0px)); animation-name: va-rise-phone; }
+  .va-ap-grab { display: flex; justify-content: center; padding-bottom: 12px; }
+  .va-ap-grab span { width: 40px; height: 5px; border-radius: 3px; background: var(--fm-bd); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .va-ap, .va-ap-scrim, .va-photos-add.is-lit { animation: none; }
+}
+.va-name { font-weight: 700; color: var(--fm-gold-tx); }
+.va-caption-sep { color: var(--fm-mut); }
 .post-location .loc-chip--voice { margin-left: 6px; }

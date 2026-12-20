@@ -7,6 +7,7 @@ import { canSave, confirmRows, typeChoices } from '../assistantMachine';
 import type { EditableField } from '../assistantMachine';
 import { dayLabel, splitLastWord } from '../assistantFormat';
 import type { Assistant } from '../useAssistant';
+import { PhotosRow } from './PhotoParts';
 
 export type EditTarget = EditableField | null;
 
@@ -106,6 +107,7 @@ function VisitCard({ a, edit, setEdit }: { a: Assistant; edit: EditTarget; setEd
             </div>
           );
         })}
+        <PhotosRow a={a} />
       </div>
     </section>
   );
@@ -261,7 +263,7 @@ export default function ConversationView({ a, edit, setEdit }: { a: Assistant; e
           <p className="va-fine">
             {a.recording
               ? 'Your voice is sent to be turned into words, so names come out right. The app doesn’t keep the recording.'
-              : 'Your phone turns your voice into words. The assistant only gets the words, never a recording.'}
+              : 'Your phone turns your voice into words. Easy only gets the words, never a recording.'}
           </p>
         )}
       </div>

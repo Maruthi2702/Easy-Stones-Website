@@ -13,6 +13,7 @@ import type { EditTarget } from './views/ConversationView';
 import Logo from './views/Logo';
 import { ErrorView, PermissionView } from './views/ProblemViews';
 import SavedBar from './views/SavedBar';
+import { AddPhotosSheet } from './views/PhotoParts';
 import { SearchView, TextEditView, TypedView } from './views/TypeSearchViews';
 import './VoiceAssistant.css';
 
@@ -21,7 +22,7 @@ const DRAG_CLOSE_PX = 90;
 
 const CAPTION: Record<string, string> = {
   permission: 'Microphone', listening: 'Listening', thinking: 'Thinking', pick: 'Which one?', confirm: 'Check and save', saving: 'Saving',
-  search: 'Find a customer', typing: 'Type it', error: 'Voice assistant', saved: 'Saved'
+  search: 'Find a customer', typing: 'Type it', error: 'Easy', saved: 'Saved'
 };
 /** The phases the one conversation screen shows (two-way voice); the others (permission, typing, search, problems) keep their own view. */
 const CONVERSATION = new Set(['listening', 'ask', 'thinking', 'pick', 'confirm', 'saving']);
@@ -72,7 +73,8 @@ export default function AssistantSheet({ a }: { a: Assistant }) {
       if (e.key !== 'Escape') return;
       if ((e.target as Element | null)?.closest?.('[data-fm-layer], .cal-pop')) return;
       e.stopPropagation();
-      if (edit) setEdit(null);
+      if (s.picking) a.closePhotos();
+      else if (edit) setEdit(null);
       else if (s.phase === 'typing' || s.phase === 'search') a.back();
       else a.close();
     };
@@ -135,7 +137,7 @@ export default function AssistantSheet({ a }: { a: Assistant }) {
   if (!open) return null;
 
   if (bar) {
-    return createPortal(<div ref={setWrap} className="va-wrap fm-tokens is-bar"><SavedBar a={a} /></div>, document.body);
+    return <>{createPortal(<div ref={setWrap} className="va-wrap fm-tokens is-bar"><SavedBar a={a} /></div>, document.body)}<AddPhotosSheet a={a} /></>;
   }
 
   // A screen reader hears the assistant's newest line (the phone's voice says it aloud too, unless muted).
@@ -154,14 +156,14 @@ export default function AssistantSheet({ a }: { a: Assistant }) {
   return createPortal(
     <FormLayerContext.Provider value={layer}>
       <div ref={setWrap} className="va-wrap fm-tokens" data-phase={s.phase}>
-        <button type="button" className="va-scrim" aria-label="Close the assistant" tabIndex={-1} onClick={a.close} />
+        <button type="button" className="va-scrim" aria-label="Close Easy" tabIndex={-1} onClick={a.close} />
         <div ref={sheetRef} className={`va-sheet${tall ? ' is-tall' : ''}${convo ? ' is-convo' : ''}`} role="dialog" aria-modal="true" aria-labelledby="va-caption" tabIndex={-1}>
           <div className="va-grab" aria-hidden="true" onPointerDown={onGrabDown} onPointerMove={onGrabMove} onPointerUp={onGrabUp} onPointerCancel={onGrabUp}><span /></div>
           <div className="va-head">
-            <div className="va-caption" id="va-caption"><Logo spinning={isSpinning(s)} size={22} />{caption}</div>
+            <div className="va-caption" id="va-caption"><Logo spinning={isSpinning(s)} size={22} /><span className="va-name">Easy</span>{caption && <span className="va-caption-sep" aria-hidden="true">·</span>}{caption}</div>
             <div className="va-head-btns">
               {a.canSpeak && (
-                <button type="button" className={`va-mute${a.muted ? ' is-muted' : ''}`} aria-pressed={a.muted} aria-label={a.muted ? 'Turn the assistant’s voice on' : 'Mute the assistant'} onClick={a.toggleMute}>
+                <button type="button" className={`va-mute${a.muted ? ' is-muted' : ''}`} aria-pressed={a.muted} aria-label={a.muted ? 'Turn Easy’s voice on' : 'Mute Easy'} onClick={a.toggleMute}>
                   {a.muted ? <VolumeX size={17} aria-hidden="true" /> : <Volume2 size={17} aria-hidden="true" />}
                   <span>{a.muted ? 'Muted' : 'Sound on'}</span>
                 </button>
@@ -173,6 +175,7 @@ export default function AssistantSheet({ a }: { a: Assistant }) {
           <div className="va-sr" role="status" aria-live="polite">{announcement}</div>
         </div>
       </div>
+      <AddPhotosSheet a={a} />
     </FormLayerContext.Provider>,
     document.body
   );

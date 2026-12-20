@@ -8,6 +8,22 @@ import type { SpeechDriver } from './speechDriver';
 
 const authFetch = vi.fn();
 vi.mock('../../api/authFetch', () => ({ authFetch: (...args: unknown[]) => authFetch(...args) }));
+// jsdom draws no pictures: a picked file becomes a photo as it is, without being made smaller.
+vi.mock('./photoFiles', async () => {
+  const { fileCheck } = await import('./visitPhotos');
+  let n = 0;
+  return {
+    prepareFiles: async (files: File[]) => {
+      const photos = []; let refused = '';
+      for (const f of files) {
+        const c = fileCheck(f);
+        if ('refused' in c) { refused = refused || c.refused; continue; }
+        photos.push({ id: `ph${(n += 1)}`, name: f.name, kind: c.kind, data: `data:${f.type};base64,${f.name}`, url: null, status: 'uploading' });
+      }
+      return { photos, refused };
+    }
+  };
+});
 
 const { default: VoiceAssistant } = await import('./VoiceAssistant');
 const { default: VoiceChip } = await import('./VoiceChip');
@@ -94,7 +110,9 @@ const makeHost = () => ({
   saveVisit: vi.fn(async (_values: Record<string, unknown>) => ({ ok: true, visitId: 'v-new', customerId: 'c3' })),
   undoVisit: vi.fn(async (_visitId: string, _customerId: string) => true),
   openForm: vi.fn(),
-  addCustomer: vi.fn()
+  addCustomer: vi.fn(),
+  uploadPhoto: vi.fn(async (data: string): Promise<string | null> => `https://cdn.example/${data.split(',')[1]}`),
+  addPhotos: vi.fn(async (_visitId: string, _customerId: string, image: string[]) => image.map((i) => (i.startsWith('data:') ? `https://cdn.example/${i.split(',')[1]}` : i)))
 });
 
 async function mount(speech = fakeSpeech(), host = makeHost(), enabled = true) {
@@ -102,7 +120,7 @@ async function mount(speech = fakeSpeech(), host = makeHost(), enabled = true) {
   return { speech, host, view };
 }
 const openSheet = async () => {
-  fireEvent.click(await screen.findByRole('button', { name: /Talk to the assistant/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /Talk to Easy/ }));
   return screen.findByRole('dialog');
 };
 const sayAndFinish = async (speech: ReturnType<typeof fakeSpeech>, text: string) => {
@@ -115,18 +133,18 @@ describe('the button', () => {
   it('shows only with the switch AND a phone that can do speech', async () => {
     const { view } = await mount(fakeSpeech({ available: false }));
     await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByRole('button', { name: /Talk to the assistant/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Talk to Easy/ })).toBeNull();
     view.unmount();
     await mount(fakeSpeech(), makeHost(), false);
     await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByRole('button', { name: /Talk to the assistant/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Talk to Easy/ })).toBeNull();
     cleanup();
     await mount();
-    expect(await screen.findByRole('button', { name: /Talk to the assistant/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Talk to Easy/ })).toBeTruthy();
   });
   it('rests until the assistant is listening: the logo is not spinning', async () => {
     await mount();
-    await screen.findByRole('button', { name: /Talk to the assistant/ });
+    await screen.findByRole('button', { name: /Talk to Easy/ });
     expect(document.querySelector('.va-fab .va-logo')?.classList.contains('is-spinning')).toBe(false);
   });
   it('is hidden from the page while the sheet is open, and back after', async () => {
@@ -350,7 +368,7 @@ describe('the failure ladder', () => {
     const { speech, host } = await mount();
     await openSheet();
     await sayAndFinish(speech, 'visit at cascade fabrication dropped samples');
-    expect(await screen.findByText('The assistant isn’t available right now')).toBeTruthy();
+    expect(await screen.findByText('Easy isn’t available right now')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open the form with my words' }));
     expect(host.openForm).toHaveBeenCalledWith(expect.objectContaining({ notes: 'visit at cascade fabrication dropped samples' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -557,7 +575,7 @@ describe('talking back (two-way voice)', () => {
     // The opening line is shown, not said: the mic opens at once.
     await waitFor(() => expect(speech.listen).toHaveBeenCalledTimes(1));
     expect(speech.speak).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Mute the assistant' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mute Easy' })).toBeTruthy();
     await sayAndFinish(speech, 'cascade fabrication dropped samples');
     await waitFor(() => expect(speech.speak).toHaveBeenCalledTimes(1));
     expect(speech.speak.mock.calls[0][0]).toBe('Got it, Cascade Fabrication in Seattle. What kind of visit was it?');
@@ -580,9 +598,9 @@ describe('talking back (two-way voice)', () => {
     const speech = fakeSpeech({ canSpeak: true });
     await mount(speech);
     await openSheet();
-    fireEvent.click(await screen.findByRole('button', { name: 'Mute the assistant' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Mute Easy' }));
     expect(window.localStorage.getItem('assistant.muted')).toBe('1');
-    expect(screen.getByRole('button', { name: 'Turn the assistant’s voice on' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Turn Easy’s voice on' })).toBeTruthy();
     await sayAndFinish(speech, 'visit at cascade fabrication');
     expect(await screen.findByText('Does this look right?')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Save it?' })).toBeTruthy();
@@ -606,7 +624,7 @@ describe('talking back (two-way voice)', () => {
   it('an app without a voice shows no mute button and stays silent', async () => {
     await mount();
     await openSheet();
-    expect(screen.queryByRole('button', { name: 'Mute the assistant' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Mute Easy' })).toBeNull();
   });
   it('reads the visit back, and "yes, save it" saves it', async () => {
     const speech = fakeSpeech({ canSpeak: true });
@@ -656,5 +674,95 @@ describe('talking back (two-way voice)', () => {
     expect(await screen.findByText('Does this look right?')).toBeTruthy();
     expect(screen.getAllByRole('listitem')[0].textContent).toContain('Tacoma');
     expect(turns).toHaveLength(1);
+  });
+});
+
+describe('photos on a voice visit', () => {
+  const pick = (label: string, ...names: string[]) => {
+    const input = screen.getByLabelText(label) as HTMLInputElement;
+    const files = names.map((n) => new File(['x'], n, { type: n.endsWith('.pdf') ? 'application/pdf' : n.endsWith('.mov') ? 'video/quicktime' : 'image/jpeg' }));
+    fireEvent.change(input, { target: { files } });
+  };
+  it('Add photos opens the sheet, the mic stops, picked photos show on the card and go with the save', async () => {
+    const { speech, host } = await mount();
+    await openSheet();
+    await sayAndFinish(speech, 'visit at cascade fabrication');
+    expect(await screen.findByText('Does this look right?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add photos' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Add photos' });
+    expect(within(sheet).getByText('To your visit at Cascade Fabrication · Seattle')).toBeTruthy();
+    pick('Choose photos', 'slab.jpg', 'clip.mov');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add photos' })).toBeNull());
+    expect(await screen.findByRole('img', { name: 'Photo 1' })).toBeTruthy();
+    expect(screen.getByText('clip.mov isn’t a photo or a PDF')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('1 photo')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    pick('Attach a PDF or file', 'quote.pdf');
+    await waitFor(() => expect(screen.getByText('2 files')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Remove photo 1' }));
+    await waitFor(() => expect(screen.getByText('1 file')).toBeTruthy());
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save visit' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => expect(host.saveVisit).toHaveBeenCalled());
+    expect(host.saveVisit.mock.calls[0][0].image).toEqual(['https://cdn.example/quote.pdf']);
+  });
+  it('a photo still uploading when Save is tapped is waited for, and one that failed is saved as the file', async () => {
+    const host = makeHost();
+    let land: (url: string | null) => void = () => {};
+    host.uploadPhoto = vi.fn(() => new Promise<string | null>((r) => { land = r; }));
+    const speech = fakeSpeech();
+    await mount(speech, host);
+    await openSheet();
+    await sayAndFinish(speech, 'visit at cascade fabrication');
+    await screen.findByText('Does this look right?');
+    fireEvent.click(screen.getByRole('button', { name: 'Add photos' }));
+    pick('Take a photo', 'slab.jpg');
+    expect(await screen.findByText('Uploading 1 of 1…')).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save visit' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await act(async () => { await Promise.resolve(); });
+    expect(host.saveVisit).not.toHaveBeenCalled();
+    await act(async () => { land(null); });
+    await waitFor(() => expect(host.saveVisit).toHaveBeenCalled());
+    expect(host.saveVisit.mock.calls[0][0].image).toEqual(['data:image/jpeg;base64,slab.jpg']);
+  });
+  it('"add a photo" said points at the button instead of sending a turn', async () => {
+    const { speech } = await mount();
+    await openSheet();
+    await sayAndFinish(speech, 'add a photo');
+    expect((await screen.findAllByText('Tap Add photos on the card to take one.')).length).toBeGreaterThan(0);
+    expect(turns).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Add photos' }).classList.contains('is-lit')).toBe(true);
+  });
+  it('after saving, Add photos on the bar puts them on the visit just saved', async () => {
+    const host = makeHost();
+    host.saveVisit = vi.fn(async () => ({ ok: true, visitId: 'v-new', customerId: 'c3', image: ['https://cdn.example/first.jpg'] }));
+    const speech = fakeSpeech();
+    await mount(speech, host);
+    await openSheet();
+    await sayAndFinish(speech, 'visit at cascade fabrication');
+    await screen.findByText('Does this look right?');
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save visit' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    const bar = await screen.findByRole('status', { name: 'Visit saved' });
+    expect(within(bar).getByText('1 photo')).toBeTruthy();
+    fireEvent.click(within(bar).getByRole('button', { name: 'Add photos' }));
+    expect(await screen.findByText('To the visit you just saved')).toBeTruthy();
+    pick('Choose photos', 'later.jpg');
+    await waitFor(() => expect(host.addPhotos).toHaveBeenCalledWith('v-new', 'c3', ['https://cdn.example/first.jpg', 'https://cdn.example/later.jpg']));
+    expect(await within(bar).findByText('1 photo added')).toBeTruthy();
+  });
+  it('without edit rights the saved bar offers no Add photos', async () => {
+    const { addPhotos: _dropped, ...rest } = makeHost();
+    const host = rest as ReturnType<typeof makeHost>;
+    const speech = fakeSpeech();
+    await mount(speech, host);
+    await openSheet();
+    await sayAndFinish(speech, 'visit at cascade fabrication');
+    await screen.findByText('Does this look right?');
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save visit' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    const bar = await screen.findByRole('status', { name: 'Visit saved' });
+    expect(within(bar).queryByRole('button', { name: 'Add photos' })).toBeNull();
   });
 });

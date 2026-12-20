@@ -324,7 +324,7 @@ describe('the failure ladder', () => {
     let s = run([{ type: 'TURN_OK', draft: draft({ customerQuery: 'Smith Granite', visitType: TYPES[0].name }), rank: clear() }], thinking('first sentence'));
     s = run([{ type: 'DONE', text: 'second sentence' }, { type: 'TURN_FAILED', why: 'network' }], s);
     expect(formPrefill(s)).toEqual({
-      customerId: 'c1', purpose: TYPES[0].name, date: TODAY, notes: 'first sentence\nsecond sentence', outcome: '', followUp: '', followUpDate: ''
+      customerId: 'c1', purpose: TYPES[0].name, date: TODAY, notes: 'first sentence\nsecond sentence', outcome: '', followUp: '', followUpDate: '', image: []
     });
     const withNotes = { ...s, draft: { ...s.draft, notes: 'Dropped samples' } };
     expect(formPrefill(withNotes).notes).toBe('Dropped samples');
@@ -404,7 +404,7 @@ describe('saving', () => {
     const saving = assistantReducer(confirm(), { type: 'SAVE', ready: true });
     const saved = assistantReducer(saving, { type: 'SAVE_OK', visitId: 'v1', customerId: 'c1', now: 1000 });
     expect(saved.phase).toBe('saved');
-    expect(saved.saved).toEqual({ visitId: 'v1', customerId: 'c1', undoUntil: 1000 + UNDO_WINDOW_MS });
+    expect(saved.saved).toEqual({ visitId: 'v1', customerId: 'c1', undoUntil: 1000 + UNDO_WINDOW_MS, image: [] });
     expect(undoLeftMs(saved, 1000)).toBe(10_000);
     expect(undoLeftMs(saved, 6000)).toBe(5000);
     expect(undoLeftMs(saved, 99_000)).toBe(0);
@@ -631,5 +631,69 @@ describe('spoken commands', () => {
     expect(matchCandidate('the fifth one', [a, b])).toBe(-1);
     expect(matchCandidate('', [a, b])).toBe(-1);
     expect(matchCandidate('kent', [])).toBe(-1);
+  });
+});
+
+// ─── Photos on a voice visit (visitPhotos.ts) ────────────────────────────────────────────────────────────────────────────────────────
+import type { VisitPhoto } from './visitPhotos';
+const photo = (id: string, over: Partial<VisitPhoto> = {}): VisitPhoto => ({ id, name: `${id}.jpg`, kind: 'image', data: `data:image/jpeg;base64,${id}`, url: null, status: 'uploading', ...over });
+
+describe('photos', () => {
+  it('the picker shuts the mic; closing it listens again where a question waits, and rests where it was resting', () => {
+    const asking = run([{ type: 'OPEN', today: TODAY, types: TYPES, available: true, permission: 'granted' }]);
+    const open = run([{ type: 'PHOTOS_OPEN', target: 'visit' }], asking);
+    expect(open.picking).toBe('visit');
+    expect(wantsMic(open)).toBe(false);
+    const back = run([{ type: 'PHOTOS_CLOSE' }], open);
+    expect(back.picking).toBeNull();
+    expect(wantsMic(back)).toBe(true);
+    expect(back.listenSeq).toBe(open.listenSeq + 1);
+    const restingConfirm = run([{ type: 'MIC_REST' }], confirm());
+    const after = run([{ type: 'PHOTOS_OPEN', target: 'visit' }, { type: 'PHOTOS_CLOSE' }], restingConfirm);
+    expect(after.micPaused).toBe(true);
+    expect(after.listenSeq).toBe(restingConfirm.listenSeq);
+  });
+  it('photos are added, finish uploading, can be removed, and are what the save is given (a failed upload as the file itself)', () => {
+    const s = run([
+      { type: 'PHOTOS_ADD', photos: [photo('a'), photo('b')] },
+      { type: 'PHOTO_READY', id: 'a', url: 'https://cdn.example/a.jpg' },
+      { type: 'PHOTO_READY', id: 'b', url: null }
+    ], confirm());
+    expect(s.photos.map((p) => p.status)).toEqual(['ready', 'ready']);
+    expect(saveValues(s, null).image).toEqual(['https://cdn.example/a.jpg', 'data:image/jpeg;base64,b']);
+    const one = run([{ type: 'PHOTO_REMOVE', id: 'a' }], s);
+    expect(saveValues(one, null).image).toEqual(['data:image/jpeg;base64,b']);
+    expect(formPrefill(one).image).toEqual(['data:image/jpeg;base64,b']);
+  });
+  it('a refused file leaves a note; the photos go with the save into the saved visit, and "Add another" starts without them', () => {
+    const s = run([{ type: 'PHOTOS_ADD', photos: [photo('a', { status: 'ready', url: 'u-a' })], refused: 'big.mov isn’t a photo or a PDF' }], confirm());
+    expect(s.photoNote).toBe('big.mov isn’t a photo or a PDF');
+    const saved = run([{ type: 'SAVE', ready: true }, { type: 'SAVE_OK', visitId: 'v1', customerId: 'c1', now: 0, image: ['stored-a'] }], s);
+    expect(saved.saved?.image).toEqual(['stored-a']);
+    const next = run([{ type: 'ADD_ANOTHER', today: TODAY }], saved);
+    expect(next.photos).toEqual([]);
+  });
+  it('photos added after saving: counted while going up, then the stored list; a failure says so', () => {
+    const saved = run([{ type: 'SAVE', ready: true }, { type: 'SAVE_OK', visitId: 'v1', customerId: 'c1', now: 0, image: ['x'] }], confirm());
+    expect(run([{ type: 'PHOTOS_OPEN', target: 'saved' }], saved).picking).toBe('saved');
+    const going = run([{ type: 'AFTER_PHOTOS', stage: 'start', count: 3 }, { type: 'AFTER_PHOTOS', stage: 'trim', by: 1, refused: 'clip.mov isn’t a photo or a PDF' }], saved);
+    expect(going.afterPhotos.adding).toBe(2);
+    const done = run([{ type: 'AFTER_PHOTOS', stage: 'done', count: 2, image: ['x', 'y', 'z'] }], going);
+    expect(done.afterPhotos).toEqual({ adding: 0, added: 2, failed: false });
+    expect(done.saved?.image).toEqual(['x', 'y', 'z']);
+    expect(run([{ type: 'AFTER_PHOTOS', stage: 'failed' }], going).afterPhotos.failed).toBe(true);
+    // Not for the visit being logged once it's saved, and not before a save.
+    expect(run([{ type: 'PHOTOS_OPEN', target: 'saved' }], confirm()).picking).toBeNull();
+  });
+  it('"add a photo" said: the assistant points at the button, lights it, and listens again (a question) or rests (the read-back)', () => {
+    const atConfirm = run([{ type: 'PHOTO_WORDS', text: 'add a photo' }], confirm());
+    expect(lastAi(atConfirm).text).toBe('Tap Add photos on the card to take one.');
+    expect(atConfirm.photoHint).toBe(true);
+    expect(atConfirm.micPaused).toBe(true);
+    const listening = run([{ type: 'OPEN', today: TODAY, types: TYPES, available: true, permission: 'granted' }]);
+    const said = run([{ type: 'PHOTO_WORDS', text: 'take a picture' }], listening);
+    expect(said.micPaused).toBe(false);
+    expect(said.listenSeq).toBe(listening.listenSeq + 1);
+    expect(run([{ type: 'PHOTOS_ADD', photos: [photo('a')] }], said).photoHint).toBe(false);
   });
 });
