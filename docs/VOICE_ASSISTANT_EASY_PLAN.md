@@ -40,6 +40,19 @@ code change. The words in this plan ("log a visit", type names) are examples onl
    save it" saves, as today. Photos stay a tap on the card (built). Most visits: one story, one look, one "save it".
 9. **Back to back.** After saving: "Log another one nearby?" with the same list, minus the customer just logged.
 
+## Hearing product and customer names right
+
+The phone's speech engine has never heard "Calacatta Gold", so it writes something common ("Calcutta gold"). Two fixes, both from the
+app's own data:
+
+- **A word list before it listens.** What exists: Admin → Voice Assistant → Words (heard → meant, typed by admins) and the rep's recent
+  customers already go to the phone's recognizer as hints, and to the server's speech-to-text when it hears the recording. New: add the
+  product catalog's names (stones, collections such as the Moda Quartz collections, read from the products, never typed in code) and every
+  customer the rep may see, most-used first, up to the recognizer's limit.
+- **A cleanup pass after.** What exists: the admins' heard → meant list is applied to what was heard. New: before the AI sorts the story,
+  each phrase that is close to a catalog or customer name (by sound and spelling, the same matching the customer search uses) is replaced
+  with the real name, only when exactly one name is that close. The card shows the fixed name, so a wrong fix is one tap to change.
+
 ## Wake word: "Hey Easy"
 
 - **iOS limit:** no app may listen all the time in the background. "Hey Easy" can only work while Easy's app is open on screen.
@@ -80,6 +93,6 @@ code change. The words in this plan ("log a visit", type names) are examples onl
 
 ## Order I suggest
 
-1. Greeting, menu registry, nearby list with not-logged stops, visit-type step, one-story sorting and the short read-back (no app build).
+1. Greeting, menu registry, nearby list with not-logged stops, visit-type step, one-story sorting, the short read-back and the name fixes (no app build).
 2. Siri "log a visit with Easy" (app build).
 3. "Hey Easy" in the app, after the licence price is known and false starts are measured.
