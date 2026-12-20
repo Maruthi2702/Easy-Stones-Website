@@ -35,6 +35,8 @@ export type ExtractOptions = {
   asking?: Asking | null;
   /** `glossaryText(...)` of the company's voice words ('' for none). */
   glossary?: string;
+  /** The type already picked, so a story is sorted only into the fields that type records. */
+  type?: SpokenType | null;
 };
 export type ExtractResult =
   | { ok: true; visit: SpokenVisit; usage: ExtractUsage; model: string; ms: number }
@@ -87,14 +89,14 @@ export function createVisitExtractor({
     ...(workspaceId ? { defaultHeaders: { 'anthropic-workspace-id': workspaceId } } : {})
   })) as MessagesClient;
 
-  const call = (spoken: string, { types, today, asking, glossary }: ExtractOptions) => client.beta.messages.create({
+  const call = (spoken: string, { types, today, asking, glossary, type }: ExtractOptions) => client.beta.messages.create({
     model,
     max_tokens: 1200,
     // Pulling words into fields needs little thought; low effort keeps it quick and cheap.
     output_config: { effort: 'low', format: { type: 'json_schema', schema: spokenVisitSchema(types) } },
     // The stable part first, marked cacheable; this request's own text last. No tools are offered.
     system: [{ type: 'text', text: spokenVisitInstruction(types, glossary || ''), cache_control: { type: 'ephemeral' } }],
-    messages: [{ role: 'user', content: [{ type: 'text', text: spokenVisitRequest({ today, asking, text: spoken }) }] }]
+    messages: [{ role: 'user', content: [{ type: 'text', text: spokenVisitRequest({ today, asking, text: spoken, type }) }] }]
   } as never);
 
   return {

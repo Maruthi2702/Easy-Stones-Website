@@ -7,14 +7,20 @@ import type { VisitExtractor } from '../services/visitExtract.ts';
 import type { Transcriber } from '../services/speechToText.ts';
 import * as store from '../db/voiceAssistant/index.ts';
 import {
-  MANAGE_VOICE_WORDS, TURNS_PER_DAY, TURNS_PER_MINUTE, TURN_TEXT_MAX, USE_VOICE_ASSISTANT,
-  type TurnFailure, type TurnResponse, type UsageResponse, type VoiceWord, type WordsResponse
+  HINTS_MAX, MANAGE_VOICE_WORDS, NEARBY_SKIP_MAX, TURNS_PER_DAY, TURNS_PER_MINUTE, TURN_TEXT_MAX, USE_VOICE_ASSISTANT,
+  type NearbyResponse, type TurnFailure, type TurnResponse, type UsageResponse, type VoiceWord, type WordsResponse
 } from '../utils/assistantContract.ts';
 import {
-  cleanSpokenVisit, mergeSpokenVisit, spokenIsEmpty, ASKINGS, type Asking, type SpokenType, type SpokenVisit
+  cleanSpokenVisit, keepTypeFields, mergeSpokenVisit, spokenIsEmpty, ASKINGS, type Asking, type SpokenType, type SpokenVisit
 } from '../utils/assistantVisit.ts';
 import { activeTypes } from '../utils/typeLists.ts';
 import { cleanVoiceWordInput, glossaryFrom, glossaryText, hintsFrom, monthOf, turnCostUsd, wordsVersion } from '../utils/voiceWords.ts';
+import { isRough, nearbyList, parseNearbyQuery, STOP_LOOKBACK_HOURS, type TrailPoint } from '../utils/easyNearby.ts';
+import { canBeTracked } from '../utils/locationTracking.ts';
+import { fixNames, indexNames, type NameIndex } from '../utils/nameFix.ts';
+import { normalizeName } from '../utils/soundAlike.ts';
+import { createHash } from 'node:crypto';
+import type { Loose } from '../types/records.ts';
 import { decodeAudio, speechKeywords, speechPrompt, transcribeCostUsd, wavSeconds } from '../utils/speechToTextRules.ts';
 
 /**
@@ -23,6 +29,7 @@ import { decodeAudio, speechKeywords, speechPrompt, transcribeCostUsd, wavSecond
  *   POST   /api/assistant/turn              one spoken turn → the draft visit, or why not        needs use_voice_assistant
  *                                           (with `audio`, the server's speech-to-text hears it first; the phone's words are the fallback)
  *   GET    /api/assistant/words             { version, hints } for the phone's recognizer        needs use_voice_assistant
+ *   GET    /api/assistant/nearby            Easy's customer list: unlogged stops, then the nearest  needs use_voice_assistant
  *   GET    /api/assistant/voice-words       the list (Admin → Voice Words)                        needs manage_voice_words
  *   POST   /api/assistant/voice-words       add a word            PATCH /:id   edit    DELETE /:id   remove
  *   GET    /api/assistant/usage?month=      counts and estimated cost, never text                 needs manage_voice_words
@@ -68,6 +75,10 @@ type Options = {
   /** The Add visit types (name, label, active, fields); the assistant offers only the shown ones. */
   visitTypes: () => Promise<SpokenType[]>;
   directory?: Directory;
+  /** Easy's nearby list: the pins this person may see (the Route Planner's shared cache and scope) and their own location trail. */
+  /** The product catalog's names (stones, collections): hints for the recognizers and the names a story is cleaned against. */
+  catalogNames?: () => Promise<string[]>;
+  nearby?: { pinsFor: (req: Request) => Promise<Loose[]>; trail: (userId: string, from: Date, to: Date) => Promise<TrailPoint[]> };
   limits?: { perDay?: number; perMinute?: number };
   now?: () => number;
   /** The one line a turn writes. Never given text. */
@@ -75,7 +86,7 @@ type Options = {
 };
 
 export default function createAssistantRouter({
-  authenticate, extractor, transcriber = null, visitTypes, directory = staffDirectory,
+  authenticate, extractor, transcriber = null, visitTypes, directory = staffDirectory, nearby, catalogNames = async () => [],
   limits = {}, now = Date.now, log = (line) => console.log(line)
 }: Options) {
   const router = express.Router();
@@ -87,13 +98,21 @@ export default function createAssistantRouter({
   };
 
   // ── the word list, read once in a while rather than on every turn ───────────────────────────────────────────────
-  type Snapshot = { at: number; version: string; hints: string[]; glossary: string };
+  // With the catalog's names (2026-12-20): they follow the admins' words in the hints, and the catalog index cleans each story (nameFix).
+  type Snapshot = { at: number; version: string; hints: string[]; glossary: string; catalog: NameIndex; protect: Set<string> };
   let snapshot: Snapshot | null = null;
   const SNAPSHOT_MS = 30_000;
   const loadSnapshot = async (): Promise<Snapshot> => {
     if (snapshot && now() - snapshot.at < SNAPSHOT_MS) return snapshot;
-    const words = await store.listWords();
-    snapshot = { at: now(), version: wordsVersion(words), hints: hintsFrom(words), glossary: glossaryText(glossaryFrom(words)) };
+    const [words, catalog] = await Promise.all([
+      store.listWords(),
+      catalogNames().catch((err) => { console.error('[assistant] catalog not read:', err instanceof Error ? err.name : 'error'); return [] as string[]; })
+    ]);
+    const names = catalog.map((n) => String(n ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const hints = hintsFrom([...words, ...names.map((meant) => ({ meant, heard: '', active: true }))]);
+    const version = `${wordsVersion(words)}.${createHash('sha1').update(names.join('\n')).digest('hex').slice(0, 8)}`;
+    const protect = new Set(words.filter((w) => w.active !== false && w.heard).map((w) => normalizeName(w.heard)));
+    snapshot = { at: now(), version, hints, glossary: glossaryText(glossaryFrom(words)), catalog: indexNames(names), protect };
     return snapshot;
   };
   const forgetSnapshot = () => { snapshot = null; };
@@ -143,13 +162,14 @@ export default function createAssistantRouter({
       const started = now();
       // Where the words came from: 'phone' (no recording), 'server' (the speech-to-text heard it), 'phone-fallback' (it couldn't).
       const stt: { source: 'phone' | 'server' | 'phone-fallback'; ms: number; seconds: number } = { source: 'phone', ms: 0, seconds: 0 };
+      let namesFixed = 0;
       const finish = async (answer: TurnResponse, info: { model: string; usage?: { input: number; output: number; cacheRead: number; cacheWrite: number }; ms?: number }) => {
         const usage = info.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
         const reason = answer.ok ? '' : answer.reason;
         const ms = info.ms ?? now() - started;
         // One line a turn: who, whether it worked, why not, how long, which model, how many tokens, where the words came from. No words.
         log(JSON.stringify({
-          evt: 'assistant-turn', userId, ok: answer.ok, reason, ms, model: info.model, inTokens: usage.input + usage.cacheWrite, outTokens: usage.output, cacheRead: usage.cacheRead,
+          evt: 'assistant-turn', userId, ok: answer.ok, reason, ms, model: info.model, inTokens: usage.input + usage.cacheWrite, outTokens: usage.output, cacheRead: usage.cacheRead, namesFixed,
           ...(turn.audio ? { stt: stt.source, sttMs: stt.ms, sttModel: transcriber?.model || '', audioSeconds: stt.seconds } : {})
         }));
         // A turn that never reached Claude's answer (down, refused, unreadable) counts as failed; "didn't hear anything" is not the service failing.
@@ -179,10 +199,19 @@ export default function createAssistantRouter({
           else stt.source = 'phone-fallback';
         }
         if (!/[\p{L}\p{N}]/u.test(spoken)) return await finish({ ok: false, reason: 'empty', message: MESSAGES.empty }, { model: extractor!.model });
+        // Mis-heard product and customer names fixed before Claude sorts the words (only when one name is unmistakably meant).
+        const customers = indexNames(Array.isArray(turn.hints) ? (turn.hints as unknown[]).filter((h): h is string => typeof h === 'string').slice(0, HINTS_MAX) : []);
+        const cleaned = fixNames(spoken, words ? [words.catalog, customers] : [customers], words?.protect);
+        namesFixed = cleaned.fixed;
+        spoken = cleaned.text;
         const withHeard = heard ? { heard } : {};
-        const result = await extractor!.extract(spoken, { types, today: turn.today, asking: turn.asking, glossary: words?.glossary || '' });
+        // The type already picked tells Claude which fields a story may fill; the merged draft keeps only those (Admin → Visit Types).
+        const typeOf = (name: string) => types.find((t) => t.name === name) ?? null;
+        const picked = prev?.visitType ? typeOf(prev.visitType) : null;
+        const result = await extractor!.extract(spoken, { types, today: turn.today, asking: turn.asking, glossary: words?.glossary || '', type: picked });
         if (!result.ok) return await finish({ ok: false, reason: result.reason, message: MESSAGES[result.reason], ...withHeard }, { model: extractor!.model, usage: result.usage, ms: result.ms });
-        const merged = mergeSpokenVisit(prev, result.visit, turn.asking);
+        const raw = mergeSpokenVisit(prev, result.visit, turn.asking);
+        const merged = keepTypeFields(raw, typeOf(raw.visitType));
         // First thing said and nothing in it: say so. (After a question, "nothing new" is a fine answer — "skip" — and keeps the draft.)
         if (!prev && !turn.asking && spokenIsEmpty(merged)) return await finish({ ok: false, reason: 'empty', message: MESSAGES.empty, ...withHeard }, { model: result.model, usage: result.usage, ms: result.ms });
         return await finish({ ok: true, draft: merged, ...withHeard }, { model: result.model, usage: result.usage, ms: result.ms });
@@ -198,6 +227,28 @@ export default function createAssistantRouter({
       const { version, hints } = await loadSnapshot();
       res.json({ version, hints, cloudSpeech: Boolean(transcriber) } satisfies WordsResponse);
     } catch (err) { fail(res, 'words', err); }
+  });
+
+  // ── GET /nearby ──────────────────────────────────────────────────────────────────────────────────────────────────
+  // Read while Easy says hello, so it never holds a step up. The stops are a nicety: a failed trail read still answers the nearest.
+  router.get('/nearby', authenticate, canUse, async (req, res) => {
+    if (!nearby) return res.status(404).json({ message: 'Not available.' });
+    const q = parseNearbyQuery(req.query as Record<string, unknown>, NEARBY_SKIP_MAX);
+    if (!q.ok) return res.status(400).json({ message: q.message });
+    const { here, accuracy, skip } = q.value;
+    const nowMs = now();
+    const tracked = canBeTracked((req as StaffRequest).user);
+    try {
+      const [pins, points] = await Promise.all([
+        nearby.pinsFor(req),
+        tracked
+          ? nearby.trail(personOf(req), new Date(nowMs - STOP_LOOKBACK_HOURS * 3_600_000), new Date(nowMs))
+            .catch((err) => { console.error('[assistant] trail not read:', err instanceof Error ? err.name : 'error'); return [] as TrailPoint[]; })
+          : Promise.resolve([] as TrailPoint[])
+      ]);
+      const customers = nearbyList({ pins, here, points, today: todayFor(q.value.today, nowMs), now: new Date(nowMs), skip });
+      res.json({ customers, rough: isRough(accuracy), tracked } satisfies NearbyResponse);
+    } catch (err) { fail(res, 'nearby', err); }
   });
 
   // ── Admin → Voice Words ──────────────────────────────────────────────────────────────────────────────────────────

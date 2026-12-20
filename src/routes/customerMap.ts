@@ -49,27 +49,38 @@ export const mapDetailsOf = (c: Loose) => ({
   notes: c.quickNote
 });
 
-export default function createCustomerMapRouter({ authenticate, requirePermission, cache }: { authenticate: RequestHandler; requirePermission: (permission: string) => RequestHandler; cache: { read: (build: () => Promise<Loose[]>) => Promise<Loose[]> } }) {
+type PinCache = { read: (build: () => Promise<Loose[]>) => Promise<Loose[]> };
+
+/** The signed-in person as the scope rule reads them, and the staff it checks reps against. */
+const scopeFor = async (req: Request) => {
+  const me = req.authUserDoc;
+  const staff = await staffDirectory();
+  return {
+    user: {
+      id: req.userId ?? req.user?.id,
+      role: req.userRole ?? req.user?.role,
+      assignedLocations: me?.assignedLocations || req.user?.assignedLocations || [],
+      location: me?.location || req.user?.location || ''
+    },
+    staff
+  };
+};
+
+/**
+ * The pins this person may see, from the host's one shared copy (Easy's nearby list reads the same, 2026-12-20, so there is one cache and
+ * one scope rule): `const pinsFor = scopedPins(cache); await pinsFor(req)`.
+ */
+export const scopedPins = (cache: PinCache) => async (req: Request): Promise<Loose[]> => {
+  const [all, { user, staff }] = await Promise.all([cache.read(buildMapPins), scopeFor(req)]);
+  return inScopePins(all, user, staff);
+};
+
+export default function createCustomerMapRouter({ authenticate, requirePermission, cache }: { authenticate: RequestHandler; requirePermission: (permission: string) => RequestHandler; cache: PinCache }) {
   const router = express.Router();
   const gate = [authenticate, requirePermission('view_route_planner')];
 
   // The server's shared copy (Render's memory, or a Lambda's versioned one): built only when it has none current.
   const allPins = () => cache.read(buildMapPins);
-
-  /** The signed-in person as the scope rule reads them, and the staff it checks reps against. */
-  const scopeFor = async (req: Request) => {
-    const me = req.authUserDoc;
-    const staff = await staffDirectory();
-    return {
-      user: {
-        id: req.userId ?? req.user?.id,
-        role: req.userRole ?? req.user?.role,
-        assignedLocations: me?.assignedLocations || req.user?.assignedLocations || [],
-        location: me?.location || req.user?.location || ''
-      },
-      staff
-    };
-  };
 
   router.get('/map', ...gate, validateScalarRequest, async (req, res) => {
   const requestQuery = scalarQuery(req);

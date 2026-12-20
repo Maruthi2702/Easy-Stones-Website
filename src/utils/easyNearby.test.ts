@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nearbyList, nearestCustomers, unloggedStops } from './easyNearby.ts';
+import { boxAround, isRough, nearbyList, nearestCustomers, parseNearbyQuery, unloggedStops } from './easyNearby.ts';
 
 const pin = (id: string, lat: number, lng: number, over: Record<string, unknown> = {}) =>
   ({ _id: id, company: `Shop ${id}`, city: 'Kent', precision: 'rooftop', coordinates: { lat, lng }, lastVisitAt: null, ...over });
@@ -32,8 +32,53 @@ describe('Easy’s nearby customers', () => {
   it('puts stops first, then the nearest without repeating them, and leaves out a customer just logged', () => {
     const trail = [{ recordedAt: at(30), lat: 47.39, lng: -122.24 }, { recordedAt: at(15), lat: 47.39, lng: -122.24 }];
     const list = nearbyList({ pins: PINS, here: HERE, points: trail, today: '2026-12-20', now: NOW, skip: ['a'] });
-    expect(list[0]).toMatchObject({ id: 'b', note: 'Stopped here earlier, not logged' });
+    expect(list[0].id).toBe('b');
+    expect(list[0].stoppedAt).toBeTruthy();
     expect(list.map((c) => c.id)).toEqual(['b', 'f', 'g', 'h', 'c']);
     expect(nearbyList({ pins: PINS, here: null, points: [], today: '', now: NOW })).toEqual([]);
+  });
+});
+
+describe('the nearby query', () => {
+  const parse = (q: Record<string, unknown>) => parseNearbyQuery(q, 20);
+  it('takes a good reading', () => {
+    expect(parse({ lat: '47.38', lng: '-122.23', accuracy: '12', today: '2026-12-20', skip: 'a, b' }))
+      .toEqual({ ok: true, value: { here: { lat: 47.38, lng: -122.23 }, accuracy: 12, today: '2026-12-20', skip: ['a', 'b'] } });
+    expect(parse({})).toEqual({ ok: true, value: { here: null, accuracy: null, today: '', skip: [] } });
+  });
+  it.each([
+    [{ lat: '47' }, 'both'], [{ lng: '-122' }, 'both'], [{ lat: 'abc', lng: '1' }, 'not valid'], [{ lat: '91', lng: '0' }, 'not valid'],
+    [{ lat: '0', lng: '181' }, 'not valid'], [{ lat: 'Infinity', lng: '0' }, 'not valid'], [{ accuracy: '-1' }, 'accuracy'],
+    [{ accuracy: 'x' }, 'accuracy'], [{ skip: ['a'] }, 'Skip'], [{ skip: Array(21).fill('x').join(',') }, 'Too many'], [{ skip: 'x'.repeat(65) }, 'Too many']
+  ])('refuses %o', (q, msg) => {
+    const out = parse(q);
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.message).toContain(msg);
+  });
+  it('calls a reading over 200 m rough', () => {
+    expect(isRough(null)).toBe(false);
+    expect(isRough(200)).toBe(false);
+    expect(isRough(201)).toBe(true);
+  });
+  it('builds a box around points, and none around nothing', () => {
+    expect(boxAround([], 1)).toBeNull();
+    const b = boxAround([{ lat: 0, lng: 0 }], 69)!;
+    expect(b.minLat).toBeCloseTo(-1); expect(b.maxLng).toBeCloseTo(1);
+    expect(boxAround([{ lat: 89.99, lng: 0 }], 1)!.maxLng).toBeGreaterThan(1);
+  });
+  it('ignores bad trail points and a trail of one point', () => {
+    expect(unloggedStops([{ recordedAt: 'nope', lat: 1, lng: 1 }, { recordedAt: at(1), lat: Number.NaN, lng: 1 }], PINS, '', NOW)).toEqual([]);
+    expect(unloggedStops([{ recordedAt: at(1), lat: 47.45, lng: -122.3 }], PINS, '', NOW)).toEqual([]);
+  });
+  it('breaks a stay when the rep leaves and comes back too briefly, and sorts ties by name', () => {
+    const trail = [
+      { recordedAt: at(60), lat: 47.45, lng: -122.3 }, { recordedAt: at(55), lat: 47.45, lng: -122.3 },
+      { recordedAt: at(52), lat: 47.6, lng: -122.6 },
+      { recordedAt: at(50), lat: 47.45, lng: -122.3 }, { recordedAt: at(45), lat: 47.45, lng: -122.3 }
+    ];
+    expect(unloggedStops(trail, PINS, '', NOW)).toEqual([]);
+    const twins = [pin('z', 47.4, -122.2, { company: 'Zeta' }), pin('y', 47.4, -122.2, { company: 'Alpha' })];
+    expect(nearestCustomers(twins, { lat: 47.4, lng: -122.2 }).map((c) => c.label)).toEqual(['Alpha', 'Zeta']);
+    expect(nearestCustomers([pin('n', 47.4, -122.2, { company: '', contactName: '' })], { lat: 47.4, lng: -122.2 })).toEqual([]);
   });
 });

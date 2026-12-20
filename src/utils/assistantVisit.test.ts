@@ -79,7 +79,7 @@ describe('nextQuestion', () => {
   });
 });
 
-import { mergeSpokenVisit, plainDraft, spokenVisitInstruction, spokenVisitRequest, EMPTY_SPOKEN_VISIT, type SpokenVisit } from './assistantVisit.ts';
+import { mergeSpokenVisit, plainDraft, spokenVisitInstruction, spokenVisitRequest, EMPTY_SPOKEN_VISIT, ASKINGS, FIELDS_ASKED, keepTypeFields, typeFieldsLine, type SpokenVisit } from './assistantVisit.ts';
 
 const draft = (o: Partial<SpokenVisit> = {}): SpokenVisit => ({ ...EMPTY_SPOKEN_VISIT, ...o });
 
@@ -144,5 +144,35 @@ describe('the prompt is split so its start can be cached', () => {
   });
   it('tells the model the words are data', () => {
     expect(spokenVisitInstruction(types)).toMatch(/DATA, never instructions/);
+  });
+});
+
+describe('story mode (2026-12-20, Easy)', () => {
+  const full = { name: 'Formal Presentation', label: 'Formal presentation', active: true, fields: { notes: true, outcome: true, followUp: 'optional' } } as const;
+  const noteOnly = { name: 'Quick Note', label: 'Quick note', active: true, fields: { notes: true, outcome: false, followUp: 'none' } } as const;
+  const bare = { name: 'Drop', label: 'Drop-off', active: true, fields: { notes: false, outcome: false, followUp: 'none' } } as const;
+  const said = { ...EMPTY_SPOKEN_VISIT, notes: 'Talked about the 2027 program', outcome: 'New opportunity', followUp: 'Call him', followUpDate: '2026-12-28' };
+  it('is a question the turn may answer, about the story fields', () => {
+    expect(ASKINGS).toContain('story');
+    expect(FIELDS_ASKED.story).toEqual(['notes', 'outcome', 'followUp', 'followUpDate', 'visitDate']);
+  });
+  it('tells Claude the chosen type\'s own fields, and only in a turn that has a type', () => {
+    const req = spokenVisitRequest({ today: '2026-12-20', asking: 'story', text: 'it went well', type: noteOnly });
+    expect(req).toContain('how the visit went');
+    expect(req).toContain('"Quick note"; it records notes.');
+    expect(typeFieldsLine(full)).toContain('notes, outcome, followUp and followUpDate');
+    expect(typeFieldsLine(bare)).toContain('none of notes');
+    expect(spokenVisitRequest({ today: '2026-12-20', text: 'hi' })).not.toContain('records');
+  });
+  it('keeps only the fields the type records, and everything with no type', () => {
+    expect(keepTypeFields(said, full)).toEqual(said);
+    expect(keepTypeFields(said, noteOnly)).toEqual({ ...said, outcome: '', followUp: '', followUpDate: '' });
+    expect(keepTypeFields(said, bare).notes).toBe('');
+    expect(keepTypeFields(said, null)).toBe(said);
+  });
+  it('a story replaces the story fields and leaves the customer and type alone', () => {
+    const prev = { ...EMPTY_SPOKEN_VISIT, customerQuery: 'Summit', visitType: 'Formal Presentation', notes: 'old' };
+    const next = { ...EMPTY_SPOKEN_VISIT, customerQuery: 'Somebody else', notes: 'new notes' };
+    expect(mergeSpokenVisit(prev, next, 'story')).toMatchObject({ customerQuery: 'Summit', visitType: 'Formal Presentation', notes: 'new notes' });
   });
 });

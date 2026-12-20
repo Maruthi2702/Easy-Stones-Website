@@ -69,6 +69,23 @@ export interface WordsResponse {
   cloudSpeech?: boolean;
 }
 
+// ─── GET /api/assistant/nearby?lat=&lng=&accuracy=&today=&skip= (2026-12-20, Easy's "which customer?") ──────────────────────────────────
+/** Easy's customer list: today's stops not logged yet (from the rep's own trail, only when their role is tracked), then the nearest
+ *  customers the rep may see. `lat`/`lng` together or neither (then only the stops); `accuracy` in metres; `skip` = ids to leave out
+ *  (the customer just logged), comma-separated, at most NEARBY_SKIP_MAX. `rough` = the reading was too poor to put them in order (the
+ *  screen says "Customers around here"). Needs `use_voice_assistant`. Rules: src/utils/easyNearby.ts. */
+export const NEARBY_SKIP_MAX = 20;
+export interface NearbyCustomer {
+  id: string;
+  label: string;
+  city: string;
+  /** Straight-line miles from the reading, one decimal; 0 when there was no reading. */
+  miles: number;
+  /** When the rep's stay there began (ISO), for a stop not logged. */
+  stoppedAt?: string;
+}
+export interface NearbyResponse { customers: NearbyCustomer[]; rough: boolean; tracked: boolean }
+
 // ─── Voice words (Admin → Voice Assistant → Words) — need `manage_voice_words` ───────────────────────────────────────────────────────────
 export type VoiceWordKind = 'stone' | 'brand' | 'branch' | 'business' | 'slang' | 'customer' | 'other';
 export interface VoiceWord {
