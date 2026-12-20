@@ -1310,6 +1310,15 @@ version until provisioned concurrency is READY) — wait, don't edit the alias. 
 The secret `easy-surfaces/prod/app` is rewritten whole by `scripts/lambda-secrets.ts` (export Render's env first; it
 reuses FORWARD_SECRET / RELAY_SECRET from the file), and a Lambda reads it only at a cold start.
 
+**The site (front end) is its own deploy (2026-12-20).** `app.easystones.com` is S3 + CloudFront (aws-infra front-door stack,
+`distribution E2P95ZJBAR0I6Q`), and **a push to `main` does not update it** — only `npm run site:release` does: it builds a clean
+copy of `origin/main` (or `--ref`), with the live settings (`src/utils/siteRelease.ts`: socket path `/ws`, the files address, maps
+key and map id from your local `.env`, never `VITE_API_URL`), refuses a build that names a local server, uploads (new files first,
+`index.html` last, nothing to invalidate) and asks the live address six questions plus "is this the build I uploaded".
+`--dry-run` builds and checks only; roll back by running it with an older `--ref`. A front-end change to `src/**` screens needs it
+(Render still serves the old address from its own build until it is retired); needs AWS credentials. Never run against the live
+bucket with a build that wasn't through this script.
+
 **Moving a timer from Render to AWS (2026-12-19, on `feat/render-jobs-off`).** Every Render timer has a job in `src/jobs/registry.ts`
 and a paused EventBridge schedule. To move one: (1) enable its schedule in aws-infra (`api.workers.enabledSchedules`, deploy the api
 stack, check the aliases); (2) let both run if the job is safe from two places (hold expiry is — `src/holds/expiry.ts`; the Daily

@@ -291,7 +291,7 @@ there is a **404, never `index.html`**, as on Render (a bucket policy lets the d
 3. aws-infra `feat/lambda-front-door`: set `frontDoor.enabled: true` (no domain yet), `make diff`, deploy `easy-surfaces-<env>-front-door`.
    It **fails if `EDGE_SECRET` isn't in the secret yet** (CloudFormation resolves it), and the deploying person needs `kms:Decrypt` on the
    secret's key (prod has a customer-managed key).
-4. `npm run build` with the live `VITE_*` settings (`VITE_REALTIME_WS_URL=/ws` — the live socket on the site's own domain, see below — `VITE_FILES_CDN_URL`…), then `npm run lambda:site-deploy -- --bucket …`.
+4. `npm run build` with the live `VITE_*` settings (`VITE_REALTIME_WS_URL=/ws` — the live socket on the site's own domain, see below — `VITE_FILES_CDN_URL`…), then `npm run lambda:site-deploy -- --bucket …`. (Since 2026-12-20 one command does both, from a clean commit, and checks the live address: `npm run site:release`.)
 5. Click through `https://<DistributionDomain>.cloudfront.net` as a staff login, a supplier and a website customer (sign-in, a visit with a
    photo, a receipt, an export over 6 MB, the live updates). Same cookies, same JWT, same database as Render: **a person can use both at once.**
 6. A certificate for the real names, **requested by hand in us-east-1** (CloudFront reads no other region; the organisation's policy may

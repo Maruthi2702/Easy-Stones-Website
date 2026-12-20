@@ -69,6 +69,7 @@ repeat the rules; if the two ever disagree, `CLAUDE.md` wins and this file is fi
 | Team Files (folder tree, Nation Wide and location folders, Pinned / Recent, upload queue, viewer) | **`docs/TEAM_FILES_RULES.md`**; CLAUDE.md → Resources and Team Files | `src/db/teamFiles/` (never the model), `teamFilesScope.ts`, `teamFilesAccess.ts`, `teamFiles.ts` |
 | Voice assistant | Voice assistant · [`docs/VOICE_ASSISTANT_RULES.md`](docs/VOICE_ASSISTANT_RULES.md) (by flow: conversation, failure ladder, Admin → Voice Assistant) | `assistantContract.ts` first, then the rest |
 | Deploy / infra | Deploying server code; Postgres on AWS RDS; File storage; Email | `lambda:verify`, then `lambda-deploy.ts --all` from a clean checkout |
+| Front-end release (the site on `app.easystones.com`) | Deploying server code → The site is its own deploy | `npm run site:release` (`--dry-run` first); `src/utils/siteRelease.ts` |
 
 ## Checking what a change did to these rules
 

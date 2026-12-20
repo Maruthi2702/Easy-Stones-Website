@@ -24,6 +24,7 @@
     "lambda:deploy": "node scripts/lambda-deploy.ts",
     "lambda:infra-config": "node scripts/lambda-infra-config.ts",
     "lambda:site-deploy": "node scripts/frontend-deploy.ts",
+    "site:release": "node scripts/frontend-release.ts",
     "pg:compare": "node --env-file-if-exists=.env scripts/pg-compare.ts",
     "pg:ping": "node scripts/pg-ping.ts",
     "pg:migrate": "node scripts/pg-migrate.ts",
