@@ -10,6 +10,7 @@
  */
 import type { RelayBust, RelayCacheName, RelayEmit } from '../server/socketRelay.ts';
 import { handOffLiveUpdates } from './liveUpdates.ts';
+import { realtimeMode, sendsOverSocketIo } from '../realtime/realtimeIo.ts';
 import type { WebSocketQueue } from '../realtime/realtimeIo.ts';
 
 export type RelayMessage = RelayEmit | RelayBust;
@@ -30,6 +31,12 @@ type RelayOptions = {
   timeoutMs?: number;
   /** Render refuses a body over 1 MB (RELAY_BODY_LIMIT); a little under it. */
   maxBodyBytes?: number;
+  /**
+   * True when nothing is meant to be relayed: no Render to send to. Default: neither RELAY_URL nor RELAY_SECRET is set **and**
+   * live updates go over the WebSocket API only (REALTIME_MODE=websocket). Then the queue is dropped without a warning — the
+   * relay only fed Render's Socket.IO and Render's memory caches (a Lambda's own caches are versioned in Postgres).
+   */
+  off?: () => boolean;
 };
 
 // Socket.IO turns an emit's arguments into JSON-like data when it's called; copy
@@ -45,7 +52,8 @@ export function createRelay({
   fetchImpl = (...a) => globalThis.fetch(...a),
   log = console,
   timeoutMs = 5000,
-  maxBodyBytes = 1_000_000 - 4096
+  maxBodyBytes = 1_000_000 - 4096,
+  off = () => !url() && !secret() && !sendsOverSocketIo(realtimeMode())
 }: RelayOptions = {}) {
   let queue: RelayMessage[] = [];
   let warnedUnset = false;
@@ -121,6 +129,7 @@ export function createRelay({
     if (!messages.length) return;
     const target = url();
     const key = secret();
+    if (!target && !key && off()) return;
     if (!target || !key) {
       if (!warnedUnset) log.warn(`[relay] RELAY_URL / RELAY_SECRET not set: ${messages.length} live update(s) not sent to Render`);
       warnedUnset = true;

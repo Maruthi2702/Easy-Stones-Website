@@ -205,7 +205,7 @@ export function isModuleName(value: unknown): value is ModuleName {
 /**
  * Rollout waves: what `LAMBDA_ROUTES` on Render holds at each stage (cumulative). A wave
  * only ever adds prefixes, so moving back is removing them. `!` entries stay on Render
- * inside a prefix (only the online list now: Permits' refresh moved 2026-12-20, it hands the pulls to the jobs function).
+ * inside a prefix (none now: Permits' refresh moved 2026-12-20 and the online list 2026-12-20, see below; the syntax stays for a future one).
  * Wave 4 holds sign-in last: the one place a mistake locks everybody out.
  */
 export const WAVES: ReadonlyArray<{ wave: number; name: string; add: readonly string[] }> = [
@@ -225,8 +225,10 @@ export const WAVES: ReadonlyArray<{ wave: number; name: string; add: readonly st
   ] },
   { wave: 4, name: 'Daily Report, then sign-in and users', add: [
     '/api/daily-reports', '/api/customer', '/api/auth', '/api/user', '/api/nav-order',
-    // Who is online lives in Render's memory (its Socket.IO tabs); on Lambda it would always answer an empty list.
-    '/api/admin/users', '!/api/admin/users/presence', '/api/admin/roles', '/api/admin/locations'
+    // The online list (`GET /api/admin/users/presence`) is forwarded too: with REALTIME_MODE websocket or both, a Lambda reads the
+    // tabs the WebSocket API keeps in Postgres (`onlineNow` in server.ts). With REALTIME_MODE=socketio it would answer an empty
+    // list, so keep it on Render (`!/api/admin/users/presence`) in that mode.
+    '/api/admin/users', '/api/admin/roles', '/api/admin/locations'
   ] }
 ];
 
