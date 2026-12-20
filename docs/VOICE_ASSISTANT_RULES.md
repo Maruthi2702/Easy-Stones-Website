@@ -208,3 +208,19 @@ cover the whole screen, a drag outside the list moves nothing, 16px text boxes).
 | Tables | `voice_words`, `assistant_usage`, `visits.by_voice` (migration `0042`) |
 
 Design canvas: claude.ai artifact **Voice Assistant — Log a Visit** (https://claude.ai/artifact/JLgHcE1NCdLBCJfj9cbZ8i).
+
+## Photos on a voice visit (2026-12-20)
+
+- The visit card has a **Photos** row with **Add photos** (`views/PhotoParts.tsx`, rules `visitPhotos.ts`, tested). It opens the **Add photos
+  sheet**: Take a photo (camera), Choose photos (several), Attach a PDF or file. The iPhone's own camera and library open, so no new app build.
+- The mic is shut and the voice stops while the sheet is open (`picking`); words already said are sent first. Closing it listens again where a
+  question waits, and leaves a resting mic resting.
+- Photos are made smaller on the phone and upload at once (`host.uploadPhoto`, the same `/api/customers/visit-attachments` as the form). Save waits
+  for any still going up; one whose upload failed is saved as the file itself, which the server stores (the form's own rule). Up to 25 MB each,
+  photos and PDFs only; a refused file gets a note under the row.
+- **After saving**, the saved bar's **Add photos** puts more on the visit just saved through the ordinary edit route (`host.addPhotos`, the whole
+  list, stored links first). It shows only for a login that may edit its own visits (`canModifyVisit`), and the bar stays up while they go on.
+- Saying "add a photo" (a short ask, `isPhotoWords`) sends no turn: Easy says "Tap Add photos on the card to take one." and the button glows,
+  because an iPhone won't open the camera without a tap. "Open the form" carries the photos into the Add visit form.
+- The assistant is called **Easy** on screen (header, button, mute and problem texts). Not verified on a real iPhone: the camera from the web view,
+  HEIC photos, a slow upload on cell signal.

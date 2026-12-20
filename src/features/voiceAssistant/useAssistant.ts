@@ -16,6 +16,9 @@ import {
 import type { AssistantState, Candidate, EditableField, FormPrefill, RankLite } from './assistantMachine';
 import { PAUSE_MS, pauseAfter } from './assistantFormat';
 import { defaultSpeech } from './speechDriver';
+import { isPhotoWords } from './visitPhotos';
+import type { PhotoTarget, VisitPhoto } from './visitPhotos';
+import { prepareFiles } from './photoFiles';
 import type { ListeningHandle, SpeechDriver } from './speechDriver';
 
 /**
@@ -25,13 +28,17 @@ import type { ListeningHandle, SpeechDriver } from './speechDriver';
  */
 export type AssistantHost = {
   userId: string | null;
-  saveVisit: (values: Record<string, unknown>) => Promise<{ ok: boolean; visitId: string; customerId: string }>;
+  saveVisit: (values: Record<string, unknown>) => Promise<{ ok: boolean; visitId: string; customerId: string; image?: string[] }>;
   /** Deletes the visit just saved (Undo) and takes it off the screen; true when it is gone. */
   undoVisit: (visitId: string, customerId: string) => Promise<boolean>;
   /** The ordinary Add visit form, opened with what was understood and the person's own words in Notes. */
   openForm: (prefill: FormPrefill) => void;
   /** "Add customer" when the search finds nobody; absent without Add customer. */
   addCustomer?: (name: string) => void;
+  /** Uploads one photo or PDF (a data URL) the moment it is picked; the stored link, or null when it didn't land (it is then saved as the file). */
+  uploadPhoto?: (data: string) => Promise<string | null>;
+  /** Puts photos on the visit just saved (the whole list, stored links first); the list as stored, or null. Absent without edit rights. */
+  addPhotos?: (visitId: string, customerId: string, image: string[]) => Promise<string[] | null>;
 };
 
 /** After the person stops talking for this long (with something said) the turn is sent; `pauseAfter` gives longer to someone who sounds mid-thought. */
@@ -194,6 +201,8 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
         } catch { /* use the live words */ }
         if (cancelled) return;
         const text = String(heard || stateRef.current.partial || '').trim();
+        // "Add a photo": the iPhone needs a tap to open the camera, so the assistant points at the button (no server turn).
+        if (text && isPhotoWords(text)) { dispatch({ type: 'PHOTO_WORDS', text }); return; }
         // At the read-back a plain "yes, save it" saves and "cancel" closes, decided here by code; anything else is a correction.
         if (stateRef.current.phase === 'confirm' && text) {
           if (isSaveWords(text)) {
@@ -286,21 +295,74 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     return () => { controller.abort(); turnRef.current += 1; };
   }, [thinkingTurn]);
 
+  // ── Photos (visitPhotos.ts): picked from the Add photos sheet, uploaded at once, saved with the visit or added after ───────────
+  const photoJobs = useRef(new Set<Promise<unknown>>());
+  const track = (job: Promise<unknown>) => { photoJobs.current.add(job); void job.finally(() => photoJobs.current.delete(job)); return job; };
+  const waitForPhotos = useCallback(async () => {
+    while (photoJobs.current.size) await Promise.allSettled([...photoJobs.current]);
+  }, []);
+  const upload = useCallback(async (data: string): Promise<string | null> => {
+    try { return (await hostRef.current.uploadPhoto?.(data)) || null; } catch { return null; }
+  }, []);
+
   // ── Saving, and the ten seconds to undo it ───────────────────────────────────────────────────────────────────────────────────────
   const save = useCallback(async () => {
     const s = stateRef.current;
     const loc = locationRef.current;
     if (!canSave(s, loc.status === 'ready' && Boolean(loc.reading))) return;
-    const values = saveValues(s, loc.reading);
     dispatch({ type: 'SAVE', ready: true });
+    // Photos still being made smaller or going up finish first (one that fails is saved as the file itself), so none is lost.
+    await waitForPhotos();
+    const values = saveValues(stateRef.current, loc.reading);
     try {
       const result = await hostRef.current.saveVisit(values);
-      dispatch(result.ok ? { type: 'SAVE_OK', visitId: result.visitId, customerId: result.customerId, now: now() } : { type: 'SAVE_FAILED' });
+      dispatch(result.ok
+        ? { type: 'SAVE_OK', visitId: result.visitId, customerId: result.customerId, now: now(), ...(result.image ? { image: result.image } : {}) }
+        : { type: 'SAVE_FAILED' });
     } catch {
       dispatch({ type: 'SAVE_FAILED' });
     }
   }, [now]);
   saveRef.current = save;
+
+  const openPhotos = useCallback((target: PhotoTarget) => {
+    const s = stateRef.current;
+    // Words said so far are sent first, so opening the camera never loses them.
+    if (s.mic === 'on' && s.partial.trim()) finishRef.current();
+    stopVoice();
+    dispatch({ type: 'PHOTOS_OPEN', target });
+  }, [stopVoice]);
+  const closePhotos = useCallback(() => dispatch({ type: 'PHOTOS_CLOSE' }), []);
+
+  const addFiles = useCallback((files: File[]) => {
+    const target = stateRef.current.picking;
+    dispatch({ type: 'PHOTOS_CLOSE' });
+    if (!files.length || !target) return;
+    if (target === 'visit') {
+      void track((async () => {
+        const { photos, refused } = await prepareFiles(files);
+        dispatch({ type: 'PHOTOS_ADD', photos, ...(refused ? { refused } : {}) });
+        await Promise.all(photos.map((p: VisitPhoto) => track(upload(p.data).then((url) => dispatch({ type: 'PHOTO_READY', id: p.id, url })))));
+      })());
+      return;
+    }
+    // After saving: each goes up, then the visit's list is saved with them on the end.
+    const saved = stateRef.current.saved;
+    const addPhotos = hostRef.current.addPhotos;
+    if (!saved || !addPhotos) return;
+    void (async () => {
+      dispatch({ type: 'AFTER_PHOTOS', stage: 'start', count: files.length });
+      const { photos, refused } = await prepareFiles(files);
+      // Files a visit doesn't take come off the count, with the reason under the bar.
+      if (photos.length < files.length) dispatch({ type: 'AFTER_PHOTOS', stage: 'trim', by: files.length - photos.length, refused });
+      if (!photos.length) return;
+      const values = await Promise.all(photos.map(async (p) => (await upload(p.data)) || p.data));
+      const before = stateRef.current.saved?.image ?? saved.image;
+      let stored: string[] | null = null;
+      try { stored = await addPhotos(saved.visitId, saved.customerId, [...before, ...values]); } catch { stored = null; }
+      dispatch(stored ? { type: 'AFTER_PHOTOS', stage: 'done', count: photos.length, image: stored } : { type: 'AFTER_PHOTOS', stage: 'failed' });
+    })();
+  }, [upload]);
 
   /** The big mic button: cut the assistant off and listen, send what was said, or open a resting mic. */
   const micTap = useCallback(() => {
@@ -319,9 +381,12 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     dispatch({ type: ok ? 'UNDO_OK' : 'UNDO_FAILED' });
   }, []);
 
-  const savedKey = state.phase === 'saved' ? `${state.saved?.visitId}:${state.undo}` : '';
+  const busyAfter = state.picking === 'saved' || state.afterPhotos.adding > 0;
+  const savedKey = state.phase === 'saved' ? `${state.saved?.visitId}:${state.undo}:${busyAfter}:${state.afterPhotos.added}:${state.afterPhotos.failed}` : '';
   useEffect(() => {
     if (state.phase !== 'saved' || !state.saved) return undefined;
+    // Photos being added after saving keep the bar up; it lingers again once they're on.
+    if (busyAfter) return undefined;
     if (state.undo === 'ready') {
       const timer = setTimeout(() => dispatch({ type: 'UNDO_EXPIRED' }), Math.max(0, state.saved.undoUntil - now()));
       return () => clearTimeout(timer);
@@ -360,6 +425,9 @@ export function useAssistant(host: AssistantHost, speech: SpeechDriver = default
     micTap,
     restMic: useCallback(() => dispatch({ type: 'MIC_REST' }), []),
     canAddCustomer: Boolean(host.addCustomer),
+    canAddPhotosAfter: Boolean(host.addPhotos),
+    openPhotos, closePhotos, addFiles,
+    removePhoto: useCallback((id: string) => dispatch({ type: 'PHOTO_REMOVE', id }), []),
     open, close, requestPermission, doneTalking, save, undo, openForm, addCustomer,
     typeInstead: useCallback(() => dispatch({ type: 'TYPE_INSTEAD' }), []),
     submitTyped: useCallback((text: string) => { audioRef.current = null; dispatch({ type: 'SUBMIT_TYPED', text }); }, []),

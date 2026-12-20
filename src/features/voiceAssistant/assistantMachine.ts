@@ -5,9 +5,11 @@ import { visitValuesToSave } from '../../utils/visitForm';
 import type { LocationReading } from '../../utils/visitLocation';
 import type { SoundVerdict } from '../../utils/soundAlike';
 import {
-  addLine, CHANGE_AGAIN, NO_CHANGE, OPENING, PICK_AGAIN, PICK_TAP, pickLine, questionLine, readBackLine, repLine, SAVED, typeLabelOf, WAIT_LOCATION
+  addLine, CHANGE_AGAIN, NO_CHANGE, OPENING, PHOTO_TAP, PICK_AGAIN, PICK_TAP, pickLine, questionLine, readBackLine, repLine, SAVED, typeLabelOf, WAIT_LOCATION
 } from './assistantLines';
 import type { LineDraft, LogLine } from './assistantLines';
+import { photoValues } from './visitPhotos';
+import type { PhotoTarget, VisitPhoto } from './visitPhotos';
 
 /**
  * The voice assistant's conversation as a PURE state machine (plan: docs/VOICE_ASSISTANT_PLAN.md, "The conversation" and
@@ -62,7 +64,18 @@ export interface AssistantState {
   retries: number;
   /** `code`: what the phone's recognizer reported when the microphone failed (shown small, so a problem can be told apart). */
   error: { kind: ErrorKind; why?: FailureWhy; code?: string } | null;
-  saved: { visitId: string; customerId: string; undoUntil: number } | null;
+  /** The visit just saved; `image` is what it holds as stored (the server's links), so photos added after saving go on the end. */
+  saved: { visitId: string; customerId: string; undoUntil: number; image: string[] } | null;
+  /** Photos and PDFs on the visit being logged (visitPhotos.ts). */
+  photos: VisitPhoto[];
+  /** The Add photos sheet is open, for the visit being logged or the one just saved. The mic is shut while it is. */
+  picking: PhotoTarget | null;
+  /** The rep asked for a photo by voice: the Add photos button is lit until they use it. */
+  photoHint: boolean;
+  /** Why a picked file wasn't added (too big, not a photo or PDF); '' when nothing was refused. */
+  photoNote: string;
+  /** Photos added to the visit just saved: how many are going up, how many landed, and whether the last try failed. */
+  afterPhotos: { adding: number; added: number; failed: boolean };
   undo: 'ready' | 'working' | 'failed' | 'expired';
   lastResult: 'saved' | 'undone' | 'save-failed' | 'cancelled' | null;
   today: string;
@@ -85,7 +98,8 @@ export const TYPE_CHOICES_SHOWN = 4;
 export const initialState: AssistantState = Object.freeze({
   phase: 'idle', from: null, draft: { ...EMPTY_SPOKEN_VISIT }, customer: null, candidates: [], types: [], asking: null, skipped: [],
   heard: '', said: [], partial: '', mic: 'off', customerMiss: '', retries: 0, error: null, saved: null, undo: 'ready', lastResult: null,
-  today: '', turns: 0, log: [], micPaused: false, misses: 0, listenSeq: 0
+  today: '', turns: 0, log: [], micPaused: false, misses: 0, listenSeq: 0,
+  photos: [], picking: null, photoHint: false, photoNote: '', afterPhotos: { adding: 0, added: 0, failed: false }
 }) as AssistantState;
 
 export type AssistantEvent =
@@ -116,7 +130,20 @@ export type AssistantEvent =
   | { type: 'SKIP' }
   | { type: 'RETRY' }
   | { type: 'SAVE'; ready: boolean }
-  | { type: 'SAVE_OK'; visitId: string; customerId: string; now: number }
+  | { type: 'SAVE_OK'; visitId: string; customerId: string; now: number; image?: string[] }
+  /** The Add photos sheet opens (for the visit being logged, or the one just saved) / closes. */
+  | { type: 'PHOTOS_OPEN'; target: PhotoTarget }
+  | { type: 'PHOTOS_CLOSE' }
+  | { type: 'PHOTOS_ADD'; photos: VisitPhoto[]; refused?: string }
+  | { type: 'PHOTO_READY'; id: string; url: string | null }
+  | { type: 'PHOTO_REMOVE'; id: string }
+  /** "Add a photo" was said: the iPhone needs a tap, so the assistant points at the button. */
+  | { type: 'PHOTO_WORDS'; text: string }
+  /** Photos going onto the visit just saved: started (count), landed (the stored list), or failed. */
+  | { type: 'AFTER_PHOTOS'; stage: 'start'; count: number }
+  | { type: 'AFTER_PHOTOS'; stage: 'trim'; by: number; refused: string }
+  | { type: 'AFTER_PHOTOS'; stage: 'done'; count: number; image: string[] }
+  | { type: 'AFTER_PHOTOS'; stage: 'failed' }
   | { type: 'SAVE_FAILED' }
   | { type: 'UNDO' }
   | { type: 'UNDO_OK' }
@@ -215,6 +242,8 @@ const isAnswering = (s: AssistantState) => s.phase === 'listening' || s.phase ==
 /** The mic may be open: answering, or (two-way voice) choosing a card or answering the read-back by voice. */
 const isHearing = (s: AssistantState) => isAnswering(s) || s.phase === 'pick' || s.phase === 'confirm';
 const resting = (s: AssistantState): AssistantState => ({ ...s, mic: 'off', partial: '', micPaused: true });
+/** Where the Add photos sheet can open for the visit being logged: anywhere the visit is still being told or checked. */
+const PHOTO_PHASES = new Set<Phase>(['listening', 'ask', 'thinking', 'pick', 'confirm']);
 
 /**
  * The server heard the recording itself (its speech-to-text knows the customer and stone names): its words replace the phone's for this
@@ -391,13 +420,53 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
       return advance({ ...s, skipped: [...s.skipped, s.asking], log: addLine(s.log, 'rep', repLine('Skip')) });
     }
 
+    case 'PHOTOS_OPEN': {
+      if (e.target === 'saved' ? s.phase !== 'saved' || !s.saved : !PHOTO_PHASES.has(s.phase)) return s;
+      return { ...s, picking: e.target, mic: 'off', partial: '', photoHint: false, photoNote: '' };
+    }
+    case 'PHOTOS_CLOSE': {
+      if (!s.picking) return s;
+      // Back from the picker: an open question listens again; a resting mic stays resting.
+      return { ...s, picking: null, listenSeq: isHearing(s) && !s.micPaused ? s.listenSeq + 1 : s.listenSeq };
+    }
+    case 'PHOTOS_ADD': {
+      if (s.phase === 'idle' || s.phase === 'saved') return s;
+      return { ...s, photos: [...s.photos, ...e.photos], photoHint: false, photoNote: e.refused || '' };
+    }
+    case 'PHOTO_READY': {
+      if (!s.photos.some((p) => p.id === e.id)) return s;
+      return { ...s, photos: s.photos.map((p) => (p.id === e.id ? { ...p, status: 'ready' as const, url: e.url } : p)) };
+    }
+    case 'PHOTO_REMOVE': {
+      if (s.phase === 'saving' || !s.photos.some((p) => p.id === e.id)) return s;
+      return { ...s, photos: s.photos.filter((p) => p.id !== e.id), photoNote: '' };
+    }
+    case 'PHOTO_WORDS': {
+      if (!isHearing(s)) return s;
+      const words = e.text.trim();
+      const log = addLine(words ? addLine(s.log, 'rep', repLine(words)) : s.log, 'ai', PHOTO_TAP);
+      const next = { ...s, log, photoHint: true, partial: '', mic: 'off' as const };
+      // A question still waiting listens again after the line; "Which one?" and the read-back rest.
+      return isAnswering(s) ? { ...next, listenSeq: s.listenSeq + 1 } : resting(next);
+    }
+    case 'AFTER_PHOTOS': {
+      if (s.phase !== 'saved' || !s.saved) return s;
+      const a = s.afterPhotos;
+      if (e.stage === 'start') return { ...s, afterPhotos: { ...a, adding: a.adding + e.count, failed: false }, photoNote: '' };
+      if (e.stage === 'trim') return { ...s, afterPhotos: { ...a, adding: Math.max(0, a.adding - e.by) }, photoNote: e.refused };
+      if (e.stage === 'done') {
+        return { ...s, saved: { ...s.saved, image: e.image }, afterPhotos: { adding: Math.max(0, a.adding - e.count), added: a.added + e.count, failed: false } };
+      }
+      return { ...s, afterPhotos: { ...a, adding: 0, failed: true } };
+    }
+
     case 'SAVE': {
       if (s.phase !== 'confirm' || !e.ready || !s.customer || !s.draft.visitType) return s;
       return { ...s, phase: 'saving', mic: 'off', partial: '', micPaused: true };
     }
     case 'SAVE_OK': {
       if (s.phase !== 'saving') return s;
-      return { ...s, phase: 'saved', saved: { visitId: e.visitId, customerId: e.customerId, undoUntil: e.now + UNDO_WINDOW_MS }, undo: 'ready', lastResult: 'saved' };
+      return { ...s, phase: 'saved', picking: null, saved: { visitId: e.visitId, customerId: e.customerId, undoUntil: e.now + UNDO_WINDOW_MS, image: e.image ?? photoValues(s.photos) }, undo: 'ready', lastResult: 'saved' };
     }
     case 'SAVE_FAILED': {
       // The page's own save puts the entries back in the ordinary form (its retry / reopen rule), so the sheet closes.
@@ -466,7 +535,7 @@ export const isSpinning = (s: AssistantState): boolean =>
   s.phase === 'listening' || s.phase === 'thinking' || s.phase === 'saving' || ((s.phase === 'ask' || s.phase === 'pick' || s.phase === 'confirm') && s.mic === 'on');
 
 /** The mic should be open: the first sentence, a question being asked, and (two-way voice) "Which one?" and the read-back until it rests. */
-export const wantsMic = (s: AssistantState): boolean => isHearing(s) && !s.micPaused;
+export const wantsMic = (s: AssistantState): boolean => isHearing(s) && !s.micPaused && !s.picking;
 
 export const questionText = (s: AssistantState): string => {
   if (!isQuestion(s.asking)) return '';
@@ -518,13 +587,13 @@ export function saveValues(s: AssistantState, reading: LocationReading | null): 
     outcome: d.outcome,
     followUp: d.followUp,
     followUpDate: d.followUpDate,
-    image: [] as string[]
+    image: photoValues(s.photos)
   };
   return { ...visitValuesToSave(base, typeOf(s) || null, followUpOn), loggedFrom: reading, byVoice: true };
 }
 
 /** What the ordinary Add visit form opens with when the assistant gives up: the rep's own words in Notes (theirs to keep). */
-export type FormPrefill = { customerId: string; purpose: string; date: string; notes: string; outcome: string; followUp: string; followUpDate: string };
+export type FormPrefill = { customerId: string; purpose: string; date: string; notes: string; outcome: string; followUp: string; followUpDate: string; image: string[] };
 export function formPrefill(s: AssistantState): FormPrefill {
   const d = s.draft;
   return {
@@ -534,7 +603,8 @@ export function formPrefill(s: AssistantState): FormPrefill {
     notes: d.notes || s.said.join('\n'),
     outcome: d.outcome,
     followUp: d.followUp,
-    followUpDate: d.followUpDate
+    followUpDate: d.followUpDate,
+    image: photoValues(s.photos)
   };
 }
 

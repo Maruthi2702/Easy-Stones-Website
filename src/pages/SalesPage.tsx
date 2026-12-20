@@ -42,6 +42,7 @@ import { toCustomerOptions } from '../utils/customerOptions';
 import CartDrawer, { CartToast } from '../features/holds/cart/CartDrawer';
 import { openHoldLink } from '../features/holds';
 import { HOLD_VIEW_PERMISSIONS } from '../holds/permissions';
+import { canModifyVisit } from '../utils/visitAccess';
 
 
 const SalesPage = () => {
@@ -478,6 +479,8 @@ const SalesPage = () => {
                         saveVisit: visitEditor.handleSaveVisit,
                         undoVisit: visitEditor.handleUndoVisit,
                         openForm: visitEditor.handleAddVisitPrefilled,
+                        uploadPhoto: visitEditor.uploadVisitPhoto,
+                        addPhotos: canModifyVisit({ id: currentUserId, permissions: currentUser?.permissions }, { createdBy: currentUserId }) ? visitEditor.handleAddPhotosToVisit : undefined,
                         addCustomer: openNewCustomer ? (company) => { setCustomerPrefill({ company }); setShowAddCustomerModal(true); } : undefined
                     }}
                 />

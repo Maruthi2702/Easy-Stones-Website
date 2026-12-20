@@ -32,7 +32,7 @@ export type VisitEditorDeps = {
 };
 
 /** What a visit save answers (the voice assistant needs to know it landed, and under which id, to offer Undo). */
-export type VisitSaveResult = { ok: boolean; visitId: string; customerId: string };
+export type VisitSaveResult = { ok: boolean; visitId: string; customerId: string; image?: string[] };
 
 const newSession = () => ({
     preparations: new Set<Promise<string[]>>(),
@@ -348,7 +348,8 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
             // Calendar changes announce themselves after the background link
             // completes. An immediate fetch could read the old plan.
             refreshVisits();
-            return { ok: true, visitId, customerId: targetCustomerId };
+            const storedImage = Array.isArray(saved.visit.image) ? saved.visit.image.map(String) : saved.visit.image ? [String(saved.visit.image)] : [];
+            return { ok: true, visitId, customerId: targetCustomerId, image: storedImage };
         } catch (caught) {
             const error = caught as Error & { fromServer?: boolean };
             console.error('[Visit Save Exception] Details:', {
@@ -416,10 +417,42 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
             outcome: prefill.outcome || '',
             followUp: prefill.followUp || '',
             followUpDate: prefill.followUpDate || '',
-            image: [],
+            image: Array.isArray(prefill.image) ? prefill.image : [],
             customerId: prefill.customerId || selectedCustomerId || ''
         });
         setShowVisitModal(true);
+    };
+
+    // The voice assistant's photos (src/features/voiceAssistant/visitPhotos.ts): one photo or PDF up the moment it is picked, the
+    // stored link back, or null when it didn't land (the save then sends the file itself, as the form does).
+    const uploadVisitPhoto = async (dataUrl: string): Promise<string | null> => {
+        if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) return null;
+        try {
+            const res = await authFetch(`${API_URL}/api/customers/visit-attachments`, { method: 'POST', body: await dataUrlBody(dataUrl, 'attachment') });
+            if (!res.ok) return null;
+            const { url } = await res.json();
+            return typeof url === 'string' && url ? url : null;
+        } catch {
+            return null;
+        }
+    };
+
+    // "Add photos" on the assistant's saved bar: the visit's whole photo list (stored links first, the new ones after) through the
+    // ordinary edit route, which checks who may change the visit. Answers the list as stored, or null.
+    const handleAddPhotosToVisit = async (visitId: string, customerId: string, image: string[]): Promise<string[] | null> => {
+        try {
+            const res = await authFetch(`${API_URL}/api/customers/${customerId}/visits/${visitId}`, { method: 'PUT', body: JSON.stringify({ image }) });
+            if (!res.ok) return null;
+            const saved = await res.json();
+            if (!saved?.visit?._id) return null;
+            patchOpenCustomerVisits(customerId, saved.visit);
+            patchDashboardVisit({ ...saved.visit, _id: visitId, _saving: false }, false);
+            refreshVisits();
+            const stored = saved.visit.image;
+            return Array.isArray(stored) ? stored.map(String) : stored ? [String(stored)] : [];
+        } catch {
+            return null;
+        }
     };
 
     // Undo on the assistant's "Saved" bar: deletes the visit it just saved and takes it off the screen.
@@ -575,6 +608,8 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
         handleQuickAddVisit,
         handleAddVisitForPin,
         handleAddVisitPrefilled,
+        uploadVisitPhoto,
+        handleAddPhotosToVisit,
         handleUndoVisit,
         handleDeleteVisit,
         handleVisitImageUpload,

@@ -30,7 +30,7 @@ export default function VoiceAssistantButton({ placement, spinning, hidden, onCl
       <button
         type="button"
         className="va-fab fm-tokens"
-        aria-label="Talk to the assistant: log a visit by voice"
+        aria-label="Talk to Easy: log a visit by voice"
         aria-haspopup="dialog"
         tabIndex={hidden ? -1 : 0}
         onClick={() => { setHint(false); markHintSeen(); onClick(); }}

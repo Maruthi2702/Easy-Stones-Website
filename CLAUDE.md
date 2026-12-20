@@ -1958,3 +1958,6 @@ conversation, big mic, mute), lines written by code (`assistantLines.ts`) and sp
 bridge `speak` / `stopSpeaking`, `canSpeak`), never listening while it speaks; "Which one?" by voice (`matchCandidate`), and at the read-back "yes, save
 it" saves (code decides, `isSaveWords`), "cancel" closes, anything else is a correction turn (`asking: 'change'`). Pause 2.5 s. Needs a new app build
 (expo-speech added to `mobile/package.json`); an old build stays silent. Never run on a real iPhone.
+**Photos and the name "Easy" (2026-12-20).** The voice screen's card has Add photos (camera, library, PDF; `visitPhotos.ts`, `views/PhotoParts.tsx`),
+uploaded at once and saved with the visit, and the saved bar adds more to the visit just saved for logins that may edit their own visits. The
+assistant is named Easy on screen. Rules in `docs/VOICE_ASSISTANT_RULES.md`; the "Hey Easy" plan is `docs/VOICE_ASSISTANT_EASY_PLAN.md`.
