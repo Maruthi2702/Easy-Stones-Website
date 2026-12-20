@@ -67,6 +67,16 @@ describe('useVisitEditor', () => {
     expect(authFetch).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a visit id the caller chose (Easy), and ignores one that isn\'t an id', async () => {
+    authFetch.mockImplementation(() => reply(200, { visit: { _id: '6584a1b2c3d4e5f6a7b8c9d0' } }));
+    const { result } = renderHook(() => useVisitEditor(deps()));
+    await act(async () => { await result.current.handleSaveVisit({ ...filled, _id: '6584a1b2c3d4e5f6a7b8c9d0' }); });
+    expect(JSON.parse(authFetch.mock.calls[0][1].body)._id).toBe('6584a1b2c3d4e5f6a7b8c9d0');
+    authFetch.mockClear();
+    await act(async () => { await result.current.handleSaveVisit({ ...filled, _id: 'not-an-id' }); });
+    expect(JSON.parse(authFetch.mock.calls[0][1].body)._id).toMatch(/^[0-9a-f]{24}$/);
+  });
+
   it('takes the visit back and reopens the form with the entries when the server refuses', async () => {
     const d = deps();
     authFetch.mockImplementation(() => reply(403, { message: 'Not allowed' }));
