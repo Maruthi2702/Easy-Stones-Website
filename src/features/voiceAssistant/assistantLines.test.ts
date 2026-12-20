@@ -80,3 +80,15 @@ describe('the lines', () => {
     expect(log[log.length - 1].id).toBeGreaterThan(LOG_MAX);
   });
 });
+
+describe('lower (2026-12-20: the read-back showed "in-Person Sales Meeting")', () => {
+  it('lower-cases only a first word capitalised for the sentence', async () => {
+    const { lower } = await import('./assistantLines');
+    expect(lower('Good meeting')).toBe('good meeting');
+    expect(lower('Call Jeff next week')).toBe('call Jeff next week');
+    expect(lower('In-Person Sales Meeting')).toBe('In-Person Sales Meeting');
+    expect(lower('SPS order')).toBe('SPS order');
+    expect(lower('quick note')).toBe('quick note');
+    expect(lower('')).toBe('');
+  });
+});

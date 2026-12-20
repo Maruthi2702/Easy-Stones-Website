@@ -45,7 +45,12 @@ export function gist(text: string): string {
 
 const sentence = (t: string) => { const s = t.trim(); return !s ? '' : /[.!?]$/.test(s) ? s : `${s}.`; };
 const capital = (t: string) => (t ? t[0].toUpperCase() + t.slice(1) : t);
-const lower = (t: string) => (t ? t[0].toLowerCase() + t.slice(1) : t);
+/** Lower-cases a first word that is only capitalised for the start of a sentence ("Good meeting" → "good meeting"); a word with
+ *  capitals of its own stays as written ("In-Person Sales Meeting", "SPS order"), or the read-back shows "in-Person". */
+export const lower = (t: string) => {
+  const first = t.split(/\s/)[0] ?? '';
+  return t && /^\p{Lu}[^\p{Lu}]*$/u.test(first) ? t[0].toLowerCase() + t.slice(1) : t;
+};
 
 /** "Cascade Fabrication in Kent", or just the name when it has no city. */
 export const placeOf = (c: CandidateLite | null | undefined) => (!c ? '' : c.city ? `${c.label} in ${c.city}` : c.label);
