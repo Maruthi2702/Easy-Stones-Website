@@ -65,7 +65,10 @@ Set `MONGO_URI` back to the saved value and **Save**. The server reconnects to M
 lost because Mongo was never touched. Keep the error text from the log.
 
 ## Not covered
-- The Lambdas need no redeploy for this (they never read Mongo).
+- **The Lambdas are separate (corrected 2026-12-20):** the Lambda secret `easy-surfaces/prod/app` held a real `MONGO_URI` and the
+  Lambdas were connected to Mongo (`/api/health` from a Lambda said `dbStatus: connected`). It was set to `off` on 2026-12-20 (secret
+  change, then every module and the jobs function redeployed one by one; health now says `dbStatus: not used`). To undo: put the
+  value back in the secret (the previous secret version still has it) and redeploy the Lambdas — a Lambda reads the secret only at a cold start.
 - Mongo itself (Atlas) keeps running and keeps costing until it's closed on its own date; the user's plan is to
   turn it off after 2027-01-01. Deleting the Mongo models and `mongo.ts` files is a separate step
   (DB_MOVE_CHECKLIST.md, Mongo retirement).
