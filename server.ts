@@ -231,6 +231,7 @@ import { createVersionedCache } from './src/services/versionedCache.ts';
 import type { CacheList } from './src/services/versionedCache.ts';
 import { track } from './src/services/pendingWork.ts';
 import { permitSyncOnLambda } from './src/permits/syncOnLambda.ts';
+import { invokeJob } from './src/services/backgroundJob.ts';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -3531,9 +3532,12 @@ const permitSync = createPermitSync({
   kingReports: createKingReports(),
   contractors: contractorRegistry
 });
-// On Lambda the pull is Render's: "running" is read from the database, and
-// /refresh answers 503 (it isn't forwarded).
-app.use('/api/permits', createPermitsRouter({ authenticate, sync: IS_LAMBDA ? permitSyncOnLambda(permitSync) : permitSync, contractors: contractorRegistry }));
+// On Lambda "running" is read from the database and /refresh hands each source to the jobs function
+// (BACKGROUND_JOBS_FUNCTION), as the 5 AM timer does; without that function it answers 503.
+const permitHandOff = process.env.BACKGROUND_JOBS_FUNCTION
+  ? (source: string, by: string) => invokeJob(process.env.BACKGROUND_JOBS_FUNCTION as string, 'permit-source', { source, kind: 'manual', by })
+  : undefined;
+app.use('/api/permits', createPermitsRouter({ authenticate, sync: IS_LAMBDA ? permitSyncOnLambda(permitSync, undefined, permitHandOff) : permitSync, contractors: contractorRegistry }));
 
 // What the scheduled jobs need from this file (src/jobs/registry.ts, run by src/lambda/jobs.ts on Lambda).
 export const serverJobs = { reconcileFreight, runHoldExpiry, permitSync, permitsWritesPaused, get io() { return app.get('io'); } };

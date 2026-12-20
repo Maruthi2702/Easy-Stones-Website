@@ -188,7 +188,7 @@ export const JOB_SPECS = {
       if (!server.permitSync.sourceIds().includes(source)) throw new Error(`Unknown permit source "${source}"`);
       if (server.permitsWritesPaused()) return 'paused';
       if (await permitsDb.syncOpenRunExists(new Date(now.getTime() - STALE_RUN_MS), source)) return 'another run is going';
-      const out = await server.permitSync.runSource(source, { kind: 'daily', by: '' }) as { ok?: boolean; error?: string; added?: number; updated?: number } | undefined;
+      const out = await server.permitSync.runSource(source, { kind: payload.kind === 'manual' ? 'manual' : 'daily', by: String(payload.by ?? '').slice(0, 120) }) as { ok?: boolean; error?: string; added?: number; updated?: number } | undefined;
       if (out && out.ok === false) throw new Error(out.error || 'the pull failed');
       return `added ${out?.added ?? 0}, updated ${out?.updated ?? 0}`;
     }

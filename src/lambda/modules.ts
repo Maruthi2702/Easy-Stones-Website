@@ -201,12 +201,12 @@ export function isModuleName(value: unknown): value is ModuleName {
 /**
  * Rollout waves: what `LAMBDA_ROUTES` on Render holds at each stage (cumulative). A wave
  * only ever adds prefixes, so moving back is removing them. `!` entries stay on Render
- * inside a prefix (Permits' refresh runs a pull, which the jobs function owns).
+ * inside a prefix (only the online list now: Permits' refresh moved 2026-12-20, it hands the pulls to the jobs function).
  * Wave 4 holds sign-in last: the one place a mistake locks everybody out.
  */
 export const WAVES: ReadonlyArray<{ wave: number; name: string; add: readonly string[] }> = [
   { wave: 1, name: 'Reads and low risk', add: [
-    '/api/permits', '!/api/permits/refresh', '/api/products', '/api/easy-stones-colors', '/api/crossover-sheet',
+    '/api/permits', '/api/products', '/api/easy-stones-colors', '/api/crossover-sheet',
     '/api/contact', '/api/team-files', '/api/sales-dashboard', '/api/uploads', '/api/dashboard', '/api/geocode'
   ] },
   { wave: 2, name: 'Sales', add: [

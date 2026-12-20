@@ -115,7 +115,7 @@ describe('rollout waves', () => {
     const parsed = parseLambdaRoutes(forwardSpec(4));
     expect(parsed.invalid).toEqual([]);
     expect(shouldForward('/api/permits/meta', parsed)).toBe(true);
-    expect(shouldForward('/api/permits/refresh', parsed)).toBe(false);
+    expect(shouldForward('/api/permits/refresh', parsed)).toBe(true);
     expect(shouldForward('/api/internal/relay', parsed)).toBe(false);
   });
   it('never put a path in a wave that names a prefix nobody serves', () => {

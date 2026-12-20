@@ -25,7 +25,7 @@ Render env: `LAMBDA_API_URL` (API Gateway base URL, no trailing slash), `LAMBDA_
 `FORWARD_SECRET`. Unset `LAMBDA_API_URL` or empty `LAMBDA_ROUTES` = forward nothing.
 
 - `LAMBDA_ROUTES` is a comma list of path prefixes; a `!` entry excludes:
-  `/api/permits,!/api/permits/refresh`. A prefix matches the path itself or the path
+  `/api/permits`. A prefix matches the path itself or the path
   followed by `/` (so `/api/permits` never matches `/api/permitsx`). Exclusions win.
   Matching is on the path only (no query string), case-sensitive, after decoding nothing.
 - Mounted in server.ts **before** `compression`, `express.json` and `cookieParser`, so the
@@ -242,8 +242,8 @@ Not built: promoting by itself when CLEAN (a person still runs `--promote`).
 
 ## First module: Permits
 
-`LAMBDA_ROUTES=/api/permits,!/api/permits/refresh` — `/refresh` starts a pull that runs
-on after the answer (Render owns the pull and its "running" state).
+`LAMBDA_ROUTES=/api/permits` — `/refresh` hands each source to the jobs function (2026-12-20; it used to be
+left on Render with `!/api/permits/refresh` because the pull outlives a 29 s request).
 
 ## Testing without AWS
 
