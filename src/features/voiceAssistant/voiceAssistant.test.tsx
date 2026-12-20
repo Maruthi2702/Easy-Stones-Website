@@ -105,8 +105,10 @@ function fakeSpeech(over: { available?: boolean; permission?: 'granted' | 'denie
   };
 }
 
+/** The assistant as it was before Easy (no greeting, menu or nearby list): what most of these tests are about. Easy has its own tests. */
 const makeHost = () => ({
   userId: 'u1',
+  easy: false,
   saveVisit: vi.fn(async (_values: Record<string, unknown>) => ({ ok: true, visitId: 'v-new', customerId: 'c3' })),
   undoVisit: vi.fn(async (_visitId: string, _customerId: string) => true),
   openForm: vi.fn(),
@@ -290,10 +292,11 @@ describe('asking, one question at a time', () => {
     expect(screen.getByRole('button', { name: 'Scheduled sales meeting' })).toBeTruthy();
     await waitFor(() => expect(speech.listen).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByText('Listening for your answer…')).toBeTruthy());
-    speech.say('a scheduled meeting');
+    // Words that name no type outright go to the server (a type said by its label is matched on the phone: see the Easy tests).
+    speech.say('the usual kind');
     fireEvent.click(await screen.findByRole('button', { name: /Done talking/ }));
     await waitFor(() => expect(turns.length).toBe(2));
-    expect(turns[1]).toMatchObject({ text: 'a scheduled meeting', asking: 'type', draft: expect.objectContaining({ notes: 'Dropped samples' }) });
+    expect(turns[1]).toMatchObject({ text: 'the usual kind', asking: 'type', draft: expect.objectContaining({ notes: 'Dropped samples' }) });
     expect(await screen.findByText('Does this look right?')).toBeTruthy();
   });
 

@@ -165,3 +165,38 @@ describe('the server hearing the recording (2026-12-19)', () => {
     expect(api.serverHearsAudio()).toBe(false);
   });
 });
+
+describe('loadNearby (Easy)', () => {
+  it('asks with the reading, rounded accuracy and the one to skip, and keeps only good rows', async () => {
+    authFetch.mockResolvedValue(reply(200, { customers: [{ id: 'a', label: 'A', city: '', miles: 1 }, { id: 2 }, null], rough: true, tracked: false }));
+    const r = await api.loadNearby({ lat: 47.6, lng: -122.3, accuracy: 12.7, today: '2026-12-20', skip: ['x'] });
+    expect(r).toEqual({ customers: [{ id: 'a', label: 'A', city: '', miles: 1 }], rough: true, tracked: false });
+    const url = String(authFetch.mock.calls[0][0]);
+    expect(url).toContain('/api/assistant/nearby?today=2026-12-20&lat=47.6&lng=-122.3&accuracy=13&skip=x');
+  });
+  it('asks without a location when there is none', async () => {
+    authFetch.mockResolvedValue(reply(200, { customers: [] }));
+    expect(await api.loadNearby({ today: '2026-12-20' })).toEqual({ customers: [], rough: false, tracked: false });
+    expect(String(authFetch.mock.calls[0][0])).not.toContain('lat=');
+  });
+  it('is null on an error, a bad answer, no signal or a slow server — never throws', async () => {
+    authFetch.mockResolvedValue(reply(500, {}));
+    expect(await api.loadNearby({ today: '2026-12-20' })).toBeNull();
+    authFetch.mockResolvedValue(reply(200, { customers: 'no' }));
+    expect(await api.loadNearby({ today: '2026-12-20' })).toBeNull();
+    authFetch.mockRejectedValue(new TypeError('Failed to fetch'));
+    expect(await api.loadNearby({ today: '2026-12-20' })).toBeNull();
+    vi.useFakeTimers();
+    authFetch.mockImplementation((_u: string, init: { signal: AbortSignal }) => new Promise((_r, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted')))));
+    const slow = api.loadNearby({ today: '2026-12-20' });
+    await vi.advanceTimersByTimeAsync(api.NEARBY_TIMEOUT_MS + 1);
+    expect(await slow).toBeNull();
+  });
+  it('stops when the caller stops it', async () => {
+    authFetch.mockImplementation((_u: string, init: { signal: AbortSignal }) => new Promise((_r, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted')))));
+    const c = new AbortController();
+    const p = api.loadNearby({ today: '2026-12-20' }, c.signal);
+    c.abort();
+    expect(await p).toBeNull();
+  });
+});

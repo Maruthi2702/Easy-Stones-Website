@@ -35,6 +35,14 @@ export function spokenDay(iso: string, today: string): string {
   return `${WEEKDAYS[d.getUTCDay()]}, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
 }
 
+/** The first sentence, cut to SHORT_WORDS words: what Easy reads back of the notes. */
+export const SHORT_WORDS = 12;
+export function gist(text: string): string {
+  const first = String(text || '').trim().split(/(?<=[.!?])\s+/)[0] || '';
+  const words = first.split(/\s+/).filter(Boolean);
+  return words.length > SHORT_WORDS ? `${words.slice(0, SHORT_WORDS).join(' ').replace(/[,;:]$/, '')}…` : first;
+}
+
 const sentence = (t: string) => { const s = t.trim(); return !s ? '' : /[.!?]$/.test(s) ? s : `${s}.`; };
 const capital = (t: string) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 const lower = (t: string) => (t ? t[0].toLowerCase() + t.slice(1) : t);
@@ -81,13 +89,15 @@ export const PICK_AGAIN: LineDraft = { text: 'Sorry, I didn’t get which one.',
 export const PICK_TAP: LineDraft = { text: '', q: 'Tap the one you mean.', say: 'Tap the one you mean.' };
 
 /** The read-back before saving: the whole visit in a few sentences, then "Save it?". */
-export function readBackLine(v: { customer: CandidateLite | null; draft: SpokenVisit; types: SpokenType[]; today: string; fields?: { notes?: boolean; outcome?: boolean; followUp?: string } }): LineDraft {
+export function readBackLine(v: { customer: CandidateLite | null; draft: SpokenVisit; types: SpokenType[]; today: string; fields?: { notes?: boolean; outcome?: boolean; followUp?: string }; short?: boolean }): LineDraft {
   const d = v.draft;
   const type = d.visitType ? typeLabelOf(v.types, d.visitType) : '';
   const day = spokenDay(d.visitDate || v.today, v.today);
   const head = [placeOf(v.customer), [type ? lower(type) : '', day].filter(Boolean).join(', ')].filter(Boolean).join(', ');
   const parts = [sentence(capital(head))];
-  if (v.fields?.notes !== false && d.notes) parts.push(sentence(capital(d.notes)));
+  // Easy reads back the gist, not the story (the card shows all of it): the outcome, else the notes' first few words.
+  const notes = v.short && !(v.fields?.outcome !== false && d.outcome) ? gist(d.notes) : v.short ? '' : d.notes;
+  if (v.fields?.notes !== false && notes) parts.push(sentence(capital(notes)));
   if (v.fields?.outcome !== false && d.outcome) parts.push(sentence(`Outcome: ${lower(d.outcome)}`));
   if (v.fields?.followUp !== 'none' && (d.followUp || d.followUpDate)) {
     const when = d.followUpDate ? spokenDay(d.followUpDate, v.today) : '';

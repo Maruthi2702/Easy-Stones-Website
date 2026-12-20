@@ -238,7 +238,11 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
         visitSavesInFlight.current += 1;
 
         const editing = editingVisit;
-        if (!editing && session.newVisit?.customerId !== targetCustomerId) {
+        // A caller that chose the visit's id up front (Easy: from the moment the visit started, so a retry or a visit kept with no signal
+        // and saved later can never be saved twice) keeps it; the server answers a repeat of the same id as "already saved".
+        const wantedId = !editing && typeof form._id === 'string' && /^[0-9a-f]{24}$/.test(form._id) ? form._id : '';
+        if (wantedId) session.newVisit = { customerId: targetCustomerId, id: wantedId };
+        else if (!editing && session.newVisit?.customerId !== targetCustomerId) {
             session.newVisit = { customerId: targetCustomerId, id: newVisitId() };
         }
         const visitId = editing ? editing._id : session.newVisit!.id;

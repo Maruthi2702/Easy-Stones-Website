@@ -8,6 +8,7 @@ import type { EditableField } from '../assistantMachine';
 import { dayLabel, splitLastWord } from '../assistantFormat';
 import type { Assistant } from '../useAssistant';
 import { PhotosRow } from './PhotoParts';
+import { EasyExtras } from './EasyViews';
 
 export type EditTarget = EditableField | null;
 
@@ -130,6 +131,7 @@ function TypeChoices({ a }: { a: Assistant }) {
 /** Under the newest line: what can be tapped instead of said (a visit type, a card, a recent customer, Skip). */
 function Extras({ a }: { a: Assistant }) {
   const s = a.state;
+  if (s.phase === 'greeting' || s.phase === 'menu' || s.phase === 'customers') return <EasyExtras a={a} />;
   if (s.phase === 'pick') {
     return (
       <div className="va-after va-cards">
@@ -224,7 +226,7 @@ function caption(a: Assistant): string {
   if (s.phase === 'thinking') return 'Working it out…';
   if (s.phase === 'saving') return 'Saving…';
   if (a.speaking) return 'Speaking… tap the mic to cut in';
-  if (s.mic === 'on') return s.phase === 'ask' ? 'Listening for your answer…' : s.phase === 'listening' ? 'Listening… tap the mic when you’re done' : 'Listening…';
+  if (s.mic === 'on') return s.phase === 'ask' || s.phase === 'customers' ? 'Listening for your answer…' : s.phase === 'listening' ? 'Listening… tap the mic when you’re done' : 'Listening…';
   if (s.micPaused) return 'Tap the mic to talk';
   return 'Starting the mic…';
 }
@@ -237,12 +239,14 @@ function caption(a: Assistant): string {
 export default function ConversationView({ a, edit, setEdit }: { a: Assistant; edit: EditTarget; setEdit: (t: EditTarget) => void }) {
   const s = a.state;
   const confirming = s.phase === 'confirm' || s.phase === 'saving';
-  const locationReady = a.location.status === 'ready' && Boolean(a.location.reading);
-  if (confirming && a.location.status === 'blocked') return <LocationBlocked what="a visit" onRetry={a.location.retry} />;
-  const canType = s.phase === 'listening' || s.phase === 'ask' || s.phase === 'pick';
+  const locationReady = a.locationReady;
+  if (confirming && a.location.status === 'blocked' && !locationReady) return <LocationBlocked what="a visit" onRetry={a.location.retry} />;
+  const canType = s.phase === 'listening' || s.phase === 'ask' || s.phase === 'pick' || s.phase === 'greeting' || s.phase === 'menu' || s.phase === 'customers';
+  // Before a customer is being chosen there is no visit yet: the greeting and the menu show only the conversation.
+  const chatting = s.phase === 'greeting' || s.phase === 'menu';
   return (
     <div className="va-convo-view">
-      <VisitCard a={a} edit={edit} setEdit={setEdit} />
+      {!chatting && <VisitCard a={a} edit={edit} setEdit={setEdit} />}
       {confirming && <LocationLine location={a.location} />}
       <Conversation a={a} />
       <div className="va-dock">
@@ -259,7 +263,7 @@ export default function ConversationView({ a, edit, setEdit }: { a: Assistant; e
             disabled={!canSave({ ...s, phase: s.phase === 'confirm' ? 'confirm' : s.phase }, locationReady)} onClick={() => void a.save()}
           >Save visit</button>
         </div>
-        {s.phase === 'listening' && (
+        {(s.phase === 'listening' || s.phase === 'greeting') && (
           <p className="va-fine">
             {a.recording
               ? 'Your voice is sent to be turned into words, so names come out right. The app doesn’t keep the recording.'

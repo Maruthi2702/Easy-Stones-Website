@@ -5,10 +5,14 @@ import { visitValuesToSave } from '../../utils/visitForm';
 import type { LocationReading } from '../../utils/visitLocation';
 import type { SoundVerdict } from '../../utils/soundAlike';
 import {
-  addLine, CHANGE_AGAIN, NO_CHANGE, OPENING, PHOTO_TAP, PICK_AGAIN, PICK_TAP, pickLine, questionLine, readBackLine, repLine, SAVED, typeLabelOf, WAIT_LOCATION
+  addLine, CHANGE_AGAIN, NO_CHANGE, OPENING, PHOTO_TAP, PICK_AGAIN, PICK_TAP, pickLine, placeOf, questionLine, readBackLine, repLine, SAVED, typeLabelOf, WAIT_LOCATION
 } from './assistantLines';
 import type { LineDraft, LogLine } from './assistantLines';
 import { photoValues } from './visitPhotos';
+import {
+  chatReply, customersLine, greetingLine, KEPT_OFFLINE, matchTypeWords, MENU_AGAIN, menuLine, NEXT_NEARBY, readOpening, STORY_LINE, typeAskLine
+} from './easyFlow';
+import type { EasyAction, EasyActionId, GreetingKind } from './easyFlow';
 import type { PhotoTarget, VisitPhoto } from './visitPhotos';
 
 /**
@@ -25,7 +29,9 @@ import type { PhotoTarget, VisitPhoto } from './visitPhotos';
  */
 
 export type Phase =
-  | 'idle' | 'permission' | 'listening' | 'thinking' | 'pick' | 'ask' | 'confirm' | 'search' | 'typing' | 'saving' | 'saved' | 'error';
+  | 'idle' | 'permission' | 'listening' | 'thinking' | 'pick' | 'ask' | 'confirm' | 'search' | 'typing' | 'saving' | 'saved' | 'error'
+  /** Easy (2026-12-20): the greeting, the action menu, the nearby customer list, and the words kept with no signal. */
+  | 'greeting' | 'menu' | 'customers' | 'kept';
 
 export type ErrorKind = 'permission-denied' | 'nothing-heard' | 'turn-failed';
 /** Why a turn failed (the server's `reason`, plus what the client adds). */
@@ -89,6 +95,19 @@ export interface AssistantState {
   misses: number;
   /** Bumped to open the mic again in the same state (a tap on the mic, a choice to say again). */
   listenSeq: number;
+  /** Easy's flow (greeting → menu → nearby customers → type → story): who to greet and the actions this person may use. null = the
+   *  first sentence opens straight away, as before Easy. */
+  easy: { firstName: string; greeting: GreetingKind; actions: EasyAction[] } | null;
+  /** The visit's own id, chosen when it starts: every save of it uses this id, so a retry or a replay never makes two visits. */
+  visitId: string;
+  /** The nearby list (stops not logged, then the nearest), loaded while Easy says hello. */
+  nearby: { cards: Candidate[]; rough: boolean; loading: boolean };
+  /** "Tell me how it went" was asked: it isn't asked again, and after it only a required field is asked. */
+  storyAsked: boolean;
+  /** Visits kept with no signal that are waiting (said in the greeting). */
+  waiting: number;
+  /** This visit is one kept with no signal, being checked before it is saved. */
+  reviewing: boolean;
 }
 
 export const MAX_RETRIES = 2;
@@ -99,11 +118,24 @@ export const initialState: AssistantState = Object.freeze({
   phase: 'idle', from: null, draft: { ...EMPTY_SPOKEN_VISIT }, customer: null, candidates: [], types: [], asking: null, skipped: [],
   heard: '', said: [], partial: '', mic: 'off', customerMiss: '', retries: 0, error: null, saved: null, undo: 'ready', lastResult: null,
   today: '', turns: 0, log: [], micPaused: false, misses: 0, listenSeq: 0,
-  photos: [], picking: null, photoHint: false, photoNote: '', afterPhotos: { adding: 0, added: 0, failed: false }
+  photos: [], picking: null, photoHint: false, photoNote: '', afterPhotos: { adding: 0, added: 0, failed: false },
+  easy: null, visitId: '', nearby: { cards: [], rough: false, loading: true }, storyAsked: false, waiting: 0, reviewing: false
 }) as AssistantState;
 
+/** A visit kept with no signal, handed back to be checked (easyOutbox.ts). */
+export type ReviewVisit = { id: string; customer: Candidate | null; draft: SpokenVisit; said: string[]; day: string };
+
 export type AssistantEvent =
-  | { type: 'OPEN'; today: string; types: SpokenType[]; available: boolean; permission: 'granted' | 'denied' | 'undetermined' }
+  | { type: 'OPEN'; today: string; types: SpokenType[]; available: boolean; permission: 'granted' | 'denied' | 'undetermined';
+      /** Easy's flow; absent = the first sentence opens straight away. */
+      easy?: { firstName: string; greeting: GreetingKind; actions: EasyAction[]; waiting: number }; visitId?: string }
+  /** The nearby list arrived (or the recent customers, without a location). */
+  | { type: 'NEARBY'; cards: Candidate[]; rough: boolean }
+  | { type: 'PICK_ACTION'; id: EasyActionId }
+  /** Words said at the customer list, with how they rank against the whole customer list (the hook ranks them, on the phone). */
+  | { type: 'CUSTOMER_HEARD'; text: string; rank: RankLite }
+  /** Check a visit kept with no signal. */
+  | { type: 'REVIEW'; visit: ReviewVisit }
   | { type: 'PERMISSION_RESULT'; granted: boolean }
   | { type: 'MIC'; on: boolean }
   /** The recognizer failed while listening: `denied` = the microphone / speech permission is off. */
@@ -149,7 +181,7 @@ export type AssistantEvent =
   | { type: 'UNDO_OK' }
   | { type: 'UNDO_FAILED' }
   | { type: 'UNDO_EXPIRED' }
-  | { type: 'ADD_ANOTHER'; today?: string }
+  | { type: 'ADD_ANOTHER'; today?: string; visitId?: string }
   | { type: 'CANCEL' };
 
 /** Said instead of an answer: "skip", "none", "nothing", "no"… — no server turn needed. */
@@ -210,8 +242,18 @@ export function matchCandidate(text: string, candidates: Candidate[]): number {
 
 const typeOf = (s: AssistantState): SpokenType | undefined => s.types.find((t) => t.name === s.draft.visitType);
 const sameDraft = (a: SpokenVisit, b: SpokenVisit) => (Object.keys(a) as (keyof SpokenVisit)[]).every((k) => (a[k] || '') === (b[k] || ''));
-const isQuestion = (a: Asking | null): a is Question => !!a && a !== 'change';
+const isQuestion = (a: Asking | null): a is Question => !!a && a !== 'change' && a !== 'story';
 const UNRESOLVED: Question[] = ['notes', 'outcome', 'followUp'];
+
+/** Easy asks for the story (not notes, then outcome, then follow-up) once a customer and a type are in and nothing of it was said. */
+function wantsStory(s: AssistantState, q: Question | null): boolean {
+  if (!s.easy || s.storyAsked || !q || q === 'customer' || q === 'type') return false;
+  const t = typeOf(s);
+  const f = t ? visitFieldsOf(t) : null;
+  if (!f || !(f.notes || f.outcome || f.followUp !== 'none')) return false;
+  const d = s.draft;
+  return !(d.notes || d.outcome || d.followUp || d.followUpDate);
+}
 
 /** What the draft still lacks, after a customer / type / answer changed: ask it, or go to the confirm card. */
 function advance(s: AssistantState): AssistantState {
@@ -220,10 +262,22 @@ function advance(s: AssistantState): AssistantState {
     typeOf(s),
     s.skipped
   );
+  const asking: Asking | null = wantsStory(s, q) ? 'story' : q;
   return {
     ...s, partial: '', mic: 'off', candidates: [], from: null, error: null, micPaused: false, misses: 0,
-    phase: q ? 'ask' : 'confirm', asking: q
+    phase: asking ? 'ask' : 'confirm', asking
   };
+}
+
+/** The customer step: the nearby list (or, while it loads, a moment's wait), and the mic open for a name or a number. */
+const toCustomers = (s: AssistantState): AssistantState =>
+  ({ ...s, phase: 'customers', asking: null, candidates: s.nearby.cards, partial: '', mic: 'off', error: null, from: null, micPaused: false, misses: 0 });
+
+/** After a story only a REQUIRED field is asked (Admin → Visit Types: a follow-up that is 'always'); notes keep the rep's own words. */
+function afterStory(s: AssistantState): AssistantState {
+  const t = typeOf(s);
+  const notes = t && visitFieldsOf(t).notes && !s.draft.notes.trim() ? s.heard : s.draft.notes;
+  return { ...s, storyAsked: true, draft: { ...s.draft, notes }, skipped: [...new Set([...s.skipped, 'notes' as Question, 'outcome' as Question])] };
 }
 
 const listening = (s: AssistantState, asking: Question | null): AssistantState =>
@@ -238,7 +292,7 @@ function sendTurn(s: AssistantState, text: string): AssistantState {
   };
 }
 
-const isAnswering = (s: AssistantState) => s.phase === 'listening' || s.phase === 'ask';
+const isAnswering = (s: AssistantState) => s.phase === 'listening' || s.phase === 'ask' || s.phase === 'greeting' || s.phase === 'menu' || s.phase === 'customers';
 /** The mic may be open: answering, or (two-way voice) choosing a card or answering the read-back by voice. */
 const isHearing = (s: AssistantState) => isAnswering(s) || s.phase === 'pick' || s.phase === 'confirm';
 const resting = (s: AssistantState): AssistantState => ({ ...s, mic: 'off', partial: '', micPaused: true });
@@ -257,6 +311,9 @@ function withServerWords(s: AssistantState, heard: string | undefined): Assistan
   return { ...s, heard: words, said: s.said.length ? [...s.said.slice(0, -1), words] : [words], log };
 }
 
+/** Easy greets and listens for small talk or what the rep wants; without Easy the first sentence is listened for straight away. */
+const opening = (s: AssistantState): AssistantState => (s.easy ? { ...s, phase: 'greeting', asking: null, partial: '', mic: 'off', error: null, from: null, micPaused: false } : listening(s, null));
+
 function step(s: AssistantState, e: AssistantEvent): AssistantState {
   // Cancel works from every state.
   if (e.type === 'CANCEL') return { ...initialState, lastResult: 'cancelled' };
@@ -264,16 +321,52 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
   switch (e.type) {
     case 'OPEN': {
       if (s.phase !== 'idle') return s;
-      const base: AssistantState = { ...initialState, types: e.types, today: e.today };
+      const base: AssistantState = {
+        ...initialState, types: e.types, today: e.today, visitId: e.visitId || '',
+        easy: e.easy ? { firstName: e.easy.firstName, greeting: e.easy.greeting, actions: e.easy.actions } : null, waiting: e.easy?.waiting ?? 0
+      };
       // No speech plugin (a browser, an old app): the ordinary form is the only way — the screen opens it.
       if (!e.available) return { ...base, phase: 'error', error: { kind: 'turn-failed', why: 'unavailable' } };
       if (e.permission === 'denied') return { ...base, phase: 'error', error: { kind: 'permission-denied' } };
       if (e.permission === 'undetermined') return { ...base, phase: 'permission' };
-      return listening(base, null);
+      return opening(base);
     }
     case 'PERMISSION_RESULT': {
       if (s.phase !== 'permission') return s;
-      return e.granted ? listening(s, null) : { ...s, phase: 'error', error: { kind: 'permission-denied' } };
+      return e.granted ? opening(s) : { ...s, phase: 'error', error: { kind: 'permission-denied' } };
+    }
+    case 'NEARBY': {
+      if (s.phase === 'idle') return s;
+      const nearby = { cards: e.cards, rough: e.rough, loading: false };
+      return s.phase === 'customers' ? { ...s, nearby, candidates: e.cards } : { ...s, nearby };
+    }
+    case 'PICK_ACTION': {
+      if (!(s.phase === 'greeting' || s.phase === 'menu') || !s.easy?.actions.some((a) => a.id === e.id)) return s;
+      const label = s.easy.actions.find((a) => a.id === e.id)!.label;
+      return toCustomers({ ...s, log: addLine(s.log, 'rep', repLine(label)) });
+    }
+    case 'CUSTOMER_HEARD': {
+      if (s.phase !== 'customers') return s;
+      const words = e.text.trim();
+      if (!words) return resting(s);
+      const heard = { ...s, log: addLine(s.log, 'rep', repLine(words)) };
+      // "the second one", "the one in Kent": a card on the list. Else the name, ranked against every customer the rep has.
+      const at = matchCandidate(words, s.candidates);
+      if (at >= 0) return advance({ ...heard, customer: s.candidates[at], customerMiss: '' });
+      if (e.rank.verdict === 'clear' && e.rank.candidates[0]) return advance({ ...heard, customer: e.rank.candidates[0], customerMiss: '' });
+      if (e.rank.verdict === 'ambiguous' && e.rank.candidates.length) {
+        return { ...heard, phase: 'pick', candidates: e.rank.candidates, draft: { ...s.draft, customerQuery: words }, mic: 'off', partial: '' };
+      }
+      // Nothing on the phone fits: the server reads the words (it may hear the name better, or a city with it).
+      return sendTurn({ ...s, asking: 'customer' }, words);
+    }
+    case 'REVIEW': {
+      if (!(s.phase === 'greeting' || s.phase === 'menu')) return s;
+      const v = e.visit;
+      return advance({
+        ...s, visitId: v.id, reviewing: true, storyAsked: true, customer: v.customer, draft: { ...v.draft }, said: v.said, heard: v.said.join(' '),
+        today: v.day, skipped: ['notes', 'outcome'], log: addLine(s.log, 'rep', repLine('Check a waiting visit'))
+      });
     }
     case 'MIC':
       return isHearing(s) ? { ...s, mic: e.on ? 'on' : 'off' } : s;
@@ -284,8 +377,8 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
     case 'MIC_FAILED': {
       if (!isHearing(s)) return s;
       if (e.denied) return { ...s, phase: 'error', mic: 'off', partial: '', error: { kind: 'permission-denied' } };
-      // At "Which one?" or the read-back the cards and the Save button are still there: the mic just rests.
-      if (!isAnswering(s)) return resting(s);
+      // At "Which one?", the read-back, or Easy's greeting, menu and customer list the buttons are still there: the mic just rests.
+      if (!isAnswering(s) || s.phase === 'greeting' || s.phase === 'menu' || s.phase === 'customers') return resting(s);
       return { ...s, phase: 'error', mic: 'off', partial: '', retries: s.retries + 1, error: { kind: 'nothing-heard', code: e.code || undefined } };
     }
     case 'PARTIAL':
@@ -308,6 +401,26 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
         || (e.type === 'DONE' && (s.phase === 'pick' || s.phase === 'confirm'));
       if (!allowed) return s;
       const words = e.text.trim();
+      // Easy: the greeting and the menu. Small talk gets one line back and the menu; an action goes to it; a story goes to the server.
+      if ((s.phase === 'greeting' || s.phase === 'menu') && s.easy) {
+        if (!words) return resting(s);
+        const o = readOpening(words, s.easy.actions, s.phase === 'menu');
+        if (o.kind === 'story') return sendTurn({ ...s, asking: null }, words);
+        const heard = { ...s, log: addLine(s.log, 'rep', repLine(words)) };
+        if (o.kind === 'action') return toCustomers(heard);
+        if (o.kind === 'chat') return { ...heard, phase: 'menu', partial: '', mic: 'off', listenSeq: s.listenSeq + 1, log: addLine(heard.log, 'ai', menuLine(s.easy.actions, chatReply(o.mood))) };
+        if (s.misses < 1) return { ...heard, phase: 'menu', misses: s.misses + 1, partial: '', mic: 'off', listenSeq: s.listenSeq + 1, log: addLine(heard.log, 'ai', menuLine(s.easy.actions, 'Sorry, I didn’t get that.')) };
+        return resting({ ...heard, phase: 'menu', misses: s.misses + 1, log: addLine(heard.log, 'ai', MENU_AGAIN) });
+      }
+      // A spoken type is matched here, on the phone: the managers' labels, said outright or sounding like exactly one.
+      if (s.phase === 'ask' && s.asking === 'type' && words) {
+        const name = matchTypeWords(words, s.types);
+        if (name) return advance({ ...s, draft: { ...s.draft, visitType: name }, log: addLine(s.log, 'rep', repLine(words)) });
+      }
+      // "Tell me how it went" answered with "nothing" / "skip": the card opens as it is.
+      if (s.phase === 'ask' && s.asking === 'story' && isSkipWords(words)) {
+        return advance({ ...s, storyAsked: true, skipped: [...new Set([...s.skipped, 'notes' as Question, 'outcome' as Question])], log: addLine(s.log, 'rep', repLine(words)) });
+      }
       // Two-way voice: an answer at "Which one?" picks a card by its place or order; at the read-back it is a correction.
       if (s.phase === 'pick' && e.type === 'DONE') {
         if (!words) return resting(s);
@@ -345,6 +458,7 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
       if (s.phase !== 'typing' && s.phase !== 'search') return s;
       const back = s.from;
       if (back === 'confirm' || back === 'pick' || back === 'error' || back === 'permission') return { ...s, phase: back, from: null };
+      if (back === 'customers' || back === 'greeting' || back === 'menu') return { ...s, phase: back, from: null, micPaused: false, listenSeq: s.listenSeq + 1 };
       return listening(s, back === 'ask' && isQuestion(s.asking) ? s.asking : null);
     }
 
@@ -357,6 +471,7 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
       }
       // A correction that named another customer: the old pick no longer stands, the new name is ranked like the first one.
       if (s.asking === 'change' && e.rank) next = { ...next, customer: null };
+      if (s.asking === 'story') next = afterStory(next);
       // A question the answer left empty is not asked twice (notes, outcome, follow-up): the person can still fill it on the card.
       if (isQuestion(s.asking) && UNRESOLVED.includes(s.asking)) {
         const got = s.asking === 'followUp' ? (e.draft.followUp || e.draft.followUpDate) : e.draft[s.asking as 'notes' | 'outcome'];
@@ -376,6 +491,8 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
     case 'TURN_FAILED': {
       if (s.phase !== 'thinking') return s;
       const t = withServerWords(s, e.heard);
+      // Easy with no signal: the words are kept on the phone (the hook writes them to the outbox) and the card is filled later.
+      if (e.why === 'network' && s.easy) return { ...t, phase: 'kept', mic: 'off', partial: '', error: null, log: addLine(t.log, 'ai', KEPT_OFFLINE) };
       // A correction that couldn't be read leaves the visit as it was: back to the card, to say it again or tap the line.
       if (s.asking === 'change' && (e.why === 'empty' || e.why === 'unreadable' || e.why === 'refused')) {
         const back: AssistantState = { ...t, phase: 'confirm', asking: null, error: null, misses: s.misses + 1, log: addLine(t.log, 'ai', CHANGE_AGAIN) };
@@ -395,7 +512,7 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
     }
 
     case 'PICK_CUSTOMER': {
-      if (!(s.phase === 'pick' || s.phase === 'search' || s.phase === 'confirm' || s.phase === 'ask')) return s;
+      if (!(s.phase === 'pick' || s.phase === 'search' || s.phase === 'confirm' || s.phase === 'ask' || s.phase === 'customers')) return s;
       const said = [e.customer.label, e.customer.city].filter(Boolean).join(' · ');
       return advance({ ...s, customer: e.customer, customerMiss: '', log: addLine(s.log, 'rep', repLine(said)) });
     }
@@ -492,7 +609,12 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
     case 'ADD_ANOTHER': {
       if (s.phase !== 'saved') return s;
       // The conversation carries on (its line numbers too, so the voice never mistakes a new line for one already said).
-      return listening({ ...initialState, types: s.types, today: e.today || s.today, lastResult: 'saved', log: s.log }, null);
+      const fresh: AssistantState = { ...initialState, types: s.types, today: e.today || s.today, lastResult: 'saved', log: s.log, visitId: e.visitId || '' };
+      if (!s.easy) return listening(fresh, null);
+      // Easy: straight to the nearby list, without the customer just logged (the hook reads the list again behind).
+      const gone = s.saved?.customerId;
+      const cards = s.nearby.cards.filter((c) => c.id !== gone);
+      return toCustomers({ ...fresh, easy: s.easy, nearby: { ...s.nearby, cards } });
     }
     default:
       return s;
@@ -511,7 +633,16 @@ function narrate(prev: AssistantState, next: AssistantState): AssistantState {
   const newest = next.log[next.log.length - 1];
   if (newest && newest.who === 'ai' && newest !== prev.log[prev.log.length - 1]) return next;
   let line: LineDraft | null = null;
-  if (next.phase === 'listening' && (!next.log.length || prev.phase === 'saved')) line = OPENING;
+  if (next.phase === 'greeting' && next.easy) line = greetingLine(next.easy.firstName, next.easy.greeting, next.waiting);
+  else if (next.phase === 'menu' && next.easy) line = menuLine(next.easy.actions);
+  else if (next.phase === 'customers') line = customersLine(next.candidates, { rough: next.nearby.rough, loading: next.nearby.loading });
+  else if (next.phase === 'ask' && next.asking === 'story') line = STORY_LINE;
+  else if (next.phase === 'ask' && next.asking === 'type' && next.easy) {
+    const justPicked = prev.customer !== next.customer && next.customer ? placeOf(next.customer) : '';
+    line = typeAskLine(next.types, justPicked);
+  }
+  else if (next.phase === 'saved' && prev.phase === 'saving' && next.easy) line = NEXT_NEARBY;
+  else if (next.phase === 'listening' && (!next.log.length || prev.phase === 'saved')) line = OPENING;
   else if (next.phase === 'ask' && isQuestion(next.asking)) {
     const justPicked = !prev.customer && next.customer ? next.customer : null;
     line = questionLine(next.asking, { customerMiss: next.customerMiss, justPicked, heardSomething: prev.phase === 'thinking' && next.asking !== 'customer' });
@@ -519,7 +650,7 @@ function narrate(prev: AssistantState, next: AssistantState): AssistantState {
   else if (next.phase === 'confirm' && (prev.phase !== 'confirm' || prev.customer !== next.customer)) {
     const t = typeOf(next);
     const f = t ? visitFieldsOf(t) : undefined;
-    line = readBackLine({ customer: next.customer, draft: next.draft, types: next.types, today: next.today, fields: f ? { notes: f.notes, outcome: f.outcome, followUp: f.followUp } : undefined });
+    line = readBackLine({ customer: next.customer, draft: next.draft, types: next.types, today: next.today, fields: f ? { notes: f.notes, outcome: f.outcome, followUp: f.followUp } : undefined, short: Boolean(next.easy) });
   } else if (next.phase === 'saved' && prev.phase === 'saving') line = SAVED;
   return line ? { ...next, log: addLine(next.log, 'ai', line) } : next;
 }
@@ -532,12 +663,14 @@ export function assistantReducer(s: AssistantState, e: AssistantEvent): Assistan
 
 /** The logo spins only while the assistant is working or hearing: listening, thinking, a question with the mic open, saving. */
 export const isSpinning = (s: AssistantState): boolean =>
-  s.phase === 'listening' || s.phase === 'thinking' || s.phase === 'saving' || ((s.phase === 'ask' || s.phase === 'pick' || s.phase === 'confirm') && s.mic === 'on');
+  s.phase === 'listening' || s.phase === 'thinking' || s.phase === 'saving'
+  || ((s.phase === 'ask' || s.phase === 'pick' || s.phase === 'confirm' || s.phase === 'greeting' || s.phase === 'menu' || s.phase === 'customers') && s.mic === 'on');
 
 /** The mic should be open: the first sentence, a question being asked, and (two-way voice) "Which one?" and the read-back until it rests. */
 export const wantsMic = (s: AssistantState): boolean => isHearing(s) && !s.micPaused && !s.picking;
 
 export const questionText = (s: AssistantState): string => {
+  if (s.asking === 'story') return STORY_LINE.q || '';
   if (!isQuestion(s.asking)) return '';
   if (s.asking === 'customer' && s.customerMiss) return 'I didn’t catch the customer';
   return QUESTION_TEXT[s.asking];
@@ -589,7 +722,8 @@ export function saveValues(s: AssistantState, reading: LocationReading | null): 
     followUpDate: d.followUpDate,
     image: photoValues(s.photos)
   };
-  return { ...visitValuesToSave(base, typeOf(s) || null, followUpOn), loggedFrom: reading, byVoice: true };
+  // The visit's own id (Easy): a repeated save of it answers "already saved" instead of making a second visit.
+  return { ...visitValuesToSave(base, typeOf(s) || null, followUpOn), loggedFrom: reading, byVoice: true, ...(s.visitId ? { _id: s.visitId } : {}) };
 }
 
 /** What the ordinary Add visit form opens with when the assistant gives up: the rep's own words in Notes (theirs to keep). */
