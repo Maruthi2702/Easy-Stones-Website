@@ -74,8 +74,12 @@ export const HEADROOM_CONNECTIONS = 10;
  * 2 of 4) moved sales from 12 to 18 runs. The total is 163 of 170 connections, as before. At 12, a Dashboard opening (a dozen calls at once,
  * most of them cold starts) was throttled: 4 refused in one minute at 9:45 AM Pacific on 2026-12-07.
  * More than this needs a bigger RDS instance or RDS Proxy, not another trade.
+ *
+ * 2026-12-20: jobs 4 → 6, the last of the spare room (total 169 of 170, the 10 headroom still inside it). Reason: Refresh on
+ * the Permits page starts one `permit-source` run per source (29) at once; at 4 the rest were refused and retried by Lambda (160
+ * throttles in two minutes). They finished, but a wider cap shortens the wait. 7 or more fails modules.test.ts: RDS Proxy first.
  */
-export const WORKER_CONCURRENCY = { jobs: 4, realtime: 4 } as const;
+export const WORKER_CONCURRENCY = { jobs: 6, realtime: 4 } as const;
 
 export const DEFAULT_MODULE: ModuleName = 'sales';
 
