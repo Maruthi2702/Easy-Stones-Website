@@ -102,13 +102,13 @@ export function pgStore(q: Q): FuelStore {
       const [r] = await q.select({ revision: fuelReports.revision }).from(fuelReports).where(eq(fuelReports.periodKey, periodKey)).orderBy(desc(fuelReports.revision)).limit(1);
       return r?.revision ?? 0;
     },
-    async createReport(id, doc, pdf) {
+    async createReport(id, doc, pdf, fileKey) {
       const [row] = await q.insert(fuelReports).values({
         id, scopeKey: doc.scopeKey, fileHash: doc.fileHash, contentHash: doc.contentHash, periodKey: doc.periodKey, filename: doc.filename,
         parsed: doc.parsed, revision: doc.revision, status: doc.status, dispositions: doc.dispositions, overrides: doc.overrides,
         importedAt: doc.importedAt, importedById: doc.importedBy.id, importedByName: doc.importedBy.name, version: 0
       }).returning();
-      await q.insert(fuelSources).values({ id: newId(), reportId: id, pdf });
+      await q.insert(fuelSources).values({ id: newId(), reportId: id, pdf: fileKey ? null : pdf, fileKey: fileKey ?? null });
       return reportOf(row!);
     },
     async updateReport(id, change) {
@@ -140,9 +140,9 @@ export function pgStore(q: Q): FuelStore {
         employeeCount: r.employeeCount, lineCount: r.lineCount
       })) };
     },
-    async sourcePdf(reportId) {
-      const [r] = await q.select({ pdf: fuelSources.pdf }).from(fuelSources).where(eq(fuelSources.reportId, reportId));
-      return r ? Buffer.from(r.pdf) : null;
+    async sourceOf(reportId) {
+      const [r] = await q.select({ pdf: fuelSources.pdf, fileKey: fuelSources.fileKey }).from(fuelSources).where(eq(fuelSources.reportId, reportId));
+      return r ? { pdf: r.pdf ? Buffer.from(r.pdf) : null, fileKey: r.fileKey } : null;
     },
     async revisionTotal() {
       const [r] = await q.select({ n: sql<number>`coalesce(sum(${fuelState.revision}), 0)::int` }).from(fuelState);

@@ -1607,7 +1607,11 @@ where they used to hand the `data:` string back and the record kept the photo in
 (`server.ts`, `deliveries.ts`, `teamFiles.ts`) also refuse in production (`mustStoreFiles()`), and
 `src/utils/noDiskUploads.test.ts` fails if any other server file writes to disk or names Cloudinary. Still inline on purpose:
 the delivery ePOD's signatures / photos when their upload fails (a proof of delivery is kept over a clean record — decide
-before changing); in the database as `bytea`, not S3: Fuelman statement PDFs and SPS import files (plan: `docs/FILES_TO_S3_PLAN.md`).
+before changing); Fuelman statement PDFs (2026-12-21, migration `0057`): a new import is put in private S3
+(`private/Fuelman/<sha256>.pdf`, `acct_fuelman_sources.file_key`, `pdf` left null; `importReport` refuses with 502 if the store
+fails) and `GET /reports/:id/source` reads it back; rows from before it still hold the bytes until `scripts/fuelman-pdfs-to-s3.ts`
+(dry run, `--apply`, a week later `--clear`; `src/services/fuelmanSourceMove.ts`, tested) has run. SPS import files stay in the
+database on purpose (`sps_import_runs.file`, cleared when a run starts); plan: `docs/FILES_TO_S3_PLAN.md`.
 Moving the existing files is
 `scripts/migrate-cloudinary-to-s3.ts` (dry run → `--copy` → `--apply`, `--undo <run>`;
 engine `src/services/cloudinaryToS3.ts`, tested on in-memory MongoDB): it copies each

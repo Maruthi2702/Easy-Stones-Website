@@ -1,6 +1,9 @@
 # Plan: the last uploaded files that live in the database (2026-12-20)
 
-Status: **plan only, nothing built.** Needs the owner's yes before any table change.
+Status (2026-12-21): **Fuelman is built on `feat/fuelman-pdfs-s3`, not yet live** (the owner said yes). New imports go to private S3; the
+backfill of the existing rows is `scripts/fuelman-pdfs-to-s3.ts` and has **not been run**. SPS stays as it is. Order on release:
+`npm run pg:migrate -- --apply` on Render for `0057` **before the push**, push, wait for Live, redeploy the Lambdas, upload one
+statement and open its PDF, then the script's dry run, `--apply`, and a week later `--clear`.
 
 Every upload goes to the file store (S3 behind CloudFront) except two kinds of file that are kept as `bytea` in Postgres.
 Rules for everything else: `CLAUDE.md` → File storage, and `src/utils/noDiskUploads.test.ts`.

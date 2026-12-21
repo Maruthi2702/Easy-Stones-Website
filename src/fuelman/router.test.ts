@@ -10,8 +10,10 @@ import Location from '../models/Location.ts';
 import User from '../models/User.ts';
 import Role from '../models/Role.ts';
 import { fixtureReport } from './testing/fixtures';
+import type { FileStore } from '../services/fileStore.ts';
 import type { ParsedReport, ReportDetail } from './types';
 let db: MongoMemoryReplSet, app: express.Express;
+let files: FileStore | null = null;
 const user = { id: 'finance', username: 'finance', permissions: ALL_FUEL_MAN_PERMISSIONS, assignedLocations: ['*'] };
 const driverId = new mongoose.Types.ObjectId(), otherId = new mongoose.Types.ObjectId();
 const api = (method: 'get' | 'post', path: string, who = user) => request(app)[method]('/api/accounting/fuel-man' + path).set('x-user', JSON.stringify(who));
@@ -30,7 +32,7 @@ beforeAll(async () => {
   app = express(); app.use(express.json());
   app.use('/api/accounting/fuel-man', createRouter({ authenticate: (req, res, next) => {
     if (!req.headers['x-user']) { res.sendStatus(401); return; } req.user = JSON.parse(String(req.headers['x-user'])); next();
-  }, parsePdf: async buffer => JSON.parse(buffer.toString()) as ParsedReport }));
+  }, parsePdf: async buffer => JSON.parse(buffer.toString()) as ParsedReport, fileStore: () => files }));
 }, 180000);
 afterAll(async () => { await mongoose.disconnect(); await db?.stop(); });
 beforeEach(async () => {
@@ -297,5 +299,42 @@ describe('Fuel Man import and review workflow', () => {
     expect(await User.countDocuments()).toBe(beforeUsers);
     expect((await publish(id)).status).toBe(400); expect((await publish(id, { acknowledgePriorDates: true })).status).toBe(200);
     expect((await api('get', '/pnl?month=2026-09')).body.totalCents).toBe(5250); expect((await api('get', '/pnl?month=2026-08')).body.totalCents).toBe(0);
+  });
+});
+
+describe('the original PDF is kept in private S3', () => {
+  const kept = new Map<string, Buffer>();
+  const store = (over: Partial<FileStore> = {}) => ({
+    backend: 's3',
+    put: async (buffer: Buffer, o: { key: string }) => { kept.set(`${o.key}.pdf`, buffer); return { url: 'https://cdn.example/x', id: `s3:${o.key}.pdf` }; },
+    get: async (key: string) => (kept.has(key) ? { body: kept.get(key)!, contentType: 'application/pdf', metadata: {} } : null),
+    remove: async () => true, ...over
+  }) as unknown as FileStore;
+  afterAll(() => { files = null; });
+
+  it('saves the key, and GET /source reads the bytes from the store even when the row holds none', async () => {
+    files = store();
+    const id = await upload(fixtureReport('2026-12', ['A']), 's3');
+    const row = await FuelSource.findOne({ reportId: id }).lean();
+    expect(row?.fileKey).toMatch(/^private\/Fuelman\/[0-9a-f]{64}\.pdf$/);
+    await FuelSource.updateOne({ reportId: id }, { $unset: { pdf: 1 } });
+    const res = await api('get', `/reports/${id}/source`).expect(200);
+    expect(res.headers['content-type']).toContain('application/pdf');
+    expect(res.body.toString()).toContain('"marker":"s3"');
+  });
+
+  it('answers 502, not 404, when the key is there but the store cannot read it', async () => {
+    files = store();
+    const id = await upload(fixtureReport('2026-12', ['A']), 'unreadable');
+    files = store({ get: async () => null });
+    await FuelSource.updateOne({ reportId: id }, { $unset: { pdf: 1 } });
+    await api('get', `/reports/${id}/source`).expect(502);
+  });
+
+  it('refuses the upload with 502 and saves no report when the store fails', async () => {
+    files = store({ put: async () => { throw new Error('down'); } });
+    await api('post', '/reports').attach('file', Buffer.from(JSON.stringify(fixtureReport('2026-12', ['A']))), 'report.pdf').expect(502);
+    expect(await FuelReport.countDocuments()).toBe(0);
+    expect(await FuelSource.countDocuments()).toBe(0);
   });
 });

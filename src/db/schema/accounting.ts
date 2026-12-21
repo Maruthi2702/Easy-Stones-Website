@@ -278,11 +278,16 @@ export const fuelProfiles = pgTable('acct_fuelman_profiles', {
   createdByName: text('created_by_name')
 }, t => [idFormat('acct_fuelman_profiles'), oneOf('acct_fuelman_profiles', 'kind', ['driver', 'shared'])]);
 
-/** The statement PDF itself. */
+/**
+ * The statement PDF itself. New imports keep it in S3 (private/Fuelman/<sha256>.pdf, `file_key`) and leave `pdf` null; a
+ * row from before 2026-12-21 still holds the bytes in `pdf` until scripts/fuelman-pdfs-to-s3.ts copies and clears it
+ * (docs/FILES_TO_S3_PLAN.md). Exactly one of the two is set.
+ */
 export const fuelSources = pgTable('acct_fuelman_sources', {
   id: objectId('id').primaryKey(),
   reportId: objectId('report_id').notNull().references(() => fuelReports.id, { onDelete: 'cascade' }),
-  pdf: bytea('pdf').notNull()
+  pdf: bytea('pdf'),
+  fileKey: text('file_key')
 }, t => [idFormat('acct_fuelman_sources'), uniqueIndex('acct_fuelman_sources_report_key').on(t.reportId)]);
 
 /** One cost on a branch from one statement line. */

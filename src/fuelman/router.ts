@@ -16,6 +16,7 @@ import { publishReport, reverseReport, closePeriod } from './publication.ts';
 import { assignmentSchema, batchAssignmentSchema, classificationSchema, dispositionSchema, publicationSchema, reverseSchema, closeSchema } from './schemas.ts';
 import { actor, handle, HttpError, idParam, parse } from './http.ts';
 import { adoptStaged } from '../services/stagedUploads.ts';
+import { getFileStore, type FileStore } from '../services/fileStore.ts';
 const pageOf = (v: unknown) => Math.max(1, Math.floor(Number(v) || 1));
 const limitOf = (v: unknown) => [25, 50, 100].includes(Number(v)) ? Number(v) : 50;
 function csv(rows: unknown[][]) {
@@ -25,7 +26,7 @@ function csv(rows: unknown[][]) {
     return '"' + text.replaceAll('"', '""') + '"';
   }).join(',')).join('\r\n');
 }
-export default function createFuelManRouter({ authenticate, parsePdf = readFuelManPdf }: { authenticate: RequestHandler; parsePdf?: (buffer: Buffer) => Promise<ParsedReport> }) {
+export default function createFuelManRouter({ authenticate, parsePdf = readFuelManPdf, fileStore = getFileStore }: { authenticate: RequestHandler; parsePdf?: (buffer: Buffer) => Promise<ParsedReport>; fileStore?: () => FileStore | null }) {
   const router = express.Router();
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
   router.use(authenticate, requireAll(P.VIEW));
@@ -47,7 +48,7 @@ export default function createFuelManRouter({ authenticate, parsePdf = readFuelM
     let parsed: ParsedReport;
     try { parsed = await parsePdf(req.file.buffer); }
     catch (error) { throw new HttpError(400, error instanceof Error ? error.message : 'Cannot read this PDF'); }
-    const result = await importReport(parsed, req.file.buffer, req.file.originalname, actor(req));
+    const result = await importReport(parsed, req.file.buffer, req.file.originalname, actor(req), fileStore());
     changed(req); res.status(result.duplicate ? 200 : 201).json(result);
   }));
   router.get('/reports/:id', handle(async (req, res) => res.json(await snapshot(async store =>
@@ -59,8 +60,10 @@ export default function createFuelManRouter({ authenticate, parsePdf = readFuelM
     })))));
   router.get('/reports/:id/source', handle(async (req, res) => {
     await requireGlobal(req.user); await requireReport(idParam(req));
-    const pdf = await (await fuelStore()).sourcePdf(idParam(req));
-    if (!pdf) throw new HttpError(404, 'Original file not found');
+    const source = await (await fuelStore()).sourceOf(idParam(req));
+    // Kept in the file store since 2026-12-21; older rows (until scripts/fuelman-pdfs-to-s3.ts has run) still hold the bytes.
+    const pdf = source?.pdf ?? (source?.fileKey ? (await fileStore()?.get(source.fileKey))?.body ?? null : null);
+    if (!pdf) throw new HttpError(source?.fileKey ? 502 : 404, source?.fileKey ? 'The original file could not be read right now. Try again.' : 'Original file not found');
     res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="fuelman-report.pdf"', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }).send(pdf);
   }));
   router.get('/reports/:id/history', requireAll(P.HISTORY), handle(async (req, res) => {

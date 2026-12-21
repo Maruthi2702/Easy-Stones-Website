@@ -47,11 +47,13 @@ export interface FuelStore {
   reportTotals(id: string): Promise<{ totalCents: number; revision: number } | null>;
   findDuplicate(q: { fileHash: string; scopeKey: string; contentHash: string }): Promise<{ id: string; month: string } | null>;
   latestRevision(periodKey: string): Promise<number>;
-  createReport(id: string, doc: NewReport, pdf: Buffer): Promise<ReportRecord>;
+  /** `fileKey`: where the same PDF was put in the file store. Postgres then keeps only the key; MongoDB (the old copy) keeps the bytes too. */
+  createReport(id: string, doc: NewReport, pdf: Buffer, fileKey?: string): Promise<ReportRecord>;
   /** False when `version` was given and the report is no longer at it. */
   updateReport(id: string, change: ReportChange): Promise<boolean>;
   listReports(q: { ids?: string[]; page: number; limit: number }): Promise<{ total: number; rows: ListRow[] }>;
-  sourcePdf(reportId: string): Promise<Buffer | null>;
+/** The original PDF: its bytes (older rows, and MongoDB), or the file store key to read them from; null when the report has no source row. */
+  sourceOf(reportId: string): Promise<{ pdf: Buffer | null; fileKey: string | null } | null>;
   revisionTotal(): Promise<number>;
 
   // Card → driver assignments

@@ -40,9 +40,9 @@ export function mongoStore(session: ClientSession | null): FuelStore {
     async latestRevision(periodKey) {
       return (await FuelReport.findOne({ periodKey }, 'revision').session(session).sort({ revision: -1 }).lean())?.revision ?? 0;
     },
-    async createReport(id, doc, pdf) {
+    async createReport(id, doc, pdf, fileKey) {
       const [report] = await FuelReport.create([{ _id: id, ...doc }], { session });
-      await FuelSource.create([{ _id: newId(), reportId: report!._id, pdf }], { session });
+      await FuelSource.create([{ _id: newId(), reportId: report!._id, pdf, ...(fileKey ? { fileKey } : {}) }], { session });
       return withId(report!.toObject()) as unknown as ReportRecord;
     },
     async updateReport(id, change) {
@@ -65,9 +65,9 @@ export function mongoStore(session: ClientSession | null): FuelStore {
       ]).session(session);
       return { total, rows: rows.map(withId) as unknown as ListRow[] };
     },
-    async sourcePdf(reportId) {
+    async sourceOf(reportId) {
       const source = await FuelSource.findOne({ reportId }).select('+pdf');
-      return source ? source.pdf : null;
+      return source ? { pdf: source.pdf ?? null, fileKey: source.fileKey ?? null } : null;
     },
     async revisionTotal() {
       return (await FuelState.find({}, 'revision').lean()).reduce((n, s) => n + s.revision, 0);

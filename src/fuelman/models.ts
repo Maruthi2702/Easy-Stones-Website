@@ -11,7 +11,7 @@ export interface ReportRecord {
 }
 export interface AssignmentRecord extends Omit<Assignment, 'id'> { _id: mongoose.Types.ObjectId; scopeKey: string; updatedBy: Actor; updatedAt: Date }
 export interface ProfileRecord { _id: mongoose.Types.ObjectId; name: string; kind: 'driver' | 'shared'; createdBy: Actor }
-export interface SourceRecord { _id: mongoose.Types.ObjectId; reportId: mongoose.Types.ObjectId; pdf: Buffer }
+export interface SourceRecord { _id: mongoose.Types.ObjectId; reportId: mongoose.Types.ObjectId; pdf?: Buffer; fileKey?: string }
 export interface FactRecord extends CostFact { reportId: mongoose.Types.ObjectId; month: string; scopeKey: string }
 export interface StateRecord { _id: string; revision: number }
 export interface PeriodRecord { _id: string; scopeKey: string; month: string; publishedReportId?: mongoose.Types.ObjectId | null; closed: boolean; closedBy?: Actor; closedAt?: Date }
@@ -35,7 +35,7 @@ const assignment = new Schema<AssignmentRecord>({ scopeKey: { type: String, requ
 }, { collection: 'acct_fuelman_assignments' });
 assignment.index({ scopeKey: 1, externalId: 1, from: 1 }, { unique: true });
 const profile = new Schema<ProfileRecord>({ name: { type: String, required: true }, kind: { type: String, enum: ['driver', 'shared'], required: true }, createdBy: person }, { collection: 'acct_fuelman_profiles' });
-const source = new Schema<SourceRecord>({ reportId: { type: Schema.Types.ObjectId, required: true, unique: true }, pdf: { type: Buffer, required: true, select: false } }, { collection: 'acct_fuelman_sources' });
+const source = new Schema<SourceRecord>({ reportId: { type: Schema.Types.ObjectId, required: true, unique: true }, pdf: { type: Buffer, select: false }, fileKey: { type: String } }, { collection: 'acct_fuelman_sources' });
 const fact = new Schema<FactRecord>({ reportId: { type: Schema.Types.ObjectId, required: true }, month: String, scopeKey: String,
   externalId: String, driverKey: String, driverName: String, location: String, category: String, amountCents: Number, sourceLine: Number, date: String,
 }, { collection: 'acct_fuelman_expenses' });
