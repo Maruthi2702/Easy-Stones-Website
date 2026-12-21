@@ -61,6 +61,8 @@ export type DeliveryTicket = {
   arrivalLogged?: { byName?: string; byLocation?: string; at?: string | null } | null;
   /** Who put the ticket on the schedule (new tickets only; src/utils/deliveryNumber.ts's answer names them). */
   createdByName?: string;
+  /** Shared its number before the one-live-ticket rule; left out of the unique indexes (migration 0058). */
+  numberLegacy?: boolean;
   pickupInfo?: string;
   carrierName?: string;
   proNumber?: string;

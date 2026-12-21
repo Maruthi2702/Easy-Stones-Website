@@ -9,8 +9,8 @@
  * Rules and what is never proposed: src/services/deliveryDuplicates.ts. Cancelled, never deleted
  * (restore from Cancelled Orders); each cancel is written to the activity log; stop numbers are
  * closed up afterwards. Needs the Render shell (or any shell with the live DATABASE_URL).
- * Works BEFORE migration 0058: a dry run reads without deliveries.created_by_name; --apply adds that
- * empty column first (0058 uses IF NOT EXISTS). Checked on a scratch Postgres at the pre-0058 state.
+ * Works BEFORE migration 0058: a dry run reads without the two columns 0058 adds; --apply adds those
+ * empty columns first (0058 uses IF NOT EXISTS). Checked on a scratch Postgres at the pre-0058 state.
  */
 import { asc, eq, getTableColumns, ne, sql } from 'drizzle-orm';
 import { findDeliveries, updateDelivery, logDeliveryActivity } from '../src/db/deliveries/index.ts';
@@ -33,18 +33,19 @@ const db = await appDb();
 const hasColumn = ((await db.execute(sql`select 1 from information_schema.columns where table_name = 'deliveries' and column_name = 'created_by_name'`)) as { rows: unknown[] }).rows.length > 0;
 if (!hasColumn && apply) {
   await db.execute(sql`alter table deliveries add column if not exists created_by_name text not null default ''`);
-  console.log('Added the empty deliveries.created_by_name column (migration 0058 adds it too, if missing).');
+  await db.execute(sql`alter table deliveries add column if not exists number_legacy boolean not null default false`);
+  console.log('Added the empty deliveries.created_by_name and number_legacy columns (migration 0058 adds them too, if missing).');
 }
 const readable = hasColumn || apply;
-const { createdByName: _skipped, ...withoutCreatedBy } = getTableColumns(deliveries);
+const { createdByName: _a, numberLegacy: _b, ...withoutNewColumns } = getTableColumns(deliveries);
 const tickets = readable
   ? await findDeliveries({ filter: { status: { $ne: 'cancelled' } }, projection })
-  : (await db.select({ d: withoutCreatedBy, locationName: origin.name, destinationName: destination.name })
+  : (await db.select({ d: withoutNewColumns, locationName: origin.name, destinationName: destination.name })
       .from(deliveries)
       .leftJoin(origin, eq(origin.id, deliveries.locationId))
       .leftJoin(destination, eq(destination.id, deliveries.transferDestinationId))
       .where(ne(deliveries.status, 'cancelled')).orderBy(asc(deliveries.id)))
-      .map(r => projectDelivery(deliveryDoc({ ...r.d, createdByName: '' }, r), projection));
+      .map(r => projectDelivery(deliveryDoc({ ...r.d, createdByName: '', numberLegacy: false }, r), projection));
 console.log(`${tickets.length} live tickets read.`);
 
 // Which of the days these tickets are counted on already have a submitted Daily Report?

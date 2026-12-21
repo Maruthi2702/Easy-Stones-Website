@@ -1,5 +1,5 @@
 {
-  "id": "dd5d30f3-ad02-41d9-a357-9f7d5db650a2",
+  "id": "d9d530ae-5c15-4619-8f6c-d7025e2e1fc2",
   "prevId": "90bac835-bf83-4590-ac30-e52c4117e765",
   "version": "7",
   "dialect": "postgresql",
@@ -4515,6 +4515,13 @@
           "notNull": true,
           "default": "''"
         },
+        "number_legacy": {
+          "name": "number_legacy",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "pickup_info": {
           "name": "pickup_info",
           "type": "text",
@@ -4799,7 +4806,7 @@
             }
           ],
           "isUnique": true,
-          "where": "status <> 'cancelled' and btrim(so_number) <> '' and lower(regexp_replace(btrim(regexp_replace(so_number, '\\s+', ' ', 'g')), '\\s*[/-]\\s*(\\d+)$', '-\\1')) not in ('0', '-', '?', 'n/a', 'na', 'none', 'tba', 'tbd', 'unknown')",
+          "where": "status <> 'cancelled' and not number_legacy and btrim(so_number) <> '' and lower(regexp_replace(btrim(regexp_replace(so_number, '\\s+', ' ', 'g')), '\\s*[/-]\\s*(\\d+)$', '-\\1')) not in ('0', '-', '?', 'n/a', 'na', 'none', 'tba', 'tbd', 'unknown')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4815,7 +4822,7 @@
             }
           ],
           "isUnique": true,
-          "where": "status <> 'cancelled' and delivery_type <> 'transfer' and btrim(so_number) = '' and btrim(invoice_number) <> '' and lower(regexp_replace(btrim(regexp_replace(invoice_number, '\\s+', ' ', 'g')), '\\s*[/-]\\s*(\\d+)$', '-\\1')) not in ('0', '-', '?', 'n/a', 'na', 'none', 'tba', 'tbd', 'unknown')",
+          "where": "status <> 'cancelled' and not number_legacy and delivery_type <> 'transfer' and btrim(so_number) = '' and btrim(invoice_number) <> '' and lower(regexp_replace(btrim(regexp_replace(invoice_number, '\\s+', ' ', 'g')), '\\s*[/-]\\s*(\\d+)$', '-\\1')) not in ('0', '-', '?', 'n/a', 'na', 'none', 'tba', 'tbd', 'unknown')",
           "concurrently": false,
           "method": "btree",
           "with": {}

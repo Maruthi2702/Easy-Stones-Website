@@ -68,6 +68,8 @@ const deliverySchema = new mongoose.Schema({
   // Who put this ticket on the schedule (set on create only; older tickets say ''). The "already
   // on the schedule" answer (src/utils/deliveryNumber.ts) names them.
   createdByName: { type: String, default: '' },
+  // Shared its number with another ticket before the one-live-ticket rule (migration 0058); only Postgres sets it.
+  numberLegacy: { type: Boolean, default: false },
   pickupInfo: { type: String, default: '' },
   carrierName: { type: String, default: '' },
   proNumber: { type: String, default: '' },

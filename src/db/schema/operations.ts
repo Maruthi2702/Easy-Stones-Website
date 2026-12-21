@@ -64,6 +64,9 @@ export const deliveries = pgTable('deliveries', {
   arrivalLoggedAt: moment('arrival_logged_at'),
   /** Who put this ticket on the schedule (new tickets only; older ones say ''). The "already on the schedule" answer names them. */
   createdByName: text('created_by_name').notNull().default(''),
+  // A ticket that shared its number with another when the one-live-ticket rule began (migration 0058
+  // marks all but the newest of each group). The unique indexes leave these out; nothing new is ever set.
+  numberLegacy: boolean('number_legacy').notNull().default(false),
   pickupInfo: text('pickup_info').notNull().default(''),
   carrierName: text('carrier_name').notNull().default(''),
   proNumber: text('pro_number').notNull().default(''),
@@ -107,10 +110,10 @@ export const deliveries = pgTable('deliveries', {
   // own space; cancelled tickets and "no number yet" words are outside it.
   uniqueIndex('deliveries_live_number_key')
     .on(sql.raw(`(delivery_type = 'transfer')`), sql.raw(NUMBER_KEY_SQL('so_number')))
-    .where(sql.raw(`status <> 'cancelled' and ${NUMBER_ENTERED_SQL('so_number')}`)),
+    .where(sql.raw(`status <> 'cancelled' and not number_legacy and ${NUMBER_ENTERED_SQL('so_number')}`)),
   uniqueIndex('deliveries_live_invoice_key')
     .on(sql.raw(NUMBER_KEY_SQL('invoice_number')))
-    .where(sql.raw(`status <> 'cancelled' and delivery_type <> 'transfer' and btrim(so_number) = '' and ${NUMBER_ENTERED_SQL('invoice_number')}`)),
+    .where(sql.raw(`status <> 'cancelled' and not number_legacy and delivery_type <> 'transfer' and btrim(so_number) = '' and ${NUMBER_ENTERED_SQL('invoice_number')}`)),
   oneOf('deliveries', 'status', DELIVERY_STATUSES),
   oneOf('deliveries', 'delivery_type', DELIVERY_TYPES)
 ]);

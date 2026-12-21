@@ -42,6 +42,7 @@ export function deliveryDoc(d: DeliveryRow, j: DeliveryJoins): Loose {
       ? null
       : { byName: d.arrivalLoggedByName ?? '', byLocation: d.arrivalLoggedByLocation ?? '', at: d.arrivalLoggedAt },
     createdByName: d.createdByName,
+    numberLegacy: d.numberLegacy,
     pickupInfo: d.pickupInfo,
     carrierName: d.carrierName,
     proNumber: d.proNumber,
