@@ -10,8 +10,8 @@ Last reviewed: 2026-10-05
 
 New uploads now go to the file store (fixed, see `docs/TEAM_FILES_RULES.md`). Team Files records saved before that hold a
 relative `/uploads/resources/<name>` address for every non-image file; the file was on Render's disk, which every deploy
-wipes, and the address now lands on the site's S3 bucket (`NoSuchKey`). Not yet counted on the live database. To list them:
-`type = 'file'` and `content` starting `/uploads/resources/`. Each needs re-uploading (Replace on the row keeps its place);
+wipes, and the address now lands on the site's S3 bucket (`NoSuchKey`). Not yet counted on the live database. To list them, in the Render shell:
+`DATABASE_URL=… node scripts/team-files-broken.ts` (read-only). Each needs re-uploading (Replace on the row keeps its place);
 a file Render's disk still holds could be copied to S3 first, if anyone checks the Render shell before the next deploy.
 
 ## Security and schedule fixes
