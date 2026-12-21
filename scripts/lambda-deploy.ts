@@ -18,6 +18,7 @@
  *
  * The bundle is the same for every module (MODULE is the function's own setting):
  *   index.mjs                 src/lambda/handler.ts and server.ts, bundled (esbuild, ESM, node24)
+ *   lazy/<package>.cjs        (api, jobs) the big packages loaded on first use, not at the cold start (scripts/lambdaLazy.ts)
  *   src/…/<worker>.mjs        each worker thread a file starts with new URL('./x.ts', import.meta.url)
  *   public/…                  the files the server reads from disk (PDF logos, mockup templates)
  *   drizzle/*.sql, _journal    (jobs only) the migrations `startup-seeds` can apply
@@ -35,6 +36,7 @@ import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'esbuild';
+import { LAZY_PACKAGES, buildLazyPackages, lazyFileName, lazyPackagesPlugin } from './lambdaLazy.ts';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -199,22 +201,33 @@ export function buildCommit(cwd = ROOT): string {
   } catch { return 'unknown'; }
 }
 
-export async function bundle(outDir: string, entry: string): Promise<string[]> {
+/**
+ * Source maps are written beside each file but NOT named in it (`sourcemap: 'external'`, 2026-12-21), and not zipped.
+ * The functions run with `--enable-source-maps`, and a file that names its map makes Node read and decode the whole
+ * map while the bundle loads: about 40% of a local cold start, and 200 MB of memory, for every cold start. Stack traces
+ * in CloudWatch now point into index.mjs (names are kept: only whitespace is minified); `scripts/lambda-stack.ts`
+ * turns one back into source lines with the map of a build of the same commit.
+ */
+export const SOURCE_MAPS = 'external' as const;
+
+export async function bundle(outDir: string, entry: string, { lazy = true }: { lazy?: boolean } = {}): Promise<string[]> {
   const { build } = await import('esbuild');
   const workers = new Set<string>();
   const built = new Set<string>();
   const commit = buildCommit();
-  const one = async (entry: string, outfile: string) => {
+  // The entry file only: a worker thread reads its spreadsheet or PDF at once, so it gains nothing from waiting.
+  const lazyPlugin = lazy ? lazyPackagesPlugin(await buildLazyPackages(outDir, ROOT, EXTERNAL), path.join(ROOT, 'src/lambda/lazyPackage.ts'), ROOT) : null;
+  const one = async (entry: string, outfile: string, isEntry = false) => {
     await build({
       entryPoints: [entry],
       outfile,
       bundle: true, platform: 'node', target: 'node24', format: 'esm',
-      sourcemap: true, minifyWhitespace: true, minifySyntax: true, legalComments: 'none',
+      sourcemap: SOURCE_MAPS, minifyWhitespace: true, minifySyntax: true, legalComments: 'none',
       // The MongoDB driver, express and the AWS SDK are CommonJS and call require().
       banner: { js: "import { createRequire as __lambdaRequire } from 'node:module'; const require = __lambdaRequire(import.meta.url);" },
       external: EXTERNAL,
       define: { 'process.env.BUILD_COMMIT': JSON.stringify(commit) },
-      plugins: [sourcePlaces(posix(path.relative(outDir, path.dirname(outfile))), workers), playwrightStub],
+      plugins: [...(isEntry && lazyPlugin ? [lazyPlugin] : []), sourcePlaces(posix(path.relative(outDir, path.dirname(outfile))), workers), playwrightStub],
       logLevel: 'warning'
     });
     built.add(entry);
@@ -222,7 +235,7 @@ export async function bundle(outDir: string, entry: string): Promise<string[]> {
     // works here and fails on Lambda.
     if (fs.readFileSync(outfile, 'utf8').includes(ROOT)) throw new Error(`${path.relative(outDir, outfile)} names a path in ${ROOT}`);
   };
-  await one(path.join(ROOT, entry), path.join(outDir, 'index.mjs'));
+  await one(path.join(ROOT, entry), path.join(outDir, 'index.mjs'), true);
   // Workers a worker starts, too.
   for (let todo = [...workers]; todo.length; todo = [...workers].filter((w) => !built.has(w))) {
     for (const w of todo) {
@@ -363,7 +376,8 @@ const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 /**
  * What a finished build must look like before anything is uploaded (`lambda-bundle.test.ts` and `--all` both run it):
  * the entry file is there, every worker the server starts has its own bundled file, and the realtime function stayed
- * small (it must never bundle server.ts — a connection storm after a deploy would then pay the whole cold start).
+ * small (it must never bundle server.ts — a connection storm after a deploy would then pay the whole cold start), the
+ * lazily loaded packages are beside the API and jobs bundles, and no bundle names its source map.
  * Returns the problems; empty = fine.
  */
 export function bundleProblems(outDir: string, kind: Target['kind'], workers: string[]): string[] {
@@ -373,6 +387,14 @@ export function bundleProblems(outDir: string, kind: Target['kind'], workers: st
   for (const w of workers) {
     const built = path.join(outDir, w.replace(/\.ts$/, '.mjs'));
     if (!fs.existsSync(built)) problems.push(`${kind}: the worker ${w} was not built (${path.relative(outDir, built)})`);
+  }
+  if (kind !== 'realtime') {
+    for (const { name } of LAZY_PACKAGES) {
+      if (!fs.existsSync(path.join(outDir, 'lazy', lazyFileName(name)))) problems.push(`${kind}: ${name} was not built to lazy/${lazyFileName(name)} (the first use would fail)`);
+    }
+  }
+  if (fs.readFileSync(index, 'utf8').includes('//# sourceMappingURL=')) {
+    problems.push(`${kind}: index.mjs names its source map, so every cold start would read it (SOURCE_MAPS)`);
   }
   if (kind === 'realtime' && fs.statSync(index).size > REALTIME_MAX_BYTES) {
     problems.push(`realtime: index.mjs is ${mb(fs.statSync(index).size)}, over ${mb(REALTIME_MAX_BYTES)} — something pulled server.ts into it`);
@@ -388,12 +410,13 @@ export async function buildZip(outDir: string, target: Pick<Target, 'kind' | 'en
   for (const e of fs.readdirSync(outDir)) fs.rmSync(path.join(outDir, e), { recursive: true, force: true });
   const sharp = target.kind === 'realtime' ? 'not needed' : await installNative(outDir);
   if (target.kind === 'realtime') fs.writeFileSync(path.join(outDir, 'package.json'), JSON.stringify({ name: 'easy-surfaces-realtime', private: true, type: 'module' }, null, 2));
-  const workers = await bundle(outDir, target.entry);
+  const workers = await bundle(outDir, target.entry, { lazy: target.kind !== 'realtime' });
   copyRuntimeFiles(outDir, target.kind);
   const unzipped = sizeOf(outDir);
   const zip = path.join(path.dirname(outDir), `${path.basename(outDir)}.zip`);
   fs.rmSync(zip, { force: true });
-  execFileSync('zip', ['-qr', '-X', zip, '.'], { cwd: outDir });
+  // The maps stay in the build folder (SOURCE_MAPS): unnamed, they'd be 40 MB of upload nobody reads.
+  execFileSync('zip', ['-qr', '-X', zip, '.', '-x', '*.map'], { cwd: outDir });
   return { zip, zipped: fs.statSync(zip).size, unzipped, workers, sharp };
 }
 

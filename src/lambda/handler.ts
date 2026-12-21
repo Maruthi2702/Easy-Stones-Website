@@ -52,6 +52,8 @@ export async function loadServer(
 }
 
 type HandlerParts = {
+  /** ms since the process started (performance.now), for the cold-start line; a test passes its own. */
+  now?: () => number;
   loadSecrets?: () => Promise<void>;
   loadApp?: () => Promise<{ app: NodeApp; ready: () => Promise<unknown> }>;
   flush?: () => Promise<void>;
@@ -86,7 +88,17 @@ export function requestLogLine(parts: {
   });
 }
 
-export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = loadServer, flush = flushRelay, offload = (result, l) => offloadLargeAnswer(result, {}, l), log = console }: HandlerParts = {}) {
+/**
+ * One JSON line per cold start, for CloudWatch Logs Insights (`filter t = "init" | stats avg(total), pct(total, 95), avg(secret), avg(app), avg(db) by module`):
+ * `load` is the bundle's own load before this file's code ran, then the three steps of the warm-up. Lambda's REPORT
+ * `Init Duration` is about `total` (it also counts starting Node itself).
+ */
+export function initLogLine(parts: { module: string; ok: boolean; loadMs: number; secretMs: number; appMs: number; dbMs: number; totalMs: number }): string {
+  const { module, ok, loadMs, secretMs, appMs, dbMs, totalMs } = parts;
+  return JSON.stringify({ t: 'init', module, ok, load: ms(loadMs), secret: ms(secretMs), app: ms(appMs), db: ms(dbMs), total: ms(totalMs) });
+}
+
+export function createHandler({ now = () => performance.now(), loadSecrets = () => loadAppSecret(), loadApp = loadServer, flush = flushRelay, offload = (result, l) => offloadLargeAnswer(result, {}, l), log = console }: HandlerParts = {}) {
   let secrets: Promise<void> | null = null;
   let server: Promise<{ app: NodeApp; ready: () => Promise<unknown> }> | null = null;
 
@@ -97,13 +109,24 @@ export function createHandler({ loadSecrets = () => loadAppSecret(), loadApp = l
    * part is tried again by the request itself.
    */
   async function warm(): Promise<void> {
+    const began = now();
+    const marks = { secret: began, app: began, db: began };
+    let ok = false;
     try {
       await (secrets ??= loadSecrets().catch((err) => { secrets = null; throw err; }));
+      marks.secret = marks.app = marks.db = now();
       const loaded = await (server ??= loadAppOnce());
+      marks.app = marks.db = now();
       await loaded.ready();
+      marks.db = now();
+      ok = true;
     } catch (err) {
       log.error('[lambda] warm-up failed (the first request will try again):', err);
     }
+    log.log(initLogLine({
+      module: process.env.MODULE ?? '', ok, loadMs: began, secretMs: marks.secret - began, appMs: marks.app - marks.secret,
+      dbMs: marks.db - marks.app, totalMs: now()
+    }));
   }
 
   /** Loads the app once; a failure is forgotten, so the next request tries again instead of every one answering the same 503 until the instance is replaced. */

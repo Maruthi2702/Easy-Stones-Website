@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { pdfColour } from './pdfColour.ts';
 import type { PDFPage, PDFFont, PDFImage } from 'pdf-lib';
 import { checkInExportRows, CHECKIN_PDF_MAX_ROWS } from './checkInExport.ts';
 
@@ -23,12 +24,12 @@ const PAGE = { w: 792, h: 612 };
 const M = 36;
 const CONTENT_W = PAGE.w - M * 2;
 
-const INK = rgb(0.07, 0.07, 0.07);
-const SOFT = rgb(0.42, 0.42, 0.42);
-const FAINT = rgb(0.62, 0.62, 0.62);
-const RULE = rgb(0.80, 0.80, 0.80);
-const BAND = rgb(0.972, 0.972, 0.972);
-const AMBER = rgb(0.60, 0.46, 0.08);
+const INK = pdfColour(0.07, 0.07, 0.07);
+const SOFT = pdfColour(0.42, 0.42, 0.42);
+const FAINT = pdfColour(0.62, 0.62, 0.62);
+const RULE = pdfColour(0.80, 0.80, 0.80);
+const BAND = pdfColour(0.972, 0.972, 0.972);
+const AMBER = pdfColour(0.60, 0.46, 0.08);
 
 // Same keys, in the same order, as the Excel file. Widths add up to CONTENT_W.
 const COLS = [
@@ -87,9 +88,9 @@ export async function buildCheckInLogPdf({ list = [], total = list.length, scope
   let y = 0;
   const pages: PDFPage[] = [];
 
-  const text = (str: unknown, x: number, yy: number, { size = SIZE, font = fonts.regular, color = INK }: Loose = {}) =>
+  const text = (str: unknown, x: number, yy: number, { size = SIZE, font = fonts.regular, color = INK() }: Loose = {}) =>
     page.drawText(safe(str), { x, y: yy, size, font, color });
-  const right = (str: unknown, xRight: number, yy: number, { size = SIZE, font = fonts.regular, color = INK }: Loose = {}) => {
+  const right = (str: unknown, xRight: number, yy: number, { size = SIZE, font = fonts.regular, color = INK() }: Loose = {}) => {
     const s = safe(str);
     page.drawText(s, { x: xRight - font.widthOfTextAtSize(s, size), y: yy, size, font, color });
   };
@@ -99,17 +100,17 @@ export async function buildCheckInLogPdf({ list = [], total = list.length, scope
     while (s.length > 1 && font.widthOfTextAtSize(`${s}…`, size) > maxWidth) s = s.slice(0, -1);
     return `${s}…`;
   };
-  const line = (yy: number, { color = RULE, thickness = 0.5 }: Loose = {}) =>
+  const line = (yy: number, { color = RULE(), thickness = 0.5 }: Loose = {}) =>
     page.drawLine({ start: { x: M, y: yy }, end: { x: PAGE.w - M, y: yy }, thickness, color });
 
   const columnHeads = () => {
     let x = M;
     for (const col of COLS) {
-      text(col.label, x + 4, y, { size: 6.6, font: fonts.bold, color: SOFT });
+      text(col.label, x + 4, y, { size: 6.6, font: fonts.bold, color: SOFT() });
       x += col.width;
     }
     y -= 6;
-    line(y, { color: INK, thickness: 0.7 });
+    line(y, { color: INK(), thickness: 0.7 });
     y -= 12;
   };
 
@@ -128,13 +129,13 @@ export async function buildCheckInLogPdf({ list = [], total = list.length, scope
     const count = shown < total
       ? `First ${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} check-ins`
       : `${total.toLocaleString('en-US')} check-in${total === 1 ? '' : 's'}`;
-    right([scope, count].filter(Boolean).join(' · '), PAGE.w - M, top - 26, { size: 9, color: SOFT });
+    right([scope, count].filter(Boolean).join(' · '), PAGE.w - M, top - 26, { size: 9, color: SOFT() });
     y = top - 40;
-    line(y, { color: INK, thickness: 1.2 });
+    line(y, { color: INK(), thickness: 1.2 });
     y -= 16;
     if (first && shown < total) {
       text(`This PDF stops at ${CHECKIN_PDF_MAX_ROWS.toLocaleString('en-US')} check-ins. Pick a month or a branch for the rest, or download the Excel file.`,
-        M, y, { size: 8, color: AMBER });
+        M, y, { size: 8, color: AMBER() });
       y -= 16;
     }
     columnHeads();
@@ -143,12 +144,12 @@ export async function buildCheckInLogPdf({ list = [], total = list.length, scope
   startPage(true);
 
   if (!rows.length) {
-    text('No check-ins match these filters.', M + 4, y, { color: FAINT });
+    text('No check-ins match these filters.', M + 4, y, { color: FAINT() });
   }
 
   rows.forEach((row, i) => {
     if (y - ROW_H < M + 24) startPage(false);
-    if (i % 2 === 1) page.drawRectangle({ x: M, y: y - 5, width: CONTENT_W, height: ROW_H, color: BAND });
+    if (i % 2 === 1) page.drawRectangle({ x: M, y: y - 5, width: CONTENT_W, height: ROW_H, color: BAND() });
     let x = M;
     for (const col of COLS) {
       const value = row[col.key as keyof typeof row];
@@ -165,8 +166,8 @@ export async function buildCheckInLogPdf({ list = [], total = list.length, scope
   pages.forEach((p, i) => {
     page = p;
     line(M + 14);
-    text(generated, M, M + 3, { size: 7, color: FAINT });
-    right(`Page ${i + 1} of ${pages.length}`, PAGE.w - M, M + 3, { size: 7, color: FAINT });
+    text(generated, M, M + 3, { size: 7, color: FAINT() });
+    right(`Page ${i + 1} of ${pages.length}`, PAGE.w - M, M + 3, { size: 7, color: FAINT() });
   });
 
   return doc.save();

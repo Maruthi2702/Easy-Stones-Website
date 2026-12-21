@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { pdfColour } from './pdfColour.ts';
 import type { Color, PDFPage, PDFFont, PDFImage, PDFPageDrawRectangleOptions } from 'pdf-lib';
 import { groupContainers } from './dailyReportContainers.ts';
 import { transferTile } from './dailyReportTransfers.ts';
@@ -27,14 +28,14 @@ const PAGE = { w: 612, h: 792 };
 const M = 46;                       // margin
 const CONTENT_W = PAGE.w - M * 2;
 
-const INK = rgb(0.07, 0.07, 0.07);
-const SOFT = rgb(0.42, 0.42, 0.42);
-const FAINT = rgb(0.62, 0.62, 0.62);
-const HAIR = rgb(0.90, 0.90, 0.90);
-const RULE = rgb(0.80, 0.80, 0.80);
-const BAND = rgb(0.976, 0.976, 0.976);
-const GREEN = rgb(0.12, 0.48, 0.26);
-const AMBER = rgb(0.60, 0.46, 0.08);
+const INK = pdfColour(0.07, 0.07, 0.07);
+const SOFT = pdfColour(0.42, 0.42, 0.42);
+const FAINT = pdfColour(0.62, 0.62, 0.62);
+const HAIR = pdfColour(0.90, 0.90, 0.90);
+const RULE = pdfColour(0.80, 0.80, 0.80);
+const BAND = pdfColour(0.976, 0.976, 0.976);
+const GREEN = pdfColour(0.12, 0.48, 0.26);
+const AMBER = pdfColour(0.60, 0.46, 0.08);
 
 // A Return is negative: "-$1,000.00", not "$-1,000.00".
 const money = (v: unknown) => `${Number(v || 0) < 0 ? '-' : ''}$${Math.abs(Number(v || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -103,14 +104,14 @@ export type PdfMonthRow = {
 function makeCanvas(page: PDFPage, fonts: Fonts) {
   return {
     page,
-    text(str: unknown, x: number, y: number, { size = 9.5, font = fonts.regular, color = INK }: TextOpts = {}) {
+    text(str: unknown, x: number, y: number, { size = 9.5, font = fonts.regular, color = INK() }: TextOpts = {}) {
       page.drawText(String(str ?? ''), { x, y, size, font, color });
     },
-    right(str: unknown, xRight: number, y: number, { size = 9.5, font = fonts.regular, color = INK }: TextOpts = {}) {
+    right(str: unknown, xRight: number, y: number, { size = 9.5, font = fonts.regular, color = INK() }: TextOpts = {}) {
       const s = String(str ?? '');
       page.drawText(s, { x: xRight - font.widthOfTextAtSize(s, size), y, size, font, color });
     },
-    line(x1: number, y: number, x2: number, { color = HAIR, thickness = 0.5 }: LineOpts = {}) {
+    line(x1: number, y: number, x2: number, { color = HAIR(), thickness = 0.5 }: LineOpts = {}) {
       page.drawLine({ start: { x: x1, y }, end: { x: x2, y }, thickness, color });
     },
     rect(x: number, y: number, w: number, h: number, opts: Partial<PDFPageDrawRectangleOptions> = {}) {
@@ -145,26 +146,26 @@ function drawHeader(c: Canvas, fonts: Fonts, logo: PDFImage | null, { title, met
     c.page.drawImage(logo, { x: M, y: top - h + 4, width: w, height: h });
   } else {
     c.text('EASY STONES', M, top - 14, { size: 14, font: fonts.bold });
-    c.text('YOUR GLOBAL DESIGN SOURCE', M, top - 24, { size: 6.5, font: fonts.regular, color: SOFT });
+    c.text('YOUR GLOBAL DESIGN SOURCE', M, top - 24, { size: 6.5, font: fonts.regular, color: SOFT() });
   }
 
   const rightEdge = PAGE.w - M;
   c.right(title, rightEdge, top - 12, { size: 15, font: fonts.bold });
-  c.right(meta, rightEdge, top - 25, { size: 9, color: SOFT });
+  c.right(meta, rightEdge, top - 25, { size: 9, color: SOFT() });
 
   let y = top - 34;
   if (status) {
     const label = status.toUpperCase();
     const size = 7;
     const w = fonts.bold.widthOfTextAtSize(label, size) + 12;
-    const colour = status === 'submitted' ? GREEN : AMBER;
+    const colour = status === 'submitted' ? GREEN() : AMBER();
     c.rect(rightEdge - w, y - 10, w, 13, { borderColor: colour, borderWidth: 0.8 });
     c.right(label, rightEdge - 6, y - 6, { size, font: fonts.bold, color: colour });
     y -= 16;
   }
 
   const ruleY = Math.min(y - 6, top - 46);
-  c.line(M, ruleY, PAGE.w - M, { color: INK, thickness: 1.2 });
+  c.line(M, ruleY, PAGE.w - M, { color: INK(), thickness: 1.2 });
   return ruleY - 18;
 }
 
@@ -172,19 +173,19 @@ function drawHeader(c: Canvas, fonts: Fonts, logo: PDFImage | null, { title, met
 function drawGlance(c: Canvas, fonts: Fonts, y: number, cells: { label: string; value: unknown; sub?: string }[]) {
   const h = 46;
   const colW = CONTENT_W / cells.length;
-  c.rect(M, y - h, CONTENT_W, h, { borderColor: RULE, borderWidth: 0.6 });
+  c.rect(M, y - h, CONTENT_W, h, { borderColor: RULE(), borderWidth: 0.6 });
 
   cells.forEach((cell, i: number) => {
     const x = M + colW * i;
     if (i > 0) {
       c.page.drawLine({
         start: { x, y: y - h }, end: { x, y },
-        thickness: 0.5, color: HAIR
+        thickness: 0.5, color: HAIR()
       });
     }
-    c.text(cell.label.toUpperCase(), x + 9, y - 13, { size: 6.4, font: fonts.bold, color: SOFT });
+    c.text(cell.label.toUpperCase(), x + 9, y - 13, { size: 6.4, font: fonts.bold, color: SOFT() });
     c.text(cell.value, x + 9, y - 30, { size: 15, font: fonts.bold });
-    if (cell.sub) c.text(c.fit(cell.sub, colW - 18, { size: 6.6 }), x + 9, y - 40, { size: 6.6, color: FAINT });
+    if (cell.sub) c.text(c.fit(cell.sub, colW - 18, { size: 6.6 }), x + 9, y - 40, { size: 6.6, color: FAINT() });
   });
 
   return y - h - 16;
@@ -192,7 +193,7 @@ function drawGlance(c: Canvas, fonts: Fonts, y: number, cells: { label: string; 
 
 function drawSectionTitle(c: Canvas, fonts: Fonts, x: number, y: number, w: number, title: string) {
   c.text(title.toUpperCase(), x, y, { size: 7.6, font: fonts.bold, color: rgb(0.2, 0.2, 0.2) });
-  c.line(x, y - 4, x + w, { color: INK, thickness: 0.8 });
+  c.line(x, y - 4, x + w, { color: INK(), thickness: 0.8 });
   return y - 14;
 }
 
@@ -208,28 +209,28 @@ function drawTable(c: Canvas, fonts: Fonts, x: number, y: number, w: number, { h
     cols.forEach((col, i) => {
       const label = head[i];
       if (label) {
-        if (col.align === 'right') c.right(label, cx + col.width, cursor, { size: 6.4, font: fonts.bold, color: FAINT });
-        else c.text(label, cx, cursor, { size: 6.4, font: fonts.bold, color: FAINT });
+        if (col.align === 'right') c.right(label, cx + col.width, cursor, { size: 6.4, font: fonts.bold, color: FAINT() });
+        else c.text(label, cx, cursor, { size: 6.4, font: fonts.bold, color: FAINT() });
       }
       cx += col.width;
     });
     cursor -= 4;
-    c.line(x, cursor, x + w, { color: HAIR });
+    c.line(x, cursor, x + w, { color: HAIR() });
     cursor -= 10;
   }
 
   rows.forEach((row) => {
     if (row.total) {
-      c.rect(x, cursor - 4, w, 14, { color: BAND });
-      c.line(x, cursor + 10, x + w, { color: RULE });
-      c.line(x, cursor - 4, x + w, { color: RULE });
+      c.rect(x, cursor - 4, w, 14, { color: BAND() });
+      c.line(x, cursor + 10, x + w, { color: RULE() });
+      c.line(x, cursor - 4, x + w, { color: RULE() });
     }
     const font = row.total ? fonts.bold : fonts.regular;
 
     // "No containers recorded" is a sentence, not a value — give it the whole
     // width rather than truncating it inside the first column.
     if (row.span) {
-      c.text(c.fit(row.cells[0], w - 6, { size: 8.6, font }), x, cursor, { size: 8.6, font, color: FAINT });
+      c.text(c.fit(row.cells[0], w - 6, { size: 8.6, font }), x, cursor, { size: 8.6, font, color: FAINT() });
       c.line(x, cursor - 4, x + w, { color: rgb(0.95, 0.95, 0.95) });
       cursor -= 14;
       return;
@@ -239,7 +240,7 @@ function drawTable(c: Canvas, fonts: Fonts, x: number, y: number, w: number, { h
     cols.forEach((col, i) => {
       const cell = row.cells[i];
       if (cell !== null && cell !== undefined && cell !== '') {
-        const colour = row.muted && i > 0 ? FAINT : INK;
+        const colour = row.muted && i > 0 ? FAINT() : INK();
         if (col.align === 'right') c.right(cell, cx + col.width, cursor, { size: 8.6, font, color: colour });
         else c.text(c.fit(cell, col.width - 6, { size: 8.6, font }), cx, cursor, { size: 8.6, font, color: colour });
       }
@@ -253,9 +254,9 @@ function drawTable(c: Canvas, fonts: Fonts, x: number, y: number, w: number, { h
 }
 
 function drawFooter(c: Canvas, fonts: Fonts, leftText: string, rightText: string) {
-  c.line(M, M + 18, PAGE.w - M, { color: RULE });
+  c.line(M, M + 18, PAGE.w - M, { color: RULE() });
   if (leftText) c.text(leftText, M, M + 7, { size: 7.4, color: rgb(0.3, 0.3, 0.3) });
-  c.right(rightText, PAGE.w - M, M + 7, { size: 6.8, color: FAINT });
+  c.right(rightText, PAGE.w - M, M + 7, { size: 6.8, color: FAINT() });
 }
 
 const stamp = (d = new Date()) =>
@@ -479,21 +480,21 @@ export async function buildMonthPdf({ month, rows, scopeLabel }: { month: string
   const drawColumnHeads = () => {
     let cx = M;
     cols.forEach((col, i) => {
-      if (col.align === 'right') c.right(head[i], cx + col.width, y, { size: 6.4, font: fonts.bold, color: FAINT });
-      else c.text(head[i], cx, y, { size: 6.4, font: fonts.bold, color: FAINT });
+      if (col.align === 'right') c.right(head[i], cx + col.width, y, { size: 6.4, font: fonts.bold, color: FAINT() });
+      else c.text(head[i], cx, y, { size: 6.4, font: fonts.bold, color: FAINT() });
       cx += col.width;
     });
     y -= 5;
-    c.line(M, y, PAGE.w - M, { color: INK, thickness: 0.7 });
+    c.line(M, y, PAGE.w - M, { color: INK(), thickness: 0.7 });
     y -= 12;
   };
 
   /** One row, advancing the cursor exactly once. */
   const drawRow = (cells: unknown[], { total = false, grand = false }: { total?: boolean; grand?: boolean } = {}) => {
     if (total || grand) {
-      c.rect(M, y - 4, CONTENT_W, ROW_H, { color: grand ? rgb(0.949, 0.933, 0.882) : BAND });
-      c.line(M, y + ROW_H - 4, PAGE.w - M, { color: grand ? INK : RULE, thickness: grand ? 1 : 0.5 });
-      c.line(M, y - 4, PAGE.w - M, { color: grand ? INK : RULE, thickness: grand ? 1 : 0.5 });
+      c.rect(M, y - 4, CONTENT_W, ROW_H, { color: grand ? rgb(0.949, 0.933, 0.882) : BAND() });
+      c.line(M, y + ROW_H - 4, PAGE.w - M, { color: grand ? INK() : RULE(), thickness: grand ? 1 : 0.5 });
+      c.line(M, y - 4, PAGE.w - M, { color: grand ? INK() : RULE(), thickness: grand ? 1 : 0.5 });
     }
     const font = (total || grand) ? fonts.bold : fonts.regular;
     let cx = M;
