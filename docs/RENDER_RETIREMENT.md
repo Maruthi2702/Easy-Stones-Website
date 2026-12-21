@@ -12,8 +12,8 @@ not part of this.
   checkout of that commit (`lambda-deploy.ts --all`, exit 0), and `app.easystones.com/api/health` answered `commit: a4e2a48` six
   times in a row. A second deploy of the same commit followed at 20:59 UTC (not mine; harmless).
 - In that commit: the permits Refresh handed to the jobs function (`361e2feb`), the online list forwarded (no `!` left in
-  `src/lambda/modules.ts`), the quiet relay and `lambda-secrets.ts --no-relay`, and the jobs function's cap 4 → 6 (`93018b5c`,
-  code only: see 1a).
+  `src/lambda/modules.ts`), the quiet relay and `lambda-secrets.ts --no-relay`, and the jobs function's cap 4 → 6 (`93018b5c`;
+  the real limit is 6 since the CDK deploy, see 1a).
 - `render.yaml`'s `FRONTEND_URL` is `app.easystones.com` (`5c9e483e`). The Lambda secret already had it.
 - `app.easystones.com/privacy`, `/supplier` and `/.well-known/apple-app-site-association` answer 200.
 - Signed out, `/api/user/me`, `/api/admin/users/presence`, `/api/permits/meta` and `/api/customers/dropdown` answer 401 from the
@@ -60,10 +60,12 @@ Render with its schedule paused is run by nobody — check `job_leases.last_note
   `test/lambda-app.test.ts`, `npm run verify` + `npm run format:check`), deploy the api stack, **check every module's `live`
   alias and redeploy the Lambdas** (CLAUDE.md, "Deploying server code"), then add the name to Render's `RENDER_JOBS_OFF`.
 - [ ] When every job in `JOB_SPECS` that has a schedule is off on Render: Render's log shows no timer lines at start-up.
-- [ ] **Jobs function cap 4 → 6** (`93018b5c`, on `main`, deployed as code only): `WORKER_CONCURRENCY` in `src/lambda/modules.ts` feeds
-      `config/lambda-app.yaml`; the function's real limit changes only after `node scripts/lambda-infra-config.ts --write <aws-infra>` and
-      `npx cdk deploy easy-surfaces-prod-api -c env=prod` in aws-infra, then **check every module's `live` alias and redeploy** (CLAUDE.md).
-      Until then Refresh's 29 permit pulls still hit the old cap of 4 and Lambda retries the throttled ones.
+- [x] **Jobs function cap 4 → 6** (2026-12-20): `93018b5c` set `WORKER_CONCURRENCY`; aws-infra has the generated file
+      (`2430d96`, `--check` says up to date) and `npx cdk deploy easy-surfaces-prod-api -c env=prod` ran (the diff was that one
+      change, 4 → 6; `get-function-concurrency` on `easy-surfaces-prod-jobs` now says 6). Every module's `live` alias is on a real
+      version (auth 69, sales 67, ops 65, heavy 67, public 65, files 66, permits 68; jobs and realtime have no alias), so no
+      redeploy was needed, and signed out `/api/health` is 200 and `/api/user/me` is 401. **Not verified:** six jobs actually running
+      at once (Refresh's 29 permit pulls were not pressed live).
 
 ### 1b. Start-up seeds and migrations
 
