@@ -1,0 +1,146 @@
+# Deploys `main` to AWS — what was done by hand after every push (CLAUDE.md, "Deploying server code"):
+#   1. npm run lambda:verify                        (types, the server import check, the Lambda tests, a real bundle build)
+#   2. LAMBDA_ENV=prod node scripts/lambda-deploy.ts --all   (realtime, jobs, then every API module)
+#   3. LAMBDA_ENV=prod node scripts/lambda-seeds.ts          (what Render's start-up did: new permission grants; checks migrations, applies none)
+#   4. npm run site:release -- --ref <this commit>           (S3 + CloudFront, then the live-address checks)
+# Setup and the AWS permissions it needs: docs/AUTO_DEPLOY.md.
+#
+# Nothing deploys on a push until the repository variable AUTO_DEPLOY is `on` (Settings → Secrets and variables →
+# Actions → Variables). "Run workflow" (workflow_dispatch) deploys whenever it is asked, from main only.
+# Migrations are NOT applied here: a new one still goes on with `npm run pg:migrate -- --apply` before the push.
+name: Deploy to AWS
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to deploy
+        type: choice
+        options: [everything, lambdas, site]
+        default: everything
+
+# One deploy at a time, never cut short: a newer push waits for the running one, then deploys the newest commit.
+concurrency:
+  group: deploy-aws-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # only used when AWS_DEPLOY_ROLE_ARN is set (GitHub OIDC); harmless otherwise
+
+env:
+  AWS_REGION: us-east-2
+  LAMBDA_ENV: prod
+
+jobs:
+  gate:
+    # A push deploys only once AUTO_DEPLOY is on; a manual run always may. Either way, only from main.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.AUTO_DEPLOY == 'on')
+    runs-on: ubuntu-latest
+    outputs:
+      lambdas: ${{ steps.what.outputs.lambdas }}
+      site: ${{ steps.what.outputs.site }}
+    steps:
+      - id: what
+        env:
+          WHAT: ${{ github.event.inputs.what || 'everything' }}
+        run: |
+          echo "lambdas=$([ "$WHAT" = site ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
+          echo "site=$([ "$WHAT" = lambdas ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci
+      - run: npm run lambda:verify
+
+  lambdas:
+    needs: [gate, verify]
+    if: needs.gate.outputs.lambdas == 'true'
+    runs-on: ubuntu-latest
+    environment: prod
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+
+      - name: AWS sign-in (OIDC role)
+        if: vars.AWS_DEPLOY_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: AWS sign-in (access key)
+        if: vars.AWS_DEPLOY_ROLE_ARN == ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Refuses before uploading anything if a canary is running; stamps the commit into /api/health.
+      - name: Deploy every Lambda
+        run: node scripts/lambda-deploy.ts --all
+
+      # Safe to repeat. Exits 1 if migrations are pending or another run holds the job: the Lambdas are already
+      # live by then, so it warns instead of stopping the site release. Read its log when it fails.
+      - name: Start-up seeds (permission grants)
+        continue-on-error: true
+        run: node scripts/lambda-seeds.ts
+
+  site:
+    # After the Lambdas, so a new screen never calls an API that isn't there yet.
+    needs: [gate, verify, lambdas]
+    if: always() && needs.gate.outputs.site == 'true' && needs.verify.result == 'success' && (needs.lambdas.result == 'success' || needs.lambdas.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment: prod
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+
+      - name: AWS sign-in (OIDC role)
+        if: vars.AWS_DEPLOY_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: AWS sign-in (access key)
+        if: vars.AWS_DEPLOY_ROLE_ARN == ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Builds this exact commit in a clean worktree (typecheck included), refuses a build that names a local server,
+      # uploads (index.html last) and checks the live address.
+      - name: Release the site
+        env:
+          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
+          VITE_GOOGLE_MAP_ID: ${{ secrets.VITE_GOOGLE_MAP_ID }}
+        run: npm run site:release -- --ref "$GITHUB_SHA"

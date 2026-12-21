@@ -1304,6 +1304,8 @@ change to server code (`server.ts`, `src/routes`, `src/services`, `src/db`, `src
 3. Check the AWS side: CloudWatch `AWS/Lambda` errors / throttles per `easy-surfaces-prod-api-<module>` and API
    Gateway 5xx (ApiId `qqfepwjewe`), as after any cutover.
 
+**GitHub can do steps 0–2b and the site for you (2026-12-21, `.github/workflows/deploy-aws.yml`, setup in `docs/AUTO_DEPLOY.md`):** on a push to `main` it runs `lambda:verify`, `lambda-deploy.ts --all`, `lambda-seeds.ts` (check mode) and `site:release` for that commit, one deploy at a time — **only once the repository variable `AUTO_DEPLOY` is `on`**; *Run workflow* deploys on demand. It signs in with an access key for a deploy-only IAM user (the organisation's policy blocks GitHub's OIDC provider) or, if `AWS_DEPLOY_ROLE_ARN` is set, a role. It applies no migration and does no CDK deploy. Never run against prod yet.
+
 Frontend-only changes (`src/features/**` screens, CSS) don't need step 2. A change to `config/lambda-app.yaml`'s source
 (`src/lambda/modules.ts`, `src/jobs/registry.ts`) also needs `node scripts/lambda-infra-config.ts --write <aws-infra>`
 and a CDK deploy in aws-infra (`npx cdk deploy easy-surfaces-prod-api -c env=prod`; us-east-1 stacks are blocked by the

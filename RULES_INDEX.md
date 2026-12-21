@@ -15,7 +15,7 @@ repeat the rules; if the two ever disagree, `CLAUDE.md` wins and this file is fi
    layouts. A rule that names it in `CLAUDE.md` is edited in the same change.
 4. **Server code?** Check the permission (no route answers "any login"), the migration
    (Postgres tables / columns reach RDS only via `npm run pg:migrate -- --apply`, before
-   the push) and the Lambda deploy (a push to `main` deploys Render only).
+   the push) and the Lambda deploy (a push to `main` deploys Render, and AWS only through `deploy-aws.yml` once `AUTO_DEPLOY` is `on`).
 5. **A rule changed or a module added / removed?** Update its `CLAUDE.md` section (and this
    index) in the same commit, and move anything superseded out instead of stacking a
    second paragraph on top.
@@ -68,7 +68,7 @@ repeat the rules; if the two ever disagree, `CLAUDE.md` wins and this file is fi
 | Multifamily Leads (Companies, Projects, drawers, Filters, the three-step import and Undo, Export, Take / Release) | **`docs/PROJECT_LEADS_RULES.md`** (read it first); CLAUDE.md → Multifamily Leads | `projectLeads.ts`, `projectLeadAccess.ts` |
 | Team Files (folder tree, Nation Wide and location folders, Pinned / Recent, upload queue, viewer) | **`docs/TEAM_FILES_RULES.md`**; CLAUDE.md → Resources and Team Files | `src/db/teamFiles/` (never the model), `teamFilesScope.ts`, `teamFilesAccess.ts`, `teamFiles.ts` |
 | Voice assistant | Voice assistant · [`docs/VOICE_ASSISTANT_RULES.md`](docs/VOICE_ASSISTANT_RULES.md) (by flow: conversation, failure ladder, Admin → Voice Assistant) | `assistantContract.ts` first, then the rest |
-| Deploy / infra | Deploying server code; Postgres on AWS RDS; File storage; Email | `lambda:verify`, then `lambda-deploy.ts --all` from a clean checkout |
+| Deploy / infra | Deploying server code; Postgres on AWS RDS; File storage; Email | `lambda:verify`, then `lambda-deploy.ts --all` from a clean checkout, or `.github/workflows/deploy-aws.yml` (`docs/AUTO_DEPLOY.md`) |
 | Front-end release (the site on `app.easystones.com`) | Deploying server code → The site is its own deploy | `npm run site:release` (`--dry-run` first); `src/utils/siteRelease.ts` |
 | Retiring Render (its old address) | Deploying server code → Render's old address; `docs/RENDER_RETIREMENT.md` | `RENDER_REDIRECT_TO` (`src/server/renderRedirect.ts`, off unless set) |
 
