@@ -90,6 +90,12 @@ say so in every answer about it.
   (their own location's: `writableFolders`). The server checks again.
 - **Upload queue** (`useTeamFileUploads`, `UploadQueue`): **one file at a time**, with progress and a **retry** on
   failure; several dropped files queue. A file over 200 MB never starts.
+- **Every uploaded file goes to the file store** (S3 behind CloudFront, `storeRaw` in `server.ts` → `getFileStore().put`),
+  images and PDFs alike, and the record keeps the full address. Never a relative `/uploads/…` path: that was the server's
+  disk, wiped by every Render deploy, unwritable on a Lambda, and since 2026-12-20 answered by the site's S3 bucket
+  (`NoSuchKey`), which is how every PDF in the viewer turned into "This PDF can't be shown here". The disk is used only
+  with no store configured (local dev). Records saved before the fix may still hold a `/uploads/resources/…` address:
+  those files are gone and need re-uploading (`KNOWN_ISSUES.md`).
 - **A link** needs a name and an http(s) address; it is stored as `text/uri-list`.
 - A parent folder that was deleted meanwhile answers 400 `folderGone` and the page goes back up a level.
 - Names are trimmed; a **folder name's inner spaces collapse** to one.

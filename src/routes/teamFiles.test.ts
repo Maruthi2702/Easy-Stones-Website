@@ -22,6 +22,7 @@ const { default: User } = await import('../models/User.ts');
 let mongo!: MongoMemoryServer;
 let app!: import('express').Express;
 let publicDir!: string;
+const storeRaw = vi.fn(async (_buffer: Buffer, _key: string): Promise<{ url: string } | null> => null);
 const emit = vi.fn();
 const uploadFile = vi.fn(async () => ({ url: 'https://res.cloudinary.com/demo/res_1.webp', id: 'Resources/res_1' }));
 
@@ -57,6 +58,7 @@ beforeAll(async () => {
     },
     upload: multer({ storage: multer.memoryStorage(), limits: { fileSize: 200 * 1024 * 1024 } }).single('file'),
     uploadFile,
+    storeRaw,
     publicDir,
     getNowLocalISO
   };
@@ -181,7 +183,18 @@ describe('tree, search, pinned and recent', () => {
 });
 
 describe('uploads and folders', () => {
-  it('stores a PDF on disk with its size, in the folder asked', async () => {
+  it('puts a PDF in the file store, never on the disk, when one is configured', async () => {
+    storeRaw.mockResolvedValueOnce({ url: 'https://files.example.com/Resources/Remnant_pricing_1.pdf' });
+    const res = await request(app).post(api('/')).set(as(MANAGER))
+      .field('name', 'Remnant pricing')
+      .attach('file', Buffer.from('%PDF-1.4 hello'), { filename: 'Remnant pricing.pdf', contentType: 'application/pdf' })
+      .expect(201);
+    expect(res.body).toMatchObject({ content: 'https://files.example.com/Resources/Remnant_pricing_1.pdf', contentType: 'application/pdf', size: 14 });
+    expect(storeRaw.mock.calls[0][1]).toMatch(/^Resources\/Remnant_pricing_.*\.pdf$/);
+    expect(fs.existsSync(path.join(publicDir, 'uploads', 'resources', path.basename(storeRaw.mock.calls[0][1])))).toBe(false);
+  });
+
+  it('stores a PDF on disk with its size, in the folder asked (no file store: local dev)', async () => {
     const res = await request(app).post(api('/')).set(as(MANAGER))
       .field('name', 'Remnant pricing').field('parentId', String(FORMS))
       .attach('file', Buffer.from('%PDF-1.4 hello'), { filename: 'Remnant pricing.pdf', contentType: 'application/pdf' })

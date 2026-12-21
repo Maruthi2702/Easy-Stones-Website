@@ -44,7 +44,7 @@ import { displayNameOf } from '../utils/salesReps.ts';
  *   app.use('/api/sales-dashboard', createLegacyTeamFilesRouter(deps));
  *
  * deps: { authenticate, upload (multer middleware for one `file`),
- *         uploadFile(buffer, folder, name), publicDir, getNowLocalISO }
+ *         uploadFile(buffer, folder, name), storeRaw?, publicDir, getNowLocalISO }
  */
 
 /** A record as the page reads it: names for who added / changed it, ids as strings. */
@@ -67,17 +67,23 @@ export type TeamFilesDependencies = {
   authenticate: RequestHandler;
   upload: RequestHandler;
   uploadFile: (buffer: Buffer, folder: string, name: string) => Promise<{ url: string }>;
+  /**
+   * Puts a non-image file (a PDF, a sheet) in the file store (S3 / Cloudinary) and answers its address; null when no
+   * store is configured, and only then does the file go to `publicDir` (local dev). The disk is wiped by every Render
+   * deploy and a Lambda can't write to it, so a stored `/uploads/…` address is a dead link (2026-12-20).
+   */
+  storeRaw?: (buffer: Buffer, key: string) => Promise<{ url: string } | null>;
   publicDir: string;
   getNowLocalISO: () => string;
   /** Every location's name, for making each one's built-in folder (left out, no folders are made). */
   locationNames?: () => Promise<string[]>;
 };
 
-export function createTeamFilesCore({ uploadFile, publicDir, getNowLocalISO, locationNames }: Pick<TeamFilesDependencies, 'uploadFile' | 'publicDir' | 'getNowLocalISO' | 'locationNames'>) {
+export function createTeamFilesCore({ uploadFile, storeRaw, publicDir, getNowLocalISO, locationNames }: Pick<TeamFilesDependencies, 'uploadFile' | 'storeRaw' | 'publicDir' | 'getNowLocalISO' | 'locationNames'>) {
   const ensureRoots = throttledRoots(locationNames, getNowLocalISO);
   const uploadDir = path.join(publicDir, 'uploads', 'resources');
 
-  /** A file from multer as stored content: images to the file store (Cloudinary or S3), the rest to disk. */
+  /** A file from multer as stored content: every file to the file store (Cloudinary or S3); disk only when none is configured (local dev). */
   const storeFile = async (file: Pick<Express.Multer.File, 'buffer' | 'originalname' | 'mimetype'> & Partial<Pick<Express.Multer.File, 'size'>>) => {
     const suffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
     if (file.mimetype?.startsWith('image/')) {
@@ -87,6 +93,8 @@ export function createTeamFilesCore({ uploadFile, publicDir, getNowLocalISO, loc
     const ext = path.extname(file.originalname || '');
     const base = path.basename(file.originalname || 'file', ext).replace(/[^a-zA-Z0-9]/g, '_') || 'file';
     const filename = `${base}_${suffix}${ext.replace(/[^.a-zA-Z0-9]/g, '')}`;
+    const stored = await storeRaw?.(file.buffer, `Resources/${filename}`);
+    if (stored) return { content: stored.url, contentType: file.mimetype || 'application/octet-stream', size: file.size ?? file.buffer?.length };
     await fs.promises.mkdir(uploadDir, { recursive: true });
     await fs.promises.writeFile(path.join(uploadDir, filename), file.buffer);
     return { content: `/uploads/resources/${filename}`, contentType: file.mimetype || 'application/octet-stream', size: file.size ?? file.buffer?.length };

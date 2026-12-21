@@ -3328,7 +3328,7 @@ const getNowLocalISO = () => {
 // before the other visit routes below, so its paths win.
 // Team Files (2026-11-28): the Sales page's shared folders, files and links, and the old Dashboard routes as aliases
 // until cached apps update (KNOWN_ISSUES.md, Cleanup due). Both read and write through src/db/teamFiles.
-const teamFilesDeps = { authenticate, upload: adoptStaged('team-files', uploadResources.single('file')), uploadFile: (buffer: Buffer, folder: string, name: string) => uploadFile(buffer, folder, name), publicDir: path.join(__dirname, 'public'), getNowLocalISO, locationNames: () => staffData.locationNames() };
+const teamFilesDeps = { authenticate, upload: adoptStaged('team-files', uploadResources.single('file')), uploadFile: (buffer: Buffer, folder: string, name: string) => uploadFile(buffer, folder, name), storeRaw: async (buffer: Buffer, key: string) => getFileStore()?.put(buffer, { key, kind: 'raw' }) ?? null, publicDir: path.join(__dirname, 'public'), getNowLocalISO, locationNames: () => staffData.locationNames() };
 app.use('/api/team-files', createTeamFilesRouter(teamFilesDeps));
 app.use('/api/sales-dashboard', createLegacyTeamFilesRouter(teamFilesDeps));
 // Big files go browser → S3 → here (src/services/stagedUploads.ts); off until STAGED_UPLOADS=on.
