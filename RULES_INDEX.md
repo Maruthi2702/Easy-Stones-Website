@@ -70,6 +70,7 @@ repeat the rules; if the two ever disagree, `CLAUDE.md` wins and this file is fi
 | Voice assistant | Voice assistant · [`docs/VOICE_ASSISTANT_RULES.md`](docs/VOICE_ASSISTANT_RULES.md) (by flow: conversation, failure ladder, Admin → Voice Assistant) | `assistantContract.ts` first, then the rest |
 | Deploy / infra | Deploying server code; Postgres on AWS RDS; File storage; Email | `lambda:verify`, then `lambda-deploy.ts --all` from a clean checkout |
 | Front-end release (the site on `app.easystones.com`) | Deploying server code → The site is its own deploy | `npm run site:release` (`--dry-run` first); `src/utils/siteRelease.ts` |
+| Retiring Render (its old address) | Deploying server code → Render's old address; `docs/RENDER_RETIREMENT.md` | `RENDER_REDIRECT_TO` (`src/server/renderRedirect.ts`, off unless set) |
 
 ## Checking what a change did to these rules
 

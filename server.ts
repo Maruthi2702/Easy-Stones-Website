@@ -25,6 +25,7 @@ import { resolveSocketToken } from './src/services/staffIdentity.ts';
 import { registerBranchRoomJoins } from './src/services/socketAccess.ts';
 import createPublicProductsRouter from './src/routes/publicProducts.ts';
 import { createLambdaForward } from './src/server/lambdaForward.ts';
+import { createRenderRedirect } from './src/server/renderRedirect.ts';
 import { createLambdaShadow } from './src/server/lambdaShadow.ts';
 import { createSocketRelayRouter } from './src/server/socketRelay.ts';
 import { createTeamAccess, requireAction, requireArea } from './src/services/teamAccess.ts';
@@ -839,6 +840,14 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   applySecurityHeaders(res, req.secure);
   next();
 });
+
+// Retiring Render (docs/RENDER_RETIREMENT.md, step 5): with RENDER_REDIRECT_TO set, Render's old address only
+// points at the new one — GET / HEAD 301 to the same path there, anything else 410 — and serves nothing itself
+// apart from /api/health and Apple's app-link file (src/server/renderRedirect.ts). Unset: mounts nothing.
+if (!IS_LAMBDA) {
+  const renderRedirect = createRenderRedirect({ to: process.env.RENDER_REDIRECT_TO });
+  if (renderRedirect) app.use(renderRedirect);
+}
 
 app.use(cors({
   origin: function (origin, callback) {

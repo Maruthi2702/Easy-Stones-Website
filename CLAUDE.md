@@ -1327,6 +1327,11 @@ key and map id from your local `.env`, never `VITE_API_URL`), refuses a build th
 (Render still serves the old address from its own build until it is retired); needs AWS credentials. Never run against the live
 bucket with a build that wasn't through this script.
 
+**Render's old address (2026-12-21).** `RENDER_REDIRECT_TO=https://app.easystones.com` on Render (unset = as before) makes
+`easystones.onrender.com` a signpost: GET / HEAD 301 to the same path there, other methods 410, only `/api/health` and Apple's
+app-link file still answered (`src/server/renderRedirect.ts`, tested; mounted before CORS and the forwarder). Turn it on only as
+`docs/RENDER_RETIREMENT.md` step 5 says. iPhone builds 23 and older load the Render host in the app and can't follow it.
+
 **Moving a timer from Render to AWS (2026-12-19, on `feat/render-jobs-off`).** Every Render timer has a job in `src/jobs/registry.ts`
 and a paused EventBridge schedule. To move one: (1) enable its schedule in aws-infra (`api.workers.enabledSchedules`, deploy the api
 stack, check the aliases); (2) let both run if the job is safe from two places (hold expiry is — `src/holds/expiry.ts`; the Daily

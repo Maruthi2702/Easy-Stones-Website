@@ -258,6 +258,13 @@ Only if gate 0 says people still arrive at Render. A suspended service shows Ren
 
 - [ ] Option A: keep Render running on its smallest plan with `FRONTEND_URL` on the new host and a redirect of every `GET` to
       `https://app.easystones.com<same path>` (the app's old builds still can't follow it: a WebView builds on one host).
+      **The switch exists (code, 2026-12-21, `src/server/renderRedirect.ts`, tested): `RENDER_REDIRECT_TO=https://app.easystones.com`
+      on Render; unset = Render as before.** On: `GET` / `HEAD` answer 301 to the same path and query (not cached, so unsetting it
+      undoes it at once), every other method 410 with the new address (a write is never resent), and only `/api/health` and
+      Apple's app-link file still answer from Render. **(owner) Turn it on only after step 4's dry run passed and Render was
+      resumed**, with `lambda-secrets.ts --no-relay` done (3b; the relay's posts get 410 otherwise) and the timers off (1a): with
+      it on Render serves nothing itself. Check: `curl -sI https://easystones.onrender.com/sales` → 301 to the new host, and
+      `/api/health` → 200.
 - [ ] Option B: point an address you control (e.g. a CNAME `go.easystones.com`) at the CloudFront distribution and give it a
       redirect function. Cheaper, no server; needs a certificate (us-east-1 by hand, same as `app`) and a CDK change.
 - [ ] Decide how long (e.g. until 90 days after build 24 shipped, or until Render's logs show nothing for 30 days).
