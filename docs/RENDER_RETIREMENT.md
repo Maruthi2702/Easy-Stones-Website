@@ -62,18 +62,18 @@ first; after each change check the jobs Lambda still logs the job (`job_leases.l
 with its schedule paused is run by nobody**.
 
 Already on AWS only (`RENDER_JOBS_OFF`): `hold-expiry`, `freight-catch-up`, `location-retention`, `sps-import-sweep`,
-`customer-geocoding`, `receipt-audit-zips` (per the 2026-12-19 move) and now `follow-up-push` (2026-12-20); the setting itself wasn't re-read. Still to switch off **on Render**:
+`customer-geocoding`, `receipt-audit-zips` (per the 2026-12-19 move) and now `follow-up-push`, `missing-receipt-reminders`, `realtime-tick` and `daily-report-auto-submit` (the owner's word, 2026-12-21: all 10 names are in the setting; it wasn't re-read from here). Still to switch off **on Render**: `visit-due-reminders` and the two permits jobs:
 
-- [ ] `daily-report-auto-submit` (11:59 PM at each branch). Switch it off in a window away from 11:59 PM at every branch.
+- [x] `daily-report-auto-submit` (11:59 PM at each branch). **Owner's word, 2026-12-21 (relayed by another session; not verified: Render's setting can't be read from here).** Added to `RENDER_JOBS_OFF` (the list is said to hold all 10 jobs now; Render redeployed). Seen on AWS: the jobs Lambda ran it at 06:51:59 and 06:52:59 UTC, `ok: nothing due`. **Not seen:** a real 11:59 PM auto-submit from AWS (the first one, at each branch's night, is the test; check the Daily Report log for the day), and whether Render's timer is off.
 - [x] `follow-up-push` (safe from two places: `visit_reminder_stamps`; running on AWS every 15 min). **Owner added it to Render's
       `RENDER_JOBS_OFF` 2026-12-20 (evening, on the owner's word; the saved value can't be read from here).** Checked afterwards: Render
       redeployed and answers `ok` on `7e5e272`; the jobs Lambda ran it at 01:55:22 and 02:10:22 UTC (`ok: pushed 0`), no error, no gap
       across Render's redeploy; the schedule is still ENABLED, `rate(15 minutes)`. **Not seen:** Render's start-up log (so that its timer
       really is off), or a real push from AWS: every run so far pushed 0. First morning with due follow-ups, `pushed N` in the jobs log is
       the test; if Render's log still shows a follow-up-push timer line, the name didn't take.
-- [ ] `missing-receipt-reminders` (its switch is **off**: nothing sends; moving it changes nothing visible).
+- [x] `missing-receipt-reminders` (its switch is **off**: nothing sends; moving it changes nothing visible). **Owner's word, 2026-12-21 (relayed by another session; not verified: Render's setting can't be read from here).** Seen on AWS: hourly at :44:51, last `ok: switch is off` at 06:44:51 UTC, no gap.
 - [ ] `visit-due-reminders` (**no reminder email or push is sent until the owner says**: keep that true after the move; AWS shows all zeros).
-- [ ] `realtime-tick`: needs `REALTIME_MODE=websocket` on Render (the Lambda secret already has it) — see 1c.
+- [x] `realtime-tick`: needs `REALTIME_MODE=websocket` on Render (the Lambda secret already has it) — see 1c. **Owner's word, 2026-12-21 (relayed by another session; not verified: Render's setting can't be read from here).** Seen on AWS: every minute, `ok: 1 online`, last 06:53:06 UTC.
 - [ ] `permits-tick` + `permit-checks`: the AWS schedules are enabled, but the move was **tried 2026-12-19 and rolled back** (Seattle's
       portal blocked Lambda). Seattle is **not** a reason to keep Render: its portal blocks every script, Render included, since 2026-12-19,
       so both save Seattle without the license (`detailsOptional`, the builder name kept since 2026-12-21). The log says `none due`, which proves nothing about the
@@ -112,7 +112,7 @@ by itself**.
 - [x] Users & Roles → Online shows people: the owner opened it signed in on `app.easystones.com` and saw themselves online; the auth
       Lambda logged `GET /api/admin/users/presence` 200 (198 ms, cold), 0 errors / throttles on the auth and realtime functions.
       **Not checked:** "Last seen" moving, and a second person / a phone showing.
-- [ ] Two tabs on `app.easystones.com`: change something in one, the other updates (not tried).
+- [x] Two tabs on `app.easystones.com`: change something in one, the other updates. **Owner's word, 2026-12-21 (relayed by another session; not verified: Render's setting can't be read from here).** Not seen by me; which screen and which change aren't recorded.
 - [ ] Old tabs / kiosks still on `easystones.onrender.com` use Socket.IO: they stop updating when Render goes (gate 0).
 
 ### 1d. Big uploads (over 5 MB)
@@ -120,7 +120,7 @@ by itself**.
 Render accepted them; Lambda can't. `STAGED_UPLOADS=on` sends them browser → S3 instead (code and bucket are live; **never tried
 by a signed-in browser**).
 
-- [ ] **(owner)** Render `STAGED_UPLOADS=on` (it is in the Lambda secret).
+- [x] **(owner)** Render `STAGED_UPLOADS=on` (it is in the Lambda secret). **Owner's word, 2026-12-21 (relayed by another session; not verified: Render's setting can't be read from here).** The upload checks below are still open: nothing says a big file went through.
 - [ ] Upload a real 20 MB file from `app.easystones.com` (Team Files, a visit photo, a receipt PDF) and a 150 MB Team Files file.
       S3's CORS list already includes `app.easystones.com`.
 
@@ -163,7 +163,7 @@ the route. Steps after that:
 
 Search again before ticking (`grep -rn "onrender.com"` outside `node_modules`); the list below is what was found 2026-12-20.
 
-- [ ] **(owner)** Render's own `FRONTEND_URL` → `https://app.easystones.com`. The Lambda secret is already set, and
+- [x] **(owner)** Render's own `FRONTEND_URL` → `https://app.easystones.com`. **Owner's word, 2026-12-21 (relayed by another session; not verified: Render's setting can't be read from here).** The caution below still applies: whether the value was read from Render's Environment page rather than assumed from `render.yaml` isn't recorded. The Lambda secret is already set, and
       `render.yaml` now says it (`5c9e483e`, **done**), but `render.yaml`'s `value` only applies if the service is managed by the
       Blueprint: open Render → Environment and **read the actual value** (the next `lambda-secrets.ts` rewrite copies Render's
       value over the secret).
