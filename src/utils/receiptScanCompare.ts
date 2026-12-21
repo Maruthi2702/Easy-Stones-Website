@@ -47,3 +47,21 @@ export function timesOf(ms: readonly number[]): { median: number; slowest: numbe
     average: Math.round(sorted.reduce((s, x) => s + x, 0) / sorted.length)
   };
 }
+
+/**
+ * Without the database (--files-only): the reference model's reading stands in for what was saved, so the other models
+ * are compared with it. Null when the reference read no total, merchant or day (that receipt can't be compared).
+ */
+export function referenceFrom(read: ReceiptScan, file: string): SavedReceipt | null {
+  if (!read.isReceipt || !read.totalCents || !read.merchant || !read.date) return null;
+  return { id: file, merchant: read.merchant, date: read.date, cents: read.totalCents, file };
+}
+
+/** The newest stored receipt files (photos and PDFs), newest first, up to n. */
+export function newestReceiptFiles(objects: readonly { Key?: string; LastModified?: Date }[], n: number): string[] {
+  return objects
+    .filter((o): o is { Key: string; LastModified?: Date } => typeof o.Key === 'string' && /\.(jpe?g|png|webp|pdf)$|\/img_[^/.]+$/i.test(o.Key))
+    .sort((a, b) => (b.LastModified?.getTime() ?? 0) - (a.LastModified?.getTime() ?? 0))
+    .slice(0, n)
+    .map((o) => o.Key);
+}

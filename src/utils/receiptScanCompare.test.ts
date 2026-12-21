@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { agreesWith, testableReceipts, timesOf } from './receiptScanCompare.ts';
+import { agreesWith, newestReceiptFiles, referenceFrom, testableReceipts, timesOf } from './receiptScanCompare.ts';
 import type { ReceiptScan } from './receiptScan.ts';
 
 const row = (over: Record<string, unknown> = {}) => ({ id: 'e1', merchant: 'Chevron', date: '2026-12-01', cents: 6497, receiptUrl: '/api/card-receipts/files/a.jpg', moreReceipts: [], status: 'approved', voidedAt: null, ...over });
@@ -38,5 +38,24 @@ describe('timesOf', () => {
     expect(timesOf([3000, 1000, 2000])).toEqual({ median: 2000, slowest: 3000, average: 2000 });
     expect(timesOf([1000, 4000])).toEqual({ median: 2500, slowest: 4000, average: 2500 });
     expect(timesOf([])).toEqual({ median: 0, slowest: 0, average: 0 });
+  });
+});
+
+describe('without the database (--files-only)', () => {
+  it('the reference reading stands in for what was saved, when it read a total, merchant and day', () => {
+    expect(referenceFrom(read(), 'k1')).toEqual({ id: 'k1', merchant: 'Chevron', date: '2026-12-01', cents: 6497, file: 'k1' });
+    for (const bad of [read({ isReceipt: false }), read({ totalCents: null }), read({ merchant: '' }), read({ date: '' })]) expect(referenceFrom(bad, 'k')).toBeNull();
+  });
+
+  it('picks the newest receipt files, photos and PDFs only', () => {
+    const at = (d: string) => new Date(d);
+    const keys = newestReceiptFiles([
+      { Key: 'private/CardReceipts/img_1_aa', LastModified: at('2026-12-01') },
+      { Key: 'private/CardReceipts/pdf_2_bb.pdf', LastModified: at('2026-12-03') },
+      { Key: 'private/CardReceipts/notes.txt', LastModified: at('2026-12-04') },
+      { Key: 'private/CardReceipts/old.jpg', LastModified: at('2026-11-01') },
+      { LastModified: at('2026-12-05') }
+    ], 2);
+    expect(keys).toEqual(['private/CardReceipts/pdf_2_bb.pdf', 'private/CardReceipts/img_1_aa']);
   });
 });
