@@ -18,7 +18,13 @@ not part of this.
 - `app.easystones.com/privacy`, `/supplier` and `/.well-known/apple-app-site-association` answer 200.
 - Signed out, `/api/user/me`, `/api/admin/users/presence`, `/api/permits/meta` and `/api/customers/dropdown` answer 401 from the
   Lambdas (not the 503 placeholder).
-- **Still on Render until the owner edits Render's `LAMBDA_ROUTES`:** `!/api/permits/refresh` and `!/api/admin/users/presence`.
+- **Update, evening of 2026-12-20 (checked against the live hosts and CloudWatch):** the owner set Render's `REALTIME_MODE` to
+  `websocket` and removed both `!` entries from Render's `LAMBDA_ROUTES` (`!/api/permits/refresh`, `!/api/admin/users/presence`).
+  Through `easystones.onrender.com`, signed out, both routes now reach the Lambdas (a request line in the auth / permits module log);
+  before the edit neither did. The Permits Refresh and the online list were then tried signed in (see 1c and 1e). All nine Lambda
+  functions were redeployed from a clean checkout of **`5633be2`** (the commit Render runs; `lambda:verify` first, `--all`, aliases
+  auth 72, sales 70, ops 68, heavy 70, public 68, files 69, permits 71, no leftover weights, errors / throttles 0, API Gateway 5xx
+  0). Both hosts answer `commit: 5633be2`. Nothing in `LAMBDA_ROUTES` stays on Render any more.
 
 **The rule for the whole list:** each step is reversible until step 6. Do them in order, one per quiet window, and don't start the
 next until the checks of the one before pass. Steps marked **(owner)** are changes in Render, GoDaddy, Google, Apple or AWS
@@ -73,8 +79,8 @@ Already on AWS only (`RENDER_JOBS_OFF`): `hold-expiry`, `freight-catch-up`, `loc
       (`2430d96`, `--check` says up to date) and `npx cdk deploy easy-surfaces-prod-api -c env=prod` ran (the diff was that one
       change, 4 → 6; `get-function-concurrency` on `easy-surfaces-prod-jobs` now says 6). Every module's `live` alias is on a real
       version (auth 69, sales 67, ops 65, heavy 67, public 65, files 66, permits 68; jobs and realtime have no alias), so no
-      redeploy was needed, and signed out `/api/health` is 200 and `/api/user/me` is 401. **Not verified:** six jobs actually running
-      at once (Refresh's 29 permit pulls were not pressed live).
+      redeploy was needed, and signed out `/api/health` is 200 and `/api/user/me` is 401. **Six at once:** a live Refresh (30 sources, see
+      1e) ran with 0 errors and 0 throttles in that window.
 
 ### 1b. Start-up seeds and migrations
 
@@ -94,9 +100,13 @@ by itself**.
 
 ### 1c. Live updates (Socket.IO)
 
-- [ ] **(owner)** Render `REALTIME_MODE=websocket` (the Lambda secret already has it; `lambda-secrets.ts` rewrites the secret from
-      Render's env and would put the old value back).
-- [ ] Two tabs on `app.easystones.com`: change something in one, the other updates; Users & Roles → Online shows people.
+- [x] **(owner)** Render `REALTIME_MODE=websocket` (the Lambda secret already has it; `lambda-secrets.ts` rewrites the secret from
+      Render's env and would put the old value back). **Set 2026-12-20 on the owner's word; the value itself can't be read from
+      here** (health doesn't show it). Render redeployed afterwards and is healthy.
+- [x] Users & Roles → Online shows people: the owner opened it signed in on `app.easystones.com` and saw themselves online; the auth
+      Lambda logged `GET /api/admin/users/presence` 200 (198 ms, cold), 0 errors / throttles on the auth and realtime functions.
+      **Not checked:** "Last seen" moving, and a second person / a phone showing.
+- [ ] Two tabs on `app.easystones.com`: change something in one, the other updates (not tried).
 - [ ] Old tabs / kiosks still on `easystones.onrender.com` use Socket.IO: they stop updating when Render goes (gate 0).
 
 ### 1d. Big uploads (over 5 MB)
@@ -117,21 +127,25 @@ the route. Steps after that:
 - [x] **Lambdas deployed 2026-12-20** from a clean checkout of `a4e2a48d` (`npm run lambda:verify` first: 418 tests, typecheck clean;
       then `LAMBDA_ENV=prod node scripts/lambda-deploy.ts --all`). `/api/health` `commit` on a Lambda is `a4e2a48`. The **permits**
       module has `BACKGROUND_JOBS_FUNCTION=easy-surfaces-prod-jobs` and its role holds `lambda:InvokeFunction` on it (read-only check).
-- [ ] **(owner)** Render's `LAMBDA_ROUTES`: remove `!/api/permits/refresh`. Until then Render answers Refresh itself. Then press Refresh
-      as a login with Refresh rights (see the next-but-one item for what to look for).
+- [x] **(owner)** Render's `LAMBDA_ROUTES`: `!/api/permits/refresh` removed (2026-12-20, second try: the first save still held it —
+      read the pasted value, not the screen). Signed out, `POST /api/permits/refresh` through Render reaches the permits Lambda.
 - [x] **Online list (`/api/admin/users/presence`): code done, on `main` and deployed 2026-12-20** — the `!` entry is gone from `WAVES`
       (`src/lambda/modules.ts`, test in `modules.test.ts`); the WebSocket function already writes `lastSeenAt`
       (`touchLastSeen` in `src/realtime/handlers.ts`: on hello, on activity after 5 min, on the last tab closing).
-- [ ] **(owner)** Remove `!/api/admin/users/presence` from Render's `LAMBDA_ROUTES`, then check Users & Roles → Online shows the right
-      people and "Last seen" moves. **Never run from a Lambda yet** (only the signed-out 401 was seen). Original analysis: it is the other route Render keeps. Read from `server.ts`
+- [x] **(owner)** `!/api/admin/users/presence` removed from Render's `LAMBDA_ROUTES` (2026-12-20, second try, same as above); Users & Roles
+      → Online then showed the owner online, answered by the auth Lambda. Still to see: "Last seen" moving.
+      Original analysis, kept for the record: it was the other route Render kept. Read from `server.ts`
       (`onlineNow`, ~line 528): on a Lambda Socket.IO's own list is empty and, with `REALTIME_MODE=websocket`, the route merges in
       the tabs kept in Postgres (`lambdaRuntime.signedInConnections`), so it should work from a Lambda — **never run there**. To
       do: **(code)** drop `'!/api/admin/users/presence'` from `WAVES` in `src/lambda/modules.ts` (+ its test and the comment), deploy
       the Lambdas, **(owner)** remove it from Render's `LAMBDA_ROUTES`, then check Users & Roles → Online shows the right people
       and that "last seen" still updates (`savePresenceLastSeen` is in the Socket.IO path: confirm the WebSocket function writes
       `lastSeenAt` too — read before trusting). ______
-- [ ] Press Refresh as a login with Refresh rights: 202, the screen shows running, every source gets a `kind: manual` run, none fails
-      but Seattle's license pages (403, saved without them). Manual Refresh does not run the county checks (8 AM job does).
+- [x] Refresh pressed by the owner on `app.easystones.com` (2026-12-20 ~00:04 UTC): the permits Lambda answered `POST /api/permits/refresh`
+      **202 in 0.8 s**; the jobs function ran **30** `permit-source` jobs, all `ok` within about 3 minutes (added 0, updated 6); 0
+      errors / throttles on the jobs and permits functions (the cap is 6: that is the fan-out the cap was raised for). Seattle's
+      license pages answered 403 and were saved without them, as planned. Manual Refresh does not run the county checks (8 AM job does).
+      **Not seen:** what the button showed on screen. A press on the old Render address is the same route now (not pressed).
 
 ### 1f. Anything else Render serves itself
 
@@ -275,16 +289,20 @@ Nothing here runs before step 6; each is a deletion that needs `grep -rn` of eve
 
 ---
 
-## Not verified (as of 2026-12-20, after the Lambda deploy)
+## Not verified (as of the evening of 2026-12-20, after the Lambda deploy of 5633be2)
 
 - Render's traffic, the build of each phone, and whether any QR code or email in circulation names Render's address.
 - Every signed-in screen on `app.easystones.com` (the owner reported the site "working"; maps, uploads and the Online list were
   not itemised).
 - Big uploads from a signed-in browser; a real Android phone; the permits pull from Lambda for every source.
-- The permits Refresh from a Lambda (deployed, but nothing was pressed live; Render still answers the route) and the online list from
-  a Lambda (deployed, only the signed-out 401 seen).
+- What the Refresh button looked like on screen (the logs show a 202 and 30 good runs), and the online list for anyone but the owner
+  (their own entry showed; "Last seen" and a phone were not looked at).
+- What Render's dashboard really holds for `RENDER_JOBS_OFF` and `FRONTEND_URL` (the owner was given the values; no confirmation was
+  seen) and that `REALTIME_MODE` there is `websocket` (the owner's word; not readable).
+- Live updates between two signed-in tabs on `app.easystones.com` (not tried), and Easy (voice) or a Team Files PDF upload after the
+  5633be2 deploy.
 - The quiet relay and `--no-relay`: unit-tested only; `--no-relay` has not been run against the real secret.
 - Coverage of the changed files (≥ 90 % rule): not measured, the coverage provider produced no report.
 - That Render's dashboard value of `FRONTEND_URL` matches `render.yaml`.
-- The online list and `lastSeenAt` from a Lambda (read in `server.ts`, never run), and what the relay's cache busts do for Render.
+- `lastSeenAt` from the WebSocket function, and what the relay's cache busts do for Render.
 - That `scripts/lambda-seeds.ts` produces the same result as Render's start-up on live data.
