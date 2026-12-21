@@ -109,6 +109,9 @@ export default {
   issuedDayOf: (row: Loose) => dayOf(row.issueddate),
   numberOf: (row: Loose) => cleanText(row.permitnum),
   toPermit: (row: Loose, detail: Loose) => seattlePermit(row, detail),
+  // When a permit's page can't be read, the dataset's own contractor company (on a few permits) is still worth saving:
+  // the registry finds a phone by exact name. sync.ts uses it only for permits whose page was never read.
+  listContacts: (row: Loose) => tidyContacts([{ role: 'Contractor', company: row.contractorcompanyname }]),
   detailsError: (n: unknown) => `Seattle’s permit portal wouldn’t open any of the ${n} permits’ pages`,
   emptyError: (since: string) => `Seattle’s permit data has no building permits issued since ${since} — the city’s copy may have stopped updating`
 };

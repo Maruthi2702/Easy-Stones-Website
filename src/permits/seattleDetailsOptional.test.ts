@@ -78,6 +78,27 @@ describe('Seattle with its portal pages refused', () => {
     expect(JSON.stringify(p.contacts)).toContain('ACMEBL*123XY');
   });
 
+  it('saves the dataset\'s contractor company when the page is refused, so the registry can look it up by name', async () => {
+    rows[1] = { ...rows[1], contractorcompanyname: undefined };
+    await sync.runSource('seattle', { kind: 'daily' });
+    const named = await Permit.findOne({ source: 'seattle', permitNumber: rows[0].permitnum }).lean().orFail();
+    expect(named.contacts).toMatchObject([{ kind: 'contractor', company: 'ACME BUILDERS' }]);
+    expect(JSON.stringify(named.contacts)).not.toContain('license');
+    const unnamed = await Permit.findOne({ source: 'seattle', permitNumber: rows[1].permitnum }).lean().orFail();
+    expect(unnamed.contacts).toEqual([]);
+  });
+
+  it('never replaces a licence read before with the company alone when the page is refused later', async () => {
+    portal = 'open';
+    await sync.runSource('seattle', { kind: 'daily' });
+    portal = 'blocked';
+    clock = new Date('2026-12-28T13:00:00Z'); // past the 7 days a read stays fresh, so the pages are asked again
+    const out = await sync.runSource('seattle', { kind: 'daily' });
+    expect(out).toMatchObject({ ok: true, detailErrors: 40 });
+    const p = await Permit.findOne({ source: 'seattle' }).lean().orFail();
+    expect(JSON.stringify(p.contacts)).toContain('ACMEBL*123XY');
+  });
+
   it('still counts the pages that did open when only some are refused', async () => {
     portal = 'open';
     const first = fakeSeattle.details;

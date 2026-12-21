@@ -117,6 +117,7 @@ export function createPermitSync({ readers: given = {}, reports = null, kingRepo
       // end: if none loaded at all, something is wrong and nothing is saved
       // (one new permit failing among many already read is just counted).
       const withoutDetails: Loose[] = [];
+      const rowsWithoutDetails: Loose[] = [];
       let next = 0;
       let opened = 0;
       let refused = 0;
@@ -137,7 +138,7 @@ export function createPermitSync({ readers: given = {}, reports = null, kingRepo
             }
           }
           const p = rule.toPermit(row, detail);
-          if (!detail) { withoutDetails.push(p); continue; }
+          if (!detail) { withoutDetails.push(p); rowsWithoutDetails.push(row); continue; }
           add(await save(id, [p], { detailsRead: true }));
         }
       };
@@ -148,6 +149,15 @@ export function createPermitSync({ readers: given = {}, reports = null, kingRepo
         // and the next pull asks again (a permit with no details read is never "fresh").
         if (!rule.detailsOptional) throw new Error(rule.detailsError(toRead.length));
         log.warn?.(`[permits] ${rule.label}: none of ${toRead.length} detail pages opened — saved the permits without them`);
+      }
+      if (rule.listContacts && withoutDetails.length) {
+        // The list itself names some contacts (Seattle: the contractor company on a few permits). A permit whose page
+        // was never read gets those, so the registry can look the company up by name; one read before keeps its own.
+        const everRead = new Set(await permitsDb.syncPermitNumbersDetailedSince(id, withoutDetails.map((p) => p.permitNumber), new Date(0)));
+        withoutDetails.forEach((p, i) => {
+          const fromList = everRead.has(p.permitNumber) ? null : rule.listContacts(rowsWithoutDetails[i]);
+          if (fromList?.length) p.contacts = fromList;
+        });
       }
       add(await save(id, withoutDetails));
       detailErrors = withoutDetails.length;

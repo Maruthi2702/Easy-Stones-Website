@@ -75,7 +75,8 @@ Already on AWS only (`RENDER_JOBS_OFF`): `hold-expiry`, `freight-catch-up`, `loc
 - [ ] `visit-due-reminders` (**no reminder email or push is sent until the owner says**: keep that true after the move; AWS shows all zeros).
 - [ ] `realtime-tick`: needs `REALTIME_MODE=websocket` on Render (the Lambda secret already has it) — see 1c.
 - [ ] `permits-tick` + `permit-checks`: the AWS schedules are enabled, but the move was **tried 2026-12-19 and rolled back** (Seattle's
-      portal blocked Lambda). The Seattle fix is on main (`detailsOptional`). The log says `none due`, which proves nothing about the
+      portal blocked Lambda). Seattle is **not** a reason to keep Render: its portal blocks every script, Render included, since 2026-12-19,
+      so both save Seattle without the license (`detailsOptional`, the builder name kept since 2026-12-21). The log says `none due`, which proves nothing about the
       sources. Test **every** source from Lambda before setting Render's switch, in a window that is not 5:00 AM Pacific.
       Until this is done, **do not retire Render**: nobody else pulls permits.
 - For each: add the name to Render's `RENDER_JOBS_OFF`, then watch the jobs Lambda log for its next run.
