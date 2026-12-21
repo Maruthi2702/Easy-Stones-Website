@@ -62,10 +62,15 @@ first; after each change check the jobs Lambda still logs the job (`job_leases.l
 with its schedule paused is run by nobody**.
 
 Already on AWS only (`RENDER_JOBS_OFF`): `hold-expiry`, `freight-catch-up`, `location-retention`, `sps-import-sweep`,
-`customer-geocoding`, `receipt-audit-zips` (per the 2026-12-19 move; the setting itself wasn't re-read). Still to switch off **on Render**:
+`customer-geocoding`, `receipt-audit-zips` (per the 2026-12-19 move) and now `follow-up-push` (2026-12-20); the setting itself wasn't re-read. Still to switch off **on Render**:
 
 - [ ] `daily-report-auto-submit` (11:59 PM at each branch). Switch it off in a window away from 11:59 PM at every branch.
-- [ ] `follow-up-push` (safe from two places: `visit_reminder_stamps`; running on AWS every 15 min).
+- [x] `follow-up-push` (safe from two places: `visit_reminder_stamps`; running on AWS every 15 min). **Owner added it to Render's
+      `RENDER_JOBS_OFF` 2026-12-20 (evening, on the owner's word; the saved value can't be read from here).** Checked afterwards: Render
+      redeployed and answers `ok` on `7e5e272`; the jobs Lambda ran it at 01:55:22 and 02:10:22 UTC (`ok: pushed 0`), no error, no gap
+      across Render's redeploy; the schedule is still ENABLED, `rate(15 minutes)`. **Not seen:** Render's start-up log (so that its timer
+      really is off), or a real push from AWS: every run so far pushed 0. First morning with due follow-ups, `pushed N` in the jobs log is
+      the test; if Render's log still shows a follow-up-push timer line, the name didn't take.
 - [ ] `missing-receipt-reminders` (its switch is **off**: nothing sends; moving it changes nothing visible).
 - [ ] `visit-due-reminders` (**no reminder email or push is sent until the owner says**: keep that true after the move; AWS shows all zeros).
 - [ ] `realtime-tick`: needs `REALTIME_MODE=websocket` on Render (the Lambda secret already has it) — see 1c.
