@@ -4,8 +4,10 @@ import {
   deleteDelivery,
   updateDeliveryStatus,
   updateDeliveryAssignment,
+  updateIncomingTransfer,
   reorderDeliveries
 } from '../../api/deliverySchedule';
+import type { NumberTaken } from '../../api/deliveryNumber';
 import { API_URL } from '../../config/api';
 import { authFetch } from '../../api/authFetch';
 import { reportDaysForMove, submittedDayLabel } from '../../utils/deliveryForm';
@@ -99,6 +101,22 @@ export function useScheduleActions({ deliveries, pending, cancelled, applyUpdate
     }
   };
 
+  // "Move it to this day" on the already-on-the-schedule notice: the ticket that holds the number
+  // goes to the day the form holds — by the same writes the board's drag uses (the sender's
+  // assignment, or a receiving branch's expected date). Throws with the server's reason so the
+  // notice can show it; the form stays open then.
+  const handleMoveExisting = async (taken: NumberTaken, day: string) => {
+    if (!taken.existingId || !day) throw new Error('Pick a date first.');
+    const before = findTicket(taken.existingId);
+    const updatedList = taken.moveVia === 'receiving'
+      ? await updateIncomingTransfer(taken.existingId, { expectedArrivalDate: day })
+      : await updateDeliveryAssignment(taken.existingId, {
+        truckId: taken.truckId || '', deliveryType: taken.deliveryType, date: day, customerDropOff: Boolean(taken.customerDropOff)
+      });
+    await applyUpdatedList(updatedList);
+    warnIfSubmittedDays(before, { ...before, date: day });
+  };
+
   // Drag-to-reorder inside a cell. Takes the whole cell's new order, not just
   // the card that moved, because a stop number only means anything as part of a
   // complete running order.
@@ -178,7 +196,7 @@ export function useScheduleActions({ deliveries, pending, cancelled, applyUpdate
 
   return {
     submittedDayNotice, setSubmittedDayNotice,
-    handleSaveDelivery, handleDeleteDelivery, handleUpdateStatus, handleMoveDelivery, handleReorderDeliveries,
+    handleSaveDelivery, handleDeleteDelivery, handleUpdateStatus, handleMoveDelivery, handleMoveExisting, handleReorderDeliveries,
     handleMoveToPending, handleMoveToCancelled, handleUpdateTruck
   };
 }

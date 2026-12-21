@@ -12,6 +12,7 @@ import type { Loose } from '../../types/records.ts';
 import type DeliveryModel from '../../models/Delivery.ts';
 
 export type { DeliveryFind } from './types.ts';
+export { NumberTakenError, isNumberTaken } from './numberTaken.ts';
 
 const onPostgres = () => areaOn('deliveries') === 'postgres';
 
@@ -36,6 +37,11 @@ export async function updateDelivery(filter: Loose, set: Loose, projection?: Rec
 
 export async function createDelivery(doc: Loose) {
   return onPostgres() ? pg.createDelivery(await appDb(), doc) : mongo.createDelivery(doc);
+}
+
+/** Live tickets in a number space whose number contains `token` (a loose cut; src/utils/deliveryNumber.ts decides which really match). */
+export async function findLiveByNumber(query: { transfer: boolean; token: string; excludeId?: string; limit?: number }): Promise<Ticket[]> {
+  return (onPostgres() ? pg.findLiveByNumber(await appDb(), query) : mongo.findLiveByNumber(query)) as Promise<Ticket[]>;
 }
 
 export async function deleteDelivery(filter: Loose) {

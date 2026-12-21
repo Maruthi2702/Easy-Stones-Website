@@ -14,7 +14,9 @@ import fs from 'fs';
 import multer from 'multer';
 import { getFileStore, mustStoreFiles } from '../services/fileStore.ts';
 
-import { findDeliveries, findDelivery, saveDelivery, updateDelivery, createDelivery, deleteDelivery, setRouteNumbers, findTrucks, saveTruck, logDeliveryActivity } from '../db/deliveries/index.ts';
+import { findDeliveries, findDelivery, saveDelivery, updateDelivery, createDelivery, deleteDelivery, setRouteNumbers, findTrucks, saveTruck, logDeliveryActivity, NumberTakenError } from '../db/deliveries/index.ts';
+import { numberRefusal, answerNumberTaken, checkTypedNumber } from '../services/deliveryNumberCheck.ts';
+import { numberKey } from '../utils/deliveryNumber.ts';
 import { newId } from '../db/ids.ts';
 import * as staffData from '../db/staff/index.ts';
 import { pushDriverAssigned } from '../services/pushEvents.ts';
@@ -704,6 +706,21 @@ export default function createDeliveriesRouter({
     }
   });
 
+  // GET /api/deliveries/number-check?number=&deliveryType=&excludeId= — the forms ask while a
+  // number is typed whether it is already on the schedule (any branch, any day, Pending
+  // included). Another branch's ticket answers with its branch and status only. The save
+  // checks again; this is only so nobody fills a form in to be told at the end.
+  router.get('/deliveries/number-check', authenticate, canManageDeliverySchedule, validateScalarRequest, async (req, res) => {
+    const q = scalarQuery(req);
+    try {
+      const excludeId = typeof q.excludeId === 'string' && q.excludeId ? q.excludeId : undefined;
+      res.json(await checkTypedNumber(req.user, { number: q.number, deliveryType: q.deliveryType, excludeId }));
+    } catch (err) {
+      console.error('[server] delivery number check error:', err);
+      res.status(500).json({ error: 'Server error checking the number' });
+    }
+  });
+
   // "Find an order" — SO#/invoice # or company name, across every date, so
   // someone can see when an order was delivered or when it's booked without
   // paging week by week. Must be registered before /deliveries/:id, or
@@ -760,7 +777,8 @@ export default function createDeliveriesRouter({
       // edit goes through.
       const existing = await findDelivery({ id: delivery.id }, {
         location: 1, deliveryType: 1, transferDestination: 1, pod: 1, packingListUrl: 1, packingListFilename: 1,
-        truckId: 1, date: 1, expectedArrivalDate: 1, customerDropOff: 1, status: 1, routeNumber: 1
+        truckId: 1, date: 1, expectedArrivalDate: 1, customerDropOff: 1, status: 1, routeNumber: 1,
+        soNumber: 1, invoiceNumber: 1
       });
 
       // Editing a record that already exists: its CURRENT location has to be
@@ -825,6 +843,21 @@ export default function createDeliveriesRouter({
             ? updateData.expectedArrivalDate
             : existing?.expectedArrivalDate
         });
+      }
+
+      // One live ticket per number (src/utils/deliveryNumber.ts). A new transfer must carry its
+      // Transfer #: it is how the other branch's twin is found. Only a write that makes the ticket
+      // take a number is questioned, so an old duplicate can still get its ePOD or a new date.
+      if (!existing && resultingLocation.deliveryType === 'transfer' && !numberKey(updateData.soNumber)) {
+        return res.status(400).json({ error: 'Enter the Transfer # (the real number, not a placeholder).' });
+      }
+      delete updateData.createdByName; // never from the client: set below on a new ticket
+      const numberChange = { soNumber: updateData.soNumber, invoiceNumber: updateData.invoiceNumber, deliveryType: updateData.deliveryType, status: updateData.status };
+      const taken = await numberRefusal(req.user, existing, numberChange, delivery.id);
+      if (taken) return res.status(409).json(taken);
+      if (!existing) {
+        const { name: byName } = await getPerformerInfo(req);
+        updateData.createdByName = byName || req.user?.displayName || req.user?.username || '';
       }
 
       const assetIds = podAssetIds(delivery.id);
@@ -964,7 +997,13 @@ export default function createDeliveriesRouter({
         }
       }
 
-      const saved = await saveDelivery(delivery.id, updateData);
+      let saved;
+      try {
+        saved = await saveDelivery(delivery.id, updateData);
+      } catch (err) {
+        if (!(err instanceof NumberTakenError)) throw err;
+        return res.status(409).json(await answerNumberTaken(req.user, existing, numberChange, delivery.id));
+      }
       // The run it left (if it moved) and the one it's in now.
       const updated = withNumberFrom(saved, await renumberAfter(req, [runOf(existing), runOf(saved)], saved.id));
       pushDriverAssigned(existing?.truckId, saved); // a ticket that lands on a different driver's truck tells that driver
@@ -1100,24 +1139,20 @@ export default function createDeliveriesRouter({
         truckId: String(body.truckId).trim(), notes: String(body.notes || '')
       }, id);
 
-      // The sender may have logged it after all, or someone here beat us to it.
-      if (payload.transferNumber) {
-        const twin = await findDelivery({
-          deliveryType: 'transfer', location: payload.from, transferDestination: payload.to,
-          soNumber: payload.transferNumber, status: { $ne: 'cancelled' }
-        }, { id: 1, date: 1, expectedArrivalDate: 1 });
-        if (twin) {
-          return res.status(409).json({
-            error: `Transfer # ${payload.transferNumber} from ${payload.from} is already on the schedule (arriving ${twin.expectedArrivalDate || twin.date}). Open it there instead.`,
-            existingId: twin.id
-          });
-        }
-      }
+      // The sender may have logged it after all, or someone here beat us to it. A transfer #
+      // is one transfer company-wide, whichever branch put it on the schedule.
+      const taken = await numberRefusal(req.user, null, { deliveryType: 'transfer', soNumber: payload.transferNumber, status: 'completed' }, id);
+      if (taken) return res.status(409).json(taken);
 
       const { id: performedBy, name: performedByName } = await getPerformerInfo(req);
       const byName = performedByName || req.user?.displayName || req.user?.username || '';
       const at = new Date();
-      await createDelivery(arrivalTicket(payload, { byName, at }));
+      try {
+        await createDelivery({ ...arrivalTicket(payload, { byName, at }), createdByName: byName });
+      } catch (err) {
+        if (!(err instanceof NumberTakenError)) throw err;
+        return res.status(409).json(await answerNumberTaken(req.user, null, { deliveryType: 'transfer', soNumber: payload.transferNumber, status: 'completed' }, id));
+      }
       const saved = await findDelivery({ id }, DELIVERY_LIST_PROJECTION);
       if (!saved) throw new Error('The arrival was saved but could not be read back');
       const updated = withNumberFrom(saved, await renumberAfter(req, [runOf(saved)], saved.id));
@@ -1158,7 +1193,19 @@ export default function createDeliveriesRouter({
         return res.status(400).json({ error: `Status must be one of: ${DELIVERY_STATUSES.join(', ')}` });
       }
 
-      const saved = await updateDelivery(scopeShipmentWrites({ id }, req), { status }, DELIVERY_LIST_PROJECTION);
+      // A cancelled ticket coming back is taking its number again: someone may have used it since.
+      const before = status === 'cancelled' ? null
+        : await findDelivery(scopeShipmentWrites({ id }, req), { status: 1, soNumber: 1, invoiceNumber: 1, deliveryType: 1 });
+      const taken = before && await numberRefusal(req.user, before, { status }, id);
+      if (taken) return res.status(409).json(taken);
+
+      let saved;
+      try {
+        saved = await updateDelivery(scopeShipmentWrites({ id }, req), { status }, DELIVERY_LIST_PROJECTION);
+      } catch (err) {
+        if (!(err instanceof NumberTakenError)) throw err;
+        return res.status(409).json(await answerNumberTaken(req.user, before, { status }, id));
+      }
 
       if (!saved) return res.status(404).json({ error: 'Delivery not found' });
       // Cancelling takes it out of its run, so the stops after it move up.
@@ -1241,7 +1288,7 @@ export default function createDeliveriesRouter({
       // placement (no old status), so it always recomputes a fresh
       // pending/scheduled rather than reusing 'cancelled'. Every other
       // starting status is left exactly as this endpoint has always left it.
-      const existing = await findDelivery(scopeShipmentWrites({ id }, req), { status: 1, expectedArrivalDate: 1, truckId: 1, date: 1 });
+      const existing = await findDelivery(scopeShipmentWrites({ id }, req), { status: 1, expectedArrivalDate: 1, truckId: 1, date: 1, soNumber: 1, invoiceNumber: 1, deliveryType: 1 });
       if (!existing) return res.status(404).json({ error: 'Delivery not found' });
       const statusUpdate = existing.status === 'cancelled'
         ? { status: defaultStatusFor({ truckId, deliveryType, customerDropOff, date }) }
@@ -1265,11 +1312,22 @@ export default function createDeliveriesRouter({
         ? { routeNumber: nextStopNumber((await ticketsInRun(newRun)).filter(d => d.id !== id)) }
         : {};
 
-      const saved = await updateDelivery(
-        scopeShipmentWrites({ id }, req),
-        { truckId, deliveryType, date, customerDropOff, ...statusUpdate, ...arrivalUpdate, ...stopUpdate },
-        DELIVERY_LIST_PROJECTION
-      );
+      // Restoring a cancelled ticket (or turning one into another kind) takes its number again.
+      const numberChange = { deliveryType, ...statusUpdate };
+      const taken = await numberRefusal(req.user, existing, numberChange, id);
+      if (taken) return res.status(409).json(taken);
+
+      let saved;
+      try {
+        saved = await updateDelivery(
+          scopeShipmentWrites({ id }, req),
+          { truckId, deliveryType, date, customerDropOff, ...statusUpdate, ...arrivalUpdate, ...stopUpdate },
+          DELIVERY_LIST_PROJECTION
+        );
+      } catch (err) {
+        if (!(err instanceof NumberTakenError)) throw err;
+        return res.status(409).json(await answerNumberTaken(req.user, existing, numberChange, id));
+      }
 
       if (!saved) return res.status(404).json({ error: 'Delivery not found' });
       const updated = withNumberFrom(saved, await renumberAfter(req, [oldRun, runOf(saved)], saved.id));

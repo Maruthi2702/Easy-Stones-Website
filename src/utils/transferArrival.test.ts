@@ -25,10 +25,18 @@ describe('where a person can log an arrival', () => {
 });
 
 describe('arrivalErrors', () => {
-  it('accepts a complete arrival, with or without a transfer #', () => {
+  it('accepts a complete arrival', () => {
     expect(check({})).toEqual({});
-    expect(check({ transferNumber: '', notes: '' })).toEqual({});
+    expect(check({ notes: '' })).toEqual({});
     expect(check({ numberOfSlabs: '0' })).toEqual({});
+  });
+
+  it('needs a real transfer # (2026-12-21: it is how the sender’s own record is found)', () => {
+    expect(check({ transferNumber: '' }).transferNumber).toMatch(/Enter the Transfer #/);
+    expect(check({ transferNumber: '   ' }).transferNumber).toBeTruthy();
+    expect(check({ transferNumber: 'TBD' }).transferNumber).toMatch(/real Transfer #/);
+    expect(check({ transferNumber: 'n/a' }).transferNumber).toBeTruthy();
+    expect(check({ transferNumber: 'x'.repeat(41) }).transferNumber).toMatch(/40/);
   });
 
   it('needs a known sending branch that isn’t the receiving one', () => {

@@ -69,6 +69,7 @@ export function deliveryRowOf(d: Loose, ref: ReferenceIndex, cust: Pick<Customer
     arrivalLoggedByName: arrival ? textOf(arrival.byName) : null,
     arrivalLoggedByLocation: arrival ? textOf(arrival.byLocation) : null,
     arrivalLoggedAt: arrival ? c.moment('arrival_logged_at', arrival.at) : null,
+    createdByName: textOf(d.createdByName),
     pickupInfo: textOf(d.pickupInfo), carrierName: textOf(d.carrierName), proNumber: textOf(d.proNumber),
     freightFee: decimalOf(d.freightFee) ?? '0', numberOfSlabs: intOf(c, 'number_of_slabs', d.numberOfSlabs) ?? 0,
     packingListUrl: textOf(d.packingListUrl), packingListFilename: textOf(d.packingListFilename),

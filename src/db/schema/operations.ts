@@ -7,15 +7,27 @@
  * Branches are linked by id (`location_id`); people stay names where the app
  * saves names (a rep, who received, who submitted).
  */
+import { sql } from 'drizzle-orm';
 import {
   pgTable, text, boolean, integer, bigint, index, uniqueIndex, primaryKey
 } from 'drizzle-orm/pg-core';
 import { objectId, moment, day, decimal, textArray, idFormat, oneOf } from './columns.ts';
 import { locations } from './reference.ts';
 import { customers } from './customers.ts';
+import { NUMBER_PLACEHOLDERS } from '../../utils/deliveryNumber.ts';
 
 export const DELIVERY_STATUSES = ['pending', 'scheduled', 'completed', 'delayed', 'cancelled'] as const;
 export const DELIVERY_TYPES = ['jobsite', 'transfer', 'will_call', 'return'] as const;
+
+/**
+ * The SQL side of `numberKey` (src/utils/deliveryNumber.ts): the steps a database index can do.
+ * Plain text, not drizzle's sql`` chunks: an index expression is emitted as written.
+ */
+export const NUMBER_KEY_SQL = (col: string) =>
+  `lower(regexp_replace(btrim(regexp_replace(${col}, '\\s+', ' ', 'g')), '\\s*[/-]\\s*(\\d+)$', '-\\1'))`;
+/** A number was typed and isn't a "none yet" word. */
+const NUMBER_ENTERED_SQL = (col: string) =>
+  `btrim(${col}) <> '' and ${NUMBER_KEY_SQL(col)} not in (${NUMBER_PLACEHOLDERS.map(p => `'${p}'`).join(', ')})`;
 
 export const deliveries = pgTable('deliveries', {
   id: objectId('id').primaryKey(),
@@ -50,6 +62,8 @@ export const deliveries = pgTable('deliveries', {
   arrivalLoggedByName: text('arrival_logged_by_name'),
   arrivalLoggedByLocation: text('arrival_logged_by_location'),
   arrivalLoggedAt: moment('arrival_logged_at'),
+  /** Who put this ticket on the schedule (new tickets only; older ones say ''). The "already on the schedule" answer names them. */
+  createdByName: text('created_by_name').notNull().default(''),
   pickupInfo: text('pickup_info').notNull().default(''),
   carrierName: text('carrier_name').notNull().default(''),
   proNumber: text('pro_number').notNull().default(''),
@@ -87,6 +101,16 @@ export const deliveries = pgTable('deliveries', {
   index('deliveries_customer_idx').on(t.customerId),
   index('deliveries_truck_day_idx').on(t.truckKey, t.day),
   index('deliveries_transfer_destination_idx').on(t.transferDestinationId),
+  // One live ticket per number (src/utils/deliveryNumber.ts has the rule; drizzle/0058 holds this
+  // same SQL and a test keeps the placeholder lists equal). The key is the number trimmed,
+  // lower-cased, inner spacing collapsed, a trailing /N read as -N; a transfer's number is its
+  // own space; cancelled tickets and "no number yet" words are outside it.
+  uniqueIndex('deliveries_live_number_key')
+    .on(sql.raw(`(delivery_type = 'transfer')`), sql.raw(NUMBER_KEY_SQL('so_number')))
+    .where(sql.raw(`status <> 'cancelled' and ${NUMBER_ENTERED_SQL('so_number')}`)),
+  uniqueIndex('deliveries_live_invoice_key')
+    .on(sql.raw(NUMBER_KEY_SQL('invoice_number')))
+    .where(sql.raw(`status <> 'cancelled' and delivery_type <> 'transfer' and btrim(so_number) = '' and ${NUMBER_ENTERED_SQL('invoice_number')}`)),
   oneOf('deliveries', 'status', DELIVERY_STATUSES),
   oneOf('deliveries', 'delivery_type', DELIVERY_TYPES)
 ]);

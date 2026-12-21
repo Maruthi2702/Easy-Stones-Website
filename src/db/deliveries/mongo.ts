@@ -27,6 +27,17 @@ export async function updateDelivery(filter: Loose, set: Loose, projection?: Rec
   return Delivery.findOneAndUpdate(filter, { $set: set }, { new: true, projection }).lean() as unknown as Promise<Loose | null>;
 }
 
+/** The same loose first cut as the Postgres one (see postgres.ts findLiveByNumber). */
+export async function findLiveByNumber({ transfer, token, excludeId, limit = 200 }: { transfer: boolean; token: string; excludeId?: string; limit?: number }): Promise<Loose[]> {
+  const like = new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  return Delivery.find({
+    status: { $ne: 'cancelled' },
+    deliveryType: transfer ? 'transfer' : { $ne: 'transfer' },
+    $or: [{ soNumber: like }, { invoiceNumber: like }],
+    ...(excludeId ? { id: { $ne: excludeId } } : {})
+  }).sort({ _id: 1 }).limit(limit).lean() as unknown as Promise<Loose[]>;
+}
+
 export async function createDelivery(doc: Loose): Promise<void> {
   await Delivery.create(doc);
 }

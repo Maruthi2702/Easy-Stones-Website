@@ -65,6 +65,9 @@ const deliverySchema = new mongoose.Schema({
     }, { _id: false }),
     default: null
   },
+  // Who put this ticket on the schedule (set on create only; older tickets say ''). The "already
+  // on the schedule" answer (src/utils/deliveryNumber.ts) names them.
+  createdByName: { type: String, default: '' },
   pickupInfo: { type: String, default: '' },
   carrierName: { type: String, default: '' },
   proNumber: { type: String, default: '' },

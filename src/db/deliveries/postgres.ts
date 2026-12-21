@@ -1,5 +1,5 @@
 /** The Delivery Schedule's reads on Postgres, answering in MongoDB's shape (deliveryDoc.ts). */
-import { eq, sql, asc, desc, inArray, type SQL } from 'drizzle-orm';
+import { eq, sql, asc, desc, inArray, and, ne, or, ilike, type SQL } from 'drizzle-orm';
 import type { Db } from '../copy/plan.ts';
 import { deliveries, trucks } from '../schema/operations.ts';
 import { customers } from '../schema/customers.ts';
@@ -11,6 +11,7 @@ import { deliveryWhere, origin, destination } from './filter.ts';
 import { deliveryDoc, projectDelivery } from './deliveryDoc.ts';
 import type { Loose } from '../../types/records.ts';
 import type { DeliveryFind } from './types.ts';
+import { guardNumber } from './numberTaken.ts';
 
 const selectTickets = (db: Db) => db.select({ d: deliveries, locationName: origin.name, destinationName: destination.name })
   .from(deliveries)
@@ -72,7 +73,10 @@ const answer = async (tx: Tx | Db, id: string, projection?: Record<string, numbe
 const withSet = (row: { d: typeof deliveries.$inferSelect; locationName: string | null; destinationName: string | null },
   set: Loose, at: Date): Loose => ({ ...deliveryDoc(row.d, row), ...set, _id: row.d.id, updatedAt: at });
 
-export async function updateDelivery(db: Db, filter: Loose, set: Loose, projection?: Record<string, number>): Promise<Loose | null> {
+export const updateDelivery = (db: Db, filter: Loose, set: Loose, projection?: Record<string, number>): Promise<Loose | null> =>
+  guardNumber(() => updateDeliveryRaw(db, filter, set, projection));
+
+async function updateDeliveryRaw(db: Db, filter: Loose, set: Loose, projection?: Record<string, number>): Promise<Loose | null> {
   return db.transaction(async tx => {
     const found = await lockOne(tx, filter);
     if (!found) return null;
@@ -83,7 +87,10 @@ export async function updateDelivery(db: Db, filter: Loose, set: Loose, projecti
   });
 }
 
-export async function saveDelivery(db: Db, ticketId: string, set: Loose): Promise<Loose> {
+export const saveDelivery = (db: Db, ticketId: string, set: Loose): Promise<Loose> =>
+  guardNumber(() => saveDeliveryRaw(db, ticketId, set));
+
+async function saveDeliveryRaw(db: Db, ticketId: string, set: Loose): Promise<Loose> {
   return db.transaction(async tx => {
     const found = await lockOne(tx, { id: ticketId });
     const at = new Date();
@@ -100,11 +107,30 @@ export async function saveDelivery(db: Db, ticketId: string, set: Loose): Promis
   });
 }
 
-export async function createDelivery(db: Db, doc: Loose): Promise<void> {
+export const createDelivery = (db: Db, doc: Loose): Promise<void> => guardNumber(() => createDeliveryRaw(db, doc));
+
+async function createDeliveryRaw(db: Db, doc: Loose): Promise<void> {
   const at = new Date();
   const id = newId();
   const fresh = new Delivery(doc).toObject() as Loose;
   await db.insert(deliveries).values(await rowFor(db, { ...fresh, _id: id, createdAt: at, updatedAt: at }));
+}
+
+/**
+ * Live tickets (not cancelled) in one number space whose SO / invoice # contains `token`,
+ * a loose first cut that the caller narrows with the exact rule (src/utils/deliveryNumber.ts).
+ * The table is a couple of thousand tickets, so a scan is cheap; the unique index is what
+ * stops a race, not this.
+ */
+export async function findLiveByNumber(db: Db, { transfer, token, excludeId, limit = 200 }: { transfer: boolean; token: string; excludeId?: string; limit?: number }): Promise<Loose[]> {
+  const pattern = `%${token.replace(/[\\%_]/g, m => `\\${m}`)}%`;
+  const rows = await selectTickets(db).where(and(
+    ne(deliveries.status, 'cancelled'),
+    transfer ? eq(deliveries.deliveryType, 'transfer') : ne(deliveries.deliveryType, 'transfer'),
+    or(ilike(deliveries.soNumber, pattern), ilike(deliveries.invoiceNumber, pattern)),
+    excludeId ? ne(deliveries.ticketId, excludeId) : undefined
+  )).orderBy(asc(deliveries.id)).limit(limit);
+  return rows.map(r => deliveryDoc(r.d, r));
 }
 
 export async function deleteDelivery(db: Db, filter: Loose): Promise<Loose | null> {

@@ -59,6 +59,8 @@ export type DeliveryTicket = {
   receivedBy?: string;
   /** Logged by the receiving branch on arrival (src/utils/transferArrival.ts). */
   arrivalLogged?: { byName?: string; byLocation?: string; at?: string | null } | null;
+  /** Who put the ticket on the schedule (new tickets only; src/utils/deliveryNumber.ts's answer names them). */
+  createdByName?: string;
   pickupInfo?: string;
   carrierName?: string;
   proNumber?: string;

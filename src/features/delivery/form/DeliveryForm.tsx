@@ -32,6 +32,11 @@ import {
 import { usePackingList } from './usePackingList';
 import PackingListField from './PackingListField';
 import DeleteConfirm from './DeleteConfirm';
+import NumberNotice from './NumberNotice';
+import { useNumberCheck } from './useNumberCheck';
+import { NumberTakenFailure } from '../../../api/deliveryNumber';
+import type { NumberTaken } from '../../../api/deliveryNumber';
+import { numberKey } from '../../../utils/deliveryNumber';
 import type { DeliveryFormValues } from '../../../utils/deliveryForm';
 import { asDeliveryKind } from '../../../utils/deliveryTypes';
 import type { CustomerOption } from '../../../utils/customerOptions';
@@ -64,6 +69,10 @@ export type DeliveryFormProps = {
     /** The receiving branch's "Mark received"; resolves to the updated ticket. */
     onMarkReceived?: (id: string) => Promise<Loose>;
     onDelete?: (id: string) => Promise<unknown>;
+    /** "Open it" on the already-on-the-schedule notice: opens that ticket in this form. */
+    onOpenExisting?: (id: string) => void | Promise<void>;
+    /** "Move it to this day": gives the ticket that holds the number this form's day. */
+    onMoveExisting?: (taken: NumberTaken, day: string) => Promise<void>;
     /** The ticket being edited, or a new one's starting values (no id). */
     initialData?: Loose | null;
     trucks?: BoardColumn[];
@@ -85,7 +94,7 @@ export default function DeliveryForm(props: DeliveryFormProps) {
 }
 
 function DeliveryFormBody({
-    onClose, onSave, onDelete, initialData = null, trucks = [], deliveries = [],
+    onClose, onSave, onDelete, onOpenExisting, onMoveExisting, initialData = null, trucks = [], deliveries = [],
     customerOptions = [], locationsList = [], currentUser = null
 }: DeliveryFormProps) {
     const isEdit = Boolean(initialData?.id);
@@ -133,6 +142,8 @@ function DeliveryFormBody({
     const [submitted, setSubmitted] = useState(false);
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState('');
+    // A save the server refused because the number is already on the schedule (kept until the number changes).
+    const [refused, setRefused] = useState<{ number: string; taken: NumberTaken } | null>(null);
     const [confirmDelete, setConfirmDelete] = useState(false);
 
     // ── Days whose Daily Report is already submitted ──
@@ -158,7 +169,7 @@ function DeliveryFormBody({
         return () => { live = false; clearTimeout(timer); };
     }, [touchedKey]);
 
-    const errors = validateDeliveryValues(values);
+    const errors = validateDeliveryValues(values, { isNew: !isEdit });
     const shown = (f: string): string => ((errors as Record<string, string | undefined>)[f] && (submitted || touched[f]) ? (errors as Record<string, string>)[f] : '');
     const touch = (f: FieldName) => touchField(f, String(values[f] ?? '') !== String(initial[f] ?? ''));
     const dirtyCount = countDeliveryChanges(values, initial);
@@ -168,6 +179,12 @@ function DeliveryFormBody({
     const isTransfer = type === 'transfer';
     const isWillCall = type === 'will_call';
     const hasRoute = type === 'jobsite' || type === 'return';
+    // Is the number already on the schedule? Asked as it's typed (a ticket's own, unchanged number isn't).
+    const numberUnchanged = isEdit && numberKey(values.soNumber) === numberKey(initial.soNumber);
+    const numberCheck = useNumberCheck({ number: values.soNumber, deliveryType: values.deliveryType, excludeId: initialData?.id, skip: numberUnchanged });
+    const refusedTaken = refused && refused.number === values.soNumber ? refused.taken : null;
+    // A transfer is moved by its arrival day when the other branch is the one receiving it.
+    const dayForMove = (taken: NumberTaken) => (taken.moveVia === 'receiving' ? values.expectedArrivalDate : values.date);
     const freight = needsFreightDetails(values, trucks);
     const pending = isPendingOrder(values);
     const dropOff = type === 'return' && !values.truckId && values.customerDropOff;
@@ -191,6 +208,13 @@ function DeliveryFormBody({
             onClose();
         } catch (err) {
             console.error('[DeliveryForm] save failed:', err);
+            if (err instanceof NumberTakenFailure) {
+                setRefused({ number: values.soNumber, taken: err.taken });
+                setSaveError('');
+                setSaving(false);
+                goToField('soNumber');
+                return;
+            }
             // The server's reason when it gave one (saveDelivery throws it);
             // a dropped connection gets the plain message.
             const message = (err as Error)?.message;
@@ -275,6 +299,18 @@ function DeliveryFormBody({
 
     const statusField = picker('status', 'Status', STATUS_OPTIONS);
 
+    const twinNow = refusedTaken || numberCheck?.twin || null;
+    const numberNotice = (
+        <NumberNotice
+            check={numberCheck}
+            taken={refusedTaken}
+            day={twinNow ? dayForMove(twinNow) : values.date}
+            dirty={dirtyCount > 1}
+            onOpen={onOpenExisting}
+            onMove={onMoveExisting && (async (taken, day) => { await onMoveExisting(taken, day); onClose(); })}
+        />
+    );
+
     return (
         <FormModal
             title={isEdit ? <>{wording.title}{wording.titleSub && <span className="fm-title-sub"> · {wording.titleSub}</span>}</> : wording.title}
@@ -323,8 +359,9 @@ function DeliveryFormBody({
                                 required: Boolean(values.date), error: shown('expectedArrivalDate'),
                                 onBlur: () => touch('expectedArrivalDate')
                             })}
-                            {text('soNumber', 'Transfer #', { asTyped: true, placeholder: 'TRF-10482' })}
+                            {text('soNumber', 'Transfer #', { asTyped: true, placeholder: 'TRF-10482', required: !isEdit, error: shown('soNumber'), onBlur: () => touch('soNumber') })}
                         </FormRow>
+                        {numberNotice}
                         <FormRow>
                             {slabsField}
                             {driverField}
@@ -364,6 +401,7 @@ function DeliveryFormBody({
                             {text('soNumber', 'SO / invoice #', { asTyped: true, placeholder: 'SO-48213' })}
                             {slabsField}
                         </div>
+                        {numberNotice}
                         <FormRow>
                             {isWillCall
                                 ? text('pickupInfo', 'Pick-up vehicle', { asTyped: true, placeholder: 'License plate' })
