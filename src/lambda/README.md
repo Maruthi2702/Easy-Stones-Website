@@ -100,6 +100,26 @@ start before the app is imported.
   The wait is capped at `INIT_BUDGET_MS` (8 s; Lambda throws an init over 10 s away and repeats it in the
   request); it never rejects, a failed part is retried by the request, and a request arriving mid warm-up
   shares the same promises. Tests: the last block of `handler.test.ts`.
+- **A smaller cold start** (2026-12-21). CloudWatch showed about 3,300 cold starts a week at 4.4 s (p95 5.5 s) for every
+  API module, against 0.5 s for the realtime function. A local build (`scripts/lambda-coldstart.ts`, same flags as the
+  functions) put the load at 1.16 s, 11.8 MB, ~400 MB of memory; after these two changes it is 0.46 s, 7.4 MB, ~150 MB:
+  - **Source maps are not named in the bundle** (`SOURCE_MAPS` in `scripts/lambda-deploy.ts`). The functions run with
+    `--enable-source-maps`, and a bundle that names its 33 MB map made Node read and decode all of it while loading:
+    about 40% of the load and 200 MB of memory, on every cold start. The maps are still written to the build folder (not
+    zipped); stack traces in CloudWatch point into `index.mjs` / `lazy/*.cjs` with names kept, and
+    `node scripts/lambda-stack.ts` (paste the trace in) reads them back to source lines with a build of the same commit.
+  - **Six big packages load on first use**: xlsx, pdf-lib, the Anthropic SDK, nodemailer, Cloudinary and Socket.IO
+    (`scripts/lambdaLazy.ts` builds each to `lazy/<name>.cjs`; `src/lambda/lazyPackage.ts` stands in for its exports in
+    the bundle, so no app import changed). For that, nothing may call into them while the server loads: the Anthropic
+    clients, Cloudinary's `config()` and the PDF colours (`src/utils/pdfColour.ts`) are now made on first use.
+    `lambda-bundle.test.ts` starts the API bundle as a Lambda would and fails if any of the six is loaded during the start.
+    A package joins the list only if its code is needed by a few routes and touched by nothing at load.
+  - **The `t = "init"` log line** (`initLogLine`, one per cold start): `load` (the bundle, before handler.ts ran), `secret`,
+    `app` (server.ts), `db` (the first Postgres connection) and `total`, in ms. Read it with
+    `filter t = "init" | stats count(), avg(total), pct(total, 95), avg(load), avg(secret), avg(app), avg(db) by module`.
+  Not done, and why: loading only each module's own routes (the app's own code is about a third of what is left, so
+  roughly 0.1 s locally, for a large change to server.ts); MongoDB's driver and models (~1.8 MB and ~0.07 s, still loaded
+  though a Lambda never connects) go with the MongoDB retirement.
 - **Warm instances in working hours** (2026-12-07). Sign-in and the session checks (`auth`: login, verify, token, me) keep one instance warm all day
   (`provisioned`); `public` keeps none (owner, 2026-12-08: it briefly had 1 in working hours for `/api/products`). Sign-in itself (`/api/customer/login`, `me`,
   `logout`) was in `public` and moved to `auth` on 2026-12-08: it had no warm instance and the first sign-in after a quiet

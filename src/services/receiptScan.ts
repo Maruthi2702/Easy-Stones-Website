@@ -51,10 +51,12 @@ export function createReceiptScanner({
   // A receipt is one short answer: give up after 45 s and retry once, so the form never waits long.
   // A personal key (sk-ant-usr-…) isn't tied to a workspace, so Anthropic needs ANTHROPIC_WORKSPACE_ID
   // (wrkspc_…) sent with every request; a workspace key (sk-ant-api…) needs neither.
-  const client = new Anthropic({
+  // Made on the first scan, not when the server loads: on a Lambda the SDK is then loaded only by a function that reads a receipt (src/lambda/lazyPackage.ts).
+  let made: Anthropic | null = null;
+  const client = () => (made ??= new Anthropic({
     apiKey, timeout: 45_000, maxRetries: 1,
     ...(workspaceId ? { defaultHeaders: { 'anthropic-workspace-id': workspaceId } } : {})
-  });
+  }));
   const fallbacks = FALLBACK_MODELS.test(model);
 
   return {
@@ -65,7 +67,7 @@ export function createReceiptScanner({
         const files = sources.length;
         // Each file is labelled so the answer can tell "page 2" from "the payment slip".
         const blocks = sources.flatMap((s, i) => (files > 1 ? [{ type: 'text' as const, text: `File ${i + 1} of ${files}:` }, contentBlock(s)] : [contentBlock(s)]));
-        const response = await client.beta.messages.create({
+        const response = await client().beta.messages.create({
           model,
           max_tokens: 4000,
           ...(fallbacks ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),

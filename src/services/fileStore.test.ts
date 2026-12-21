@@ -49,6 +49,17 @@ describe('createFileStore', () => {
     expect(out).toEqual({ url: 'https://res.cloudinary.com/acct/image/upload/v1/visits/img_1.webp', id: 'visits/img_1' });
   });
 
+  it('sets Cloudinary up on its first call, not when the store is made (a Lambda then loads it only when needed)', async () => {
+    const { cld } = fakeCloudinary();
+    const store = createFileStore({ ...CLD_ENV, ...S3_ENV, FILE_STORE: 's3' }, { cloudinary: cld as never, s3: fakeS3().client as never })!;
+    expect(cld.config).not.toHaveBeenCalled();
+    await store.remove('https://res.cloudinary.com/acct/image/upload/v1/old/a.webp');
+    await store.remove('https://res.cloudinary.com/acct/image/upload/v1/old/b.webp');
+    expect(cld.config).toHaveBeenCalledTimes(1);
+    expect(cld.config).toHaveBeenCalledWith({ cloud_name: 'acct', api_key: 'k', api_secret: 's', secure: true });
+    expect(cld.uploader.destroy).toHaveBeenCalledTimes(2);
+  });
+
   it('asks Cloudinary to overwrite and invalidate fixed-name files', async () => {
     const { cld, uploads } = fakeCloudinary();
     await createFileStore(CLD_ENV, { cloudinary: cld as never })!.put(PDF, { key: 'deliveries/pod/D1/signed.pdf', kind: 'raw', overwrite: true });

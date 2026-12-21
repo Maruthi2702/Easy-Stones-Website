@@ -84,10 +84,16 @@ export interface FileStoreDeps {
 export function createFileStore(env: Env = process.env, deps: FileStoreDeps = {}): FileStore | null {
   const hasCloudinary = cloudinaryConfigured(env);
   const wantsS3 = (env.FILE_STORE || '').toLowerCase() === 's3';
-  const cld = deps.cloudinary ?? cloudinary;
-  if (hasCloudinary) {
-    cld.config({ cloud_name: env.CLOUDINARY_CLOUD_NAME, api_key: env.CLOUDINARY_API_KEY, api_secret: env.CLOUDINARY_API_SECRET, secure: true });
-  }
+  // Configured on the first Cloudinary call, not when the store is made (at server start): a Lambda then loads the
+  // Cloudinary package only when an old Cloudinary file is touched (src/lambda/lazyPackage.ts).
+  let configured: typeof cloudinary | null = null;
+  const cld = () => {
+    if (!configured) {
+      configured = deps.cloudinary ?? cloudinary;
+      configured.config({ cloud_name: env.CLOUDINARY_CLOUD_NAME, api_key: env.CLOUDINARY_API_KEY, api_secret: env.CLOUDINARY_API_SECRET, secure: true });
+    }
+    return configured;
+  };
 
   if (wantsS3 && !s3Configured(env)) {
     console.error('❌ FILE_STORE=s3 but FILES_BUCKET / FILES_CDN_URL are not set — uploads stay on Cloudinary.');
@@ -114,7 +120,7 @@ export function createFileStore(env: Env = process.env, deps: FileStoreDeps = {}
   const removeCloudinary = async (publicId: string, kind: 'image' | 'raw' | 'video') => {
     if (!hasCloudinary) return false;
     try {
-      const result = await cld.uploader.destroy(publicId, { resource_type: kind, invalidate: true });
+      const result = await cld().uploader.destroy(publicId, { resource_type: kind, invalidate: true });
       return result?.result === 'ok';
     } catch (err) {
       console.warn(`[files] could not delete Cloudinary ${publicId}:`, (err as Error).message);
@@ -158,7 +164,7 @@ export function createFileStore(env: Env = process.env, deps: FileStoreDeps = {}
         return { url: cdnUrlFor(cdnBase, finalKey), id: `s3:${finalKey}` };
       }
       const result = await new Promise<import('cloudinary').UploadApiResponse>((resolve, reject) => {
-        cld.uploader
+        cld().uploader
           .upload_stream({ public_id: key, resource_type: kind, ...(overwrite ? { overwrite: true, invalidate: true } : {}) }, (error, res) =>
             error ? reject(error) : resolve(res!),
           )
