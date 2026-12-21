@@ -1,3 +1,4 @@
+import { FileNotStoredError } from '../services/fileStore.ts';
 import { beforeAll, afterAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
@@ -13,13 +14,14 @@ let mongo: MongoMemoryReplSet;
 const me = new mongoose.Types.ObjectId(), other = new mongoose.Types.ObjectId(), source = new mongoose.Types.ObjectId(), destination = new mongoose.Types.ObjectId();
 const actor = { id: String(me), permissions: ['add_visits', 'edit_own_visits', 'delete_own_visits'], assignedLocations: ['Seattle'] };
 const app = express(); app.use(express.json());
+const processImages = vi.fn(async (images: unknown, _folder?: string) => (images || []) as unknown);
 const emit = vi.fn(); app.set('io', { emit });
 app.use('/api/customers', createCustomerResourcesRouter({
   authenticate: (req, _res, next) => { const user = JSON.parse(String(req.headers['x-user'] || JSON.stringify(actor))); Object.assign(req, { user, userId: user.id, authType: 'admin' }); next(); },
   requirePermission: key => (req, res, next) => req.user.permissions.includes(key) ? next() : void res.sendStatus(403),
   requireAnyPermission: (...keys) => (req, res, next) => keys.some(key => req.user.permissions.includes(key)) ? next() : void res.sendStatus(403),
   getPerformerInfo: async req => ({ id: req.userId!, name: 'Test Rep' }), getNowLocalISO: () => '2026-10-31T10:00:00.000',
-  processBase64Images: async images => images || [], emitScheduleUpdate: emit
+  processBase64Images: (images, folder) => processImages(images, folder), emitScheduleUpdate: emit
 }));
 const doc = async (id = source) => {
   const customer = await Customer.findById(id).lean();
@@ -191,5 +193,18 @@ describe('Moda Display and Binders follow the resources (src/utils/modaTotals.ts
     expect(res.body).toMatchObject({ display: false, binders: 9, earlier: { display: false, binders: 6 } });
     expect(res.body.items.map((i: { kind: string; qty: number; status: string }) => [i.kind, i.qty, i.status])).toEqual([['binders', 3, 'Active'], ['display', 1, 'Inactive']]);
     await request(app).get(`/api/customers/${source}/moda`).set({ 'x-user': JSON.stringify({ ...actor, permissions: [] }) }).expect(403);
+  });
+});
+
+describe('a photo that cannot be stored', () => {
+  it('refuses the resource with a 502 and saves nothing', async () => {
+    processImages.mockRejectedValueOnce(new FileNotStoredError('The photo could not be stored. Try again.'));
+    const before = (await doc()).resources?.length ?? 0;
+    const res = await add('with a photo', { image: ['data:image/jpeg;base64,AAAA'] });
+    expect(res.status).toBe(502);
+    expect(res.body.message).toContain('The photo could not be stored');
+    const after = await doc();
+    expect(after.resources?.length ?? 0).toBe(before);
+    expect(JSON.stringify(after)).not.toContain('data:image');
   });
 });

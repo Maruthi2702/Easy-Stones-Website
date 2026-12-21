@@ -1,3 +1,4 @@
+import { FileNotStoredError } from '../services/fileStore.ts';
 import type { Loose } from '../types/records.ts';
 // Add / edit visit and visit photos (src/routes/visits.ts) against a throwaway
 // in-memory MongoDB: the visit types, no follow-up on a Quick note, a repeat of
@@ -236,6 +237,19 @@ describe('POST /:customerId/visits', () => {
     const res = await send('post', `/api/customers/${customerId}/visits`,
       base({ image: ['data:image/jpeg;base64,AAAA', 'https://cdn.example/old.webp'] }));
     expect(res.body.visit.image).toEqual(['https://cdn.example/x.webp', 'https://cdn.example/old.webp']);
+  });
+});
+
+describe('a photo that cannot be stored', () => {
+  it('refuses the visit with a 502 and saves nothing, never keeping the photo inside the visit', async () => {
+    processBase64Image.mockRejectedValueOnce(new FileNotStoredError('The photo could not be stored. Try again.'));
+    const before = await Customer.findById(customerId).lean();
+    const res = await send('post', `/api/customers/${customerId}/visits`, base({ image: ['data:image/jpeg;base64,AAAA'] }));
+    expect(res.status).toBe(502);
+    expect(res.body.message).toBe('The photo could not be stored. Try again.');
+    const after = await Customer.findById(customerId).lean();
+    expect(JSON.stringify(after)).not.toContain('data:image');
+    expect((after?.visits ?? []).length).toBe((before?.visits ?? []).length);
   });
 });
 

@@ -24,6 +24,18 @@ import {
 
 export type FileKind = 'image' | 'raw' | 'auto';
 
+/**
+ * A photo or file that could not be put in the store. Callers refuse the save (502) instead of keeping the file's own
+ * bytes inside a record as a `data:` string, which is what used to happen (2026-12-20). Local dev with no store
+ * configured is the one place a file may stay inline (`mustStoreFiles` is false there).
+ */
+export class FileNotStoredError extends Error {
+  constructor(message = 'The file could not be stored. Try again.') { super(message); this.name = 'FileNotStoredError'; }
+}
+
+/** Production never keeps a file's bytes in a record, store or no store: a missing store is a refusal, not a fallback. */
+export const mustStoreFiles = (env: Record<string, string | undefined> = process.env) => env.NODE_ENV === 'production';
+
 export interface PutOptions {
   /** folder/name, e.g. "visits/img_123"; the file's extension is added when missing. */
   key: string;

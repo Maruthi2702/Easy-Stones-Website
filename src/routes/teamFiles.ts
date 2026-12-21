@@ -1,3 +1,4 @@
+import { mustStoreFiles } from '../services/fileStore.ts';
 import { validateScalarRequest, scalarQuery, scalarParams } from '../server/scalarRequest.ts';
 import type { Loose } from '../types/records.ts';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
@@ -95,6 +96,7 @@ export function createTeamFilesCore({ uploadFile, storeRaw, publicDir, getNowLoc
     const filename = `${base}_${suffix}${ext.replace(/[^.a-zA-Z0-9]/g, '')}`;
     const stored = await storeRaw?.(file.buffer, `Resources/${filename}`);
     if (stored) return { content: stored.url, contentType: file.mimetype || 'application/octet-stream', size: file.size ?? file.buffer?.length };
+    if (mustStoreFiles()) throw new Error('File storage is not configured.'); // production never writes to the disk
     await fs.promises.mkdir(uploadDir, { recursive: true });
     await fs.promises.writeFile(path.join(uploadDir, filename), file.buffer);
     return { content: `/uploads/resources/${filename}`, contentType: file.mimetype || 'application/octet-stream', size: file.size ?? file.buffer?.length };

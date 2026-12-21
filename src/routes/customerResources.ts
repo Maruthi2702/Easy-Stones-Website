@@ -1,3 +1,4 @@
+import { FileNotStoredError } from '../services/fileStore.ts';
 import { Router } from 'express';
 import { resourceTypeByName } from '../db/types/index.ts';
 import type { Request, RequestHandler, Response } from 'express';
@@ -39,6 +40,7 @@ export default function createCustomerResourcesRouter(deps: Deps) {
   };
   const fail = (res: Response, error: unknown) => {
     if (error instanceof PlacementConflict || error instanceof ResourceError) return res.status(error.status).json({ message: error.message });
+    if (error instanceof FileNotStoredError) return res.status(502).json({ message: `${error.message} Nothing was changed.` });
     console.error('Resource write failed:', error);
     return res.status(500).json({ message: 'Could not save the resource. Nothing was changed; please try again.' });
   };

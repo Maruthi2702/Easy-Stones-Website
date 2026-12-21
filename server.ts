@@ -49,7 +49,7 @@ mongoose.set('autoIndex', false);
 // Removed bufferCommands: false to allow resilient reconnects
 
 import multer from 'multer';
-import { getFileStore } from './src/services/fileStore.ts';
+import { getFileStore, FileNotStoredError, mustStoreFiles } from './src/services/fileStore.ts';
 import { adoptStaged } from './src/services/stagedUploads.ts';
 import createUploadsRouter from './src/routes/uploads.ts';
 import { filesCdnBases, isHostedFileUrl } from './src/utils/fileUrls.ts';
@@ -416,18 +416,22 @@ const bustUserCaches = () => {
 };
 
 // Base64 upload to the file store (S3 or Cloudinary — src/services/fileStore.ts)
-// Falls back to disk only if no store is configured (local dev without .env)
+// Falls back to disk only if no store is configured and this isn't production (local dev without .env)
 // A PDF attached to a visit: uploaded as a file named *.pdf (so
 // isPdfSource in src/utils/attachments.js recognises the URL), the same file
 // type delivery packing lists use. These used to fall through
 // processBase64Image's image-only check and stay inline in the customer
-// document — 6 of them, up to 269 KB each, by Feb 2026. Without a file store, or
-// if the upload fails, it stays inline as before rather than being lost.
+// document — 6 of them, up to 269 KB each, by Feb 2026. Since 2026-12-20 an upload that fails (or no store in
+// production) throws FileNotStoredError and the route answers 502: the form keeps what was typed and tries again, and
+// a file's bytes are never saved inside a record. Only local dev with no store keeps one inline.
 /** A file only the app may read back (card receipts): S3 keeps it under private/ with these facts. */
 type PrivateUpload = { private?: boolean; metadata?: Record<string, string>; /** Save the photo as a JPEG instead of WebP (card receipts). */ format?: 'jpeg' };
 const processBase64Pdf = async (dataUrl: string, subDir: string, options: PrivateUpload = {}) => {
   const store = getFileStore();
-  if (!store) return dataUrl;
+  if (!store) {
+    if (mustStoreFiles()) throw new FileNotStoredError('File storage is not configured.');
+    return dataUrl;
+  }
   try {
     const buffer = Buffer.from(dataUrl.split(';base64,').pop()!, 'base64');
     const name = `pdf_${Date.now()}_${randomBytes(12).toString('hex')}.pdf`;
@@ -436,7 +440,7 @@ const processBase64Pdf = async (dataUrl: string, subDir: string, options: Privat
     return stored.url;
   } catch (err) {
     console.error('Failed to upload PDF attachment:', err);
-    return dataUrl;
+    throw new FileNotStoredError('The PDF could not be stored. Try again.');
   }
 };
 
@@ -468,7 +472,8 @@ const processBase64Image = async (base64String: string, subDir: string = 'Visits
       return stored.url;
     }
 
-    // Fallback: save to disk (local dev only — not suitable for Render/cloud)
+    // No store: production refuses (a file is never kept inside a record); local dev saves to disk.
+    if (mustStoreFiles()) throw new FileNotStoredError('File storage is not configured.');
     console.warn('⚠️ No file store configured (Cloudinary or S3) — saving visit image to disk (will be lost on restart)');
     const uploadDir = path.join(__dirname, 'public/uploads', subDir);
     if (!fs.existsSync(uploadDir)) {
@@ -481,8 +486,9 @@ const processBase64Image = async (base64String: string, subDir: string = 'Visits
 
     return `/uploads/${subDir}/${filename}`;
   } catch (err) {
+    if (err instanceof FileNotStoredError) throw err;
     console.error('Failed to process base64 image:', err);
-    return base64String;
+    throw new FileNotStoredError('The photo could not be stored. Try again.');
   }
 };
 
@@ -4362,7 +4368,7 @@ const processBase64Images = async (imagesArray: unknown, folder: string): Promis
         return result.url;
       } catch (err) {
         console.error('Failed to upload base64 image to the file store:', err);
-        return img; // Fallback to base64 if upload fails
+        throw new FileNotStoredError('The photo could not be stored. Try again.'); // never kept inline
       }
     }
 

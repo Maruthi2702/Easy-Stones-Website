@@ -12,7 +12,7 @@ import { notifyArrivalLogged } from '../services/transferArrivalEmail.ts';
 import path from 'path';
 import fs from 'fs';
 import multer from 'multer';
-import { getFileStore } from '../services/fileStore.ts';
+import { getFileStore, mustStoreFiles } from '../services/fileStore.ts';
 
 import { findDeliveries, findDelivery, saveDelivery, updateDelivery, createDelivery, deleteDelivery, setRouteNumbers, findTrucks, saveTruck, logDeliveryActivity } from '../db/deliveries/index.ts';
 import { newId } from '../db/ids.ts';
@@ -108,6 +108,7 @@ const storeDeliveryPdf = async (buffer: Buffer, publicId: string, diskName: stri
     return { url: stored.url, publicId: stored.id };
   }
 
+  if (mustStoreFiles()) throw new Error('File storage is not configured.'); // production never writes to the disk
   console.warn('⚠️ No file store configured — writing delivery PDF to disk (lost on restart)');
   const dir = path.join(process.cwd(), 'public/uploads/packing_lists');
   if (!fs.existsSync(dir)) await fs.promises.mkdir(dir, { recursive: true });

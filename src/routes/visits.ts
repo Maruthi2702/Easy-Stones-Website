@@ -1,3 +1,4 @@
+import { FileNotStoredError } from '../services/fileStore.ts';
 import { validateScalarRequest, scalarParams } from '../server/scalarRequest.ts';
 import { stagedDataUrl } from '../services/stagedUploads.ts';
 import type { Loose } from '../types/records.ts';
@@ -197,6 +198,7 @@ export default function createVisitsRouter({
       await saved.afterAnswer(emitScheduleUpdate);
     } catch (error) {
       console.error('Add visit error:', error);
+      if (error instanceof FileNotStoredError) { if (!res.headersSent) res.status(502).json({ message: error.message }); return; }
       if (!res.headersSent) res.status(500).json({ message: 'Failed to add visit: ' + (error as Error).message });
     }
   });
@@ -278,6 +280,7 @@ export default function createVisitsRouter({
       await result.afterAnswer(emitScheduleUpdate);
     } catch (error) {
       console.error('Update visit error:', error);
+      if (error instanceof FileNotStoredError) { if (!res.headersSent) res.status(502).json({ message: error.message }); return; }
       if (!res.headersSent) res.status(500).json({ message: 'Failed to update visit' });
     }
   });

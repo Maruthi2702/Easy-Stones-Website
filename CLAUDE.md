@@ -1600,7 +1600,15 @@ Cloudinary SDK or check for `cloudinary.com` elsewhere: "is this a file we store
 file's extension (`storageKey`, `src/utils/fileStoreRules.ts`) so `isPdfSource` still
 works; fixed-name delivery files are put with `overwrite` (S3: `Cache-Control: no-cache`).
 A download name is `?download=<name>` on a CDN URL (a CloudFront function sets
-Content-Disposition; `downloadUrlFor`). Moving the existing files is
+Content-Disposition; `downloadUrlFor`). **A file's bytes are never kept inside a record (2026-12-20)**:
+`processBase64Image` / `processBase64Images` throw `FileNotStoredError` when an upload fails (or, in production, when no
+store is configured) and the route answers 502 — the visit / resource form keeps what was typed and the person retries —
+where they used to hand the `data:` string back and the record kept the photo inline. The three local-dev disk fallbacks
+(`server.ts`, `deliveries.ts`, `teamFiles.ts`) also refuse in production (`mustStoreFiles()`), and
+`src/utils/noDiskUploads.test.ts` fails if any other server file writes to disk or names Cloudinary. Still inline on purpose:
+the delivery ePOD's signatures / photos when their upload fails (a proof of delivery is kept over a clean record — decide
+before changing); in the database as `bytea`, not S3: Fuelman statement PDFs and SPS import files (plan: `docs/FILES_TO_S3_PLAN.md`).
+Moving the existing files is
 `scripts/migrate-cloudinary-to-s3.ts` (dry run → `--copy` → `--apply`, `--undo <run>`;
 engine `src/services/cloudinaryToS3.ts`, tested on in-memory MongoDB): it copies each
 file under the same folder/name, rewrites only fields whose file copied, backs every
