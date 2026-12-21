@@ -699,6 +699,14 @@ on screen (`.sales-container` ends above it); it steps aside while a text box
 has the keyboard. Its
 z-index (96–98) is below every form, modal and the cart, so those cover it.
 
+## Deliveries: one live ticket per number (2026-12-21, on `feat/one-live-delivery-per-number`)
+
+Rules by screen: `docs/DELIVERIES_RULES.md` → *One live ticket per number*; the rule itself is `src/utils/deliveryNumber.ts`. A delivery / will call / return's SO # and a transfer's Transfer # are on the schedule **once**
+(transfers company-wide; jobsite and will call share a space; **a return has its own, so it may reuse its order's number** (owner, 2026-12-21), once; cancelled doesn't count; a typed `-1` / `/2` suffix makes a different number, so half deliveries work). It is checked before every write that takes a number
+(`src/services/deliveryNumberCheck.ts`), as you type on both forms (no "save anyway"), and by a partial unique index (`0058`) that turns a race into the same 409. **Deploy order matters:** run `scripts/delivery-duplicates.ts`
+(dry run, then `--apply`) on live, **then** `npm run pg:migrate -- --apply` for `0058` before the push, then redeploy the Lambdas — the index can't be built while duplicates exist. **Dry run on live 2026-12-21:** 51 numbers shared, 0 cancellable; the owner chose to **leave the old ones** — `0058` marks them `number_legacy` (all but the newest of a group) and the indexes skip those, so new duplicates are blocked from the day it applies. The script works before `0058` (a dry run reads without the new columns; `--apply` adds them empty first). **Not verified:** none of it has been opened in the real
+app with real logins, and the migration has never run on live data.
+
 ## Check In permissions: one card, one file (2026-10-14)
 
 Check In, the Check-In Log and the Selection Sheet share one Users & Roles

@@ -117,6 +117,19 @@ describe('validateDeliveryValues', () => {
     });
   });
 
+  it('a new transfer needs its real Transfer # (an old one without it can still be edited)', () => {
+    const transfer = (over: Loose = {}) => form({ deliveryType: 'transfer', transferOrigin: 'Seattle', transferDestination: 'Spokane', expectedArrivalDate: '2026-10-07', ...over });
+    expect(validateDeliveryValues(transfer({ soNumber: '' }), { isNew: true }).soNumber).toBe('Enter the Transfer #');
+    expect(validateDeliveryValues(transfer({ soNumber: '  ' }), { isNew: true }).soNumber).toBe('Enter the Transfer #');
+    expect(validateDeliveryValues(transfer({ soNumber: 'TBD' }), { isNew: true }).soNumber).toMatch(/real Transfer #/);
+    expect(validateDeliveryValues(transfer({ soNumber: 'TRF-1' }), { isNew: true })).toEqual({});
+    expect(validateDeliveryValues(transfer({ soNumber: '' }))).toEqual({});
+    // a delivery's SO # is never required
+    expect(validateDeliveryValues(form({ soNumber: '' }), { isNew: true })).toEqual({});
+    expect(fieldLabelsFor(transfer()).soNumber).toBe('Transfer #');
+    expect(fieldLabelsFor(form()).soNumber).toBe('SO / invoice #');
+  });
+
   it('a 3rd-party truck asks for carrier, BOL and the agreed price — transfers too — but none is required', () => {
     const third = form({ truckId: 'trk_3rd_party' });
     expect(needsFreightDetails(third, TRUCKS)).toBe(true);

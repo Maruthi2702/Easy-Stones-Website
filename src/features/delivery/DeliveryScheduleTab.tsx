@@ -177,9 +177,18 @@ const DeliveryScheduleTab = ({
     if (section) document.querySelector(section)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  // "Open it" on a form's already-on-the-schedule notice: the ticket that holds the number
+  // opens in the Edit form (a receiving branch gets the Incoming transfer form).
+  const handleOpenExisting = async (id: string) => {
+    const full = await getDeliveryById(id);
+    if (!full) return;
+    setLogArrivalOpen(false);
+    handleOpenEditModal(full);
+  };
+
   const {
     submittedDayNotice, setSubmittedDayNotice,
-    handleSaveDelivery, handleDeleteDelivery, handleUpdateStatus, handleMoveDelivery, handleReorderDeliveries,
+    handleSaveDelivery, handleDeleteDelivery, handleUpdateStatus, handleMoveDelivery, handleMoveExisting, handleReorderDeliveries,
     handleMoveToPending, handleMoveToCancelled, handleUpdateTruck
   } = useScheduleActions({ deliveries, pending, cancelled, applyUpdatedList, setEditingDelivery, setLoadError, setTrucks });
 
@@ -270,12 +279,15 @@ const DeliveryScheduleTab = ({
       )}
 
       <DeliveryForm
+        key={editingDelivery?.id || 'new'}
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onSave={handleSaveDelivery}
         onReceivingSave={async (id, fields) => { await applyUpdatedList(await updateIncomingTransfer(id, fields)); }}
         onMarkReceived={async (id) => { const { ticket, list } = await markTransferReceived(id); await applyUpdatedList(list); return ticket; }}
         onDelete={handleDeleteDelivery}
+        onOpenExisting={handleOpenExisting}
+        onMoveExisting={handleMoveExisting}
         initialData={editingDelivery}
         trucks={trucks}
         deliveries={deliveries}
@@ -290,6 +302,8 @@ const DeliveryScheduleTab = ({
           trucks={trucks}
           locationsList={locationsList}
           onClose={() => setLogArrivalOpen(false)}
+          onOpenExisting={handleOpenExisting}
+          onMoveExisting={handleMoveExisting}
           onSave={async (payload) => {
             await applyUpdatedList(await logTransferArrival(payload));
             // Show the week it arrived in, so the new card is on screen.

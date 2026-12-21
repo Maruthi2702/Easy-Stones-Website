@@ -15,6 +15,7 @@ import { DAYS_IN_WEEK } from '../utils/deliveryWeek';
 import { isPendingDelivery, isCancelledDelivery, applyTransferPerspective } from '../utils/deliveryTypes';
 import type { CurrentUser, DeliveryRecord, TruckColumn } from '../types/records';
 import type { ArrivalPayload } from '../utils/transferArrival';
+import { NumberTakenFailure, isNumberTakenBody } from './deliveryNumber';
 
 export type ConnectionStatus = 'online' | 'reconnecting' | 'offline';
 export type ConnectionState = { status: ConnectionStatus; lastSyncedAt: number | null };
@@ -904,6 +905,7 @@ export async function saveDelivery(delivery: Partial<DeliveryRecord>): Promise<D
     // The deliveries routes answer { error }; reading only `message` hid the
     // server's reason ("Transfer From and Transfer To can’t be the same
     // branch.", "You do not have access to that location") behind a status code.
+    if (res.status === 409 && isNumberTakenBody(body)) throw new NumberTakenFailure(body);
     throw new Error(body.error || body.message || `Could not save the delivery (${res.status}).`);
   }
   const updated = await res.json();
@@ -992,7 +994,10 @@ export async function updateIncomingTransfer(id: string, fields: { expectedArriv
 export async function logTransferArrival(payload: ArrivalPayload): Promise<DeliveryRecord[]> {
   const res = await authFetch(`${API_URL}/api/deliveries/arrivals`, { method: 'POST', body: JSON.stringify(payload) });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || 'Could not log the arrival. Try again.');
+  if (!res.ok) {
+    if (res.status === 409 && isNumberTakenBody(body)) throw new NumberTakenFailure(body);
+    throw new Error(body.error || 'Could not log the arrival. Try again.');
+  }
   upsertDeliveryIntoCache(body);
   notifyScheduleListeners();
   return getActiveWeekDeliveries();

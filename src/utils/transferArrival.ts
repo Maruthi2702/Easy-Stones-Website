@@ -1,5 +1,6 @@
 import { normalizeVisitDate } from './visitDates.ts';
 import { cleanTransferNumber } from './transferDirection.ts';
+import { numberKey } from './deliveryNumber.ts';
 
 /**
  * Log arrival: a transfer the sending branch never put on the schedule,
@@ -88,7 +89,11 @@ export function arrivalErrors(
   if (!/^\d+$/.test(slabs) || !Number.isSafeInteger(Number(slabs))) e.numberOfSlabs = 'Enter a whole number of zero or more';
 
   if (!text(v.truckId)) e.truckId = 'Pick who brought it';
-  if (cleanTransferNumber(v.transferNumber).length > 40) e.transferNumber = 'Use 40 characters or fewer';
+  // Required (2026-12-21): it is how the sending branch's own record of the same transfer is found.
+  const transferNumber = cleanTransferNumber(v.transferNumber);
+  if (!transferNumber) e.transferNumber = 'Enter the Transfer # from the paperwork';
+  else if (!numberKey(transferNumber)) e.transferNumber = 'Enter the real Transfer # (not “TBD” or “none”)';
+  else if (transferNumber.length > 40) e.transferNumber = 'Use 40 characters or fewer';
   if (text(v.notes).length > MAX_ARRIVAL_NOTES) e.notes = `Use ${MAX_ARRIVAL_NOTES} characters or fewer`;
   return e;
 }
