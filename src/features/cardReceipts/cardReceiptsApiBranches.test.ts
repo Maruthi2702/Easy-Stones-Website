@@ -78,6 +78,22 @@ describe('cardReceiptsApi', () => {
     expect(JSON.parse(String(last().init.body))).toEqual({ url: 'https://f/a.jpg' });
     await api.scanReceipt(['a', 'b']);
     expect(JSON.parse(String(last().init.body))).toEqual({ urls: ['a', 'b'] });
+    await api.scanReceipt({ data: 'data:image/jpeg;base64,YWJj' });
+    expect(JSON.parse(String(last().init.body))).toEqual({ data: 'data:image/jpeg;base64,YWJj' });
+  });
+
+  it('wakes the reader at most every few minutes, and never throws (2026-12-21)', async () => {
+    api.resetWarmReader();
+    api.warmReader(1_000_000);
+    expect(last().url).toMatch(/\/api\/card-receipts\/scan\/warm$/);
+    expect(last().init.method).toBe('GET');
+    api.warmReader(1_000_000 + 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    api.warmReader(1_000_000 + 5 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await new Promise((r) => setTimeout(r, 0)); // the failure is swallowed
+    api.resetWarmReader();
   });
 
   it('deletes a category with or without somewhere to move its receipts', async () => {

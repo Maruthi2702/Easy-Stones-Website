@@ -48,6 +48,28 @@ export type ScanCategory = { name: string; label: string; active?: boolean };
 /** One payment can have up to this many files read together (the same cap as the receipt's files). */
 export const MAX_SCAN_FILES = 5;
 
+/**
+ * Read while it uploads (2026-12-21): the phone sends the shrunk photo (or a small PDF) to /scan as a data URL at the same
+ * time as it stores it, so the reading no longer waits for the upload. Kept well under Lambda's 6 MB request body; a bigger
+ * file is stored first and read by its address, as before.
+ */
+export const MAX_SCAN_DATA_CHARS = 4_000_000;
+const SCAN_DATA = /^data:(image\/(?:jpeg|png|gif|webp)|application\/pdf);base64,([A-Za-z0-9+/]+={0,2})$/;
+export type ScanMediaType = 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp' | 'application/pdf';
+
+/** A data URL the reader may take straight from the phone: its type and base64, or null (wrong kind, too big, not base64). */
+export function scanDataOf(data: unknown): { mediaType: ScanMediaType; base64: string } | null {
+  if (typeof data !== 'string' || data.length > MAX_SCAN_DATA_CHARS) return null;
+  const m = SCAN_DATA.exec(data);
+  return m ? { mediaType: m[1] as ScanMediaType, base64: m[2]! } : null;
+}
+
+/** The phone may send this file to the reader as it uploads (the same rule the server checks). */
+export const canReadFromPhone = (data: string): boolean => scanDataOf(data) !== null;
+
+/** How often the screen wakes the reader while Add receipt is open (a Lambda stays warm several minutes after a call). */
+export const WARM_READER_EVERY_MS = 4 * 60 * 1000;
+
 /** The JSON schema for Claude's structured output (output_config.format). `files` > 1 also asks whether they are one payment. */
 export function scanSchema(categories: ScanCategory[], { files = 1 }: { files?: number } = {}) {
   const names = categories.filter((c) => c.active !== false).map((c) => c.name);

@@ -24,7 +24,8 @@ export type BulkReceiptsFormProps = {
   categories: Category[];
   today: string;
   upload: (data: string, opts?: UploadOptions) => Promise<UploadResult>;
-  scan?: (url: string) => Promise<{ scan: ReceiptScan }>;
+  /** A stored file by its address, or a photo from its bytes while it uploads. */
+  scan?: (what: string | { data: string }) => Promise<{ scan: ReceiptScan }>;
   addOne: (id: string, body: ExpenseBody) => Promise<{ expense: Expense; matchedMissing: boolean }>;
   /** "Update the saved one" on a repeat; absent = only Save anyway is offered. */
   mergeOne?: (savedId: string, body: ExpenseBody) => Promise<Expense>;

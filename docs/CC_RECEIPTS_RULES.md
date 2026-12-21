@@ -146,6 +146,20 @@ mirror.** A new switch goes in the card's definition, not a hand-typed string.
   become blank, never guessed. The card and person never come from the receipt. Several files are
   read as **one payment** and may replace only values an earlier reading filled; `onePayment: false`
   is a warning. Off without `ANTHROPIC_API_KEY`. A guess, not a calculation: the line says "Check them".
+- **Read while it uploads** (2026-12-21, `features/cardReceipts/readWhileUploading.ts`): a lone file is sent to
+  `/scan` as `{ data }` (the photo the phone just shrunk, or a small PDF; `scanDataOf`, under
+  `MAX_SCAN_DATA_CHARS`, a PDF must start `%PDF-`) at the same time as `/attachments` stores it. Its answer is used only
+  once the file is stored; a failed upload drops it. When the early reading fails in a way a second try could fix
+  (400, 404, 413, 500, network) the stored file is read by its address as before; 422, 429, 502 and 503 are not
+  tried again. Several files of one payment are still stored first and read together by address. Add several reads
+  early inside its two-at-a-time line. The `{ data }` bytes are the caller's own, so only `/scan`'s switch and limits apply.
+- **The reader is woken** when Add receipt opens (`GET /scan/warm`, at most every `WARM_READER_EVERY_MS`, from
+  `CardReceiptsPage` with `wakesReader`): loads the AI client and the category list on the heavy function, reads
+  nothing, always 204.
+- **The model** is `RECEIPT_SCAN_MODEL` (default `claude-opus-5-5`). Choose it with
+  `scripts/receipt-scan-saved.ts`, which reads receipts people already saved with each model and says how fast each
+  was and how often it agreed with what was saved (`src/utils/receiptScanCompare.ts`). Every reading logs its time
+  (`[receipt-scan] … in N ms`).
 
 **Rules and data live here, not in screens**
 `src/utils/cardReceipts.ts` (+ `receiptApproval.ts`, `receiptReminders.ts`, `noReceipt.ts`,

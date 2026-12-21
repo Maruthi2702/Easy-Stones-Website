@@ -99,7 +99,8 @@ describe('reading all the files together', () => {
   it('reads the first file alone, then every file together when another is added, and fixes the total', async () => {
     const { scan, onSave } = await open({});
     expect(scan).toHaveBeenCalledTimes(1);
-    expect(scan.mock.calls[0]![0]).toEqual(file(201, 'pdf'));
+    // Read while it uploads (2026-12-21): the first file alone is read from its bytes, not fetched back by its address.
+    expect(scan.mock.calls[0]![0]).toEqual({ data: expect.stringMatching(/^data:application\/pdf;base64,/) });
     expect(text()).toContain('$100.00');
     await addFile();
     expect(scan).toHaveBeenCalledTimes(2);

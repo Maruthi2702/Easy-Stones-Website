@@ -6,7 +6,8 @@ import { render, screen, cleanup, fireEvent, act, renderHook, waitFor } from '@t
 import { createHash } from 'node:crypto';
 import type { UploadResult } from '../cardReceiptsApi';
 
-vi.mock('../../../utils/attachmentFiles', () => ({ compressImage: async () => 'data:image/jpeg;base64,xx', fileToBase64: async () => 'data:application/pdf;base64,xx' }));
+// Each shrunk photo carries its file's name, so a reading started from the bytes (read while it uploads) says which file it is.
+vi.mock('../../../utils/attachmentFiles', () => ({ compressImage: async (f: File) => `data:image/jpeg;base64,${btoa(f.name)}`, fileToBase64: async () => 'data:application/pdf;base64,xx' }));
 vi.mock('../../../api/customerOptions', () => ({ useCustomerOptions: () => ({ options: [], loading: false }) }));
 
 const { useReceiptBatch } = await import('./useReceiptBatch');
@@ -21,13 +22,17 @@ const CATEGORIES = [
 const photo = (name: string) => new File([name], name, { type: 'image/jpeg' });
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const FILE_NO = new Map(['a.jpg', 'b.jpg', 'c.jpg'].map((f, i) => [sha(f), i + 1]));
+/** Which file (1, 2, 3) a reading is of: a stored file by its address, or the photo's own bytes. */
+const fileNo = (what: string | { data: string }) => (typeof what === 'string'
+  ? Number(/(\d+)\.jpg$/.exec(what)?.[1])
+  : ['a.jpg', 'b.jpg', 'c.jpg'].indexOf(atob(what.data.split(',')[1]!)) + 1);
 const scanFor = (merchant: string, cents: number) => ({ scan: { isReceipt: true, date: '2026-10-03', merchant, totalCents: cents, subtotalCents: null, feesCents: null, taxCents: null, tipCents: null, category: '' } });
 
 const deps = () => {
   const upload = vi.fn(async (_data: string, opts?: { hash?: string }): Promise<UploadResult> =>
     ({ url: `https://files/${FILE_NO.get(opts?.hash ?? '') ?? 0}.jpg` }));
   const names = ['Shell', 'Staples', 'Jinya'];
-  const scan = vi.fn(async (url: string) => { const n = Number(/(\d+)\.jpg$/.exec(url)?.[1]); return scanFor(names[n - 1]!, 1000 * n); });
+  const scan = vi.fn(async (what: string | { data: string }) => { const n = fileNo(what); return scanFor(names[n - 1]!, 1000 * n); });
   const addOne = vi.fn(async (_id: string, body: Record<string, unknown>) => ({ expense: { status: 'waiting' } as never, matchedMissing: body.merchant === 'Shell' }));
   return { today: '2026-10-20', categories: CATEGORIES, upload, scan, addOne };
 };
@@ -155,7 +160,7 @@ describe('the Add several window', () => {
   it('locks the cardholder once files are in and saves them all', async () => {
     const p = props();
     // The reading finds a category on each, so both rows are complete.
-    p.scan.mockImplementation(async (url: string) => { const n = Number(/(\d+)\.jpg$/.exec(url)?.[1]); return { scan: { ...scanFor(['Shell', 'Staples'][n - 1]!, 1000 * n).scan, category: 'fuel' } }; });
+    p.scan.mockImplementation(async (what: string | { data: string }) => { const n = fileNo(what); return { scan: { ...scanFor(['Shell', 'Staples'][n - 1]!, 1000 * n).scan, category: 'fuel' } }; });
     const { container } = render(<BulkReceiptsForm {...p} />);
     expect(screen.getByText('Choose photos or PDFs')).toBeTruthy();
     const input = container.ownerDocument.querySelector('input[type=file]') as HTMLInputElement;
@@ -185,5 +190,40 @@ describe('the Add several window', () => {
     expect(screen.getByText(/2 receipts need details before they can be sent/)).toBeTruthy();
     // Each row is open with its category marked.
     await waitFor(() => expect(screen.getAllByText('Choose a category').length).toBeGreaterThanOrEqual(2));
+  });
+});
+
+describe('read while it uploads (2026-12-21)', () => {
+  it('reads each photo from its own bytes, once, and fills the right row', async () => {
+    const d = deps();
+    const { result } = renderHook(() => useReceiptBatch(d));
+    act(() => { result.current.addFiles([photo('a.jpg'), photo('b.jpg'), photo('c.jpg')]); });
+    await waitFor(() => expect(result.current.rows.every((r) => r.stage === 'ready')).toBe(true));
+    expect(d.scan).toHaveBeenCalledTimes(3);
+    expect(d.scan.mock.calls.every(([w]) => typeof w === 'object')).toBe(true);
+    expect(result.current.rows.map((r) => r.values.merchant)).toEqual(['Shell', 'Staples', 'Jinya']);
+  });
+
+  it('reads the stored file when the early reading fails in a way a second try can fix', async () => {
+    const d = deps();
+    const first = d.scan.getMockImplementation()!;
+    d.scan.mockImplementation(async (what) => {
+      if (typeof what === 'object') throw Object.assign(new Error('old server'), { status: 400 });
+      return first(what);
+    });
+    const { result } = renderHook(() => useReceiptBatch(d));
+    act(() => { result.current.addFiles([photo('a.jpg'), photo('b.jpg')]); });
+    await waitFor(() => expect(result.current.rows.every((r) => r.stage === 'ready')).toBe(true));
+    expect(d.scan.mock.calls.filter(([w]) => typeof w === 'string').map(([w]) => w).sort()).toEqual(['https://files/1.jpg', 'https://files/2.jpg']);
+    expect(result.current.rows.map((r) => r.values.merchant)).toEqual(['Shell', 'Staples']);
+  });
+
+  it('a failed upload leaves the row unreadable even when the early reading worked', async () => {
+    const d = deps();
+    d.upload.mockRejectedValueOnce(new Error('Storage is full'));
+    const { result } = renderHook(() => useReceiptBatch(d));
+    act(() => { result.current.addFiles([photo('a.jpg')]); });
+    await waitFor(() => expect(result.current.rows[0]!.stage).toBe('unreadable'));
+    expect(result.current.rows[0]!.values.merchant).toBe('');
   });
 });

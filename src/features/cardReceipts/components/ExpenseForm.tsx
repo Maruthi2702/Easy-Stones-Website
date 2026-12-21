@@ -13,7 +13,8 @@ import { duplicatePhotoLine, receiptFileProblem } from '../../../utils/receiptFi
 import { MAX_RECEIPT_FILES, billMismatchLine, centsText, cleanExpense, defaultSubOf, fieldsOf, mayStayIncomplete, typedBillMismatch, type ExpenseInput, type ExpenseProblems, type RepeatInfo } from '../../../utils/cardReceipts';
 import { suggestCategory, type UsualCategory } from '../../../utils/merchantCategory';
 import { NOT_ONE_PAYMENT_LINE, fillFromScan, scanIsEmpty, scanLine, type ReceiptScan, type ScanField } from '../../../utils/receiptScan';
-import type { ExpenseBody, UploadOptions, UploadResult } from '../cardReceiptsApi';
+import type { ExpenseBody, ScanWhat, UploadOptions, UploadResult } from '../cardReceiptsApi';
+import { readingOf, startEarlyRead, type ScanAnswer } from '../readWhileUploading';
 import { fingerprintOf } from '../receiptFingerprint';
 import CardToggle from './CardToggle';
 import RepeatLine from './RepeatLine';
@@ -61,8 +62,11 @@ export type ExpenseFormProps = {
   today: string;
   /** Stores the file; `duplicate` in the answer is a receipt that already has this photo. */
   upload: (data: string, opts?: UploadOptions) => Promise<UploadResult>;
-  /** Reads an uploaded receipt, or several files of one payment together (src/routes/cardReceiptScan.ts); absent = no reading. */
-  scan?: (url: string | readonly string[]) => Promise<{ scan: ReceiptScan }>;
+  /**
+   * Reads an uploaded receipt, or several files of one payment together, or a photo from its bytes while it uploads
+   * (src/routes/cardReceiptScan.ts); absent = no reading.
+   */
+  scan?: (what: ScanWhat) => Promise<{ scan: ReceiptScan }>;
   /** The person's usual category per merchant (src/utils/merchantCategory.ts); absent or failing = no suggestion. A new receipt only. */
   usualCategories?: () => Promise<{ usual: UsualCategory[] }>;
   onSave: (values: ExpenseBody) => Promise<unknown>;
@@ -202,12 +206,16 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
     setReadLine('');
     setDupLine('');
     let url = '';
+    let early: Promise<ScanAnswer> | null = null;
     try {
       // The fingerprint is of the file as picked, so the same photo chosen again matches (receiptFingerprint.ts).
       const [data, hash] = await Promise.all([
         file.type === 'application/pdf' ? fileToBase64(file) : compressImage(file, 2000, 0.8),
         fingerprintOf(file)
       ]);
+      // Read while it uploads (readWhileUploading.ts): a lone file is read from its bytes as it is stored. With other files
+      // already on the payment they are read together afterwards, so nothing starts early.
+      if (!skipRead && !valuesRef.current.moreReceipts.length) early = startEarlyRead(scan, data);
       const res = await upload(data, { hash, except: expense?.id });
       url = res.url;
       setDupLine(duplicatePhotoLine(res.duplicate));
@@ -220,7 +228,7 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
       if (fileRef.current) fileRef.current.value = '';
     }
     if (!url || skipRead) return url;
-    if (scan) readReceipt([url, ...valuesRef.current.moreReceipts], file.type !== 'application/pdf');
+    if (scan) readReceipt([url, ...valuesRef.current.moreReceipts], file.type !== 'application/pdf', { early });
     else askForDetails(valuesRef.current, file.type !== 'application/pdf');
     return url;
   };
@@ -298,12 +306,13 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
   // A newer photo's reading wins over an older one still on its way.
   // `urls` is every file of the payment, the first first: with more than one they are read together, once, for the whole
   // payment. `replace` lets that reading overwrite what an earlier reading filled in (never what a person typed).
-  const readReceipt = async (urls: string[], image: boolean, { replace = false }: { replace?: boolean } = {}) => {
+  // `early`: the reading started while the file uploaded (one file only); the stored file is read if it fails.
+  const readReceipt = async (urls: string[], image: boolean, { replace = false, early = null }: { replace?: boolean; early?: Promise<ScanAnswer> | null } = {}) => {
     const seq = ++readSeq.current;
     setReading(true);
     let after = valuesRef.current;
     try {
-      const { scan: read } = await scan!(urls.length > 1 ? urls : urls[0]!);
+      const { scan: read } = urls.length > 1 ? await scan!(urls) : await readingOf(early, () => scan!(urls[0]!));
       if (seq !== readSeq.current) return;
       if (!read.isReceipt) { setReadLine('This doesn’t look like a receipt. Check the photo.'); return; }
       setSplitLine(urls.length > 1 && read.onePayment === false ? NOT_ONE_PAYMENT_LINE : '');

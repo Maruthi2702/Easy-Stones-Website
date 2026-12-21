@@ -15,6 +15,8 @@ describe('which function serves a path', () => {
     expect(moduleFor('/api/deliveries/12/status?x=1')).toBe('ops');
     expect(moduleFor('/api/card-receipts/expenses')).toBe('ops');
     expect(moduleFor('/api/card-receipts/scan')).toBe('heavy');
+    // Its wake-up call reaches the same function it wakes (2026-12-21).
+    expect(moduleFor('/api/card-receipts/scan/warm')).toBe('heavy');
     expect(moduleFor('/api/card-receipts/files/abc.jpg')).toBe('files');
     expect(moduleFor('/api/customers/5/visits')).toBe('sales');
     expect(moduleFor('/api/customers/import/preview')).toBe('heavy');
