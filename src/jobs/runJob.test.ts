@@ -7,6 +7,7 @@ import type { Db } from '../db/copy/plan.ts';
 import { useAppDbForTests } from '../db/appDb.ts';
 import { leaseOf } from '../db/lambdaRuntime/index.ts';
 import { runJob, leaseKeyOf } from './runJob.ts';
+import { PERMIT_STARTS_PER_TICK } from './registry.ts';
 import type { ServerJobs } from './registry.ts';
 
 const quiet = { log: () => {}, warn: () => {}, error: () => {} };
@@ -77,6 +78,15 @@ describe('running a job under its lease', () => {
       const r = await runJob('permits-tick', {}, deps(s, 'h', invoke));
       expect(r.note).toBe('started whatcom, kitsap');
       expect(invoke.mock.calls).toEqual([['permit-source', { source: 'whatcom' }], ['permit-source', { source: 'kitsap' }]]);
+    });
+    it('the tick starts at most PERMIT_STARTS_PER_TICK pulls and leaves the rest for the next tick', async () => {
+      const invoke = vi.fn(async () => {});
+      const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+      const s = server({ permitSync: { ...server().permitSync, dueSources: async () => ids } as ServerJobs['permitSync'] });
+      const r = await runJob('permits-tick', {}, deps(s, 'h', invoke));
+      expect(PERMIT_STARTS_PER_TICK).toBe(4);
+      expect((invoke.mock.calls as unknown as [string, { source: string }][]).map((c) => c[1].source)).toEqual(['a', 'b', 'c', 'd']);
+      expect(r.note).toBe('started a, b, c, d (2 waiting for the next tick)');
     });
     it('the tick does nothing while permits are paused', async () => {
       const invoke = vi.fn(async () => {});

@@ -62,6 +62,13 @@ export type JobSpec = {
 const MIN = 60_000;
 const text = (v: unknown, fallback = 'done') => (v == null ? fallback : typeof v === 'string' ? v : JSON.stringify(v)).slice(0, 400);
 
+/**
+ * How many permit pulls one tick starts. The jobs function runs 6 at once (`WORKER_CONCURRENCY`, src/lambda/modules.ts) and the
+ * small jobs share that room, so 4 pulls leave two free. At a pull of about a minute each, a morning's 30 sources are all done
+ * within about 70 minutes of 5 AM (8 ticks), long before the 8 AM county checks.
+ */
+export const PERMIT_STARTS_PER_TICK = 4;
+
 export const JOB_SPECS = {
   'freight-catch-up': {
     about: 'Accounting: create and update freight charges from the Delivery Schedule',
@@ -166,18 +173,23 @@ export const JOB_SPECS = {
     run: async ({ payload }) => runStartupJob(payload)
   },
   'permits-tick': {
-    about: 'Permits: finds the sources due for a pull and starts one invocation for each',
+    about: `Permits: finds the sources due for a pull and starts one invocation for each, at most ${PERMIT_STARTS_PER_TICK} per tick (the rest wait for the next one)`,
     schedule: { rate: 'rate(10 minutes)' }, leaseMs: 5 * MIN,
     run: async ({ server, invoke, now }) => {
       if (server.permitsWritesPaused()) return 'paused (PERMITS_WRITES_PAUSED)';
       const stale = new Date(now.getTime() - STALE_RUN_MS);
       const started: string[] = [];
+      let waiting = 0;
       for (const source of await server.permitSync.dueSources()) {
         if (await permitsDb.syncOpenRunExists(stale, source)) continue;
+        // The 5 AM pull finds every source due at once; thirty invocations against the jobs function's cap of 6 were throttled
+        // (about 150 a morning, all retried). A source left over is still due at the next tick, ten minutes on.
+        if (started.length >= PERMIT_STARTS_PER_TICK) { waiting++; continue; }
         await invoke('permit-source', { source });
         started.push(source);
       }
-      return started.length ? `started ${started.join(', ')}` : 'none due';
+      if (!started.length) return 'none due';
+      return `started ${started.join(', ')}${waiting ? ` (${waiting} waiting for the next tick)` : ''}`;
     }
   },
   'permit-source': {

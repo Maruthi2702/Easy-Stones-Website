@@ -1109,6 +1109,9 @@ The county filter lists all 39 WA counties (`places.js`); a county is
   (owner's rule, 2026-10-14).
 - First pull per source reads 6 months; then 5:00 AM Pacific daily, re-reading
   30 days (details re-read once a week where `detailsFreshDays` is set).
+  On AWS the `permits-tick` job (every 10 minutes) starts at most `PERMIT_STARTS_PER_TICK` (4) source pulls per tick, so the
+  morning's ~30 are spread over about 70 minutes instead of throttling the jobs function's cap of 6 (2026-12-20); a manual
+  Refresh still hands over every source at once (queued, not lost).
   Admin-only permissions to start (`view_permits`, `export_permits`,
   `refresh_permits`).
 
