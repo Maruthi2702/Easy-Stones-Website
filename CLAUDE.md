@@ -1293,6 +1293,11 @@ change to server code (`server.ts`, `src/routes`, `src/services`, `src/db`, `src
    `node_modules`; the order it uses is safe (realtime, jobs, then each module). Each zip goes to the CDK assets bucket first
    (`lambda-deploy/<function>/`, 8 MB parts retried, deleted after; `LAMBDA_DEPLOY_BUCKET` overrides) and Lambda takes it from
    there (2026-12-09: the one ~40 MB upload kept dying with `write EPIPE`), so the deployer also needs S3 write / delete there.
+2b. `LAMBDA_ENV=prod node scripts/lambda-seeds.ts` (2026-12-20) — what Render's start-up does (`runStartupSeeds()`): gives the standard roles a
+   new feature's permissions (`NEW_PERMISSION_GRANTS`) and fills empty seed tables. Run it **after step 2** (the jobs function must hold the new
+   code) whenever the deploy adds a permission grant or a migration. Default mode checks migrations and refuses to seed while any are pending;
+   `--migrations apply` runs them first (what `npm run pg:migrate -- --apply` does on Render). Safe to repeat; exit 1 on failure. Until Render is
+   gone its own start-up still does this too. Ran clean on prod 2026-12-20: migrations up to date, 0 seed changes.
 3. Check the AWS side: CloudWatch `AWS/Lambda` errors / throttles per `easy-surfaces-prod-api-<module>` and API
    Gateway 5xx (ApiId `qqfepwjewe`), as after any cutover.
 

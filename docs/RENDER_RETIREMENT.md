@@ -73,12 +73,13 @@ Render runs `runStartupSeeds()` at every start (`server.ts` ~line 709); the Lamb
 `startup-seeds` (`node scripts/lambda-seeds.ts [--migrations apply]`, schedule `null`). Once Render is gone **nothing runs them
 by itself**.
 
-- [ ] The script exists and is complete (`scripts/lambda-seeds.ts`: `check` by default, `--migrations apply` runs pending
+- [x] The script exists and is complete (`scripts/lambda-seeds.ts`: `check` by default, `--migrations apply` runs pending
       migrations, safe to repeat, exit 1 on failure; its header says to run it after every deploy that adds a migration or a
-      permission grant). **CLAUDE.md does not mention it yet**: add it to "Deploying server code" as step 2b, and replace every
-      "run `npm run pg:migrate -- --apply` on Render" in CLAUDE.md / the rules docs with it once Render is gone (AWS credentials
-      work from this Mac: `aws sts get-caller-identity` answers for account 533848567248).
-- [ ] Run it once now and confirm it answers the same notes Render's start-up does (roles, `NEW_PERMISSION_GRANTS`, type lists,
+      permission grant). CLAUDE.md "Deploying server code" has it as **step 2b** (2026-12-20). Still to do once Render is gone: replace
+      every "run `npm run pg:migrate -- --apply` on Render" in CLAUDE.md / the rules docs with `lambda-seeds.ts --migrations apply`
+      (AWS credentials work from this Mac: `aws sts get-caller-identity` answers for account 533848567248).
+- [x] Run it once now (2026-12-20, `LAMBDA_ENV=prod`, default mode): `OK: migrations up to date; seeds: 0 changes (194 ms)`. **Not compared line by line**
+      with Render's start-up notes (Render's logs weren't read), and the run's own CloudWatch lines weren't seen. Still open: comparing with what Render's start-up answers (roles, `NEW_PERMISSION_GRANTS`, type lists,
       colours). A seed that fills an empty table (type lists, voice words) will not refill an emptied one — that is the same as
       today.
 
