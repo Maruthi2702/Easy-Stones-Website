@@ -14,7 +14,7 @@ Rules for everything else: `CLAUDE.md` → File storage, and `src/utils/noDiskUp
 | **SPS customer import file** (Customers → Import from SPS) | `sps_import_runs.file` (`bytea`), read by `spsGetRunFile` (`src/db/customers/writes/sps.postgres.ts`) | A working copy: the importer re-plans from it, and **the run clears it (`file: null`) when it starts**. It exists for minutes to days. | **Leave it** (see below). Revisit only if the table grows. |
 
 Not in this plan, decided elsewhere: the delivery ePOD signatures and photos stay inline when their upload fails (a proof of
-delivery is kept over a clean record — owner to decide); Team Files' small preview image (under 300 KB, derived from the file) stays in
+delivery is kept over a clean record — **owner decided 2026-12-21: keep them inline**); Team Files' small preview image (under 300 KB, derived from the file) stays in
 its row; old Team Files records with a `/uploads/…` address are re-uploaded by hand (`KNOWN_ISSUES.md`).
 
 ## Fuelman PDFs to S3 — steps
@@ -52,4 +52,4 @@ column-then-swap steps apply, with deletion on `file: null`.
 
 1. Do Fuelman PDFs move (recommended)? Need the step-1 count first.
 2. Keep SPS import files in the database (recommended)?
-3. The ePOD: when an upload fails, refuse the save (driver retries; no inline signature) or keep the signature inline as today?
+3. The ePOD: when an upload fails, refuse the save (driver retries; no inline signature) or keep the signature inline as today? **Decided 2026-12-21: keep it inline.**

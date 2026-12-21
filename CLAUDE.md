@@ -1609,8 +1609,8 @@ store is configured) and the route answers 502 — the visit / resource form kee
 where they used to hand the `data:` string back and the record kept the photo inline. The three local-dev disk fallbacks
 (`server.ts`, `deliveries.ts`, `teamFiles.ts`) also refuse in production (`mustStoreFiles()`), and
 `src/utils/noDiskUploads.test.ts` fails if any other server file writes to disk or names Cloudinary. Still inline on purpose:
-the delivery ePOD's signatures / photos when their upload fails (a proof of delivery is kept over a clean record — decide
-before changing); Fuelman statement PDFs (2026-12-21, migration `0057`): a new import is put in private S3
+the delivery ePOD's signatures / photos when their upload fails (a proof of delivery is kept over a clean record — owner's
+call, 2026-12-21: keep it inline; don't make it refuse the save); Fuelman statement PDFs (2026-12-21, migration `0057`): a new import is put in private S3
 (`private/Fuelman/<sha256>.pdf`, `acct_fuelman_sources.file_key`, `pdf` left null; `importReport` refuses with 502 if the store
 fails) and `GET /reports/:id/source` reads it back; rows from before it still hold the bytes until `scripts/fuelman-pdfs-to-s3.ts`
 (dry run, `--apply`, a week later `--clear`; `src/services/fuelmanSourceMove.ts`, tested) has run. SPS import files stay in the
