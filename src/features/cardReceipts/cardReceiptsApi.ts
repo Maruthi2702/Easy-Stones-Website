@@ -3,7 +3,7 @@ import { authFetch } from '../../api/authFetch';
 import { dataUrlBody } from '../../api/stagedUpload';
 import { queryEntries, type ErrorBody, type Query } from '../../types/api';
 import type { ExpenseInput } from '../../utils/cardReceipts';
-import type { ReceiptScan } from '../../utils/receiptScan';
+import { WARM_READER_EVERY_MS, type ReceiptScan } from '../../utils/receiptScan';
 import type { UsualCategory } from '../../utils/merchantCategory';
 import type { StatementScope } from '../../utils/statementScope';
 import type { PhotoDuplicate } from '../../utils/receiptFile';
@@ -129,8 +129,23 @@ export const uploadReceipt = async (data: string, opts: UploadOptions = {}) =>
   call<UploadResult>('/attachments', { method: 'POST', rawBody: await dataUrlBody(data, 'receipt', { ...(opts.hash ? { hash: opts.hash } : {}), ...(opts.except ? { except: opts.except } : {}) }) });
 /** What Claude read off an uploaded receipt (src/routes/cardReceiptScan.ts). Throws (status 503) when reading isn't set up. */
 /** One file, or several of one payment read together (the answer is for the whole payment). */
-export const scanReceipt = (url: string | readonly string[]) =>
-  call<{ scan: ReceiptScan }>('/scan', { method: 'POST', body: typeof url === 'string' ? { url } : { urls: url } });
+/** `{ data }`: the photo itself, sent while it uploads so the reading doesn't wait for the upload (canReadFromPhone). */
+export type ScanWhat = string | readonly string[] | { data: string };
+export const scanReceipt = (what: ScanWhat) =>
+  call<{ scan: ReceiptScan }>('/scan', { method: 'POST', body: typeof what === 'string' ? { url: what } : 'data' in what ? { data: what.data } : { urls: what } });
+
+let lastWarm = 0;
+/**
+ * Wakes the receipt reader (its own server function, usually asleep) when Add receipt opens, so the first reading doesn't
+ * wait for it to start. At most every WARM_READER_EVERY_MS; never throws, answers nothing.
+ */
+export const warmReader = (now = Date.now()): void => {
+  if (now - lastWarm < WARM_READER_EVERY_MS) return;
+  lastWarm = now;
+  call('/scan/warm').catch(() => {});
+};
+/** Tests only: forget the last wake-up. */
+export const resetWarmReader = () => { lastWarm = 0; };
 
 /** Each merchant's usual category for the caller (src/utils/merchantCategory.ts): the Add receipt form starts a known merchant on it. */
 export const usualCategories = () => call<{ usual: UsualCategory[] }>('/usual-categories');

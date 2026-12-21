@@ -72,15 +72,37 @@ describe('what is sent', () => {
     await scanner({ model: 'claude-haiku-5-5' }).scan(png, opts);
     expect(create.mock.calls[0]![0].betas).toBeUndefined();
   });
-  it('the workspace header goes only with a workspace id', () => {
-    scanner({ workspaceId: 'wrkspc_1' });
+  it('the workspace header goes only with a workspace id', async () => {
+    create.mockResolvedValue(good());
+    await scanner({ workspaceId: 'wrkspc_1' }).scan(png, opts);
     expect(ctor.mock.calls[0]![0].defaultHeaders).toEqual({ 'anthropic-workspace-id': 'wrkspc_1' });
     ctor.mockClear();
-    scanner();
+    await scanner().scan(png, opts);
     expect(ctor.mock.calls[0]![0].defaultHeaders).toBeUndefined();
+  });
+  it('the SDK client is made on the first scan, not when the server loads, and then kept', async () => {
+    create.mockResolvedValue(good());
+    const s = scanner();
+    expect(ctor).not.toHaveBeenCalled();
+    await s.scan(png, opts);
+    await s.scan(png, opts);
+    expect(ctor).toHaveBeenCalledTimes(1);
   });
   it('the model defaults to Opus 5.5', () => {
     expect(DEFAULT_RECEIPT_MODEL).toBe('claude-opus-5-5');
     expect(createReceiptScanner({ apiKey: 'k', workspaceId: '' })!.model).toBe(process.env.RECEIPT_SCAN_MODEL || 'claude-opus-5-5');
+  });
+});
+
+describe('warm (2026-12-21)', () => {
+  it('makes the client once, without calling the API, and the reading after it reuses that client', async () => {
+    const s = scanner();
+    s.warm!();
+    s.warm!();
+    expect(ctor).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+    create.mockResolvedValue(good());
+    expect(await s.scan(png, opts)).toMatchObject({ ok: true });
+    expect(ctor).toHaveBeenCalledTimes(1);
   });
 });

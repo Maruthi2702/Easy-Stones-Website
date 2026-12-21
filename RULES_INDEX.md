@@ -69,6 +69,7 @@ repeat the rules; if the two ever disagree, `CLAUDE.md` wins and this file is fi
 | Team Files (folder tree, Nation Wide and location folders, Pinned / Recent, upload queue, viewer) | **`docs/TEAM_FILES_RULES.md`**; CLAUDE.md → Resources and Team Files | `src/db/teamFiles/` (never the model), `teamFilesScope.ts`, `teamFilesAccess.ts`, `teamFiles.ts` |
 | Voice assistant | Voice assistant · [`docs/VOICE_ASSISTANT_RULES.md`](docs/VOICE_ASSISTANT_RULES.md) (by flow: conversation, failure ladder, Admin → Voice Assistant) | `assistantContract.ts` first, then the rest |
 | Deploy / infra | Deploying server code; Postgres on AWS RDS; File storage; Email | `lambda:verify`, then `lambda-deploy.ts --all` from a clean checkout, or `.github/workflows/deploy-aws.yml` (`docs/AUTO_DEPLOY.md`) |
+| Lambda cold start (what loads before the first request) | Deploying server code → Cold start; `src/lambda/README.md` "A smaller cold start" | `scripts/lambdaLazy.ts` + `src/lambda/lazyPackage.ts` (lazy packages), `src/utils/pdfColour.ts`, `scripts/lambda-stack.ts`, `scripts/lambda-coldstart.ts` |
 | Front-end release (the site on `app.easystones.com`) | Deploying server code → The site is its own deploy | `npm run site:release` (`--dry-run` first); `src/utils/siteRelease.ts` |
 | Retiring Render (its old address) | Deploying server code → Render's old address; `docs/RENDER_RETIREMENT.md` | `RENDER_REDIRECT_TO` (`src/server/renderRedirect.ts`, off unless set) |
 

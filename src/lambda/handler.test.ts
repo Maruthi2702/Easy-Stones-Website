@@ -3,7 +3,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import compression from 'compression';
 import { gunzipSync } from 'node:zlib';
-import { createHandler, applySecretEnv } from './handler.ts';
+import { createHandler, applySecretEnv, initLogLine } from './handler.ts';
 import { createRelay } from './relay.ts';
 import type { HttpApiEvent } from './httpApi.ts';
 import type { NodeApp } from './httpApi.ts';
@@ -298,5 +298,39 @@ describe('warm-up before the first request', () => {
     await expect(handler.warm()).resolves.toBeUndefined();
     expect((await handler(event())).statusCode).toBe(200);
     expect(tries).toBe(2);
+  });
+});
+
+describe('the cold-start line (t = "init")', () => {
+  // A clock that moves on 100 ms per reading: began at 100, after the secret 200, after the app 300, after the database 400, the line 500.
+  const ticking = () => { let t = 0; return () => (t += 100); };
+
+  it('says how long each step of the warm-up took, once, after it', async () => {
+    const lines: string[] = [];
+    const handler = createHandler({
+      now: ticking(),
+      loadSecrets: async () => {},
+      loadApp: async () => ({ app: testApp(), ready: async () => {} }),
+      flush: async () => {}, log: { ...quiet, log: (line: string) => { lines.push(line); } }
+    });
+    await handler.warm();
+    expect(lines.map((l) => JSON.parse(l))).toEqual([{ t: 'init', module: process.env.MODULE ?? '', ok: true, load: 100, secret: 100, app: 100, db: 100, total: 500 }]);
+  });
+
+  it('still logs when a step fails: ok false, and the steps after it take no time', async () => {
+    const lines: string[] = [];
+    const handler = createHandler({
+      now: ticking(),
+      loadSecrets: async () => {},
+      loadApp: async () => { throw new Error('importing the server failed'); },
+      flush: async () => {}, log: { ...quiet, log: (line: string) => { lines.push(line); } }
+    });
+    await handler.warm();
+    expect(JSON.parse(lines[0]!)).toMatchObject({ t: 'init', ok: false, load: 100, secret: 100, app: 0, db: 0 });
+  });
+
+  it('rounds to whole milliseconds', () => {
+    expect(JSON.parse(initLogLine({ module: 'sales', ok: true, loadMs: 10.4, secretMs: 0.6, appMs: 1.5, dbMs: 2.49, totalMs: 15 })))
+      .toEqual({ t: 'init', module: 'sales', ok: true, load: 10, secret: 1, app: 2, db: 2, total: 15 });
   });
 });

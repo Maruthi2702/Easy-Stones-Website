@@ -53,7 +53,10 @@ describe('choosing the file', () => {
     expect(alertText()).toContain('Storage is full');
     await pick(inputs()[0]!, [photo('b.jpg')]);
     expect(alertText()).toContain('Could not upload the receipt. Try again.');
-    expect(m.scan).not.toHaveBeenCalled();
+    // The reading started with the upload (from the photo's bytes) is dropped: nothing is filled without a stored file.
+    expect(m.scan.mock.calls.every(([w]) => typeof w === 'object' && w !== null && 'data' in w)).toBe(true);
+    expect(m.scan).not.toHaveBeenCalledWith(fileUrl(1));
+    expect(document.body.textContent).not.toContain('Shell');
   });
 
   it('uploads, reads, fills what it found and sends it all on save', async () => {
@@ -61,7 +64,9 @@ describe('choosing the file', () => {
     render(<ExpenseForm {...(m.props as any)} />);
     await pick(inputs()[0]!, [photo()]);
     expect(m.upload).toHaveBeenCalledTimes(1);
-    expect(m.scan).toHaveBeenCalledWith(fileUrl(1));
+    // Read while it uploads: one reading, from the shrunk photo itself, never a second one by the stored address.
+    expect(m.scan).toHaveBeenCalledTimes(1);
+    expect(m.scan).toHaveBeenCalledWith({ data: 'data:image/jpeg;base64,xx' });
     fireEvent.click(screen.getByRole('button', { name: /Send for approval/ }));
     await settle();
     expect(m.onSave).toHaveBeenCalledTimes(1);
@@ -76,9 +81,34 @@ describe('choosing the file', () => {
     expect(document.body.textContent).toMatch(/doesn’t look like a receipt/);
   });
 
+  it('reads the stored file when the early reading fails in a way a second try can fix (an older server, the network)', async () => {
+    const m = make();
+    m.scan.mockRejectedValueOnce(Object.assign(new Error('Send a photo or a PDF'), { status: 400 }));
+    render(<ExpenseForm {...(m.props as any)} />);
+    await pick(inputs()[0]!, [photo()]);
+    expect(m.scan.mock.calls.map(([w]) => w)).toEqual([{ data: 'data:image/jpeg;base64,xx' }, fileUrl(1)]);
+    expect(document.body.textContent).not.toMatch(/Couldn’t read the details/);
+    fireEvent.click(screen.getByRole('button', { name: /Send for approval/ }));
+    await settle();
+    expect(m.onSave.mock.calls[0]![0]).toMatchObject({ merchant: 'Shell', receiptUrl: fileUrl(1) });
+  });
+
+  it('does not read again when the reader could not read it, or the person is over their limit', async () => {
+    for (const status of [422, 429]) {
+      const m = make();
+      m.scan.mockRejectedValueOnce(Object.assign(new Error('no'), { status }));
+      const { unmount } = render(<ExpenseForm {...(m.props as any)} />);
+      await pick(inputs()[0]!, [photo()]);
+      expect(m.scan).toHaveBeenCalledTimes(1);
+      expect(document.body.textContent).toMatch(/Couldn’t read the details/);
+      unmount();
+    }
+  });
+
   it('says it could not read the details, but stays quiet when reading is off (503)', async () => {
     const m = make();
-    m.scan.mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500 }));
+    // The early reading and the stored file's reading both fail.
+    m.scan.mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500 })).mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500 }));
     const { unmount } = render(<ExpenseForm {...(m.props as any)} />);
     await pick(inputs()[0]!, [photo()]);
     expect(document.body.textContent).toMatch(/Couldn’t read the details/);

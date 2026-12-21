@@ -26,6 +26,8 @@ export type ScanResult =
 
 export type ReceiptScanner = {
   model: string;
+  /** Loads the AI client now (the SDK is loaded on first use on a Lambda), so the first reading doesn't wait for it. */
+  warm?: () => void;
   /** One file, or several read together as one payment (2026-11-30): the answer is for the whole payment. */
   scan: (source: ReceiptSource | readonly ReceiptSource[], opts: { categories: ScanCategory[]; today: string }) => Promise<ScanResult>;
 };
@@ -51,21 +53,24 @@ export function createReceiptScanner({
   // A receipt is one short answer: give up after 45 s and retry once, so the form never waits long.
   // A personal key (sk-ant-usr-…) isn't tied to a workspace, so Anthropic needs ANTHROPIC_WORKSPACE_ID
   // (wrkspc_…) sent with every request; a workspace key (sk-ant-api…) needs neither.
-  const client = new Anthropic({
+  // Made on the first scan, not when the server loads: on a Lambda the SDK is then loaded only by a function that reads a receipt (src/lambda/lazyPackage.ts).
+  let made: Anthropic | null = null;
+  const client = () => (made ??= new Anthropic({
     apiKey, timeout: 45_000, maxRetries: 1,
     ...(workspaceId ? { defaultHeaders: { 'anthropic-workspace-id': workspaceId } } : {})
-  });
+  }));
   const fallbacks = FALLBACK_MODELS.test(model);
 
   return {
     model,
+    warm() { client(); },
     async scan(source, { categories, today }) {
       try {
         const sources = Array.isArray(source) ? (source as readonly ReceiptSource[]) : [source as ReceiptSource];
         const files = sources.length;
         // Each file is labelled so the answer can tell "page 2" from "the payment slip".
         const blocks = sources.flatMap((s, i) => (files > 1 ? [{ type: 'text' as const, text: `File ${i + 1} of ${files}:` }, contentBlock(s)] : [contentBlock(s)]));
-        const response = await client.beta.messages.create({
+        const response = await client().beta.messages.create({
           model,
           max_tokens: 4000,
           ...(fallbacks ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),

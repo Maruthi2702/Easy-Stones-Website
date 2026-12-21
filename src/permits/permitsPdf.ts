@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { pdfColour } from '../utils/pdfColour.ts';
 import { permitPdfRows, PERMIT_PDF_MAX_ROWS } from '../utils/permitView.ts';
 
 /**
@@ -20,12 +21,12 @@ const PAGE = { w: 792, h: 612 };
 const M = 36;
 const CONTENT_W = PAGE.w - M * 2;
 
-const INK = rgb(0.07, 0.07, 0.07);
-const SOFT = rgb(0.42, 0.42, 0.42);
-const FAINT = rgb(0.62, 0.62, 0.62);
-const RULE = rgb(0.80, 0.80, 0.80);
-const BAND = rgb(0.972, 0.972, 0.972);
-const AMBER = rgb(0.60, 0.46, 0.08);
+const INK = pdfColour(0.07, 0.07, 0.07);
+const SOFT = pdfColour(0.42, 0.42, 0.42);
+const FAINT = pdfColour(0.62, 0.62, 0.62);
+const RULE = pdfColour(0.80, 0.80, 0.80);
+const BAND = pdfColour(0.972, 0.972, 0.972);
+const AMBER = pdfColour(0.60, 0.46, 0.08);
 
 // Each column shows `main` over `sub`; `work` wraps onto both lines instead.
 // Widths add up to CONTENT_W.
@@ -84,9 +85,9 @@ export async function buildPermitsPdf({ items = [], total = items.length, scope 
   let y = 0;
   const pages: import('pdf-lib').PDFPage[] = [];
 
-  const text = (str: unknown, x: number, yy: number, { size = SIZE, font = fonts.regular, color = INK }: Loose = {}) =>
+  const text = (str: unknown, x: number, yy: number, { size = SIZE, font = fonts.regular, color = INK() }: Loose = {}) =>
     page.drawText(safe(str), { x, y: yy, size, font, color });
-  const right = (str: unknown, xRight: number, yy: number, { size = SIZE, font = fonts.regular, color = INK }: Loose = {}) => {
+  const right = (str: unknown, xRight: number, yy: number, { size = SIZE, font = fonts.regular, color = INK() }: Loose = {}) => {
     const s = safe(str);
     page.drawText(s, { x: xRight - font.widthOfTextAtSize(s, size), y: yy, size, font, color });
   };
@@ -110,18 +111,18 @@ export async function buildPermitsPdf({ items = [], total = items.length, scope 
     if (!first) return [fit(str, maxWidth, opts)];
     return words.length ? [first, fit(words.join(' '), maxWidth, opts)] : [first];
   };
-  const line = (yy: number, { color = RULE, thickness = 0.5 }: Loose = {}) =>
+  const line = (yy: number, { color = RULE(), thickness = 0.5 }: Loose = {}) =>
     page.drawLine({ start: { x: M, y: yy }, end: { x: PAGE.w - M, y: yy }, thickness, color });
 
   const columnHeads = () => {
     let x = M;
     for (const col of COLS) {
-      if (col.right) right(col.label, x + col.width - 4, y, { size: 6.6, font: fonts.bold, color: SOFT });
-      else text(col.label, x + 4, y, { size: 6.6, font: fonts.bold, color: SOFT });
+      if (col.right) right(col.label, x + col.width - 4, y, { size: 6.6, font: fonts.bold, color: SOFT() });
+      else text(col.label, x + 4, y, { size: 6.6, font: fonts.bold, color: SOFT() });
       x += col.width;
     }
     y -= 6;
-    line(y, { color: INK, thickness: 0.7 });
+    line(y, { color: INK(), thickness: 0.7 });
     y -= 12;
   };
 
@@ -140,13 +141,13 @@ export async function buildPermitsPdf({ items = [], total = items.length, scope 
     const count = shown < total
       ? `First ${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} permits`
       : `${total.toLocaleString('en-US')} permit${total === 1 ? '' : 's'}`;
-    right([scope, count].filter(Boolean).join(' · '), PAGE.w - M, top - 26, { size: 9, color: SOFT });
+    right([scope, count].filter(Boolean).join(' · '), PAGE.w - M, top - 26, { size: 9, color: SOFT() });
     y = top - 40;
-    line(y, { color: INK, thickness: 1.2 });
+    line(y, { color: INK(), thickness: 1.2 });
     y -= 16;
     if (first && shown < total) {
       text(`This PDF stops at ${PERMIT_PDF_MAX_ROWS.toLocaleString('en-US')} permits. Narrow the dates, city or kind of work for the rest, or download the Excel file.`,
-        M, y, { size: 8, color: AMBER });
+        M, y, { size: 8, color: AMBER() });
       y -= 16;
     }
     columnHeads();
@@ -155,24 +156,24 @@ export async function buildPermitsPdf({ items = [], total = items.length, scope 
   startPage(true);
 
   if (!rows.length) {
-    text('No permits match these filters.', M + 4, y, { color: FAINT });
+    text('No permits match these filters.', M + 4, y, { color: FAINT() });
   }
 
   rows.forEach((row, i) => {
     if (y - ROW_H < M + 24) startPage(false);
-    if (i % 2 === 1) page.drawRectangle({ x: M, y: y - ROW_H + 9, width: CONTENT_W, height: ROW_H, color: BAND });
+    if (i % 2 === 1) page.drawRectangle({ x: M, y: y - ROW_H + 9, width: CONTENT_W, height: ROW_H, color: BAND() });
     let x = M;
     for (const col of COLS) {
       const inner = col.width - 8;
       const font = col.bold ? fonts.bold : fonts.regular;
       if (col.wrap) {
-        wrap2((row as Loose)[col.main], inner).forEach((l, n) => text(l, x + 4, y - n * 10, { color: n ? rgb(0.25, 0.25, 0.25) : INK }));
+        wrap2((row as Loose)[col.main], inner).forEach((l, n) => text(l, x + 4, y - n * 10, { color: n ? rgb(0.25, 0.25, 0.25) : INK() }));
       } else if ((row as Loose)[col.main]) {
         const s = fit((row as Loose)[col.main], inner, { font });
         if (col.right) right(s, x + col.width - 4, y, { font });
         else text(s, x + 4, y, { font });
       }
-      if (col.sub && (row as Loose)[col.sub]) text(fit((row as Loose)[col.sub], inner, { size: SUB_SIZE }), x + 4, y - 10, { size: SUB_SIZE, color: SOFT });
+      if (col.sub && (row as Loose)[col.sub]) text(fit((row as Loose)[col.sub], inner, { size: SUB_SIZE }), x + 4, y - 10, { size: SUB_SIZE, color: SOFT() });
       x += col.width;
     }
     y -= ROW_H;
@@ -182,8 +183,8 @@ export async function buildPermitsPdf({ items = [], total = items.length, scope 
   pages.forEach((p, i) => {
     page = p;
     line(M + 14);
-    text(generated, M, M + 3, { size: 7, color: FAINT });
-    right(`Page ${i + 1} of ${pages.length}`, PAGE.w - M, M + 3, { size: 7, color: FAINT });
+    text(generated, M, M + 3, { size: 7, color: FAINT() });
+    right(`Page ${i + 1} of ${pages.length}`, PAGE.w - M, M + 3, { size: 7, color: FAINT() });
   });
 
   return doc.save();

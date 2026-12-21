@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanScan, fillFromScan, scanIsEmpty, scanLine, scanSchema, scanPrompt, type ReceiptScan } from './receiptScan.ts';
+import { MAX_SCAN_DATA_CHARS, canReadFromPhone, cleanScan, fillFromScan, scanDataOf, scanIsEmpty, scanLine, scanSchema, scanPrompt, type ReceiptScan } from './receiptScan.ts';
 
 const categories = [
   { name: 'customer_lunch', label: 'Customer Lunch' },
@@ -144,5 +144,30 @@ describe('scanLine', () => {
     expect(scanLine([])).toBe('');
     expect(scanLine(['total'])).toBe('Filled in the total from the receipt. Check it.');
     expect(scanLine(['date', 'merchant', 'total'])).toBe('Filled in the date, merchant and total from the receipt. Check them.');
+  });
+});
+
+describe('scanDataOf / canReadFromPhone (read while it uploads, 2026-12-21)', () => {
+  it('takes a photo or PDF data URL and answers its type and base64', () => {
+    expect(scanDataOf('data:image/jpeg;base64,YWJj')).toEqual({ mediaType: 'image/jpeg', base64: 'YWJj' });
+    expect(scanDataOf('data:image/png;base64,YQ==')).toEqual({ mediaType: 'image/png', base64: 'YQ==' });
+    expect(scanDataOf('data:image/webp;base64,YWI=')?.mediaType).toBe('image/webp');
+    expect(scanDataOf('data:image/gif;base64,YWJj')?.mediaType).toBe('image/gif');
+    expect(scanDataOf('data:application/pdf;base64,JVBERi0=')?.mediaType).toBe('application/pdf');
+    expect(canReadFromPhone('data:image/jpeg;base64,YWJj')).toBe(true);
+  });
+
+  it('refuses anything else: other kinds, no base64, stray characters, too big, not text', () => {
+    for (const bad of ['', 'https://files/r.jpg', 'data:image/heic;base64,YWJj', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:text/html;base64,YWJj',
+      'data:image/jpeg,raw', 'data:image/jpeg;base64,', 'data:image/jpeg;base64,YW Jj', 'data:image/jpeg;base64,YWJj===', 'data:image/jpeg;base64,YWJj\nx',
+      `data:image/jpeg;base64,${'A'.repeat(MAX_SCAN_DATA_CHARS)}`]) {
+      expect(scanDataOf(bad), bad.slice(0, 40)).toBeNull();
+      expect(canReadFromPhone(bad)).toBe(false);
+    }
+    for (const notText of [null, undefined, 42, {}, ['data:image/jpeg;base64,YWJj']]) expect(scanDataOf(notText)).toBeNull();
+  });
+
+  it('keeps a photo the phone has shrunk well inside one Lambda request (6 MB)', () => {
+    expect(MAX_SCAN_DATA_CHARS).toBeLessThan(6 * 1024 * 1024 - 100_000);
   });
 });

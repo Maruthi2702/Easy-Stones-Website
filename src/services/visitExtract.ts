@@ -84,12 +84,14 @@ export function createVisitExtractor({
 }: { apiKey?: string; model?: string; workspaceId?: string; client?: unknown; breaker?: Breaker; sleep?: (ms: number) => Promise<void> } = {}): VisitExtractor | null {
   if (!apiKey && !injected) return null;
   // The attempts and the pause between them are ours (maxRetries 0), so the whole wait is bounded and known.
-  const client = (injected ?? new Anthropic({
+  // Made on the first turn, not when the server loads: on a Lambda the SDK is then loaded only when someone talks (src/lambda/lazyPackage.ts).
+  let made = (injected ?? null) as MessagesClient | null;
+  const client = () => (made ??= new Anthropic({
     apiKey, timeout: ATTEMPT_TIMEOUT_MS, maxRetries: 0,
     ...(workspaceId ? { defaultHeaders: { 'anthropic-workspace-id': workspaceId } } : {})
-  })) as MessagesClient;
+  }) as MessagesClient);
 
-  const call = (spoken: string, { types, today, asking, glossary, type }: ExtractOptions) => client.beta.messages.create({
+  const call = (spoken: string, { types, today, asking, glossary, type }: ExtractOptions) => client().beta.messages.create({
     model,
     max_tokens: 1200,
     // Pulling words into fields needs little thought; low effort keeps it quick and cheap.

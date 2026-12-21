@@ -7,6 +7,8 @@ import { cleanExpense, defaultSubOf, type ExpenseInput, type ExpenseProblems, ty
 import { fillFromScan, scanLine, type ReceiptScan } from '../../../utils/receiptScan';
 import { MAX_BATCH, batchLeftOut, batchRoom, rowReadiness } from '../../../utils/receiptBatch';
 import type { ExpenseBody, UploadOptions, UploadResult } from '../cardReceiptsApi';
+import { readingOf, type ScanAnswer } from '../readWhileUploading';
+import { canReadFromPhone } from '../../../utils/receiptScan';
 import type { Category, Expense } from '../types';
 
 export type RowValues = Required<Omit<ExpenseInput, 'recurring'>> & { recurring: boolean };
@@ -44,7 +46,8 @@ type Deps = {
   today: string;
   categories: Category[];
   upload: (data: string, opts?: UploadOptions) => Promise<UploadResult>;
-  scan?: (url: string) => Promise<{ scan: ReceiptScan }>;
+  /** A stored file by its address, or a photo from its bytes while it uploads (readWhileUploading.ts). */
+  scan?: (what: string | { data: string }) => Promise<{ scan: ReceiptScan }>;
   /** Saves one receipt under the id the row carries. */
   addOne: (id: string, body: ExpenseBody) => Promise<{ expense: Expense; matchedMissing: boolean }>;
   /** "Update the saved one": the receipt already saved (by id) takes this row's photo, total and category. */
@@ -88,12 +91,18 @@ export function useReceiptBatch({ today, categories, upload, scan, addOne, merge
       let url = '';
       let hash = '';
       let dupLine = '';
+      let early: Promise<ScanAnswer> | null = null;
       try {
         let data: string;
         [data, hash] = await Promise.all([
           file.type === 'application/pdf' ? fileToBase64(file) : compressImage(file, 2000, 0.8),
           fingerprintOf(file)
         ]);
+        // Read while it uploads, in the same two-at-a-time line as every reading (the reader runs few at once).
+        if (scan && canReadFromPhone(data)) {
+          early = reads.current(() => scan({ data }));
+          early.catch(() => {}); // awaited below; never an unhandled rejection while the upload runs
+        }
         const res = await upload(data, { hash });
         url = res.url;
         dupLine = duplicatePhotoLine(res.duplicate);
@@ -103,19 +112,18 @@ export function useReceiptBatch({ today, categories, upload, scan, addOne, merge
       }
       patch(key, (r) => ({ values: { ...r.values, receiptUrl: url }, stage: scan ? 'reading' : 'ready', note: '', open: !scan, hash, dupLine }));
       if (!scan) return;
-      await reads.current(async () => {
-        try {
-          const { scan: read } = await scan(url);
-          if (!read.isReceipt) { patch(key, { stage: 'ready', note: 'This doesn’t look like a receipt. Check the photo.', open: true }); return; }
-          patch(key, (r) => {
-            const out = fillFromScan(r.values, read, { startDate: today, defaultSub: (c) => defaultSubOf(offered.find((o) => o.name === c))?.name || '' });
-            return { values: out.values, stage: 'ready', note: scanLine(out.filled) || 'Couldn’t read the details. Type them in.', open: true };
-          });
-        } catch (err) {
-          // 503 = reading isn't set up: say nothing, the row is typed by hand.
-          patch(key, { stage: 'ready', note: (err as { status?: number }).status === 503 ? '' : 'Couldn’t read the details. Type them in.', open: true });
-        }
-      });
+      try {
+        // The early reading is awaited outside the line (it already holds its place there); a stored-file reading queues.
+        const { scan: read } = await readingOf(early, () => reads.current(() => scan(url)));
+        if (!read.isReceipt) { patch(key, { stage: 'ready', note: 'This doesn’t look like a receipt. Check the photo.', open: true }); return; }
+        patch(key, (r) => {
+          const out = fillFromScan(r.values, read, { startDate: today, defaultSub: (c) => defaultSubOf(offered.find((o) => o.name === c))?.name || '' });
+          return { values: out.values, stage: 'ready', note: scanLine(out.filled) || 'Couldn’t read the details. Type them in.', open: true };
+        });
+      } catch (err) {
+        // 503 = reading isn't set up: say nothing, the row is typed by hand.
+        patch(key, { stage: 'ready', note: (err as { status?: number }).status === 503 ? '' : 'Couldn’t read the details. Type them in.', open: true });
+      }
     });
   };
 

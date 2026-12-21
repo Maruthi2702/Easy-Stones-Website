@@ -8,19 +8,24 @@ import { PostgresRateLimitStore } from '../services/rateLimitStore.ts';
 import { isCloudinaryUrl, isFilesCdnUrl } from '../utils/fileUrls.ts';
 import { isPdfSource } from '../utils/attachments.ts';
 import type { ReceiptScanner, ReceiptSource } from '../services/receiptScan.ts';
-import { MAX_SCAN_FILES } from '../utils/receiptScan.ts';
+import { MAX_SCAN_FILES, scanDataOf } from '../utils/receiptScan.ts';
+import { isRealPdfDataUrl } from '../utils/receiptPdf.ts';
 
 /**
  * Credit Card Receipts — reading a receipt (src/utils/receiptScan.ts for the rules).
  *
  *   POST /scan   { url } a receipt the caller just uploaded through /attachments, or { urls } up to
- *                5 files of one payment, read together (2026-11-30)
+ *                5 files of one payment, read together (2026-11-30), or { data } the photo / small PDF the
+ *                caller is uploading at the same moment, as a data URL (read while it uploads, 2026-12-21)
  *                → { scan } what was read (blank where nothing trustworthy), or
  *                  503 when reading isn't set up (no ANTHROPIC_API_KEY), 422 when it couldn't read it.
  *
+ *   GET  /scan/warm  wakes the reader when Add receipt opens (the reading runs on its own function, which is
+ *                usually asleep): loads the AI client and the category list, reads nothing, answers 204.
+ *
  *   app.use('/api/card-receipts', createCardReceiptScanRouter({ authenticate, scanner }));
  *
- * Only files this app stored are read (never a URL someone types), and the
+ * Only files this app stored are read (never a URL someone types), or the bytes the caller sends themselves, and the
  * answer is only a suggestion: the form fills empty fields and the person checks them.
  */
 
@@ -41,9 +46,11 @@ export default function createCardReceiptScanRouter({ authenticate, scanner, fil
   const readIt = async (source: Parameters<ReceiptScanner['scan']>[0], res: Response) => {
     try {
       const categories = (await db.listCategories()).map((c) => ({ name: String(c.name), label: String(c.label || c.name), active: c.active !== false }));
+      const started = Date.now();
       const result = await scanner!.scan(source, { categories, today: todayOf() });
       if (!result.ok) return res.status(result.reason === 'failed' ? 502 : 422).json({ message: result.message });
-      console.log(`[receipt-scan] ${result.model} read ${Array.isArray(source) ? `${source.length} files together` : 'a receipt'} (${result.usage.input} in / ${result.usage.output} out tokens)`);
+      // The time the model took is logged so the choice of RECEIPT_SCAN_MODEL can be checked against real use.
+      console.log(`[receipt-scan] ${result.model} read ${Array.isArray(source) ? `${source.length} files together` : 'a receipt'} in ${Date.now() - started} ms (${result.usage.input} in / ${result.usage.output} out tokens)`);
       return res.json({ scan: result.scan });
     } catch (error) {
       console.error('[receipt-scan] route failed:', error);
@@ -67,8 +74,29 @@ export default function createCardReceiptScanRouter({ authenticate, scanner, fil
     return { source: { url, pdf: isPdfSource(url) } };
   };
 
+  // Wakes this function (and the AI client and the database connection in it) before the photo arrives. No rate limit: it
+  // reads nothing and costs nothing but the call; the screen sends it at most every few minutes (WARM_READER_EVERY_MS).
+  router.get('/scan/warm', authenticate, canUse, async (_req: Request, res: Response) => {
+    if (!scanner) return res.status(204).end();
+    try {
+      scanner.warm?.();
+      await db.listCategories();
+    } catch (error) {
+      console.error('[receipt-scan] warm-up failed:', error);
+    }
+    return res.status(204).end();
+  });
+
   router.post('/scan', authenticate, canUse, burst, daily, async (req: Request, res: Response) => {
     if (!scanner) return res.status(503).json({ message: 'Reading receipts isn’t set up.' });
+    // `data`: the caller's own photo or PDF, sent while it uploads (2026-12-21). One file only; the bytes are theirs, so
+    // there is nothing to check about who stored it. A PDF must start like one (review S5).
+    if (req.body?.data !== undefined) {
+      const sent = scanDataOf(req.body.data);
+      if (!sent) return res.status(400).json({ message: 'Send a photo or a small PDF of the receipt.' });
+      if (sent.mediaType === 'application/pdf' && !isRealPdfDataUrl(req.body.data)) return res.status(400).json({ message: 'That file isn’t a PDF.' });
+      return readIt({ data: sent.base64, mediaType: sent.mediaType }, res);
+    }
     // `url` is one file; `urls` is several read together as one payment (2026-11-30). Repeats are read once.
     const asked: unknown[] = Array.isArray(req.body?.urls) ? req.body.urls : [req.body?.url];
     const urls = [...new Set(asked)];

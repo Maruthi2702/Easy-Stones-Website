@@ -10,6 +10,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { pdfColour } from '../utils/pdfColour.ts';
 import type { PDFFont, PDFPage, Color } from 'pdf-lib';
 type DrawOptions = { size?: number; font?: PDFFont; color?: Color };
 import { letterModel } from './holdLetter.ts';
@@ -20,12 +21,12 @@ const MARK_PATH = path.join(HERE, '..', '..', 'public', 'favicon.png');
 const PAGE = { w: 612, h: 792 }; // Letter portrait, points
 const M = 36;
 const W = PAGE.w - M * 2;
-const INK = rgb(0.07, 0.07, 0.07);
-const SOFT = rgb(0.38, 0.38, 0.38);
-const FAINT = rgb(0.58, 0.58, 0.58);
-const LINE = rgb(0.15, 0.15, 0.15);
-const BAND = rgb(0.955, 0.95, 0.93);
-const AMBER = rgb(0.6, 0.38, 0.05);
+const INK = pdfColour(0.07, 0.07, 0.07);
+const SOFT = pdfColour(0.38, 0.38, 0.38);
+const FAINT = pdfColour(0.58, 0.58, 0.58);
+const LINE = pdfColour(0.15, 0.15, 0.15);
+const BAND = pdfColour(0.955, 0.95, 0.93);
+const AMBER = pdfColour(0.6, 0.38, 0.05);
 const FOOT = M + 14; // footer baseline; signatures sit above it
 
 // Slab detail columns inside the Description area, each as wide as its widest entry.
@@ -70,7 +71,7 @@ export async function buildHoldPdf(hold: Loose, { hide = {}, letterhead = {}, no
   let y = 0;
 
   const width = (s: unknown, size: number, font = fonts.regular) => font.widthOfTextAtSize(safe(s), size);
-  const text = (s: unknown, x: number, yy: number, { size = 10, font = fonts.regular, color = INK }: DrawOptions = {}) => page.drawText(safe(s), { x, y: yy, size, font, color });
+  const text = (s: unknown, x: number, yy: number, { size = 10, font = fonts.regular, color = INK() }: DrawOptions = {}) => page.drawText(safe(s), { x, y: yy, size, font, color });
   const right = (s: unknown, xr: number, yy: number, o: DrawOptions = {}) => text(s, xr - width(s, o.size || 10, o.font), yy, o);
   const center = (s: unknown, xc: number, yy: number, o: DrawOptions = {}) => text(s, xc - width(s, o.size || 10, o.font) / 2, yy, o);
   const fit = (s: unknown, max: number, { size = 10, font = fonts.regular }: DrawOptions = {}) => {
@@ -91,9 +92,9 @@ export async function buildHoldPdf(hold: Loose, { hide = {}, letterhead = {}, no
     }
     return out;
   };
-  const hline = (x1: number, x2: number, yy: number, thickness = 0.8, color = LINE) => page.drawLine({ start: { x: x1, y: yy }, end: { x: x2, y: yy }, thickness, color });
-  const vline = (x: number, y1: number, y2: number, thickness = 0.8) => page.drawLine({ start: { x, y: y1 }, end: { x, y: y2 }, thickness, color: LINE });
-  const box = (x: number, yTop: number, w: number, h: number) => page.drawRectangle({ x, y: yTop - h, width: w, height: h, borderColor: LINE, borderWidth: 0.8 });
+  const hline = (x1: number, x2: number, yy: number, thickness = 0.8, color = LINE()) => page.drawLine({ start: { x: x1, y: yy }, end: { x: x2, y: yy }, thickness, color });
+  const vline = (x: number, y1: number, y2: number, thickness = 0.8) => page.drawLine({ start: { x, y: y1 }, end: { x, y: y2 }, thickness, color: LINE() });
+  const box = (x: number, yTop: number, w: number, h: number) => page.drawRectangle({ x, y: yTop - h, width: w, height: h, borderColor: LINE(), borderWidth: 0.8 });
 
   const newPage = () => {
     page = doc.addPage([PAGE.w, PAGE.h]);
@@ -116,7 +117,7 @@ export async function buildHoldPdf(hold: Loose, { hide = {}, letterhead = {}, no
   right(holdLabel, PAGE.w - M - width(m.number, 16, fonts.bold), top - 13, { size: 16 });
   right(m.date, PAGE.w - M, top - 33, { size: 14, font: fonts.bold });
   right('Date: ', PAGE.w - M - width(m.date, 14, fonts.bold), top - 33, { size: 14 });
-  right(m.printed, PAGE.w - M, top - 47, { size: 7.5, font: fonts.italic, color: SOFT });
+  right(m.printed, PAGE.w - M, top - 47, { size: 7.5, font: fonts.italic, color: SOFT() });
   y = top - 96;
   center(m.title, PAGE.w / 2, y, { size: 19, font: fonts.bold });
   y -= 24;
@@ -169,7 +170,7 @@ export async function buildHoldPdf(hold: Loose, { hide = {}, letterhead = {}, no
     tableTop = y;
     const h = m.columns.inventory ? 34 : 24;
     text('Description', M + 8, y - 15, { size: 11, font: fonts.bold });
-    if (m.columns.inventory) SUB.forEach((col, i) => text(col.label, subX[i], y - 28, { size: 7.5, color: SOFT }));
+    if (m.columns.inventory) SUB.forEach((col, i) => text(col.label, subX[i], y - 28, { size: 7.5, color: SOFT() }));
     right('Quantity', xQty + qtyW - 8, y - 15, { size: 10.5, font: fonts.bold });
     if (unitW) right('Unit Price', xUnit + unitW - 8, y - 15, { size: 10.5, font: fonts.bold });
     if (extW) right('Extended', xExt + extW - 8, y - 15, { size: 10.5, font: fonts.bold });
@@ -193,7 +194,7 @@ export async function buildHoldPdf(hold: Loose, { hide = {}, letterhead = {}, no
   tableHead();
   for (const g of m.groups) {
     room(m.columns.inventory ? 36 : 18);
-    if (m.groups.length > 1 || m.columns.inventory) page.drawRectangle({ x: M + 0.5, y: y - 4, width: descW - 1, height: 16, color: BAND });
+    if (m.groups.length > 1 || m.columns.inventory) page.drawRectangle({ x: M + 0.5, y: y - 4, width: descW - 1, height: 16, color: BAND() });
     text(fit(g.title, descW - 16, { size: 11 }), M + 8, y, { size: 11 });
     right(g.quantity, xQty + qtyW - 8, y, { size: 10.5 });
     if (unitW) right(g.unit, xUnit + unitW - 8, y, { size: 10.5 });
@@ -212,7 +213,7 @@ export async function buildHoldPdf(hold: Loose, { hide = {}, letterhead = {}, no
       y -= 12.5;
       if (r.note) {
         room(11);
-        text(fit(`Note: ${r.note}`, xQty - subX[1] - 8, { size: 7.8, font: fonts.italic }), subX[1], y + 1.5, { size: 7.8, font: fonts.italic, color: SOFT });
+        text(fit(`Note: ${r.note}`, xQty - subX[1] - 8, { size: 7.8, font: fonts.italic }), subX[1], y + 1.5, { size: 7.8, font: fonts.italic, color: SOFT() });
         y -= 11;
       }
     }
@@ -224,13 +225,13 @@ export async function buildHoldPdf(hold: Loose, { hide = {}, letterhead = {}, no
   if (m.totals) {
     if (y - 56 < FOOT + 60) { newPage(); }
     y -= 18;
-    right(m.totals.count, PAGE.w - M - 8, y, { size: 9.5, color: SOFT });
+    right(m.totals.count, PAGE.w - M - 8, y, { size: 9.5, color: SOFT() });
     y -= 20;
     right(m.totals.amount, PAGE.w - M - 8, y, { size: 14, font: fonts.bold });
     right(m.totals.label, PAGE.w - M - 8 - width(m.totals.amount, 14, fonts.bold) - 24, y, { size: 12, font: fonts.bold });
     if (m.totals.missing) {
       y -= 14;
-      right(m.totals.missing, PAGE.w - M - 8, y, { size: 8.5, color: AMBER });
+      right(m.totals.missing, PAGE.w - M - 8, y, { size: 8.5, color: AMBER() });
     }
   }
 
@@ -249,8 +250,8 @@ export async function buildHoldPdf(hold: Loose, { hide = {}, letterhead = {}, no
   // Footers last, once the page count is known.
   pages.forEach((p, i) => {
     page = p;
-    text(`Easy Stones · Hold #${m.number}${m.state && m.state !== 'Active' ? ` · ${m.state}` : ''}`, M, FOOT - 10, { size: 7.5, color: FAINT });
-    right(`Page ${i + 1} of ${pages.length}`, PAGE.w - M, FOOT - 10, { size: 7.5, color: FAINT });
+    text(`Easy Stones · Hold #${m.number}${m.state && m.state !== 'Active' ? ` · ${m.state}` : ''}`, M, FOOT - 10, { size: 7.5, color: FAINT() });
+    right(`Page ${i + 1} of ${pages.length}`, PAGE.w - M, FOOT - 10, { size: 7.5, color: FAINT() });
   });
 
   return doc.save();
