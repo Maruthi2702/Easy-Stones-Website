@@ -5,6 +5,10 @@
  *
  *   node --env-file=.env scripts/receipt-scan-saved.ts                    the newest 30 receipts of the last 90 days
  *   node --env-file=.env scripts/receipt-scan-saved.ts --last 50 --models claude-haiku-5-5,claude-sonnet-5-5,claude-opus-5-5
+ *   node scripts/receipt-scan-saved.ts --from-aws                         the settings from the Lambda secret instead
+ *
+ * --from-aws reads easy-surfaces/prod/app (us-east-2) with your own AWS sign-in (the one lambda-deploy uses) and takes
+ * from it only the keys below that aren't already set. Nothing is printed or written.
  *
  * Needs DATABASE_URL, ANTHROPIC_API_KEY (and ANTHROPIC_WORKSPACE_ID with a personal key) and the file store's settings
  * (FILE_STORE / FILES_BUCKET / AWS_*), as the server has them. The pick and the comparison are src/utils/receiptScanCompare.ts.
@@ -26,8 +30,23 @@ const args = process.argv.slice(2);
 const after = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const last = Math.max(1, Math.min(200, Number(after('--last')) || 30));
 const models = (after('--models') || 'claude-haiku-5-5,claude-sonnet-5-5,claude-opus-5-5').split(',').map((m) => m.trim()).filter(Boolean);
-const url = process.env.DATABASE_URL;
-if (!url || !process.env.ANTHROPIC_API_KEY) { console.error('Usage: node --env-file=.env scripts/receipt-scan-saved.ts [--last 30] [--models a,b] (needs DATABASE_URL and ANTHROPIC_API_KEY)'); process.exit(1); }
+/** What the script needs from the server's settings. */
+const NEEDED = ['DATABASE_URL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_WORKSPACE_ID', 'FILE_STORE', 'FILES_BUCKET', 'FILES_CDN_URL', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'] as const;
+if (args.includes('--from-aws')) {
+  const { SecretsManagerClient, GetSecretValueCommand } = await import('@aws-sdk/client-secrets-manager');
+  try {
+    const answer = await new SecretsManagerClient({ region: 'us-east-2' }).send(new GetSecretValueCommand({ SecretId: 'easy-surfaces/prod/app' }));
+    const secret = JSON.parse(answer.SecretString || '{}') as Record<string, unknown>;
+    for (const key of NEEDED) if (!process.env[key] && typeof secret[key] === 'string' && secret[key]) process.env[key] = secret[key] as string;
+    process.env.AWS_REGION ||= 'us-east-2';
+  } catch (err) {
+    console.error(`Couldn't read the Lambda secret with your AWS sign-in: ${(err as Error).name}. Sign in to AWS as you do for lambda-deploy and try again.`);
+    process.exit(1);
+  }
+}
+const url = process.env.DATABASE_URL ?? '';
+const missing = [!url && 'DATABASE_URL', !process.env.ANTHROPIC_API_KEY && 'ANTHROPIC_API_KEY'].filter(Boolean);
+if (missing.length) { console.error(`Missing ${missing.join(' and ')}. Run: node scripts/receipt-scan-saved.ts --from-aws [--last 30] [--models a,b]`); process.exit(1); }
 const store = getFileStore();
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
