@@ -43,22 +43,31 @@ Nothing below may start until this is answered. Render's logs are not readable f
 
 ### 1a. Timers still on Render
 
-Already on AWS only (`RENDER_JOBS_OFF`): `hold-expiry`, `freight-catch-up`, `location-retention`, `sps-import-sweep`,
-`customer-geocoding`, `receipt-audit-zips`. Still run **from Render's timers**: each of these sends mail / push or
-changes state, so the AWS schedule and Render's switch must change **in the same window** (`src/jobs/renderJobs.ts`; a job off on
-Render with its schedule paused is run by nobody — check `job_leases.last_note` after).
+**State checked 2026-12-20 (EventBridge, CloudWatch):** every schedule is **already ENABLED on AWS** — all 13 (`easy-surfaces-prod-<job>`:
+the six below, plus `daily-report-auto-submit`, `follow-up-push`, `missing-receipt-reminders`, `visit-due-reminders`, `realtime-tick`,
+`permits-tick`, `permit-checks`; aws-infra `prod.yaml` `enabledSchedules` and `test/lambda-app.test.ts` say the same), so **no aws-infra change
+or CDK deploy is left for any timer**. The jobs Lambda's log shows each one answering (`follow-up-push ok: pushed 0` every 15 min,
+`daily-report-auto-submit: nothing due`, `missing-receipt-reminders: switch is off`, `visit-due-reminders` all zeros, `realtime-tick`,
+`permits-tick: none due`). They run from two places until Render's switch is set, which each job's own claim makes safe (a
+`visit_reminder_stamps` row before a push or email; the Daily Report claims each day atomically; a permit pull is skipped while another is open).
+**What is left per job is only the Render side: its name in `RENDER_JOBS_OFF`** (`src/jobs/renderJobs.ts`; a name that isn't a job is
+warned about and ignored). **Not known:** what Render's `RENDER_JOBS_OFF` holds now (a Render setting, not readable from here). Check it
+first; after each change check the jobs Lambda still logs the job (`job_leases.last_note` or CloudWatch), because **a job off on Render
+with its schedule paused is run by nobody**.
 
-- [ ] `daily-report-auto-submit` (11:59 PM at each branch). Pick a window away from 11:59 PM at every branch.
-- [ ] `follow-up-push` (already safe from two places: `visit_reminder_stamps`).
+Already on AWS only (`RENDER_JOBS_OFF`): `hold-expiry`, `freight-catch-up`, `location-retention`, `sps-import-sweep`,
+`customer-geocoding`, `receipt-audit-zips` (per the 2026-12-19 move; the setting itself wasn't re-read). Still to switch off **on Render**:
+
+- [ ] `daily-report-auto-submit` (11:59 PM at each branch). Switch it off in a window away from 11:59 PM at every branch.
+- [ ] `follow-up-push` (safe from two places: `visit_reminder_stamps`; running on AWS every 15 min).
 - [ ] `missing-receipt-reminders` (its switch is **off**: nothing sends; moving it changes nothing visible).
-- [ ] `visit-due-reminders` (**no reminder email or push is sent until the owner says**: keep that true after the move).
+- [ ] `visit-due-reminders` (**no reminder email or push is sent until the owner says**: keep that true after the move; AWS shows all zeros).
 - [ ] `realtime-tick`: needs `REALTIME_MODE=websocket` on Render (the Lambda secret already has it) — see 1c.
-- [ ] `permits-tick` + `permit-checks`: tried 2026-12-19 and rolled back (Seattle's portal blocked Lambda). The Seattle fix is on
-      main (`detailsOptional`). Test **every** source from Lambda before enabling, in a window that is not 5:00 AM Pacific.
+- [ ] `permits-tick` + `permit-checks`: the AWS schedules are enabled, but the move was **tried 2026-12-19 and rolled back** (Seattle's
+      portal blocked Lambda). The Seattle fix is on main (`detailsOptional`). The log says `none due`, which proves nothing about the
+      sources. Test **every** source from Lambda before setting Render's switch, in a window that is not 5:00 AM Pacific.
       Until this is done, **do not retire Render**: nobody else pulls permits.
-- For each: enable its schedule in aws-infra (`api.workers.enabledSchedules`, update `onLambda` in
-  `test/lambda-app.test.ts`, `npm run verify` + `npm run format:check`), deploy the api stack, **check every module's `live`
-  alias and redeploy the Lambdas** (CLAUDE.md, "Deploying server code"), then add the name to Render's `RENDER_JOBS_OFF`.
+- For each: add the name to Render's `RENDER_JOBS_OFF`, then watch the jobs Lambda log for its next run.
 - [ ] When every job in `JOB_SPECS` that has a schedule is off on Render: Render's log shows no timer lines at start-up.
 - [x] **Jobs function cap 4 → 6** (2026-12-20): `93018b5c` set `WORKER_CONCURRENCY`; aws-infra has the generated file
       (`2430d96`, `--check` says up to date) and `npx cdk deploy easy-surfaces-prod-api -c env=prod` ran (the diff was that one
