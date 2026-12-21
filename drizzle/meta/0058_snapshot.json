@@ -4793,7 +4793,7 @@
           "name": "deliveries_live_number_key",
           "columns": [
             {
-              "expression": "(delivery_type = 'transfer')",
+              "expression": "(case when delivery_type = 'transfer' then 'transfer' when delivery_type = 'return' then 'return' else 'order' end)",
               "asc": true,
               "isExpression": true,
               "nulls": "last"
@@ -4814,6 +4814,12 @@
         "deliveries_live_invoice_key": {
           "name": "deliveries_live_invoice_key",
           "columns": [
+            {
+              "expression": "(delivery_type = 'return')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
             {
               "expression": "lower(regexp_replace(btrim(regexp_replace(invoice_number, '\\s+', ' ', 'g')), '\\s*[/-]\\s*(\\d+)$', '-\\1'))",
               "asc": true,

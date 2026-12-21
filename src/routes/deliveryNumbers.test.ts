@@ -113,10 +113,21 @@ describe('a new ticket', () => {
     expect((await same(SEATTLE, a => a.post('/api/deliveries').send(body('n4', { soNumber: 'n/a', routeNumber: 13 })))).status).toBe(200);
   });
 
-  it('shares its number space with returns and will calls, but not with transfers', async () => {
-    expect((await same(SEATTLE, a => a.post('/api/deliveries').send(body('r1', { soNumber: '48213', deliveryType: 'return' })))).status).toBe(409);
+  it('shares its number space with will calls, but not with transfers', async () => {
     expect((await same(SEATTLE, a => a.post('/api/deliveries').send(body('w1', { soNumber: '48213', deliveryType: 'will_call', truckId: '' })))).status).toBe(409);
     expect((await same(SEATTLE, a => a.post('/api/deliveries').send(body('x1', { soNumber: '48213', deliveryType: 'transfer', transferDestination: 'Spokane', routeNumber: 14 })))).status).toBe(200);
+  });
+
+  it('lets a return reuse its order number, once (owner, 2026-12-21)', async () => {
+    const first = await same(SEATTLE, a => a.post('/api/deliveries').send(body('r1', { soNumber: '48213', deliveryType: 'return' })));
+    expect(first.status).toBe(200);
+    const second = await same(SEATTLE, a => a.post('/api/deliveries').send(body('r2', { soNumber: '48213', deliveryType: 'return' })));
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe('number_taken');
+    // a second return of the same order says /2, like a half delivery
+    expect((await same(SEATTLE, a => a.post('/api/deliveries').send(body('r3', { soNumber: '48213/2', deliveryType: 'return' })))).status).toBe(200);
+    // and the order itself still can't be entered twice
+    expect((await same(SEATTLE, a => a.post('/api/deliveries').send(body('o2', { soNumber: '48213' })))).status).toBe(409);
   });
 
   it('uses the invoice number when there is no SO, and records who made it', async () => {

@@ -47,9 +47,10 @@ describe('which number a ticket is checked by', () => {
     expect(ticketNumberText(undefined)).toBe('');
   });
 
-  it('puts transfers in their own space; jobsite, will call and return share one', () => {
+  it('puts transfers and returns in their own space; jobsite and will call share one', () => {
     expect(numberSpaceOf('transfer')).toBe('transfer');
-    for (const t of ['jobsite', 'will_call', 'return', undefined]) expect(numberSpaceOf(t)).toBe('order');
+    expect(numberSpaceOf('return')).toBe('return');
+    for (const t of ['jobsite', 'will_call', undefined]) expect(numberSpaceOf(t)).toBe('order');
   });
 
   it('counts anything not cancelled as live', () => {
@@ -73,8 +74,10 @@ describe('sameNumber', () => {
     expect(sameNumber(t, '48213', 'order', 'a')).toBe(false);
     expect(sameNumber(t, '', 'order')).toBe(false);
   });
-  it('a return shares the space with the delivery', () => {
-    expect(sameNumber({ ...t, deliveryType: 'return' }, '48213', numberSpaceOf('jobsite'))).toBe(true);
+  it('a return does not hold its order number, but a second return does', () => {
+    expect(sameNumber({ ...t, deliveryType: 'return' }, '48213', numberSpaceOf('jobsite'))).toBe(false);
+    expect(sameNumber(t, '48213', numberSpaceOf('return'))).toBe(false);
+    expect(sameNumber({ ...t, deliveryType: 'return' }, '48213', numberSpaceOf('return'))).toBe(true);
   });
 });
 

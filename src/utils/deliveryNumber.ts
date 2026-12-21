@@ -5,8 +5,10 @@
  * when there is one, else the invoice number) and the **Transfer #** a transfer carries
  * (both are stored in `soNumber`). Two number spaces:
  *   - `transfer`: unique company-wide, whichever branch logged it;
- *   - `order`: jobsite, will call and return share one space (a return of 48213 needs
- *     its own number, like a half delivery does).
+ *   - `order`: jobsite and will call share one space;
+ *   - `return`: its own space (owner, 2026-12-21: a return may reuse its order's number, so a
+ *     return of 48213 can sit beside delivery 48213; two live returns of 48213 still can't,
+ *     the second says 48213/2).
  * "Live" is anything not cancelled: pending, scheduled, delayed and completed all count.
  *
  * A split delivery is told apart by a suffix the user types (`48213-1`, `48213/2`):
@@ -20,12 +22,13 @@
  * and a number the index refuses has always been caught here first.
  */
 
-export type NumberSpace = 'transfer' | 'order';
+export type NumberSpace = 'transfer' | 'order' | 'return';
 
 /** Typed as a number but meaning "none yet": never checked, never unique. Kept in step with drizzle/0058 (a test reads it). */
 export const NUMBER_PLACEHOLDERS = ['0', '-', '?', 'n/a', 'na', 'none', 'tba', 'tbd', 'unknown'] as const;
 
-export const numberSpaceOf = (deliveryType: unknown): NumberSpace => (deliveryType === 'transfer' ? 'transfer' : 'order');
+export const numberSpaceOf = (deliveryType: unknown): NumberSpace =>
+  (deliveryType === 'transfer' ? 'transfer' : deliveryType === 'return' ? 'return' : 'order');
 
 /** A ticket is live unless it is cancelled (a missing status is a new, pending ticket). */
 export const isLive = (status: unknown): boolean => status !== 'cancelled';

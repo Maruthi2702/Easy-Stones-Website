@@ -42,6 +42,8 @@ beforeAll(async () => {
   await insert(13, 'm', { so: '400' }); await insert(14, 'n', { so: '400', status: 'cancelled' });
   await insert(15, 'o'); await insert(16, 'p'); await insert(17, 'q', { so: 'TBD' }); await insert(18, 'r', { so: 'tbd' });
   await insert(19, 's', { so: 'TRF-1' });
+  // a return reusing its order's number is not a duplicate (owner, 2026-12-21): by SO and by invoice
+  await insert(20, 't', { so: '100', type: 'return' }); await insert(21, 'u', { inv: 'INV-5', type: 'return' });
   // run the migration's own statements (columns already exist, so IF NOT EXISTS must be harmless)
   const file = fs.readFileSync('drizzle/0058_delivery_live_number.sql', 'utf8');
   for (const statement of file.split('--> statement-breakpoint')) await db.execute(sql.raw(statement));
@@ -55,13 +57,21 @@ describe('migration 0058 on tickets that already share a number', () => {
       d: true, e: false,                    // same number, spelled differently
       f: true, g: false,                    // a transfer number
       h: true, i: false,                    // invoice number with no SO
-      j: false, k: false, l: false, m: false, n: false, o: false, p: false, q: false, r: false, s: false
+      j: false, k: false, l: false, m: false, n: false, o: false, p: false, q: false, r: false, s: false,
+      t: false, u: false                    // returns beside their orders
     });
   });
 
   it('built both indexes', async () => {
     const r = (await db.execute(sql`select indexname from pg_indexes where indexname like 'deliveries_live%' order by 1`)) as unknown as { rows: { indexname: string }[] };
     expect(r.rows.map(x => x.indexname)).toEqual(['deliveries_live_invoice_key', 'deliveries_live_number_key']);
+  });
+
+  it('lets a return sit beside its order but refuses a second live return', async () => {
+    await expect(createDelivery({ id: 'ret2', customerName: 'N', location: 'Seattle', truckId: '', soNumber: '100', date: '2026-12-01', deliveryType: 'return', status: 'scheduled' }))
+      .rejects.toBeInstanceOf(NumberTakenError);
+    await expect(createDelivery({ id: 'ret3', customerName: 'N', location: 'Seattle', truckId: '', soNumber: '200', date: '2026-12-01', deliveryType: 'return', status: 'scheduled' }))
+      .resolves.not.toThrow();
   });
 
   it('still refuses a new ticket on an old number (the newest of the group holds it)', async () => {
