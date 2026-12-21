@@ -93,3 +93,16 @@ describe('what is sent', () => {
     expect(createReceiptScanner({ apiKey: 'k', workspaceId: '' })!.model).toBe(process.env.RECEIPT_SCAN_MODEL || 'claude-opus-5-5');
   });
 });
+
+describe('warm (2026-12-21)', () => {
+  it('makes the client once, without calling the API, and the reading after it reuses that client', async () => {
+    const s = scanner();
+    s.warm!();
+    s.warm!();
+    expect(ctor).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+    create.mockResolvedValue(good());
+    expect(await s.scan(png, opts)).toMatchObject({ ok: true });
+    expect(ctor).toHaveBeenCalledTimes(1);
+  });
+});

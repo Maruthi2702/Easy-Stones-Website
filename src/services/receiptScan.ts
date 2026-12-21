@@ -26,6 +26,8 @@ export type ScanResult =
 
 export type ReceiptScanner = {
   model: string;
+  /** Loads the AI client now (the SDK is loaded on first use on a Lambda), so the first reading doesn't wait for it. */
+  warm?: () => void;
   /** One file, or several read together as one payment (2026-11-30): the answer is for the whole payment. */
   scan: (source: ReceiptSource | readonly ReceiptSource[], opts: { categories: ScanCategory[]; today: string }) => Promise<ScanResult>;
 };
@@ -61,6 +63,7 @@ export function createReceiptScanner({
 
   return {
     model,
+    warm() { client(); },
     async scan(source, { categories, today }) {
       try {
         const sources = Array.isArray(source) ? (source as readonly ReceiptSource[]) : [source as ReceiptSource];

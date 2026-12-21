@@ -15,7 +15,8 @@ import { usePagination } from '../../components/shared/paginationConfig';
 import { BANK_FILTERS, CARD_RECEIPTS, FILTER_STATUSES, STATUSES, can, formatMoney, inRange, rangeLabel, holderMayEdit, anyoneMayEdit, managerMayEdit, onBank, monthLabel, shiftMonth, monthOf, usDate } from '../../utils/cardReceipts';
 import { useCardReceipts } from './useCardReceipts';
 import { useReceiptLink } from './useReceiptLink';
-import { listAllExpenses, listPeriodForExport, loadNoReceiptReasons } from './cardReceiptsApi';
+import { listAllExpenses, listPeriodForExport, loadNoReceiptReasons, warmReader } from './cardReceiptsApi';
+import { wakesReader } from './readWhileUploading';
 import { exportFileName, exportPeriodKey, exportScope, statementPeriodText, type ExportChoice } from '../../utils/cardReceiptsExport';
 import { writeExcel, writePdf } from './exportFiles';
 import { useSavedFilters } from './useSavedFilters';
@@ -131,6 +132,8 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
     else if (linkShown.current) { linkShown.current = false; clearLink(); }
   }, [openId, linkedId, clearLink]);
   const [open, setOpen] = useState<Open>(null);
+  // Wake the receipt reader as Add receipt opens, so the first reading doesn't wait for its server to start (2026-12-21).
+  useEffect(() => { if (wakesReader(open)) warmReader(); }, [open]);
   const [toast, setToast] = useState('');
   // Receipts ticked for Send reminder… (and a phone's Select mode).
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
