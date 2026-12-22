@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 let next: () => Promise<Response> = async () => new Response('{}');
 const seen: string[] = [];
 vi.mock('../../api/authFetch', () => ({ authFetch: (u: string) => { seen.push(u); return next(); }, resetSessionExpiredGuard() {} }));
-const { loadEmails } = await import('./emailLogApi');
+const { loadEmail, loadEmails } = await import('./emailLogApi');
 
 afterEach(() => { seen.length = 0; });
 
@@ -26,5 +26,17 @@ describe('loadEmails', () => {
     await expect(loadEmails({ page: 1, limit: 50 })).rejects.toThrow('Not found.');
     next = async () => new Response('not json', { status: 502 });
     await expect(loadEmails({ page: 1, limit: 50 })).rejects.toThrow('Something went wrong (502).');
+  });
+});
+
+describe('loadEmail', () => {
+  it('asks for one row by its id, encoded', async () => {
+    next = async () => new Response(JSON.stringify({ email: { id: 'x' }, message: { state: 'none' } }));
+    expect(await loadEmail('abc/../def')).toMatchObject({ message: { state: 'none' } });
+    expect(new URL(seen[0]!, 'http://x').pathname).toBe('/api/email-log/abc%2F..%2Fdef');
+  });
+  it('shows the server\'s message on a failure', async () => {
+    next = async () => new Response(JSON.stringify({ message: 'That email isn’t in the log.' }), { status: 404 });
+    await expect(loadEmail('x')).rejects.toThrow('That email isn’t in the log.');
   });
 });

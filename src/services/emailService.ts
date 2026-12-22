@@ -50,6 +50,11 @@ type EmailOptions = {
   attachments?: { filename: string; content: Uint8Array }[];
   /** Which feature is sending, for the Email log (Admin → Email Log). Left out, it shows as "Other". */
   kind?: EmailKind;
+  /**
+   * false = the Email log never keeps this message (it holds a link that signs someone in or sets a password). The log
+   * keeps other messages for 30 days; `account_setup` is never kept whatever this says (src/utils/emailLog.ts).
+   */
+  keepBody?: boolean;
 };
 
 /** Which way an email went: SES, or the Gmail backup. */

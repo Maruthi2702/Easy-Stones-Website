@@ -1700,7 +1700,7 @@ server, and did it go through" without opening AWS or Render's logs (the 2026-12
 **`sendEmail` is the only writer** (`src/services/emailLog.ts`, rules `src/utils/emailLog.ts`, tested): after the send, one row per recipient (To and
 Cc) in `email_log` (migration `0059`, Postgres only, `src/db/emailLog/`): time, address, role, **subject** (cut to 300), `kind`, result
 (`sent` = SES, `sent_backup` = the Gmail backup, `failed`), the failure's reason (300 chars) and `runtime` (`render` or `lambda:<module>`, read from
-`AWS_LAMBDA_FUNCTION_NAME`, so the jobs function shows as `lambda:jobs`). **Never the body, an attachment or a link.** The write is tracked
+`AWS_LAMBDA_FUNCTION_NAME`, so the jobs function shows as `lambda:jobs`). Never an attachment. The write is tracked
 (`pendingWork.ts`, so a Lambda finishes it) but never awaited by the caller, and a failure to write is a warning: **a log line can never fail or
 delay an email**. **A new email sender passes `kind`** (one of `EMAIL_KINDS`; add a new one there with its label); a call without one shows as
 "Other". "Sent" means SES or Gmail accepted it, **not** that it reached an inbox (no bounce tracking yet; SES events would add a column).
@@ -1714,6 +1714,22 @@ notifications in the log, emails from before 0059 (never recorded). **Not verifi
 function; its seeds step warns "1 migration pending" — expected), and **right after that run passes** apply it with
 `LAMBDA_ENV=prod node scripts/lambda-seeds.ts --migrations apply` (it answers `OK: migrated 1 (0059_email_log) …`; "migrations up to date" means the jobs function doesn't hold the new code yet). It can't go first: the jobs function
 applies only the migrations its own bundle holds. Until it runs every email still goes out and only logs a warning, and the Email Log screen fails.
+
+**The message, kept 30 days (2026-12-22, owner's ask, on `feat/email-log-bodies`).** Opening a row (`EmailMessage.tsx`, FormModal L, no
+footer) shows the email as it was sent. `sendEmail` hands its `html` to the log, which keeps it **once per email** in `email_log_bodies`
+(migration `0060`), the rows pointing at it by `body_id` and written in the same transaction (`recordEmails(rows, now, db, body)`). Kept
+**30 days** (`EMAIL_BODY_RETENTION_DAYS`), then deleted by the same retention job (`clearBodiesOlderThan`, its own `.catch`); the rows and
+subjects stay the year and read "cleared" (`body_state` stays `kept`). Up to `BODY_MAX` (500,000 characters) of HTML; a bigger email keeps
+its words only (`truncated`). **Never kept for an email with a sign-in or password link**: `account_setup` always (`BODY_NEVER_KEPT_KINDS`),
+and any sender that passes `keepBody: false` (the supplier portal's invite and reset, `sendSupplierLink`) — a new email that carries a link
+which signs someone in must do the same; those rows say `withheld`. `GET /api/email-log/:id` (same `view_email_log`, 404 without it or for an
+id that isn't a 24-hex row id; `Cache-Control: private, no-store`) answers the row and `message.state` kept / cleared / withheld / none, the
+HTML cleaned by `sanitizeEmailHtml`. The screen draws it with `emailFrameDoc` in an iframe with `sandbox=""` and its own CSP
+(`EMAIL_FRAME_CSP`: no script, nothing loaded from outside — remote pictures and links stay off), with a Plain text view (`htmlToText`).
+Rules and tests: `src/utils/emailLog.ts` (`emailLogBodies.test.ts`), data `src/db/emailLog/emailLogBodies.test.ts` (PGlite). **Go-live:**
+merge (the deploy ships it), then right after that run passes `LAMBDA_ENV=prod node scripts/lambda-seeds.ts --migrations apply` for `0060`;
+until then emails still go out, their log lines are lost with a warning, and the Email Log screen fails to load. **Not verified:** never
+opened in a real browser with real logins or on a phone.
 
 ## Forms: one template, everywhere
 

@@ -1,7 +1,7 @@
 import type { RequestHandler } from 'express';
 import express from 'express';
 import * as store from '../db/emailLog/index.ts';
-import { EMAIL_KIND_IDS, canViewEmailLog, cleanResult } from '../utils/emailLog.ts';
+import { EMAIL_KIND_IDS, bodyKeptUntil, bodyViewLine, bodyViewOf, canViewEmailLog, cleanResult, sanitizeEmailHtml } from '../utils/emailLog.ts';
 
 /**
  * The Email log (2026-12-21; rules in src/utils/emailLog.ts).
@@ -9,11 +9,19 @@ import { EMAIL_KIND_IDS, canViewEmailLog, cleanResult } from '../utils/emailLog.
  *   GET /api/email-log?from=&to=&kind=&result=&q=&page=&limit=
  *       one page of what the app has emailed, newest first, with the tiles' counts for the same day and search.
  *       `from` / `to` are instants (the screen sends the viewer's local day: from ≤ sent < to); `limit` is 25 / 50 / 100.
+ *   GET /api/email-log/:id
+ *       one row and its message (2026-12-22): `message.state` is kept / cleared / withheld / none; the HTML only when kept,
+ *       cleaned (`sanitizeEmailHtml`) — the screen still draws it in a sandboxed frame. Asked only when a row is opened.
  *
  * Needs `view_email_log`; without it the answer is 404, so a login without the switch learns nothing about the log.
  * Read-only: nothing here writes, edits or deletes a row (only `sendEmail` writes, only the retention job deletes).
  */
-type Store = Pick<typeof store, 'listEmails' | 'summaryFor'>;
+type Store = Pick<typeof store, 'listEmails' | 'summaryFor' | 'getEmail'>;
+const ROW_ID = /^[0-9a-f]{24}$/;
+const rowJson = (r: store.EmailRow) => ({
+  id: r.id, sentAt: r.sentAt.toISOString(), to: r.toAddress, role: r.role, subject: r.subject,
+  kind: r.kind, result: r.result, error: r.error, runtime: r.runtime
+});
 
 const ALLOWED_LIMITS = [25, 50, 100];
 const instant = (raw: unknown): Date | undefined | null => {
@@ -43,14 +51,38 @@ export default function createEmailLogRouter({ authenticate, data = store }: { a
       ]);
       res.json({
         total: list.total, page, limit, summary,
-        rows: list.rows.map(r => ({
-          id: r.id, sentAt: r.sentAt.toISOString(), to: r.toAddress, role: r.role, subject: r.subject,
-          kind: r.kind, result: r.result, error: r.error, runtime: r.runtime
-        }))
+        rows: list.rows.map(rowJson)
       });
     } catch (error) {
       console.error('Email log read failed:', error);
       res.status(500).json({ message: 'Couldn’t load the email log.' });
+    }
+  });
+
+  router.get('/:id', authenticate, async (req, res) => {
+    if (!canViewEmailLog(req.user)) return res.status(404).json({ message: 'Not found.' });
+    const id = String(req.params.id);
+    if (!ROW_ID.test(id)) return res.status(404).json({ message: 'That email isn’t in the log.' });
+    try {
+      const found = await data.getEmail(id);
+      if (!found) return res.status(404).json({ message: 'That email isn’t in the log.' });
+      const state = bodyViewOf(found.row.bodyState, Boolean(found.body));
+      // Holds the message, which may hold customer details: never kept by a shared cache.
+      res.set('Cache-Control', 'private, no-store');
+      res.json({
+        email: rowJson(found.row),
+        message: {
+          state,
+          note: bodyViewLine(state),
+          html: found.body ? sanitizeEmailHtml(found.body.html) : '',
+          text: found.body?.text ?? '',
+          truncated: found.body?.truncated ?? false,
+          keptUntil: state === 'kept' ? bodyKeptUntil(found.row.sentAt).toISOString() : null
+        }
+      });
+    } catch (error) {
+      console.error('Email log read failed:', error);
+      res.status(500).json({ message: 'Couldn’t load that email.' });
     }
   });
 

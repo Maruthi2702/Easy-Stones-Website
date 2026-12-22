@@ -23,10 +23,10 @@ const shell = (lang: string, body: string, button?: { href: string; label: strin
     </div>
   </div>`;
 
-async function send(to: string, subject: string, html: string, tag: string) {
+async function send(to: string, subject: string, html: string, tag: string, { keepBody = true }: { keepBody?: boolean } = {}) {
   if (!to) return false;
   try {
-    const result = await sendEmail({ to, subject, html, defaultSenderName: SENDER_NAME, kind: 'supplier' });
+    const result = await sendEmail({ to, subject, html, defaultSenderName: SENDER_NAME, kind: 'supplier', keepBody });
     return (result as { success?: boolean } | undefined)?.success !== false;
   } catch (error) {
     console.error(`[supplier-email] ${tag} failed:`, (error as Error)?.message || error);
@@ -46,7 +46,8 @@ export function sendSupplierLink({ to, name, supplierName, lang, link, reset }: 
     : `<h2 style="margin:0 0 10px;font-size:20px">${esc(t(lang, 'hello', { name }))}</h2><p style="margin:0">${esc(t(lang, 'm_inviteBody', { name: supplierName }))}</p>`;
   const html = shell(lang, `${body}<p style="margin:12px 0 0;font-size:13px;color:#5d6066">${esc(t(lang, 'm_linkNote'))}<br>${esc(link)}</p>`,
     { href: link, label: t(lang, reset ? 'choosePassword' : 'm_invitePw') });
-  return send(to, t(lang, reset ? 'm_resetSubject' : 'm_inviteSubject'), html, reset ? 'reset' : 'invite');
+  // The invite / reset link signs the supplier in: the Email log never keeps this message.
+  return send(to, t(lang, reset ? 'm_resetSubject' : 'm_inviteSubject'), html, reset ? 'reset' : 'invite', { keepBody: false });
 }
 
 export function sendPoAssigned({ to, lang, poNumber, lines, link, note }: { to: string; lang: string; poNumber: string; lines: { material: string; slabs: number; thickness?: string }[]; link: string; note: Note | null }) {

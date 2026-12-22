@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeCount, dayLabel, dayRange, isFiltered, litTile, localDay, startingFilters, tilesFor, timeLabel } from './emailLogView';
+import { activeCount, dayLabel, dayRange, isFiltered, keptUntilLabel, litTile, localDay, startingFilters, tilesFor, timeLabel } from './emailLogView';
 
 describe('days', () => {
   it('writes a local day as YYYY-MM-DD', () => {
@@ -69,5 +69,14 @@ describe('tiles', () => {
     expect(litTile({ kind: 'supplier', result: '' })).toBe('supplier');
     expect(litTile({ kind: '', result: 'failed' })).toBe('failed');
     expect(litTile({ kind: '', result: 'sent_backup' })).toBe('');
+  });
+});
+
+describe('keptUntilLabel', () => {
+  it('names the day an opened message goes, and says nothing without a real date', () => {
+    expect(keptUntilLabel(new Date(2027, 0, 21, 9).toISOString())).toBe('Kept until Jan 21, 2027.');
+    expect(keptUntilLabel(null)).toBe('');
+    expect(keptUntilLabel(undefined)).toBe('');
+    expect(keptUntilLabel('not a date')).toBe('');
   });
 });

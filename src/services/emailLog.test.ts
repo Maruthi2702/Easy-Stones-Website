@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NewEmailRow } from '../db/emailLog/index.ts';
+import type { KeptBody } from '../utils/emailLog.ts';
 
 // sendEmail's real SES / Gmail paths are replaced by nodemailer fakes; the log's table by a list.
 const sesSend = vi.fn<() => Promise<unknown>>(async () => ({}));
@@ -8,9 +9,12 @@ vi.mock('nodemailer', () => ({
   default: { createTransport: (o: Record<string, unknown>) => ({ sendMail: o.SES ? sesSend : smtpSend }) }
 }));
 const saved: NewEmailRow[] = [];
+const bodies: (KeptBody | null)[] = [];
 let recordFails = false;
 vi.mock('../db/emailLog/index.ts', () => ({
-  recordEmails: async (rows: NewEmailRow[]) => { if (recordFails) throw new Error('database down'); saved.push(...rows); return rows.length; }
+  recordEmails: async (rows: NewEmailRow[], _now?: Date, _db?: unknown, body: KeptBody | null = null) => {
+    if (recordFails) throw new Error('database down'); saved.push(...rows); bodies.push(body); return rows.length;
+  }
 }));
 
 const { logEmail } = await import('./emailLog.ts');
@@ -18,7 +22,7 @@ const { sendEmail } = await import('./emailService.ts');
 const { settlePending } = await import('./pendingWork.ts');
 
 beforeEach(() => {
-  saved.length = 0; recordFails = false;
+  saved.length = 0; bodies.length = 0; recordFails = false;
   sesSend.mockReset().mockResolvedValue({}); smtpSend.mockReset().mockResolvedValue({});
   process.env.SES_FROM_EMAIL = 'noreply@easystones.com';
   process.env.SMTP_USER = 'backup@gmail.com'; process.env.SMTP_PASS = 'pw';
@@ -53,7 +57,40 @@ describe('logEmail', () => {
   });
 });
 
+describe('the message (kept 30 days, never with a sign-in link)', () => {
+  it('hands the message over once for the email, and marks every row kept', async () => {
+    await logEmail({ to: ['a@x.com', 'b@x.com'], subject: 'Daily Report', kind: 'daily_report', html: '<p>Report</p>' }, { success: true, via: 'ses' });
+    expect(bodies).toEqual([{ html: '<p>Report</p>', text: '', truncated: false }]);
+    expect(saved.map(r => r.bodyState)).toEqual(['kept', 'kept']);
+  });
+  it('keeps the message of a failed email too', async () => {
+    await logEmail({ to: 'a@x.com', subject: 's', html: '<p>x</p>' }, { success: false, error: 'no', via: null });
+    expect(bodies[0]).toMatchObject({ html: '<p>x</p>' });
+  });
+  it('never hands over a password email\'s message, even when asked to keep it', async () => {
+    await logEmail({ to: 'new@x.com', subject: 'Your Easy Stones account', kind: 'account_setup', html: '<a href="https://x/set-password?token=t">Set</a>', keepBody: true }, { success: true, via: 'ses' });
+    expect(bodies).toEqual([null]);
+    expect(saved[0]).toMatchObject({ bodyState: 'withheld', subject: 'Your Easy Stones account' });
+  });
+  it('never hands over a message its sender marked keepBody: false', async () => {
+    await logEmail({ to: 's@x.com', subject: 'Invite', kind: 'supplier', html: '<p>link</p>', keepBody: false }, { success: true, via: 'ses' });
+    expect(bodies).toEqual([null]);
+    expect(saved[0]!.bodyState).toBe('withheld');
+  });
+  it('marks a row "none" when there was no message', async () => {
+    await logEmail({ to: 'a@x.com', subject: 's' }, { success: true, via: 'ses' });
+    expect(bodies).toEqual([null]);
+    expect(saved[0]!.bodyState).toBe('none');
+  });
+});
+
 describe('sendEmail writes the log', () => {
+  it('passes the message and keepBody through to the log', async () => {
+    await sendEmail({ to: 'rep@x.com', subject: 'Hello', html: '<p>hi</p>', kind: 'selection_sheet' }); await settlePending();
+    expect(bodies).toEqual([{ html: '<p>hi</p>', text: '', truncated: false }]);
+    await sendEmail({ to: 'sup@x.com', subject: 'Invite', html: '<p>link</p>', kind: 'supplier', keepBody: false }); await settlePending();
+    expect(bodies[1]).toBeNull();
+  });
   const mail = { to: 'rep@x.com', subject: 'Hello', html: '<p>hi</p>' };
   it('logs a send by SES with its feature', async () => {
     const r = await sendEmail({ ...mail, kind: 'receipt_reminder' });
