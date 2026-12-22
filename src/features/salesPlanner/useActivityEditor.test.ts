@@ -9,7 +9,8 @@ import { renderHook, act, cleanup } from '@testing-library/react';
 
 const deleteActivity = vi.fn();
 const refreshPlannerSchedule = vi.fn();
-vi.mock('./salesPlannerApi', () => ({ deleteActivity: (id: string) => deleteActivity(id), saveActivity: vi.fn() }));
+const saveActivity = vi.fn();
+vi.mock('./salesPlannerApi', () => ({ deleteActivity: (id: string) => deleteActivity(id), saveActivity: (id: string | null, body: unknown) => saveActivity(id, body) }));
 vi.mock('./plannerSchedule', () => ({ refreshPlannerSchedule: () => refreshPlannerSchedule() }));
 
 const { default: useActivityEditor, deleteRefusal, DELETE_GONE, DELETE_OFFLINE, DELETE_FAILED } = await import('./useActivityEditor');
@@ -22,7 +23,7 @@ function openCheck(onChange = vi.fn()) {
     return { ...hook, onChange };
 }
 
-beforeEach(() => { deleteActivity.mockReset(); refreshPlannerSchedule.mockReset(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
+beforeEach(() => { saveActivity.mockReset(); deleteActivity.mockReset(); refreshPlannerSchedule.mockReset(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('deleteRefusal', () => {
@@ -120,7 +121,7 @@ describe('the delete check', () => {
     });
 
     it('closing the check, or opening it for another stop, forgets the last reason', async () => {
-        deleteActivity.mockResolvedValue(json(500, { message: 'Database busy' }));
+        deleteActivity.mockImplementation(() => Promise.resolve(json(500, { message: 'Database busy' })));
         const { result } = openCheck();
         await act(() => result.current.confirmDelete());
         act(() => result.current.closeDelete());
@@ -139,5 +140,33 @@ describe('the delete check', () => {
         await act(() => result.current.confirmDelete());
         expect(deleteActivity).not.toHaveBeenCalled();
         expect(result.current.deleteError).toBeNull();
+    });
+});
+
+describe('the add / edit form (unchanged, kept honest)', () => {
+    const value = { customerId: 'c1', startTime: '2026-12-22T09:00:00.000', endTime: '2026-12-22T09:30:00.000', activityType: 'Visit', notes: '' };
+
+    it('a refused save keeps the form open with the reason', async () => {
+        saveActivity.mockResolvedValue(json(400, { message: 'End must be after start' }));
+        const { result } = renderHook(() => useActivityEditor());
+        act(() => result.current.openAdd(null));
+        let ok = true;
+        await act(async () => { ok = await result.current.handleSave(value); });
+        expect(ok).toBe(false);
+        expect(result.current.saveError).toBe('End must be after start');
+        expect(result.current.showAddModal).toBe(true);
+    });
+
+    it('no answer says so, and a landed save closes the form', async () => {
+        saveActivity.mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValueOnce(json(200, {}));
+        const { result } = renderHook(() => useActivityEditor());
+        act(() => result.current.openAdd(null));
+        await act(async () => { await result.current.handleSave(value); });
+        expect(result.current.saveError).toBe('Network error: Failed to fetch');
+        let ok = false;
+        await act(async () => { ok = await result.current.handleSave(value); });
+        expect(ok).toBe(true);
+        expect(result.current.showAddModal).toBe(false);
+        expect(saveActivity.mock.calls[1][1]).toHaveProperty('_id');
     });
 });
