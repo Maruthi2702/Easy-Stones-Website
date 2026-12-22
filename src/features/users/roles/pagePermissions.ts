@@ -9,7 +9,7 @@ import { PROJECT_LEADS } from '../../../utils/projectLeadAccess';
 import { CHECKIN_PERMISSIONS, CHECKIN_SECTIONS } from '../../../utils/checkInAccess';
 import { TEAM_FILES_PERMISSIONS as TEAM_FILES } from '../../../utils/teamFilesAccess';
 import {
-    MessageSquare, ArrowLeftRight, Boxes, CalendarDays, CheckCheck, Download, FolderOpen, Building2, HardHat, RefreshCw, ClipboardList, Clock, DollarSign, Edit2, Eraser, Eye, FileCog, LayoutDashboard, Mail as MailIcon, Map, MapPin, Lock, Palette, Pencil, Plus, Printer, QrCode, Receipt, Repeat, ShoppingCart, Timer, RotateCcw, Route, ShieldCheck, Tag, Trash2, TrendingDown, Truck, Upload, User, UserCheck, UserX, Users, Key, ArrowUpDown, ShieldAlert, Wallet, CreditCard, Camera, Ban, PackageCheck, Ship, Unlock, Factory, Bell, Target, Mic
+    MessageSquare, ArrowLeftRight, Boxes, CalendarDays, CheckCheck, Download, FolderOpen, Building2, HardHat, RefreshCw, ClipboardList, Clock, DollarSign, Edit2, Eraser, Eye, FileCog, LayoutDashboard, Mail as MailIcon, Map, MapPin, Lock, Palette, Pencil, Plus, Printer, QrCode, Receipt, Repeat, ShoppingCart, Timer, RotateCcw, Route, ShieldCheck, Tag, Trash2, TrendingDown, Truck, Upload, User, UserCheck, UserX, Users, Key, ArrowUpDown, ShieldAlert, Wallet, CreditCard, Camera, Ban, PackageCheck, Ship, Unlock, Factory, Bell, Target, Mic, MailCheck
 } from 'lucide-react';
 import { CUSTOMER_PERMISSIONS, CUSTOMER_SECTIONS } from '../../../utils/customerAccess';
 import { TEAM_PERMISSION } from '../../../utils/teamAccess';
@@ -17,6 +17,7 @@ import { PAYMENTS } from '../../../utils/paymentsReceived';
 import { TRACKING } from '../../../utils/locationTracking';
 import { LOCATE } from '../../../utils/locationRequests';
 import { SEND_NOTIFICATIONS } from '../../../utils/pushSend';
+import { VIEW_EMAIL_LOG } from '../../../utils/emailLog';
 import { USE_VOICE_ASSISTANT, MANAGE_VOICE_WORDS } from '../../../utils/assistantContract';
 import { CARD_RECEIPTS } from '../../../utils/cardReceipts';
 import { SALES_REP } from '../../../utils/salesReps';
@@ -200,6 +201,17 @@ export const PAGE_PERMISSIONS: PageDef[] = [
         color: '#f59e0b',
         actions: [
             { key: SEND_NOTIFICATIONS, label: 'Send notifications', icon: Bell, desc: "Send a message of up to 120 characters to the phones of people on the user's team (everyone working at the user's assigned locations). Only people signed in to the iOS app with notifications allowed receive it." }
+        ]
+    },
+    {
+        // Every email the app has sent (src/utils/emailLog.ts). Nobody holds it until an admin ticks it.
+        id: 'email_log',
+        page: 'Email log',
+        icon: MailCheck,
+        description: 'See every email the app has sent: who got it, which feature sent it, which server sent it and whether it went through',
+        color: '#14b8a6',
+        actions: [
+            { key: VIEW_EMAIL_LOG, label: 'View email log', icon: Eye, desc: "Read the list of emails the app has sent (the address, the subject, the feature, the result and the server). The message itself is never kept. Read-only: nobody can edit or delete a line." }
         ]
     },
     {

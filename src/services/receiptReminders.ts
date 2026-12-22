@@ -8,12 +8,13 @@ import { sendEmail as realSendEmail } from './emailService.ts';
 import { sendPushToUsers } from './apns.ts';
 import { devicesFor } from '../db/pushDevices/index.ts';
 import { SENDER_NAME } from '../utils/emailSender.ts';
+import type { EmailKind } from '../utils/emailLog.ts';
 import {
   RECEIPTS_PATH, groupByRecipient, groupForEmail, nameOfPerson, reminderGroupEmailWords, reminderPushWords, type EmailWords, type Person, type ReminderItem, type StaffIndex
 } from '../utils/receiptReminders.ts';
 
 export type ReminderSenders = {
-  sendEmail?: (o: { to: string; subject: string; html: string; defaultSenderName?: string; replyTo?: string; cc?: string }) => Promise<{ success: boolean; error?: string | null }>;
+  sendEmail?: (o: { to: string; subject: string; html: string; defaultSenderName?: string; replyTo?: string; cc?: string; kind?: EmailKind }) => Promise<{ success: boolean; error?: string | null }>;
   sendPush?: (userIds: string[], m: { title: string; body: string; path: string }) => Promise<{ sent: number; failed?: number; configured?: boolean } | void>;
   /** Of these people, who has a phone registered for push. */
   phonesOf?: (userIds: string[]) => Promise<string[]>;
@@ -21,7 +22,7 @@ export type ReminderSenders = {
 
 /** What `deliverReminders` takes: its email sender may be handed several addresses at once (one shared email). */
 export type SharedEmailSenders = Omit<ReminderSenders, 'sendEmail'> & {
-  sendEmail?: (o: { to: string | string[]; subject: string; html: string; defaultSenderName?: string; replyTo?: string; cc?: string | string[] }) => Promise<{ success: boolean; error?: string | null }>;
+  sendEmail?: (o: { to: string | string[]; subject: string; html: string; defaultSenderName?: string; replyTo?: string; cc?: string | string[]; kind?: EmailKind }) => Promise<{ success: boolean; error?: string | null }>;
 };
 
 const escapeHtml = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c as '&']));
@@ -142,7 +143,7 @@ export async function deliverReminders(items: readonly ReminderItem[], staff: St
   const attempt = async (to: string | string[], subject: string, html: string, cc: string | string[]) => {
     const label = Array.isArray(to) ? to.join(', ') : to;
     try {
-      const r = await sendEmail({ to, subject, html, defaultSenderName: SENDER_NAME, ...((Array.isArray(cc) ? cc.length : cc) ? { cc } : {}) });
+      const r = await sendEmail({ to, subject, html, defaultSenderName: SENDER_NAME, kind: 'receipt_reminder', ...((Array.isArray(cc) ? cc.length : cc) ? { cc } : {}) });
       if (r?.success === false) { console.error(`⚠️ Receipt reminder email to ${label} failed: ${r.error ?? ''}`); return false; }
       return true;
     } catch (err) {

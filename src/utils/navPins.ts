@@ -25,6 +25,7 @@ import { canOpenSupplierPos, canSeeIncoming } from './supplierAccess.ts';
 import { canOpenUsersPage } from './teamAccess.ts';
 import { canViewLocationAudit, canViewTeamLocations } from './locationTracking.ts';
 import { canSendNotifications } from './pushSend.ts';
+import { canViewEmailLog } from './emailLog.ts';
 import { canManageVoiceWords } from './voiceWordsAccess.ts';
 import { canOpenArea, can, NAV_ORDER } from './usersAccess.ts';
 
@@ -122,6 +123,8 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'team_location', label: 'Team Location', section: 'admin', canSee: (u: NavUser) => canViewTeamLocations(u) || canViewLocationAudit(u) },
   // An admin sends a short message to people's iPhones (src/features/notifications/); the `send_notifications` switch is the only key.
   { id: 'send_notification', label: 'Send Notification', section: 'admin', canSee: (u: NavUser) => canSendNotifications(u) },
+  // Every email the app has sent (src/features/emailLog/); the `view_email_log` switch is the only key.
+  { id: 'email_log', label: 'Email Log', section: 'admin', canSee: (u: NavUser) => canViewEmailLog(u) },
   // Voice Assistant (src/features/voiceWords/): the voice words, its usage and the speech test (was the admin-only Voice Test page).
   // `manage_voice_words` or the admin role opens it.
   { id: 'voice_assistant', label: 'Voice Assistant', section: 'admin', canSee: (u: NavUser) => canManageVoiceWords(u) },

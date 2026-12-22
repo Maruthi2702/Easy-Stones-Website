@@ -75,6 +75,7 @@ async function notifyDailyReportSubmissionNow(report: PdfDayReport) {
       subject: `Daily Work Report — ${report.location}, ${report.date}`,
       html,
       defaultSenderName: SENDER_NAME,
+      kind: 'daily_report',
       attachments: [{ filename: dayPdfFileName(report), content: Buffer.from(bytes) }]
     });
 

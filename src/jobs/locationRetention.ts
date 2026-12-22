@@ -1,6 +1,8 @@
 import { deleteOlderThan } from '../db/locationPoints/index.ts';
 import { deleteRequestsOlderThan } from '../db/locationPoints/requests.ts';
 import { deleteViewLogOlderThan } from '../db/locationPoints/live.ts';
+import { deleteOlderThan as deleteEmailsOlderThan } from '../db/emailLog/index.ts';
+import { retentionCutoff as emailRetentionCutoff } from '../utils/emailLog.ts';
 import { VIEW_LOG_RETENTION_DAYS, retentionCutoff } from '../utils/locationTracking.ts';
 
 /**
@@ -15,6 +17,9 @@ export async function runLocationRetention(now: Date = new Date()): Promise<numb
     await deleteRequestsOlderThan(retentionCutoff(now)); // "Locate now" asks and answers go on the same 90-day rule
     // The access log is the record of who looked, so it outlives the points: 1 year.
     await deleteViewLogOlderThan(new Date(now.getTime() - VIEW_LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000));
+    // The Email log (src/utils/emailLog.ts) rides on this job: one more indexed delete, a year back. Its own catch, so a failure
+    // here never turns the location clean-up above into a failed run.
+    await deleteEmailsOlderThan(emailRetentionCutoff(now)).catch((err) => console.error('Email log retention failed:', err));
     if (gone) console.log(`🧹 Location tracking: deleted ${gone} point${gone === 1 ? '' : 's'} older than 90 days`);
     return gone;
   } catch (err) {

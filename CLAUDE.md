@@ -1672,7 +1672,7 @@ SES (`SES_FROM_EMAIL`, an address on the domain the aws-infra `email` stack veri
 or fails, the Gmail SMTP account (`SMTP_*`). Resend is gone. Both get the same
 nodemailer message, so attachments and Reply-To behave alike; the result says `via`.
 (Until production access was granted, SES refused unverified recipients and Gmail sent them.) A
-new email goes through `sendEmail` — never its own transport. Tests: `emailSend.test.ts`.
+new email goes through `sendEmail` — never its own transport — and passes its `kind` so the Email log can name it (see **Email log** below). Tests: `emailSend.test.ts`.
 Every email is sent as **Easy Surfaces** (owner, 2026-11-08; `SENDER_NAME` in
 `src/utils/emailSender.ts` — callers add a word, `${SENDER_NAME} Check-In`), from
 **noreply@easystones.com**, a Microsoft 365 shared mailbox. Until easystones.com's DNS
@@ -1690,6 +1690,30 @@ modules and the jobs function `ses:SendEmail` as noreply@ only. SES identities a
 both, so **prod has no email stack**: the identity, DNS records and configuration set belong to the dev one (never destroy it).
 **Production access granted 2026-12-19** (the sandbox is over, so SES sends to any recipient; aws-infra `email.lambdaSend.sandboxRecipients: false`, deployed; the Lambda roles hold only the domain, `noreply@` and the configuration set). A Selection Sheet to a personal Gmail address went through SES (`Email sent via SES` in the `ops` log) and arrived in the inbox as Easy Surfaces <noreply@easystones.com>. If SES is ever back in a sandbox, set `sandboxRecipients: true` (it adds `identity/*`) or every unverified recipient falls back to Gmail. A deploy of the Lambdas is needed for them to read a changed secret. **If email "isn't arriving",
 read the `ops` / `jobs` Lambda logs in CloudWatch (`SES failed …` / `Email sent via …`), not only Render's.**
+
+## Email log: every email the app sends, one list (2026-12-21, on `claude/project-thread-i07a1d`)
+
+Design: claude.ai artifact **Email log design** (https://claude.ai/artifact/GFyGc8pcHyiN36hpkdQTSC); the owner took all five recommendations
+(2026-12-21). Admin → **Email Log** (`src/features/emailLog/`, nav `email_log`, switch `view_email_log` — Users & Roles → **Email log**, nobody
+holds it until an admin ticks it; without it `GET /api/email-log` answers **404**). It answers "who got which email, from which feature, from which
+server, and did it go through" without opening AWS or Render's logs (the 2026-12-21 "147 customers to visit this week" question).
+**`sendEmail` is the only writer** (`src/services/emailLog.ts`, rules `src/utils/emailLog.ts`, tested): after the send, one row per recipient (To and
+Cc) in `email_log` (migration `0059`, Postgres only, `src/db/emailLog/`): time, address, role, **subject** (cut to 300), `kind`, result
+(`sent` = SES, `sent_backup` = the Gmail backup, `failed`), the failure's reason (300 chars) and `runtime` (`render` or `lambda:<module>`, read from
+`AWS_LAMBDA_FUNCTION_NAME`, so the jobs function shows as `lambda:jobs`). **Never the body, an attachment or a link.** The write is tracked
+(`pendingWork.ts`, so a Lambda finishes it) but never awaited by the caller, and a failure to write is a warning: **a log line can never fail or
+delay an email**. **A new email sender passes `kind`** (one of `EMAIL_KINDS`; add a new one there with its label); a call without one shows as
+"Other". "Sent" means SES or Gmail accepted it, **not** that it reached an inbox (no bounce tracking yet; SES events would add a column).
+Rows are append-only (no route edits or deletes one), kept **1 year** (`EMAIL_LOG_RETENTION_DAYS`), deleted by the location retention job
+(`src/jobs/locationRetention.ts`, its own `.catch`). The screen reads `GET /api/email-log?from=&to=&kind=&result=&q=&page=&limit=` (25 / 50 / 100,
+shared `Pagination`; the day is the viewer's own local day, sent as two instants) and shows a tile per feature (also a filter) plus Failed, the
+shared Filters panel (Day with "Show all days", Feature, Result), `DashboardSearch`, a table on desktop and a card per email on a phone. The route
+lives under `/api/email-log` in the `sales` Lambda module and wave 2 (`src/lambda/modules.ts`). **Not built:** delivered / bounced status, push
+notifications in the log, emails from before 0059 (never recorded). **Not verified:** never opened in a real browser with real logins or on a phone;
+**go-live (AWS, like 0058 on 2026-12-21):** merge (the GitHub deploy then ships the Lambdas, the screen and `drizzle/0059` inside the jobs
+function; its seeds step warns "1 migration pending" — expected), and **right after that run passes** apply it with
+`LAMBDA_ENV=prod node scripts/lambda-seeds.ts --migrations apply` (it answers `OK: migrated 1 (0059_email_log) …`; "migrations up to date" means the jobs function doesn't hold the new code yet). It can't go first: the jobs function
+applies only the migrations its own bundle holds. Until it runs every email still goes out and only logs a warning, and the Email Log screen fails.
 
 ## Forms: one template, everywhere
 

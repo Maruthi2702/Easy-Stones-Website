@@ -174,7 +174,7 @@ describe('admin nav order', () => {
       ['products', ['pricelist', 'inventory_analysis', 'incoming_material', 'live_inventory']],
       ['purchasing', ['supplier_pos']],
       ['accounting', ['freight', 'fuel_man']],
-      ['admin', ['users', 'roles', 'locations', 'visit_types', 'resource_types', 'receipt_categories', 'team_location', 'send_notification', 'voice_assistant', 'nav_order']]
+      ['admin', ['users', 'roles', 'locations', 'visit_types', 'resource_types', 'receipt_categories', 'team_location', 'send_notification', 'email_log', 'voice_assistant', 'nav_order']]
     ]);
   });
 

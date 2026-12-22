@@ -26,7 +26,7 @@ async function deliver(alert: GeocodeAlert | null, now: number) {
     const last = lastSent.get(alert.throttleKey);
     if (alert.kind === 'setup' && last !== undefined && now - last < SETUP_REPEAT_MS) return;
     lastSent.set(alert.throttleKey, now);
-    const result = await sendEmail({ to, subject: alert.subject, html: alert.html, defaultSenderName: 'Easy Surfaces Alerts' });
+    const result = await sendEmail({ to, subject: alert.subject, html: alert.html, defaultSenderName: 'Easy Surfaces Alerts', kind: 'geocode_alert' });
     if (!result.success) {
       lastSent.delete(alert.throttleKey);
       console.error('Map location alert email failed:', result.error);

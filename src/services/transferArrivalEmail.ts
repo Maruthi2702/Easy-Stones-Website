@@ -31,7 +31,8 @@ export async function notifyArrivalLogged(
       to,
       subject: `Transfer from ${ticket.location} logged on arrival at ${ticket.transferDestination} — ${ticket.date}`,
       html,
-      defaultSenderName: SENDER_NAME
+      defaultSenderName: SENDER_NAME,
+      kind: 'transfer_arrival'
     });
     if (!result.success) console.error(`⚠️ arrival email to ${ticket.location} failed: ${result.error}`);
   } catch (error) {

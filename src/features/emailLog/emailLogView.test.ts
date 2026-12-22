@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { activeCount, dayLabel, dayRange, isFiltered, litTile, localDay, startingFilters, tilesFor, timeLabel } from './emailLogView';
+
+describe('days', () => {
+  it('writes a local day as YYYY-MM-DD', () => {
+    expect(localDay(new Date(2026, 11, 21, 23, 59))).toBe('2026-12-21');
+    expect(localDay(new Date(2026, 0, 5))).toBe('2026-01-05');
+  });
+  it('covers a local day from its start to the next day\'s start', () => {
+    const r = dayRange('2026-12-21')!;
+    expect(new Date(r.from).getTime()).toBe(new Date(2026, 11, 21).getTime());
+    expect(new Date(r.to).getTime()).toBe(new Date(2026, 11, 22).getTime());
+    expect(dayRange('2026-12-31')!.to).toBe(new Date(2027, 0, 1).toISOString());
+  });
+  it('has no range for a blank or odd day', () => {
+    expect(dayRange('')).toBeNull();
+    expect(dayRange('Dec 21')).toBeNull();
+  });
+  it('says Today, Yesterday, a short date, or All days', () => {
+    expect(dayLabel('2026-12-21', '2026-12-21')).toBe('Today');
+    expect(dayLabel('2026-12-20', '2026-12-21')).toBe('Yesterday');
+    expect(dayLabel('2026-12-18', '2026-12-21')).toBe('Fri, Dec 18');
+    expect(dayLabel('', '2026-12-21')).toBe('All days');
+    expect(dayLabel('odd', '2026-12-21')).toBe('odd');
+  });
+  it('shows a time, with the date only across all days', () => {
+    const iso = new Date(2026, 11, 21, 8, 42).toISOString();
+    expect(timeLabel(iso, false)).toBe('8:42 AM');
+    expect(timeLabel(iso, true)).toBe('Dec 21, 8:42 AM');
+    expect(timeLabel('nonsense', false)).toBe('');
+  });
+});
+
+describe('filters', () => {
+  it('starts on today with nothing else set', () => {
+    expect(startingFilters('2026-12-21')).toEqual({ day: '2026-12-21', kind: '', result: '', search: '' });
+  });
+  it('counts the panel\'s filters but not the search or today', () => {
+    const f = startingFilters('2026-12-21');
+    expect(activeCount(f, '2026-12-21')).toBe(0);
+    expect(activeCount({ ...f, search: 'ann' }, '2026-12-21')).toBe(0);
+    expect(activeCount({ ...f, day: '', kind: 'supplier', result: 'failed' }, '2026-12-21')).toBe(3);
+  });
+  it('knows when the list is narrowed', () => {
+    const f = startingFilters('2026-12-21');
+    expect(isFiltered(f)).toBe(false);
+    expect(isFiltered({ ...f, search: ' ' })).toBe(false);
+    expect(isFiltered({ ...f, search: 'a' })).toBe(true);
+    expect(isFiltered({ ...f, result: 'failed' })).toBe(true);
+  });
+});
+
+describe('tiles', () => {
+  const summary = { total: 5, failed: 1, byKind: { receipt_reminder: 2, visit_reminder: 3 } };
+  it('lists All, each feature that sent something in the app\'s order, then Failed', () => {
+    expect(tilesFor(summary, { kind: '', result: '' }).map(t => [t.id, t.count])).toEqual([['all', 5], ['visit_reminder', 3], ['receipt_reminder', 2], ['failed', 1]]);
+  });
+  it('keeps the picked feature even with nothing in it, so it can be switched off', () => {
+    expect(tilesFor({ total: 0, failed: 0, byKind: {} }, { kind: 'supplier', result: '' }).map(t => t.id)).toEqual(['all', 'supplier', 'failed']);
+  });
+  it('makes each tile a filter', () => {
+    const t = tilesFor(summary, { kind: '', result: '' });
+    expect(t.find(x => x.id === 'visit_reminder')!.filter).toEqual({ kind: 'visit_reminder', result: '' });
+    expect(t.find(x => x.id === 'failed')).toMatchObject({ filter: { kind: '', result: 'failed' }, bad: true });
+    expect(t[0]!.filter).toEqual({ kind: '', result: '' });
+  });
+  it('lights the right one', () => {
+    expect(litTile({ kind: '', result: '' })).toBe('all');
+    expect(litTile({ kind: 'supplier', result: '' })).toBe('supplier');
+    expect(litTile({ kind: '', result: 'failed' })).toBe('failed');
+    expect(litTile({ kind: '', result: 'sent_backup' })).toBe('');
+  });
+});
