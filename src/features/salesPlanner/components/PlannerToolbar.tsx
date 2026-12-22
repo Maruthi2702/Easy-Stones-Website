@@ -4,7 +4,7 @@ import { DatePicker, MonthPicker } from '../../../components/shared/calendar/Cal
 import { withMonth } from '../../../components/shared/calendar/calendarDates';
 import type { StopMove } from '../useMoveStop';
 import useIsPhone from '../../../components/shared/form/useIsPhone';
-import { dayKey, parseISOLocal, shortDayTitle, type ViewMode } from '../salesPlanner';
+import { dayFromKey, dayKey, shortDayTitle, type ViewMode } from '../salesPlanner';
 
 export type PlannerToolbarProps = {
     viewMode: ViewMode; currentDate: Date; titleLabel: string; todayCount: number | null; edgeDir: number;
@@ -95,7 +95,7 @@ export default function PlannerToolbar({ viewMode, currentDate, titleLabel, toda
                             triggerClassName="pl-title"
                             value={dayKey(currentDate).slice(0, 7)}
                             formatText={() => titleLabel}
-                            onChange={(ym) => ym && onDate(parseISOLocal(withMonth(dayKey(currentDate), ym)))}
+                            onChange={(ym) => ym && onDate(dayFromKey(withMonth(dayKey(currentDate), ym)))}
                             ariaLabel="Month shown"
                             sheetTitle="Go to month"
                         />
@@ -106,7 +106,7 @@ export default function PlannerToolbar({ viewMode, currentDate, titleLabel, toda
                             value={dayKey(currentDate)}
                             highlightWeek={viewMode === 'week'}
                             formatText={() => shownTitle}
-                            onChange={(iso) => iso && onDate(parseISOLocal(iso))}
+                            onChange={(iso) => iso && onDate(dayFromKey(iso))}
                             ariaLabel={viewMode === 'week' ? 'Week shown' : 'Day shown'}
                             sheetTitle="Go to date"
                         />

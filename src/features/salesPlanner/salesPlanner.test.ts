@@ -3,7 +3,8 @@ import type { PlannerItem } from './plannerSchedule';
 import {
     dayKey, localISO, weekStartOf, dayOffset, slotMinutes, aimedMinutes, planMove, gapsFor, dayFromKey,
     activityModifier, activityColor, customerName, initialFor, bookedRowOf, timeParts, shortDayTitle, durationText, lengthOf, relativeDayLabel, isCurrentPeriod, rangeFor, groupByDay,
-    weekdaysOf, weekendOf, weekOf, weeksBetween, titleFor, visitFlag, describeAim, addLabel, daySummary, DAY_LOAD_FULL, isPastStop, nowLineIndex
+    weekdaysOf, weekendOf, weekOf, weeksBetween, titleFor, visitFlag, describeAim, addLabel, daySummary, DAY_LOAD_FULL, isPastStop, nowLineIndex,
+    stepDate, startOfDay, addDays, atMinutes
 } from './salesPlanner';
 
 const stop = (id: string, startTime: string, o: Partial<PlannerItem> = {}): PlannerItem => ({ _id: id, startTime, ...o });
@@ -229,5 +230,72 @@ describe('the Day timeline: what is past and where NOW goes', () => {
         expect(nowLineIndex(day, at(11, 32))).toBe(1);
         expect(nowLineIndex(day, at(9, 0))).toBe(0);
         expect(nowLineIndex(day, at(18, 0))).toBe(3);
+    });
+});
+
+describe('moving the view one period (Next / Previous, the edge flip)', () => {
+    const key = (d: Date) => dayKey(d);
+
+    it('a month from the 31st lands on the last day of the next month, not the month after', () => {
+        expect(key(stepDate(day(2026, 10, 31), 'month', 1))).toBe('2026-11-30');
+        expect(key(stepDate(day(2026, 1, 31), 'month', 1))).toBe('2026-02-28');
+        expect(key(stepDate(day(2026, 1, 29), 'month', 1))).toBe('2026-02-28');
+        expect(key(stepDate(day(2028, 1, 30), 'month', 1))).toBe('2028-02-29');
+        expect(key(stepDate(day(2026, 3, 31), 'month', -1))).toBe('2026-02-28');
+        expect(key(stepDate(day(2026, 12, 31), 'month', 1))).toBe('2027-01-31');
+    });
+
+    it("Next from Oct 31 draws November's grid, which the old step skipped", () => {
+        const next = stepDate(day(2026, 10, 31), 'month', 1);
+        expect(titleFor('month', next)).toBe('November 2026');
+        expect(key(rangeFor(next, 'month').start)).toBe('2026-11-01');
+        expect(key(rangeFor(next, 'month').end)).toBe('2026-12-05');
+    });
+
+    it('a day and a week step by whole days, keeping the clock time', () => {
+        const d = new Date(2026, 9, 31, 15, 20);
+        expect(stepDate(d, 'day', 1).getTime()).toBe(new Date(2026, 10, 1, 15, 20).getTime());
+        expect(stepDate(d, 'day', -1).getTime()).toBe(new Date(2026, 9, 30, 15, 20).getTime());
+        expect(stepDate(d, 'week', 1).getTime()).toBe(new Date(2026, 10, 7, 15, 20).getTime());
+        expect(stepDate(d, 'week', -1).getTime()).toBe(new Date(2026, 9, 24, 15, 20).getTime());
+    });
+
+    it('never changes the Date it was given', () => {
+        const d = day(2026, 10, 31);
+        stepDate(d, 'month', 1); stepDate(d, 'week', 1); stepDate(d, 'day', 1);
+        expect(key(d)).toBe('2026-10-31');
+    });
+
+    it('forward then back returns to the same month, even from the 31st', () => {
+        const back = stepDate(stepDate(day(2026, 10, 31), 'month', 1), 'month', -1);
+        expect(key(back).slice(0, 7)).toBe('2026-10');
+    });
+});
+
+describe("the planner's date words are calendarDates' rules", () => {
+    it("reads a day key that isn't a real day as an Invalid Date, never a rolled one", () => {
+        expect(Number.isNaN(dayFromKey('2026-02-30').getTime())).toBe(true);
+        expect(Number.isNaN(dayFromKey('').getTime())).toBe(true);
+        expect(Number.isNaN(dayFromKey('2026-13-01').getTime())).toBe(true);
+    });
+
+    it('takes a time to its midnight, moves whole days and puts a day at minutes past midnight', () => {
+        expect(startOfDay(new Date(2026, 9, 31, 18, 1)).getTime()).toBe(day(2026, 10, 31).getTime());
+        expect(dayKey(addDays(day(2026, 10, 31), 1))).toBe('2026-11-01');
+        expect(atMinutes(day(2026, 10, 31), 9 * 60 + 15).getTime()).toBe(new Date(2026, 9, 31, 9, 15).getTime());
+    });
+
+    it('an Invalid Date gives an Invalid span rather than throwing', () => {
+        const r = rangeFor(new Date(Number.NaN), 'month');
+        expect(Number.isNaN(r.start.getTime()) && Number.isNaN(r.end.getTime())).toBe(true);
+    });
+
+    it('a month span is whole weeks from the 1st to the last day, Sunday first', () => {
+        const feb = rangeFor(day(2026, 2, 14), 'month');
+        expect(dayKey(feb.start)).toBe('2026-02-01');
+        expect(dayKey(feb.end)).toBe('2026-02-28');
+        const may = rangeFor(day(2026, 5, 31), 'month');
+        expect(dayKey(may.start)).toBe('2026-04-26');
+        expect(dayKey(may.end)).toBe('2026-06-06');
     });
 });

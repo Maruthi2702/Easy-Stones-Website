@@ -3,6 +3,8 @@ import { Filter, Loader, Link } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import type { Loose } from '../types/records';
 import './SalesPage.css';
+// Straight after SalesPage.css, where these rules used to sit at the end of it: same cascade.
+import '../features/salesPlanner/SalesPlanner.css';
 import './SalesPageChat.css';
 import './SalesPageChatImage.css';
 import './SalesPageDashboard.css';

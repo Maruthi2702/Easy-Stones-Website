@@ -260,7 +260,12 @@ const SalesPlannerTab = ({ customerSelection = [], customerOptions = [], onSelec
             )}
 
             {editor.showDeleteModal && (
-                <DeleteActivityDialog onClose={editor.closeDelete} onConfirm={editor.confirmDelete} />
+                <DeleteActivityDialog
+                    onClose={editor.closeDelete}
+                    onConfirm={editor.confirmDelete}
+                    deleting={editor.deleting}
+                    error={editor.deleteError}
+                />
             )}
         </div>
     );

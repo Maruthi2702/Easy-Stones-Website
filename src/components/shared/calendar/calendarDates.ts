@@ -146,6 +146,59 @@ export const startOfWeek = (d: Date, weekStart: number = WEEK_STARTS_ON): Date =
     return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back);
 };
 
+// ── Local Date objects ─────────────────────────────────────────────────────
+// The Sales Planner draws and drags Date objects rather than strings. These are
+// the same rules as above in that shape, so a screen working in Dates still does
+// no date arithmetic of its own (CLAUDE.md "Dates").
+
+/** A "YYYY-MM-DD" as local midnight, or null when it isn't a real day. */
+export const dateOfISO = (iso: string): Date | null => toDate(iso);
+
+/** Local midnight of the day a Date (or a time in milliseconds) falls on. */
+export const startOfDate = (d: Date | number): Date => {
+    const x = new Date(d);
+    return new Date(x.getFullYear(), x.getMonth(), x.getDate());
+};
+
+/** A Date moved by whole calendar days, its clock time kept (a day is 23 or 25 hours when the clocks change). */
+export const shiftDate = (d: Date, days: number): Date => {
+    const x = new Date(d);
+    x.setDate(x.getDate() + days);
+    return x;
+};
+
+/**
+ * A Date moved by whole months, its clock time kept and its day clamped like
+ * shiftMonth: Oct 31 a month on is Nov 30, never "Nov 31" (= Dec 1).
+ */
+export const shiftDateMonth = (d: Date, months: number): Date => {
+    const p = parseISO(shiftMonth(isoOf(d), months));
+    const x = new Date(d);
+    if (p) x.setFullYear(p.y, p.m, p.d);
+    return x;
+};
+
+/**
+ * Whole calendar days from one Date to another (negative when `to` is earlier).
+ * Rounded, because the days the clocks change are 23 and 25 hours long.
+ */
+export const daysBetween = (from: Date, to: Date): number =>
+    Math.round((startOfDate(to).getTime() - startOfDate(from).getTime()) / 86_400_000);
+
+/** The day a Date falls on, at `minutes` past local midnight (minutes past 24 hours roll into the next day). */
+export const atMinutesOf = (d: Date, minutes: number): Date => {
+    const x = startOfDate(d);
+    x.setMinutes(minutes);
+    return x;
+};
+
+/** First and last day ("YYYY-MM-DD") of the month a day is in. */
+export const monthBounds = (iso: string): { start: string; end: string } | null => {
+    if (!parseISO(iso)) return null;
+    const start = `${monthOf(iso)}-01`;
+    return { start, end: shiftDay(shiftMonth(start, 1), -1) };
+};
+
 /** First year of the decade a year is in (2026 → 2020). */
 export const decadeStart = (year: number): number => Math.floor(year / 10) * 10;
 
@@ -234,9 +287,9 @@ export const inDays = (label: string, days: number, today: string = todayISO()):
 
 // ── A date with a time (the visit scheduler) ───────────────────────────────
 
-/** Local "YYYY-MM-DDTHH:mm:00.000" for a Date. */
-export const localDateTime = (d: Date): string =>
-    `${isoOf(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:00.000`;
+/** Local "YYYY-MM-DDTHH:mm:00.000" for a Date ("…:ss.000" with `keepSeconds`, for a time read from a saved entry). */
+export const localDateTime = (d: Date, keepSeconds = false): string =>
+    `${isoOf(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${keepSeconds ? pad(d.getSeconds()) : '00'}.000`;
 
 /**
  * Reads a saved date-time. A trailing Z is dropped so the clock reads exactly
