@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
 import useIsPhone from '../../components/shared/form/useIsPhone';
 import LocationFilter from '../../components/shared/LocationFilter';
@@ -10,6 +10,7 @@ import { EMAIL_KINDS, EMAIL_RESULTS, emptyLine, kindLabel, resultLabel, runtimeL
 import { useEmailLog } from './useEmailLog';
 import { activeCount, dayLabel, isFiltered, litTile, startingFilters, tilesFor, timeLabel } from './emailLogView';
 import type { EmailRow } from './emailLogApi';
+import EmailMessage from './EmailMessage';
 import './EmailLog.css';
 
 type User = { permissions?: string[] } | null;
@@ -20,6 +21,7 @@ const resultClass = (result: string) => (result === 'failed' ? 'is-bad' : result
  * Admin → Email Log (2026-12-21): every email the app has sent, one row per recipient, newest first, with the feature that sent
  * it, whether it went through and which server sent it. Rules: src/utils/emailLog.ts; API: GET /api/email-log (needs
  * `view_email_log`). Read-only. "Sent" means SES or the Gmail backup accepted it, not that it reached an inbox.
+ * A row opens (EmailMessage.tsx) to show the message, which the log keeps 30 days (2026-12-22).
  */
 export default function EmailLogPage({ currentUser = null, sidebarToggle = null }: { currentUser?: User; sidebarToggle?: ReactNode }) {
   const isPhone = useIsPhone();
@@ -30,6 +32,7 @@ export default function EmailLogPage({ currentUser = null, sidebarToggle = null 
   const withDate = !filters.day;
   const tiles = data ? tilesFor(data.summary, filters) : [];
   const lit = litTile(filters);
+  const [opened, setOpened] = useState<EmailRow | null>(null);
 
   const subtitle = data ? `${dayLabel(filters.day, today)} · ${data.summary.total} ${data.summary.total === 1 ? 'email' : 'emails'}` : dayLabel(filters.day, today);
 
@@ -91,7 +94,7 @@ export default function EmailLogPage({ currentUser = null, sidebarToggle = null 
         ) : null}
 
         <div className={`el-box${log.loading ? ' is-loading' : ''}`} aria-busy={log.loading}>
-          {rows.length ? (isPhone ? <Cards rows={rows} withDate={withDate} /> : <Table rows={rows} withDate={withDate} />) : (
+          {rows.length ? (isPhone ? <Cards rows={rows} withDate={withDate} onOpen={setOpened} /> : <Table rows={rows} withDate={withDate} onOpen={setOpened} />) : (
             <div className="el-empty">{log.loading ? 'Loading…' : emptyLine(isFiltered(filters) || Boolean(filters.day && filters.day !== today))}</div>
           )}
         </div>
@@ -103,8 +106,9 @@ export default function EmailLogPage({ currentUser = null, sidebarToggle = null 
           />
         ) : null}
 
-        <p className="el-foot">“Sent” means Amazon SES or the Gmail backup accepted the email. It does not show that it reached the inbox. Only the subject is kept, never the message.</p>
+        <p className="el-foot">“Sent” means Amazon SES or the Gmail backup accepted the email. It does not show that it reached the inbox. Open an email to read its message, which is kept for 30 days; after that only the subject is kept. Emails with a sign-in or password link never keep their message.</p>
       </div>
+      {opened ? <EmailMessage row={opened} onClose={() => setOpened(null)} /> : null}
     </div>
   );
 }
@@ -118,17 +122,26 @@ function Chips({ row }: { row: EmailRow }) {
   );
 }
 
-function Table({ rows, withDate }: { rows: EmailRow[]; withDate: boolean }) {
+/** The subject, as the button that opens the email (the whole row opens it too, for a mouse or a tap). */
+function Subject({ row, onOpen }: { row: EmailRow; onOpen: (row: EmailRow) => void }) {
+  return (
+    <button type="button" className="el-open" onClick={(e) => { e.stopPropagation(); onOpen(row); }}>
+      {row.subject || <span className="el-muted">(no subject)</span>}
+    </button>
+  );
+}
+
+function Table({ rows, withDate, onOpen }: { rows: EmailRow[]; withDate: boolean; onOpen: (row: EmailRow) => void }) {
   return (
     <div className="el-table-wrap">
       <table className="el-table">
         <thead><tr><th>Time</th><th>To</th><th>Subject</th><th>Feature</th><th>Result</th><th>Sent from</th></tr></thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id}>
+            <tr key={r.id} className="el-row" onClick={() => onOpen(r)}>
               <td className="el-time">{timeLabel(r.sentAt, withDate)}</td>
               <td className="el-to">{r.to}{r.role === 'cc' ? <span className="el-cc">cc</span> : null}</td>
-              <td className="el-subject">{r.subject || <span className="el-muted">(no subject)</span>}</td>
+              <td className="el-subject"><Subject row={r} onOpen={onOpen} /></td>
               <td><span className="el-chip">{kindLabel(r.kind)}</span></td>
               <td>
                 <span className={`el-chip ${resultClass(r.result)}`}>{resultLabel(r.result)}</span>
@@ -143,14 +156,14 @@ function Table({ rows, withDate }: { rows: EmailRow[]; withDate: boolean }) {
   );
 }
 
-function Cards({ rows, withDate }: { rows: EmailRow[]; withDate: boolean }) {
+function Cards({ rows, withDate, onOpen }: { rows: EmailRow[]; withDate: boolean; onOpen: (row: EmailRow) => void }) {
   return (
     <div className="el-cards">
       {rows.map((r) => (
-        <div key={r.id} className="el-card">
+        <div key={r.id} className="el-card el-row" onClick={() => onOpen(r)}>
           <div className="el-card-top"><span className="el-time">{timeLabel(r.sentAt, withDate)}</span><span className="el-chip is-server">{runtimeLabel(r.runtime) || '—'}</span></div>
           <div className="el-to">{r.to}{r.role === 'cc' ? <span className="el-cc">cc</span> : null}</div>
-          <div className="el-subject">{r.subject || <span className="el-muted">(no subject)</span>}</div>
+          <div className="el-subject"><Subject row={r} onOpen={onOpen} /></div>
           <div className="el-chips"><Chips row={r} /></div>
           {r.error ? <div className="el-err">{r.error}</div> : null}
         </div>

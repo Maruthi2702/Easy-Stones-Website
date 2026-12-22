@@ -37,6 +37,13 @@ export const timeLabel = (iso: string, withDate: boolean): string => {
   return (withDate ? STAMP_FORMAT : TIME_FORMAT).format(d);
 };
 
+const KEPT_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+/** "Kept until Jan 21, 2027." under an opened message ('' when the date is missing or not a date). */
+export const keptUntilLabel = (iso: string | null | undefined): string => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? `Kept until ${KEPT_FORMAT.format(d)}.` : '';
+};
+
 export type Filters = { day: string; kind: string; result: string; search: string };
 export const startingFilters = (today: string): Filters => ({ day: today, kind: '', result: '', search: '' });
 

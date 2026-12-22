@@ -1,24 +1,38 @@
 /**
- * The Email log's data layer (rules: src/utils/emailLog.ts; table `email_log`, Postgres only). `recordEmails` is the only
- * writer (called by `sendEmail`); the screen's routes only read; the retention job only deletes what is a year old.
+ * The Email log's data layer (rules: src/utils/emailLog.ts; tables `email_log` and `email_log_bodies`, Postgres only).
+ * `recordEmails` is the only writer (called by `sendEmail`); the screen's routes only read; the retention job only deletes:
+ * messages after 30 days (`clearBodiesOlderThan`), rows after a year (`deleteOlderThan`).
  */
 import { and, count, desc, eq, gte, ilike, lt, or, sql } from 'drizzle-orm';
 import type { Db } from '../copy/plan.ts';
 import { appDb } from '../appDb.ts';
 import { newId } from '../ids.ts';
-import { emailLog } from '../schema/emailLog.ts';
-import type { EmailLogResult } from '../../utils/emailLog.ts';
+import { emailLog, emailLogBodies } from '../schema/emailLog.ts';
+import type { BodyState, EmailLogResult, KeptBody } from '../../utils/emailLog.ts';
 
 export type NewEmailRow = {
   toAddress: string; role: 'to' | 'cc'; subject: string; kind: string; result: EmailLogResult; error: string; runtime: string; sentAt?: Date;
+  /** Left out = 'none'. 'kept' only with a `body` to write (`recordEmails` sets it). */
+  bodyState?: BodyState;
 };
-export type EmailRow = NewEmailRow & { id: string; sentAt: Date };
+export type EmailRow = Omit<NewEmailRow, 'bodyState'> & { id: string; sentAt: Date; bodyId: string | null; bodyState: string };
 
-/** Appends one row per recipient. */
-export async function recordEmails(rows: NewEmailRow[], now: Date = new Date(), db?: Db): Promise<number> {
+/**
+ * Appends one row per recipient, and the email's message once when there is one (shared by its rows through `body_id`), in
+ * one transaction so a row never points at a message that wasn't written.
+ */
+export async function recordEmails(rows: NewEmailRow[], now: Date = new Date(), db?: Db, body: KeptBody | null = null): Promise<number> {
   if (!rows.length) return 0;
   const d = db ?? await appDb();
-  await d.insert(emailLog).values(rows.map(r => ({ id: newId(), ...r, sentAt: r.sentAt ?? now })));
+  const sentAt = rows[0].sentAt ?? now;
+  const bodyId = body ? newId() : null;
+  await d.transaction(async (tx) => {
+    if (body && bodyId) await tx.insert(emailLogBodies).values({ id: bodyId, sentAt, html: body.html, text: body.text, truncated: body.truncated });
+    await tx.insert(emailLog).values(rows.map(r => ({
+      id: newId(), ...r, sentAt: r.sentAt ?? now, bodyId,
+      bodyState: bodyId ? 'kept' as const : (r.bodyState === 'withheld' ? 'withheld' as const : 'none' as const)
+    })));
+  });
   return rows.length;
 }
 
@@ -67,6 +81,32 @@ export async function summaryFor(q: EmailQuery, db?: Db): Promise<EmailSummary> 
   let total = 0;
   for (const k of kinds as { kind: string; n: number }[]) { byKind[k.kind] = Number(k.n); total += Number(k.n); }
   return { total, failed: Number(failed?.n ?? 0), byKind };
+}
+
+export type EmailDetail = { row: EmailRow; body: { html: string; text: string; truncated: boolean } | null };
+
+/** One row with its message, if the message is still kept; null when there is no such row. */
+export async function getEmail(id: string, db?: Db): Promise<EmailDetail | null> {
+  const d = db ?? await appDb();
+  const [found] = await d.select({ row: emailLog, body: emailLogBodies }).from(emailLog)
+    .leftJoin(emailLogBodies, eq(emailLogBodies.id, emailLog.bodyId)).where(eq(emailLog.id, id)).limit(1);
+  if (!found) return null;
+  const body = found.body ? { html: found.body.html, text: found.body.text, truncated: found.body.truncated } : null;
+  return { row: found.row as EmailRow, body };
+}
+
+/** The 30-day rule for messages: deletes them; the rows stay (and read as "cleared"). */
+export async function clearBodiesOlderThan(cutoff: Date, db?: Db): Promise<number> {
+  const d = db ?? await appDb();
+  const gone = await d.delete(emailLogBodies).where(lt(emailLogBodies.sentAt, cutoff)).returning({ id: emailLogBodies.id });
+  return gone.length;
+}
+
+/** For tests: how many messages are kept. */
+export async function countBodies(db?: Db): Promise<number> {
+  const d = db ?? await appDb();
+  const [r] = await d.select({ n: sql<number>`count(*)::int` }).from(emailLogBodies);
+  return Number(r?.n ?? 0);
 }
 
 /** The one-year rule. */

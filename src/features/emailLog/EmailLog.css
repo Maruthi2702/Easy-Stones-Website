@@ -89,6 +89,12 @@ body.light-theme-active .el {
 .el-time { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--el-text-2); }
 .el-to { font-weight: 600; overflow-wrap: anywhere; }
 .el-subject { overflow-wrap: anywhere; }
+/* A row opens the email (EmailMessage.tsx); the subject is its button for the keyboard and screen readers. */
+.el-row { cursor: pointer; }
+.el-table tbody .el-row:hover td, .el-card.el-row:hover { background: var(--el-line-soft); }
+.el-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.el-open:hover { text-decoration: underline; text-decoration-color: var(--el-gold); }
+.el-open:focus-visible { outline: 2px solid var(--el-gold); outline-offset: 2px; border-radius: 4px; }
 .el-cc { margin-left: 6px; padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 700; background: var(--el-line-soft); color: var(--el-muted); }
 .el-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 600; background: var(--el-line-soft); color: var(--el-text-2); white-space: nowrap; }
 .el-chip.is-ok { background: var(--el-ok-bg); color: var(--el-ok); }

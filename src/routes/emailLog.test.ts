@@ -2,15 +2,25 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import express from 'express';
 import type { Server } from 'node:http';
 import createEmailLogRouter from './emailLog.ts';
-import type { EmailQuery } from '../db/emailLog/index.ts';
+import type { EmailDetail, EmailQuery } from '../db/emailLog/index.ts';
 
 const ROWS = [
-  { id: 'e1', sentAt: new Date('2026-12-21T14:42:00Z'), toAddress: 'a@example.com', role: 'to' as const, subject: '147 customers to visit this week', kind: 'visit_reminder', result: 'sent' as const, error: '', runtime: 'render' },
-  { id: 'e2', sentAt: new Date('2026-12-21T13:00:00Z'), toAddress: 'b@example.com', role: 'cc' as const, subject: 'Selection Sheet: Ann', kind: 'selection_sheet', result: 'failed' as const, error: 'SES error: x', runtime: 'lambda:ops' }
+  { id: 'e1', sentAt: new Date('2026-12-21T14:42:00Z'), toAddress: 'a@example.com', role: 'to' as const, subject: '147 customers to visit this week', kind: 'visit_reminder', result: 'sent' as const, error: '', runtime: 'render', bodyId: null, bodyState: 'none' },
+  { id: 'e2', sentAt: new Date('2026-12-21T13:00:00Z'), toAddress: 'b@example.com', role: 'cc' as const, subject: 'Selection Sheet: Ann', kind: 'selection_sheet', result: 'failed' as const, error: 'SES error: x', runtime: 'lambda:ops', bodyId: null, bodyState: 'none' }
 ];
 const asked: { list: EmailQuery[]; summary: EmailQuery[] } = { list: [], summary: [] };
 let fails = false;
+const KEPT_ID = '0123456789abcdef01234567';
+const details: Record<string, EmailDetail> = {
+  [KEPT_ID]: { row: { ...ROWS[0]!, id: KEPT_ID, bodyId: 'b1', bodyState: 'kept' }, body: { html: '<p>Hi</p><script>alert(1)</script><img src=x onerror="steal()">', text: '', truncated: false } },
+  'aaaaaaaaaaaaaaaaaaaaaaaa': { row: { ...ROWS[0]!, id: 'aaaaaaaaaaaaaaaaaaaaaaaa', bodyId: 'gone', bodyState: 'kept' }, body: null },
+  'bbbbbbbbbbbbbbbbbbbbbbbb': { row: { ...ROWS[0]!, id: 'bbbbbbbbbbbbbbbbbbbbbbbb', kind: 'account_setup', bodyId: null, bodyState: 'withheld' }, body: null },
+  'cccccccccccccccccccccccc': { row: { ...ROWS[0]!, id: 'cccccccccccccccccccccccc', bodyId: null, bodyState: 'none' }, body: null },
+  'dddddddddddddddddddddddd': { row: { ...ROWS[0]!, id: 'dddddddddddddddddddddddd', bodyId: 'b2', bodyState: 'kept' }, body: { html: '', text: 'Only words', truncated: true } }
+};
+const opened: string[] = [];
 const data = {
+  getEmail: async (id: string) => { opened.push(id); if (fails) throw new Error('db down'); return details[id] ?? null; },
   listEmails: async (q: EmailQuery) => { asked.list.push(q); if (fails) throw new Error('db down'); return { rows: ROWS, total: 2 }; },
   summaryFor: async (q: EmailQuery) => { asked.summary.push(q); return { total: 2, failed: 1, byKind: { visit_reminder: 1, selection_sheet: 1 } }; }
 };
@@ -25,7 +35,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/email-log`;
 });
 afterAll(() => { server?.close(); });
-beforeEach(() => { asked.list.length = 0; asked.summary.length = 0; fails = false; current = { id: 'adm1', permissions: ['view_email_log'] }; });
+beforeEach(() => { asked.list.length = 0; asked.summary.length = 0; opened.length = 0; fails = false; current = { id: 'adm1', permissions: ['view_email_log'] }; });
 
 describe('who may read it', () => {
   it('answers 404 without the switch, whatever else the login holds', async () => {
@@ -71,5 +81,49 @@ describe('what it sends', () => {
   });
   it('has no way to write: nothing but a read is routed', async () => {
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) expect((await fetch(base, { method })).status).toBe(404);
+  });
+});
+
+describe('one opened email and its message', () => {
+  it('answers 404 without the switch, before it reads anything', async () => {
+    current = { id: 'adm1', permissions: ['manage_users'] };
+    expect((await fetch(`${base}/${KEPT_ID}`)).status).toBe(404);
+    expect(opened).toEqual([]);
+  });
+  it('answers 404 for an id that is not a row id, without asking the database', async () => {
+    for (const bad of ['123', 'zzzzzzzzzzzzzzzzzzzzzzzz', `${KEPT_ID}0`, "x' or 1=1--"]) expect((await fetch(`${base}/${encodeURIComponent(bad)}`)).status).toBe(404);
+    expect(opened).toEqual([]);
+  });
+  it('answers 404 for a row that is not there', async () => {
+    const res = await fetch(`${base}/ffffffffffffffffffffffff`);
+    expect(res.status).toBe(404);
+    expect((await res.json()).message).toMatch(/isn’t in the log/);
+  });
+  it('sends a kept message cleaned, with the date it goes, and tells no cache to keep it', async () => {
+    const res = await fetch(`${base}/${KEPT_ID}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    const body = await res.json();
+    expect(body.email).toMatchObject({ id: KEPT_ID, to: 'a@example.com', subject: '147 customers to visit this week', kind: 'visit_reminder' });
+    expect(body.email).not.toHaveProperty('bodyId');
+    expect(body.message).toMatchObject({ state: 'kept', note: '', truncated: false, keptUntil: '2027-01-20T14:42:00.000Z' });
+    expect(body.message.html).toContain('<p>Hi</p>');
+    expect(body.message.html).not.toMatch(/<script|onerror/);
+  });
+  it('says a message was cleared after 30 days, never kept for a sign-in email, or sent before messages were kept', async () => {
+    const read = async (id: string) => (await (await fetch(`${base}/${id}`)).json()).message;
+    expect(await read('aaaaaaaaaaaaaaaaaaaaaaaa')).toMatchObject({ state: 'cleared', html: '', keptUntil: null, note: expect.stringMatching(/cleared 30 days/) });
+    expect(await read('bbbbbbbbbbbbbbbbbbbbbbbb')).toMatchObject({ state: 'withheld', html: '', note: expect.stringMatching(/sign-in or password link/) });
+    expect(await read('cccccccccccccccccccccccc')).toMatchObject({ state: 'none', html: '', note: expect.stringMatching(/before messages were kept/) });
+    expect(await read('dddddddddddddddddddddddd')).toMatchObject({ state: 'kept', html: '', text: 'Only words', truncated: true });
+  });
+  it('says so plainly when the read fails', async () => {
+    fails = true;
+    const res = await fetch(`${base}/${KEPT_ID}`);
+    expect(res.status).toBe(500);
+    expect((await res.json()).message).toBe('Couldn’t load that email.');
+  });
+  it('has no way to change or delete one', async () => {
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) expect((await fetch(`${base}/${KEPT_ID}`, { method })).status).toBe(404);
   });
 });
