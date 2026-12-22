@@ -2,21 +2,21 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import express from 'express';
 import type { Server } from 'node:http';
 import createEmailLogRouter from './emailLog.ts';
-import type { EmailDetail, EmailQuery } from '../db/emailLog/index.ts';
+import type { EmailDetail, EmailQuery, LoggedMessage } from '../db/emailLog/index.ts';
 
-const ROWS = [
-  { id: 'e1', sentAt: new Date('2026-12-21T14:42:00Z'), toAddress: 'a@example.com', role: 'to' as const, subject: '147 customers to visit this week', kind: 'visit_reminder', result: 'sent' as const, error: '', runtime: 'render', bodyId: null, bodyState: 'none' },
-  { id: 'e2', sentAt: new Date('2026-12-21T13:00:00Z'), toAddress: 'b@example.com', role: 'cc' as const, subject: 'Selection Sheet: Ann', kind: 'selection_sheet', result: 'failed' as const, error: 'SES error: x', runtime: 'lambda:ops', bodyId: null, bodyState: 'none' }
+const ROWS: LoggedMessage[] = [
+  { id: 'e1', sentAt: new Date('2026-12-21T14:42:00Z'), recipients: [{ address: 'a@example.com', role: 'to' }, { address: 'z@example.com', role: 'to' }], subject: '147 customers to visit this week', kind: 'visit_reminder', result: 'sent', error: '', runtime: 'render', bodyState: 'none' },
+  { id: 'e2', sentAt: new Date('2026-12-21T13:00:00Z'), recipients: [{ address: 'b@example.com', role: 'cc' }], subject: 'Selection Sheet: Ann', kind: 'selection_sheet', result: 'failed', error: 'SES error: x', runtime: 'lambda:ops', bodyState: 'none' }
 ];
 const asked: { list: EmailQuery[]; summary: EmailQuery[] } = { list: [], summary: [] };
 let fails = false;
 const KEPT_ID = '0123456789abcdef01234567';
 const details: Record<string, EmailDetail> = {
-  [KEPT_ID]: { row: { ...ROWS[0]!, id: KEPT_ID, bodyId: 'b1', bodyState: 'kept' }, body: { html: '<p>Hi</p><script>alert(1)</script><img src=x onerror="steal()">', text: '', truncated: false } },
-  'aaaaaaaaaaaaaaaaaaaaaaaa': { row: { ...ROWS[0]!, id: 'aaaaaaaaaaaaaaaaaaaaaaaa', bodyId: 'gone', bodyState: 'kept' }, body: null },
-  'bbbbbbbbbbbbbbbbbbbbbbbb': { row: { ...ROWS[0]!, id: 'bbbbbbbbbbbbbbbbbbbbbbbb', kind: 'account_setup', bodyId: null, bodyState: 'withheld' }, body: null },
-  'cccccccccccccccccccccccc': { row: { ...ROWS[0]!, id: 'cccccccccccccccccccccccc', bodyId: null, bodyState: 'none' }, body: null },
-  'dddddddddddddddddddddddd': { row: { ...ROWS[0]!, id: 'dddddddddddddddddddddddd', bodyId: 'b2', bodyState: 'kept' }, body: { html: '', text: 'Only words', truncated: true } }
+  [KEPT_ID]: { message: { ...ROWS[0]!, id: KEPT_ID, bodyState: 'kept' }, body: { html: '<p>Hi</p><script>alert(1)</script><img src=x onerror="steal()">', text: '', truncated: false } },
+  'aaaaaaaaaaaaaaaaaaaaaaaa': { message: { ...ROWS[0]!, id: 'aaaaaaaaaaaaaaaaaaaaaaaa', bodyState: 'kept' }, body: null },
+  'bbbbbbbbbbbbbbbbbbbbbbbb': { message: { ...ROWS[0]!, id: 'bbbbbbbbbbbbbbbbbbbbbbbb', kind: 'account_setup', bodyState: 'withheld' }, body: null },
+  'cccccccccccccccccccccccc': { message: { ...ROWS[0]!, id: 'cccccccccccccccccccccccc', bodyState: 'none' }, body: null },
+  'dddddddddddddddddddddddd': { message: { ...ROWS[0]!, id: 'dddddddddddddddddddddddd', bodyState: 'kept' }, body: { html: '', text: 'Only words', truncated: true } }
 };
 const opened: string[] = [];
 const data = {
@@ -51,11 +51,11 @@ describe('who may read it', () => {
 });
 
 describe('what it sends', () => {
-  it('sends the page, the total and the tiles, with the rows in the screen\'s words', async () => {
+  it('sends the page, the total and the tiles, one entry per email with everyone it went to', async () => {
     const body = await (await fetch(base)).json();
     expect(body).toMatchObject({ total: 2, page: 1, limit: 50, summary: { total: 2, failed: 1 } });
-    expect(body.rows[0]).toEqual({ id: 'e1', sentAt: '2026-12-21T14:42:00.000Z', to: 'a@example.com', role: 'to', subject: '147 customers to visit this week', kind: 'visit_reminder', result: 'sent', error: '', runtime: 'render' });
-    expect(body.rows[1]).toMatchObject({ role: 'cc', result: 'failed', error: 'SES error: x', runtime: 'lambda:ops' });
+    expect(body.rows[0]).toEqual({ id: 'e1', sentAt: '2026-12-21T14:42:00.000Z', recipients: [{ address: 'a@example.com', role: 'to' }, { address: 'z@example.com', role: 'to' }], subject: '147 customers to visit this week', kind: 'visit_reminder', result: 'sent', error: '', runtime: 'render' });
+    expect(body.rows[1]).toMatchObject({ recipients: [{ address: 'b@example.com', role: 'cc' }], result: 'failed', error: 'SES error: x', runtime: 'lambda:ops' });
   });
   it('passes the filters on, and the tiles ignore the feature and result', async () => {
     const url = `${base}?from=2026-12-21T06:00:00.000Z&to=2026-12-22T06:00:00.000Z&kind=visit_reminder&result=failed&q=ann&page=3&limit=25`;
@@ -104,7 +104,7 @@ describe('one opened email and its message', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('private, no-store');
     const body = await res.json();
-    expect(body.email).toMatchObject({ id: KEPT_ID, to: 'a@example.com', subject: '147 customers to visit this week', kind: 'visit_reminder' });
+    expect(body.email).toMatchObject({ id: KEPT_ID, recipients: [{ address: 'a@example.com', role: 'to' }, { address: 'z@example.com', role: 'to' }], subject: '147 customers to visit this week', kind: 'visit_reminder' });
     expect(body.email).not.toHaveProperty('bodyId');
     expect(body.message).toMatchObject({ state: 'kept', note: '', truncated: false, keptUntil: '2027-01-20T14:42:00.000Z' });
     expect(body.message.html).toContain('<p>Hi</p>');

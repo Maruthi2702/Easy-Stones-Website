@@ -5,9 +5,9 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 
 const ROWS = [
-  { id: 'e1', sentAt: new Date(2026, 11, 21, 8, 42).toISOString(), to: 'rep.one@example.com', role: 'to', subject: '147 customers to visit this week', kind: 'visit_reminder', result: 'sent', error: '', runtime: 'render' },
-  { id: 'e2', sentAt: new Date(2026, 11, 21, 8, 15).toISOString(), to: 'manager@example.com', role: 'to', subject: 'Pending receipts', kind: 'receipt_reminder', result: 'sent_backup', error: '', runtime: 'lambda:jobs' },
-  { id: 'e3', sentAt: new Date(2026, 11, 21, 7, 3).toISOString(), to: 'boss@example.com', role: 'cc', subject: 'Selection Sheet: Ann', kind: 'selection_sheet', result: 'failed', error: 'SES error: refused', runtime: 'lambda:ops' }
+  { id: 'e1', sentAt: new Date(2026, 11, 21, 8, 42).toISOString(), recipients: [{ address: 'rep.one@example.com', role: 'to' }, { address: 'rep.two@example.com', role: 'to' }, { address: 'rep.three@example.com', role: 'to' }], subject: '147 customers to visit this week', kind: 'visit_reminder', result: 'sent', error: '', runtime: 'render' },
+  { id: 'e2', sentAt: new Date(2026, 11, 21, 8, 15).toISOString(), recipients: [{ address: 'manager@example.com', role: 'to' }], subject: 'Pending receipts', kind: 'receipt_reminder', result: 'sent_backup', error: '', runtime: 'lambda:jobs' },
+  { id: 'e3', sentAt: new Date(2026, 11, 21, 7, 3).toISOString(), recipients: [{ address: 'boss@example.com', role: 'cc' }], subject: 'Selection Sheet: Ann', kind: 'selection_sheet', result: 'failed', error: 'SES error: refused', runtime: 'lambda:ops' }
 ];
 const SUMMARY = { total: 3, failed: 1, byKind: { visit_reminder: 1, receipt_reminder: 1, selection_sheet: 1 } };
 const fake = { queries: [] as URLSearchParams[], empty: false, fail: false };
@@ -45,6 +45,16 @@ describe('Email Log', () => {
     expect(text()).toContain('Render');
     expect(text()).toContain('AWS · jobs');
     expect(text()).toContain('8:42 AM');
+  });
+
+  it('shows an email to several people once, with the first two addresses and "+1 more"', async () => {
+    await show();
+    expect(text()).toContain('rep.one@example.com');
+    expect(text()).toContain('rep.two@example.com');
+    expect(text()).not.toContain('rep.three@example.com');
+    expect(text()).toContain('+1 more');
+    expect(document.querySelector('[title*="rep.three@example.com"]')).toBeTruthy(); // all three in the tooltip
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(3); // three emails, not five recipients
   });
 
   it('asks for today only (the viewer\'s own day) and the first page of 50', async () => {

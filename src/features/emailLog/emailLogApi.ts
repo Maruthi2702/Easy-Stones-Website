@@ -6,8 +6,10 @@ import type { ErrorBody } from '../../types/api';
  * The Email log's calls (src/routes/emailLog.ts): GET /api/email-log for a page, GET /api/email-log/:id for one opened row and its
  * message. Each resolves the answer or throws an Error to show as is.
  */
+export type Recipient = { address: string; role: 'to' | 'cc' };
+/** One email: everyone it went to is in `recipients` (To before Cc); `id` is the first recipient's row. */
 export type EmailRow = {
-  id: string; sentAt: string; to: string; role: 'to' | 'cc'; subject: string; kind: string; result: string; error: string; runtime: string;
+  id: string; sentAt: string; recipients: Recipient[]; subject: string; kind: string; result: string; error: string; runtime: string;
 };
 export type EmailSummary = { total: number; failed: number; byKind: Record<string, number> };
 export type EmailPage = { total: number; page: number; limit: number; summary: EmailSummary; rows: EmailRow[] };

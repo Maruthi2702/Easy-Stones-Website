@@ -26,12 +26,16 @@ describe('email log messages', () => {
     await recordEmails([row({ toAddress: 'a@example.com' }), row({ toAddress: 'b@example.com' }), row({ toAddress: 'c@example.com', role: 'cc' })], SENT, db,
       { html, text: '', truncated: false });
     expect(await countBodies(db)).toBe(1);
-    const { rows } = await listEmails({ q: '@example.com' }, db);
-    expect(rows).toHaveLength(3);
-    expect(new Set(rows.map(r => r.bodyId)).size).toBe(1);
-    for (const r of rows) {
-      const found = await getEmail(r.id, db);
-      expect(found?.row).toMatchObject({ toAddress: r.toAddress, bodyState: 'kept' });
+    const { rows, total } = await listEmails({ q: '@example.com' }, db);
+    expect(total).toBe(1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.recipients).toEqual([{ address: 'a@example.com', role: 'to' }, { address: 'b@example.com', role: 'to' }, { address: 'c@example.com', role: 'cc' }]);
+    // Opened by the listed id, or by any other recipient's row: the same email and the same message.
+    const cc = await client.query<{ id: string }>(`select id from email_log where to_address = 'c@example.com'`);
+    for (const id of [rows[0]!.id, cc.rows[0]!.id]) {
+      const found = await getEmail(id, db);
+      expect(found?.message).toMatchObject({ id: rows[0]!.id, bodyState: 'kept', subject: 'Hello' });
+      expect(found?.message.recipients).toHaveLength(3);
       expect(found?.body).toEqual({ html, text: '', truncated: false });
     }
   });
@@ -41,14 +45,14 @@ describe('email log messages', () => {
     await recordEmails([row({ toAddress: 'invite@example.org', kind: 'account_setup', bodyState: 'withheld' })], SENT, db);
     const plain = (await listEmails({ q: 'plain@example.org' }, db)).rows[0]!;
     const invite = (await listEmails({ q: 'invite@example.org' }, db)).rows[0]!;
-    expect(plain).toMatchObject({ bodyId: null, bodyState: 'none' });
-    expect(invite).toMatchObject({ bodyId: null, bodyState: 'withheld' });
+    expect(plain).toMatchObject({ bodyState: 'none' });
+    expect(invite).toMatchObject({ bodyState: 'withheld' });
     expect((await getEmail(invite.id, db))?.body).toBeNull();
   });
 
   it('never marks a row kept without a message to point at', async () => {
     await recordEmails([row({ toAddress: 'claims@example.org', bodyState: 'kept' })], SENT, db);
-    expect((await listEmails({ q: 'claims@example.org' }, db)).rows[0]).toMatchObject({ bodyId: null, bodyState: 'none' });
+    expect((await listEmails({ q: 'claims@example.org' }, db)).rows[0]).toMatchObject({ bodyState: 'none' });
   });
 
   it('keeps a too-big email as its words only', async () => {
@@ -84,7 +88,7 @@ describe('email log messages', () => {
     expect(await countRows(db)).toBe(rows);
     const after = await getEmail(old.id, db);
     expect(after?.body).toBeNull();
-    expect(after?.row).toMatchObject({ bodyState: 'kept', subject: 'Hello' }); // reads as "cleared"
+    expect(after?.message).toMatchObject({ bodyState: 'kept', subject: 'Hello' }); // reads as "cleared"
     expect(await clearBodiesOlderThan(new Date('2026-11-22T07:00:00Z'), db)).toBe(0);
   });
 

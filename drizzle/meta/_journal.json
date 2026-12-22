@@ -428,6 +428,13 @@
       "when": 1797923201745,
       "tag": "0060_email_log_bodies",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797964815641,
+      "tag": "0061_email_log_message_id",
+      "breakpoints": true
     }
   ]
 }

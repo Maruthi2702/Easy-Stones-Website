@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeCount, dayLabel, dayRange, isFiltered, keptUntilLabel, litTile, localDay, startingFilters, tilesFor, timeLabel } from './emailLogView';
+import { activeCount, dayLabel, dayRange, isFiltered, keptUntilLabel, litTile, localDay, recipientsSummary, startingFilters, tilesFor, timeLabel } from './emailLogView';
 
 describe('days', () => {
   it('writes a local day as YYYY-MM-DD', () => {
@@ -78,5 +78,17 @@ describe('keptUntilLabel', () => {
     expect(keptUntilLabel(null)).toBe('');
     expect(keptUntilLabel(undefined)).toBe('');
     expect(keptUntilLabel('not a date')).toBe('');
+  });
+});
+
+describe('recipientsSummary', () => {
+  const people = [{ address: 'a@x.com', role: 'to' as const }, { address: 'b@x.com', role: 'to' as const }, { address: 'c@x.com', role: 'cc' as const }];
+  it('shows the first two, counts the rest, and keeps everyone for the tooltip with the cc marked', () => {
+    expect(recipientsSummary(people)).toEqual({ shown: people.slice(0, 2), more: 1, all: 'a@x.com, b@x.com, c@x.com (cc)' });
+  });
+  it('shows everyone when there are few, and nothing for nobody', () => {
+    expect(recipientsSummary(people.slice(0, 2))).toMatchObject({ more: 0, all: 'a@x.com, b@x.com' });
+    expect(recipientsSummary([])).toEqual({ shown: [], more: 0, all: '' });
+    expect(recipientsSummary(people, 3).more).toBe(0);
   });
 });
