@@ -39,7 +39,7 @@ export async function notifyNewMissingReceipts(fresh: readonly NewMissing[], dep
       let reached = false;
       if (to) {
         try {
-          const r = await sendEmail({ to, subject: words.email.subject, html: reminderEmailHtml(words.email, link), defaultSenderName: SENDER_NAME });
+          const r = await sendEmail({ to, subject: words.email.subject, html: reminderEmailHtml(words.email, link), defaultSenderName: SENDER_NAME, kind: 'statement_notice' });
           if (r?.success === false) console.error(`⚠️ Statement notice email to ${to} failed: ${r.error ?? ''}`);
           else { out.emails++; reached = true; }
         } catch (err) { console.error('⚠️ Statement notice email threw:', (err as Error)?.message || err); }
@@ -83,7 +83,7 @@ export async function notifyChangedCharges(changed: readonly ChargeChangeNotice[
       let reached = false;
       if (to) {
         try {
-          const r = await sendEmail({ to, subject: words.email.subject, html: reminderEmailHtml(words.email, link), defaultSenderName: SENDER_NAME });
+          const r = await sendEmail({ to, subject: words.email.subject, html: reminderEmailHtml(words.email, link), defaultSenderName: SENDER_NAME, kind: 'statement_notice' });
           if (r?.success === false) console.error(`⚠️ Charge-changed email to ${to} failed: ${r.error ?? ''}`);
           else { out.emails++; reached = true; }
         } catch (err) { console.error('⚠️ Charge-changed email threw:', (err as Error)?.message || err); }

@@ -1,8 +1,8 @@
 # Users, Roles, Locations and the Side Nav: rules and guidelines
 
 Admin → **Users & Roles**, which is **three pages of one screen** (`users`, `roles`, `locations` in `src/utils/navPins.ts`; one
-component, `UsersRolesTab`, with a `section`) plus **Side Nav Order** (`NavOrderTab`) and the **Send Notification** and **Team
-Location** pages that hang off the same permissions. Module `src/features/users/`; server routes under `/api/admin/users`,
+component, `UsersRolesTab`, with a `section`) plus **Side Nav Order** (`NavOrderTab`) and the **Send Notification**, **Team
+Location** and **Email Log** (`view_email_log`, CLAUDE.md → Email log) pages that hang off the same permissions. Module `src/features/users/`; server routes under `/api/admin/users`,
 `/api/admin/roles`, `/api/admin/locations` in `server.ts`, onboarding in `src/routes/userOnboarding.ts`, team access in
 `src/services/teamAccess.ts`. This file is organised by **page and flow**: Users (list, Add, Edit, sign-in, online, team access),
 Roles & Permissions, Locations (form sections), Side Nav Order.

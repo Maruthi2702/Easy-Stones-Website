@@ -3,6 +3,7 @@ import * as staffData from '../db/staff/index.ts';
 import { sendPushToUsers } from './apns.ts';
 import { sendEmail } from './emailService.ts';
 import { SENDER_NAME } from '../utils/emailSender.ts';
+import type { EmailKind } from '../utils/emailLog.ts';
 import { receiptUrl } from '../utils/receiptLink.ts';
 import { receiptAskedMessage, receiptAnsweredMessage, receiptPhrase, type Message } from '../utils/pushEvents.ts';
 
@@ -14,7 +15,7 @@ import { receiptAskedMessage, receiptAnsweredMessage, receiptPhrase, type Messag
  */
 export type AskNotifyDeps = {
   push?: (userIds: string[], m: Message) => Promise<unknown>;
-  email?: (options: { to: string; subject: string; html: string; defaultSenderName?: string }) => Promise<unknown>;
+  email?: (options: { to: string; subject: string; html: string; defaultSenderName?: string; kind?: EmailKind }) => Promise<unknown>;
   findPerson?: (id: string) => Promise<Loose | null>;
   /** The site's address for the link in the email ('' = no link). */
   base?: string;
@@ -48,7 +49,7 @@ async function tell(label: string, toId: string, message: Message, subject: stri
       const person = await find(toId);
       const to = String(person?.email || '').trim();
       if (!to || person?.isActive === false) return;
-      await email({ to, subject, html, defaultSenderName: SENDER_NAME });
+      await email({ to, subject, html, defaultSenderName: SENDER_NAME, kind: 'receipt_question' });
     })().catch((e) => console.error(`Email (${label}):`, (e as Error)?.message || e))
   ]);
 }

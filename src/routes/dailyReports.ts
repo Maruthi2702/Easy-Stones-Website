@@ -1207,6 +1207,7 @@ export default function createDailyReportsRouter({ authenticate, requirePermissi
       html,
       replyTo: req.user?.email || undefined,
       defaultSenderName: SENDER_NAME,
+      kind: 'daily_report',
       attachments: [{ filename, content: Buffer.from(bytes) }]
     });
 

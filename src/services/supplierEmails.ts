@@ -26,7 +26,7 @@ const shell = (lang: string, body: string, button?: { href: string; label: strin
 async function send(to: string, subject: string, html: string, tag: string) {
   if (!to) return false;
   try {
-    const result = await sendEmail({ to, subject, html, defaultSenderName: SENDER_NAME });
+    const result = await sendEmail({ to, subject, html, defaultSenderName: SENDER_NAME, kind: 'supplier' });
     return (result as { success?: boolean } | undefined)?.success !== false;
   } catch (error) {
     console.error(`[supplier-email] ${tag} failed:`, (error as Error)?.message || error);

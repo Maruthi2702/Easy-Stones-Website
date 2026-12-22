@@ -15,6 +15,7 @@ import { canOpenReceipts, canOpenCategories } from '../../utils/cardReceipts';
 import { canOpenSupplierPos, canSeeIncoming } from '../../utils/supplierAccess';
 import { canViewTeamLocations } from '../../utils/locationTracking';
 import { canSendNotifications } from '../../utils/pushSend';
+import { canViewEmailLog } from '../../utils/emailLog';
 import { canManageVoiceWords } from '../../utils/voiceWordsAccess';
 import { TeamFilesPage } from '../teamFiles';
 import { canViewTeamFiles } from '../../utils/teamFilesAccess';
@@ -47,6 +48,7 @@ const CardReceiptsPage = page(() => import('../cardReceipts/CardReceiptsPage'));
 const ReceiptCategoriesPage = page(() => import('../cardReceipts/categories/ReceiptCategoriesPage'));
 const TeamLocationPage = page(() => import('../teamLocation/TeamLocationPage'));
 const SendNotificationPage = page(() => import('../notifications/SendNotificationPage'));
+const EmailLogPage = page(() => import('../emailLog/EmailLogPage'));
 const VoiceAssistantPage = page(() => import('../voiceWords/VoiceAssistantPage'));
 const SupplierPosPage = page(() => import('../suppliers/SupplierPosPage'));
 const IncomingMaterialPage = page(() => import('../suppliers/incoming/IncomingMaterialPage'));
@@ -260,6 +262,14 @@ export default function SalesTabViews(p: SalesTabViewsProps) {
                 <ErrorBoundary key="send-notification-view">
                     <Suspense fallback={<TabLoader />}>
                         <SendNotificationPage sidebarToggle={menu()} />
+                    </Suspense>
+                </ErrorBoundary>
+            )}
+
+            {ready && crmTab === 'email_log' && canViewEmailLog(currentUser) && (
+                <ErrorBoundary key="email-log-view">
+                    <Suspense fallback={<TabLoader />}>
+                        <EmailLogPage currentUser={currentUser} sidebarToggle={menu()} />
                     </Suspense>
                 </ErrorBoundary>
             )}

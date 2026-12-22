@@ -173,6 +173,7 @@ import createCustomerSalesRouter from './src/routes/customerSales.ts';
 import createLocationTrackingRouter from './src/routes/locationTracking.ts';
 import createLocationRequestsRouter from './src/routes/locationRequests.ts';
 import createPushSendRouter from './src/routes/pushSend.ts';
+import createEmailLogRouter from './src/routes/emailLog.ts';
 import createAssistantRouter from './src/routes/assistant.ts';
 import { createVisitExtractor } from './src/services/visitExtract.ts';
 import { createTranscriber } from './src/services/speechToText.ts';
@@ -3099,6 +3100,7 @@ app.use('/api/location-tracking', createLocationRequestsRouter({ authenticate })
 app.use('/api/push-devices', createPushDevicesRouter({ guard: [authenticate, requireSalesPage] }));
 // An admin's message to people's phones (src/utils/pushSend.ts): needs `send_notifications`, limited to the sender's team.
 app.use('/api/push-send', createPushSendRouter({ authenticate }));
+app.use('/api/email-log', createEmailLogRouter({ authenticate }));
 // The voice assistant (src/routes/assistant.ts, contract in src/utils/assistantContract.ts): off without ANTHROPIC_API_KEY (503);
 // every route checks its own switch. The visit types are the Add visit list (Admin → Visit Types). With OPENAI_API_KEY the server also
 // hears the phone's recording of a turn (src/services/speechToText.ts); without it the phone's own words are used.

@@ -7,6 +7,8 @@ import { sheetDoc, docRowsFromSelections, sheetPriceLabel, HOLD_POLICY, SHEET_LA
 import { checkInZone } from '../utils/checkInClock.ts';
 import { SENDER_NAME } from '../utils/emailSender.ts';
 import { track } from './pendingWork.ts';
+import { logEmail } from './emailLog.ts';
+import type { EmailKind } from '../utils/emailLog.ts';
 
 // The check-in emails below interpolate visitor-supplied fields (name, notes,
 // selections...) straight into HTML. The self check-in endpoint that produces
@@ -46,6 +48,8 @@ type EmailOptions = {
   cc?: string | string[];
   defaultSenderName?: string;
   attachments?: { filename: string; content: Uint8Array }[];
+  /** Which feature is sending, for the Email log (Admin → Email Log). Left out, it shows as "Other". */
+  kind?: EmailKind;
 };
 
 /** Which way an email went: SES, or the Gmail backup. */
@@ -99,7 +103,11 @@ async function sendViaSmtp(options: EmailOptions): Promise<void> {
 }
 
 /** Tracked, so a Lambda finishes sending before it is frozen even when the caller does not wait (src/services/pendingWork.ts). */
-export const sendEmail = (options: EmailOptions): Promise<EmailResult> => track(sendEmailNow(options));
+export const sendEmail = (options: EmailOptions): Promise<EmailResult> => track(sendEmailNow(options).then((result) => {
+  // The Email log line is written after the send and never awaited by the caller; tracked so a Lambda finishes it too.
+  track(logEmail(options, result));
+  return result;
+}));
 
 async function sendEmailNow(options: EmailOptions): Promise<EmailResult> {
   const { to } = options;
@@ -185,7 +193,8 @@ export async function sendCheckInAlertEmail(checkIn: Loose) {
     to: 'krish@easystones.com',
     subject,
     html: emailHtml,
-    defaultSenderName: `${SENDER_NAME} Check-In`
+    defaultSenderName: `${SENDER_NAME} Check-In`,
+    kind: 'check_in_alert'
   });
 
   if (!sentToKrish.success) {
@@ -194,7 +203,8 @@ export async function sendCheckInAlertEmail(checkIn: Loose) {
       to: 'krisheasystones@gmail.com',
       subject,
       html: emailHtml,
-      defaultSenderName: `${SENDER_NAME} Check-In`
+      defaultSenderName: `${SENDER_NAME} Check-In`,
+      kind: 'check_in_alert'
     });
   }
 }
@@ -376,6 +386,7 @@ export async function sendSelectionSheetEmail(checkIn: Loose, recipientEmail: st
     html: selectionSheetEmailHtml(checkIn, letterhead, { showPrices, logoUrl }),
     // Sent as plain "Easy Stones" (owner, 2026-11-07); replies still go to the rep.
     defaultSenderName: SENDER_NAME,
+    kind: 'selection_sheet',
     ...(checkIn.salesRep && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(repEmail) ? { replyTo: repEmail } : {})
   });
 }
@@ -428,7 +439,8 @@ export async function sendContactFormEmail(contactSubmission: Loose) {
       subject,
       html: emailHtml,
       replyTo: email,
-      defaultSenderName: `${SENDER_NAME} Contact`
+      defaultSenderName: `${SENDER_NAME} Contact`,
+      kind: 'contact_form'
     });
     if (success) {
       sent = true;

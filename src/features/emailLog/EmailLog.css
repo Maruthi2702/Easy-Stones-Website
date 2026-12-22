@@ -1,0 +1,111 @@
+/*
+ * Admin → Email Log (EmailLogPage.tsx). Everything is prefixed .el- so nothing leaks; dark is the app's default, light sits
+ * under body.light-theme-active. Search is DashboardSearch, Filters is the shared LocationFilter, the pager is the shared Pagination.
+ * Same tokens and look as the Payments screen.
+ */
+.el {
+  --el-bg: var(--bg-primary, #0f1013);
+  --el-surface: var(--bg-card, #17191e);
+  --el-head: #1f2228;
+  --el-line: rgba(255, 255, 255, 0.09);
+  --el-line-soft: rgba(255, 255, 255, 0.05);
+  --el-text: var(--text-primary, #e8eaed);
+  --el-text-2: #c3c8d0;
+  --el-muted: #9aa3af;
+  --el-gold: #d4af37;
+  --el-ok-bg: rgba(52, 211, 153, 0.13);
+  --el-ok: #6ee7b7;
+  --el-warn-bg: rgba(251, 191, 36, 0.14);
+  --el-warn: #fcd34d;
+  --el-bad-bg: rgba(248, 113, 113, 0.14);
+  --el-bad: #f87171;
+
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  background: var(--el-bg);
+  color: var(--el-text);
+  font-size: 14px;
+  line-height: 1.4;
+  box-sizing: border-box;
+}
+.el::-webkit-scrollbar { display: none; }
+.el *, .el *::before, .el *::after { box-sizing: border-box; }
+
+body.light-theme-active .el {
+  --el-bg: #f5f6f8;
+  --el-surface: #ffffff;
+  --el-head: #edf1f7;
+  --el-line: #e3e6ea;
+  --el-line-soft: #eef0f3;
+  --el-text: #0f172a;
+  --el-text-2: #334155;
+  --el-muted: #5a6574;
+  --el-gold: #c9a227;
+  --el-ok-bg: #dcf5e7;
+  --el-ok: #15703f;
+  --el-warn-bg: #fdf0d2;
+  --el-warn: #8a5a05;
+  --el-bad-bg: #fdecea;
+  --el-bad: #b42318;
+}
+
+.el-page { max-width: 1440px; margin: 0 auto; padding: 22px 28px 120px; display: flex; flex-direction: column; gap: 16px; }
+.el-muted { color: var(--el-muted); }
+
+/* Header: title left; refresh, search and Filters together in the right corner */
+.el-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.el-ttl { display: grid; gap: 2px; min-width: 0; }
+.el-ttl h1 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.01em; }
+.el-ttl span { font-size: 13px; color: var(--el-muted); }
+.el-tools { margin-left: auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.el-round { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--el-line); background: var(--el-surface); color: var(--el-text-2); cursor: pointer; flex: none; }
+.el-round:hover { border-color: rgba(212, 175, 55, 0.5); }
+.el-gap { margin-top: 1rem; }
+.el-link { margin-top: 8px; padding: 0; border: 0; background: none; color: var(--el-gold); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
+
+.el-note { padding: 10px 14px; border-radius: 10px; font-size: 13px; }
+.el-note.is-error { background: var(--el-bad-bg); color: var(--el-bad); }
+
+/* Tiles: a count per feature, each one also a filter */
+.el-tiles { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.el-tiles::-webkit-scrollbar { display: none; }
+.el-tile { flex: none; display: grid; gap: 1px; min-width: 112px; padding: 10px 14px; text-align: left; border: 1px solid var(--el-line); border-radius: 12px; background: var(--el-surface); color: inherit; font: inherit; cursor: pointer; }
+.el-tile:hover { border-color: rgba(212, 175, 55, 0.4); }
+.el-tile.is-on { border-color: var(--el-gold); box-shadow: inset 0 0 0 1px var(--el-gold); }
+.el-tile-n { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.el-tile.is-bad .el-tile-n { color: var(--el-bad); }
+.el-tile-k { font-size: 12px; color: var(--el-text-2); white-space: nowrap; }
+
+/* The list */
+.el-box { background: var(--el-surface); border: 1px solid var(--el-line); border-radius: 12px; overflow: hidden; transition: opacity 0.15s; }
+.el-box.is-loading { opacity: 0.6; }
+.el-empty { padding: 36px 16px; text-align: center; color: var(--el-muted); }
+.el-table-wrap { overflow-x: auto; scrollbar-width: none; }
+.el-table { width: 100%; border-collapse: collapse; }
+.el-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--el-text-2); background: var(--el-head); padding: 9px 12px; white-space: nowrap; }
+.el-table td { padding: 11px 12px; border-top: 1px solid var(--el-line-soft); vertical-align: top; }
+.el-time { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--el-text-2); }
+.el-to { font-weight: 600; overflow-wrap: anywhere; }
+.el-subject { overflow-wrap: anywhere; }
+.el-cc { margin-left: 6px; padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 700; background: var(--el-line-soft); color: var(--el-muted); }
+.el-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 600; background: var(--el-line-soft); color: var(--el-text-2); white-space: nowrap; }
+.el-chip.is-ok { background: var(--el-ok-bg); color: var(--el-ok); }
+.el-chip.is-warn { background: var(--el-warn-bg); color: var(--el-warn); }
+.el-chip.is-bad { background: var(--el-bad-bg); color: var(--el-bad); }
+.el-chip.is-server { background: transparent; border: 1px solid var(--el-line); color: var(--el-muted); font-family: ui-monospace, Menlo, monospace; font-weight: 500; }
+.el-err { display: block; margin-top: 4px; max-width: 300px; font-size: 12px; color: var(--el-muted); overflow-wrap: anywhere; }
+.el-foot { margin: 0; font-size: 12px; color: var(--el-muted); max-width: 70ch; }
+
+/* Phone: a card per email; the pager (shared) follows the last card */
+.el-cards { display: flex; flex-direction: column; }
+.el-card { display: grid; gap: 4px; padding: 12px 14px; border-top: 1px solid var(--el-line-soft); }
+.el-card:first-child { border-top: 0; }
+.el-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.el-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+
+@media (max-width: 639px) {
+  .el-page { padding: 16px 14px 120px; }
+  .el-tools { margin-left: 0; width: 100%; }
+}

@@ -114,7 +114,7 @@ export const MODULES: Record<ModuleName, ModuleSpec> = {
       '/api/customers', '/api/schedule', '/api/calendar', '/api/dashboard', '/api/sales-goals',
       '/api/visit-cadence', '/api/visit-locations', '/api/visit-types', '/api/resource-types',
       '/api/resource-families', '/api/sales-resources', '/api/salesreps', '/api/geocode',
-      '/api/location-tracking', '/api/push-devices', '/api/push-send', '/api/project-leads'
+      '/api/location-tracking', '/api/push-devices', '/api/push-send', '/api/email-log', '/api/project-leads'
     ]
   },
   ops: {
@@ -216,7 +216,7 @@ export const WAVES: ReadonlyArray<{ wave: number; name: string; add: readonly st
   { wave: 2, name: 'Sales', add: [
     '/api/customers', '/api/schedule', '/api/calendar', '/api/sales-goals', '/api/visit-cadence', '/api/visit-locations',
     '/api/visit-types', '/api/resource-types', '/api/resource-families', '/api/sales-resources', '/api/salesreps',
-    '/api/location-tracking', '/api/push-devices', '/api/push-send', '/api/project-leads', '/api/assistant'
+    '/api/location-tracking', '/api/push-devices', '/api/push-send', '/api/email-log', '/api/project-leads', '/api/assistant'
   ] },
   { wave: 3, name: 'Operations', add: [
     '/api/deliveries', '/api/delivery-columns', '/api/trucks', '/api/payments-received', '/api/lost-sales', '/api/checkin',

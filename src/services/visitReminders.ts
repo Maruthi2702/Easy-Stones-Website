@@ -46,7 +46,7 @@ export async function deliverVisitMessage(to: Recipient, words: VisitWords, { se
   const address = String(to.email ?? '').trim();
   if (address) {
     try {
-      const r = await sendEmail({ to: address, subject: words.subject, html: visitEmailHtml(words, url), defaultSenderName: SENDER_NAME });
+      const r = await sendEmail({ to: address, subject: words.subject, html: visitEmailHtml(words, url), defaultSenderName: SENDER_NAME, kind: 'visit_reminder' });
       if (r?.success === false) console.error(`⚠️ Visit reminder email to ${address} failed: ${r.error ?? ''}`);
       else email = true;
     } catch (err) {
