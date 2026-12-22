@@ -92,6 +92,7 @@ screens share uses `requireSalesPage`. Left open on purpose: `/api/admin/locatio
 - **Edit sends only what changed** (`userEditFields`): role and home branch always, the rest only when changed, so an older account with no email or joining date isn't made to invent one (owner, 2026-10-05).
 - **A temporary password is handed over in person or by phone** (an easy-to-read-aloud one like "Granite-4821-Ridge", `generateTempPassword`), expires after **7 days**, and gives a **setup session** only; an **invite link** works once and signs them straight in.
   Copy buttons and `SignInHandover` are the hand-over. The footer says "Last changed by … · Oct 3" or "Added Sep 12".
+- **Reports to** (2026-12-22, Edit user, section 2): who a person's Weekly Report goes to (`users.reports_to_id`; a searchable list with "No one", never themselves or a deactivated person; the server refuses a self-pointer with 400 on field `reportsToId`, and deleting the manager clears it). Sent only when changed like the other fields. It decides nothing else. Rules: `docs/WEEKLY_REPORT_RULES.md`.
 - **Which locations**: the Locations picker is `LocationsPicker` (a person assigned `*` is company-wide). A user's `assignedLocations` is what every branch-scoped screen reads, and the **home location** is the one filters open on. The hidden **Demo** location is offered
   only to a login already assigned to it by name.
 
@@ -105,6 +106,7 @@ screens share uses `requireSalesPage`. Left open on purpose: `/api/admin/locatio
 
 - Left: the **Roles** list (**Add Custom Role**, e.g. "Lead Generator"); right: **"<Role> Access Permissions"**, grouped by page / module (`pagePermissions.ts`, `permissionGroups.ts`), and **"People <Role> can manage"** (the team-access list; a role holding Full access is never offered).
 - **System roles can't be deleted** ("Cannot delete system roles"); a custom role can, with the delete permission. **A role's permissions decide who counts as a delivery driver** in the staff list (`/api/salesreps`), so that list can't be served stale after a role change.
+- **Weekly Report card** (`pagePermissions.ts`): Write my own / See my team's / See everyone's (`src/utils/weeklyReport.ts`). Nobody holds them until an admin ticks them; no migration grants them.
 - **A new permission** is added to the file that owns its card (`pagePermissions.ts` for a page card; `usersAccess.ts` for the Users & Roles card; `checkInAccess.ts` for the Check In card, `supplierAccess.ts`, `projectLeadAccess.ts`, `paymentsReceived.ts`'s `PAYMENTS`, etc.), with a test that fails if a key has no switch,
   and **any "give once to roles that already hold X" is a named migration constant** (`CHECKIN_MIGRATION`, `PAYMENTS_MIGRATION`, `TEAM_FILES_MIGRATION`…) so existing roles lose nothing. Never assume a role has a new switch.
 

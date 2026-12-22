@@ -860,6 +860,7 @@ a hand-typed `requirePermission('manage_users')`; screens use `can(user, key)`.
 A new Users & Roles action goes in that file's `USERS_ROLES_SECTIONS` (the
 card is built from it; `usersAccess.test.js` fails if a key has no switch).
 Left on `manage_users` on purpose: the Delivery Schedule's column arranging.
+**Reports to (2026-12-22):** Edit user has a **Reports to** field (`users.reports_to_id`) naming who a person's Weekly Report goes to; it decides nothing else (see Weekly Report).
 
 ## Who is online (2026-10-16)
 
@@ -1690,6 +1691,35 @@ modules and the jobs function `ses:SendEmail` as noreply@ only. SES identities a
 both, so **prod has no email stack**: the identity, DNS records and configuration set belong to the dev one (never destroy it).
 **Production access granted 2026-12-19** (the sandbox is over, so SES sends to any recipient; aws-infra `email.lambdaSend.sandboxRecipients: false`, deployed; the Lambda roles hold only the domain, `noreply@` and the configuration set). A Selection Sheet to a personal Gmail address went through SES (`Email sent via SES` in the `ops` log) and arrived in the inbox as Easy Surfaces <noreply@easystones.com>. If SES is ever back in a sandbox, set `sandboxRecipients: true` (it adds `identity/*`) or every unverified recipient falls back to Gmail. A deploy of the Lambdas is needed for them to read a changed secret. **If email "isn't arriving",
 read the `ops` / `jobs` Lambda logs in CloudWatch (`SES failed …` / `Email sent via …`), not only Render's.**
+
+## Weekly Report: a rep's week, drafted, edited, emailed to their manager (2026-12-22, on `feat/weekly-report`)
+
+**Rules by screen: [`docs/WEEKLY_REPORT_RULES.md`](docs/WEEKLY_REPORT_RULES.md).** Sales → **Weekly Report** (`src/features/weeklyReport/`, nav
+`weekly_report`, API `/api/weekly-reports` in the `sales` Lambda module). It gathers the rep's Sunday–Saturday week (branch clock) from their own
+log — visits, resources placed, follow-ups closed, new customers, Multifamily Leads taken, lost sales, next week's calendar, follow-ups due,
+customers overdue on the visit schedule, month-to-date sales vs goal from the last SPS upload; the Daily Report is not read — and Claude drafts Sree's five
+sections (What I accomplished · Plan for next week · Sales activities, opportunities, customer updates · Operational issues and recommendations · Ideas).
+The rep edits (autosave, an offline copy on the phone, a conflict prompt), then **Send** emails the report (HTML + PDF, `kind: 'weekly_report'`, Reply-To the
+rep, Cc the rep) to **Reports to** and freezes it with its facts; Reopen needs a reason and the manager gets an "Updated" copy. Postgres only
+(migration `0061_weekly_report`: `weekly_reports`, `weekly_report_log`, `weekly_report_ai_usage`, `weekly_report_reminders`, `users.reports_to_id`).
+
+What must never be broken (details in the rules file):
+- **Three switches, no role names** (Users & Roles → Weekly Report: write own / see team's / see everyone's); none held until an admin ticks them; with none,
+  **every route is a 404**. A draft is private to its owner; a reader opens only **sent** reports; a report you may not read is a 404, never a 403.
+- **Reports to** is `users.reports_to_id` (Edit user); no Reports to, or a manager with no email, means Send answers 400 and the page says why.
+- **Numbers are counted by code; Claude only words them** — from this week's facts as data, no tools, every point citing its log lines, anything citing a
+  line outside the week dropped; if Claude is slow or off the facts are listed under the five headings. Usage is logged, never the text.
+- **The draft runs in the jobs Lambda** (`weekly-report-draft`) and the page polls; the editor is read-only meanwhile. **Send is one email however many taps**;
+  a sent report is frozen (409); the log is append-only.
+- **Reminders (Saturday 9 AM to the writer, Monday 9 AM summary to the manager) are built and OFF**: `WEEKLY_REPORT_REMINDERS` unset and the schedule paused. Nothing is sent until the owner says.
+
+**Go-live (nothing here has been run on real data):** merge (never without the owner's word), then apply `0061` (`npm run pg:migrate -- --apply` on Render, or
+`LAMBDA_ENV=prod node scripts/lambda-seeds.ts --migrations apply` right after the deploy), redeploy the Lambdas, run `node scripts/lambda-infra-config.ts --write
+<aws-infra>` and a CDK deploy for the two new jobs, have `ANTHROPIC_API_KEY` in the Lambda secret (`WEEKLY_REPORT_MODEL` optional), then tick the switches on a pilot role and set
+Reports to. **Migration number:** the Email log's `0061_email_log_message_id` was uncommitted when this was written — whichever merges second renumbers its file,
+snapshot and journal entry, and its journal `when` must stay newer than the other's or drizzle skips it. **Not verified:** never opened in a real browser or on a
+phone; no real Claude call, email delivery or PDF opened; the "Reports to" server check (`server.ts` admin PUT) has no test; no per-user rate limit on draft calls.
+Not built: an AI roll-up for managers, voice dictation.
 
 ## Email log: every email the app sends, one list (2026-12-21, on `claude/project-thread-i07a1d`)
 

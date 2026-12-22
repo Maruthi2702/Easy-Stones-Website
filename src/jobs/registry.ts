@@ -25,6 +25,8 @@ import { geocodePendingCustomers } from '../services/customerGeocoding.ts';
 import { runStartupJob } from '../services/startupJob.ts';
 import { sendCheckInAlertEmail } from '../services/emailService.ts';
 import { sweepAudits } from '../services/receiptAudit.ts';
+import { runDraft } from '../services/weeklyReportDraft.ts';
+import { runWeeklyReportReminders } from './weeklyReportReminders.ts';
 
 type PermitSync = ReturnType<typeof createPermitSync>;
 
@@ -166,6 +168,20 @@ export const JOB_SPECS = {
       await sendCheckInAlertEmail(checkIn);
       return `sent for ${String(checkIn.name ?? '').slice(0, 40)}`;
     }
+  },
+  'weekly-report-draft': {
+    about: 'Weekly Report: the AI draft of one report (payload reportId + token, started by the page\'s Draft / Refresh; it writes only while it still holds the draft\'s token, and a draft nobody answers is settled by the page itself)',
+    schedule: null, leaseMs: 2 * MIN,
+    run: async ({ payload }) => {
+      const reportId = String(payload.reportId ?? ''), token = String(payload.token ?? '');
+      if (!reportId || !token) throw new Error('weekly-report-draft needs a reportId and a token');
+      return runDraft({ reportId, token });
+    }
+  },
+  'weekly-report-reminders': {
+    about: 'Weekly Report: Saturday 9 AM push to whoever hasn\'t sent this week\'s report, Monday 9 AM summary email to each manager (branch clocks, claimed in the database). OFF unless WEEKLY_REPORT_REMINDERS=on, and its schedule stays paused until the owner says',
+    schedule: { rate: 'rate(1 hour)' }, leaseMs: 5 * MIN,
+    run: async ({ now }) => runWeeklyReportReminders(now)
   },
   'startup-seeds': {
     about: 'Database migrations (payload migrations=apply) and the start-up seeds Render runs at every start: standard roles, new permission grants, type lists, colours',

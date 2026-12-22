@@ -119,6 +119,11 @@ const userDefinition = {
     type: Date,
     default: null
   },
+  // "Reports to" (Users & Roles → Edit user): who reads this person's Weekly Report. A user id; Postgres holds the real column.
+  reportsToId: {
+    type: String,
+    default: undefined
+  },
   location: {
     type: String,
     trim: true

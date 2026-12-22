@@ -20,3 +20,4 @@ export * from './visitCadence.ts';
 export * from './lambdaRuntime.ts';
 export * from './visitComments.ts';
 export * from './emailLog.ts';
+export * from './weeklyReport.ts';

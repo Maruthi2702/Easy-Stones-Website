@@ -132,6 +132,7 @@ const UsersRolesTab = ({ section = 'users', sidebarToggle, locations = [], fetch
                     onClose={userActions.closeEditUser}
                     onSaved={userActions.userSaved}
                     onChangeAccess={userActions.changeUserAccess}
+                    people={users}
                     access={{ edit: allow.editUser, resetSignIn: allow.resetSignIn, unlock: allow.unlock, deactivate: allow.deactivate }}
                 />
             )}

@@ -26,6 +26,7 @@ import { canOpenUsersPage } from './teamAccess.ts';
 import { canViewLocationAudit, canViewTeamLocations } from './locationTracking.ts';
 import { canSendNotifications } from './pushSend.ts';
 import { canViewEmailLog } from './emailLog.ts';
+import { canOpenWeeklyReport } from './weeklyReport.ts';
 import { canManageVoiceWords } from './voiceWordsAccess.ts';
 import { canOpenArea, can, NAV_ORDER } from './usersAccess.ts';
 
@@ -63,6 +64,8 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'project_leads', label: 'Multifamily Leads', section: 'sales', canSee: (u: NavUser) => canViewProjectLeads(u) },
   // Team Files (src/features/teamFiles/): was the dashboard's Resources → Team Files, so it opens with the Dashboard.
   { id: 'team_files', label: 'Team Files', section: 'sales', canSee: (u: NavUser) => has(u, 'view_team_files') },
+  // Weekly Report (src/features/weeklyReport/): write your own, read your team's or everyone's; any one of its three switches opens it.
+  { id: 'weekly_report', label: 'Weekly Report', section: 'sales', canSee: (u: NavUser) => canOpenWeeklyReport(u) },
   // Credit Card Receipts (src/features/cardReceipts/): any of its switches opens it. In Sales since 2026-11-19 (owner's ask; was Accounting).
   { id: 'card_receipts', label: 'CC Receipts', section: 'sales', canSee: (u: NavUser) => canOpenReceipts(u) },
   {

@@ -26,6 +26,8 @@ export type UserRecord = {
     lockUntil?: string | null;
     lastSeenAt?: string;
     lastLoginAt?: string;
+    /** Who this person reports to (the Weekly Report goes to them). */
+    reportsToId?: string | null;
     [key: string]: unknown;
 };
 

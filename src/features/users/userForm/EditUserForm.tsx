@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Mail, AlertCircle, UserX, UserCheck, Lock, LockOpen } from 'lucide-react';
 import FormModal from '../../../components/shared/form/FormModal';
-import { FormSection, FormRow, FormField, FormPicker, PasswordInput, SegmentedToggle } from '../../../components/shared/form/FormControls';
+import { FormSection, FormRow, FormField, FormPicker, FormSearchPicker, PasswordInput, SegmentedToggle } from '../../../components/shared/form/FormControls';
 import { goToField, describedBy } from '../../../components/shared/form/formFocus';
 import useTouched from '../../../components/shared/form/useTouched';
 import LocationsPicker from './LocationsPicker';
@@ -64,11 +64,13 @@ export type EditUserFormProps = {
     /** Deactivate / reactivate from the footer; resolves true when it happened. */
     onChangeAccess?: (user: UserRecord, action: AccessAction) => Promise<boolean>;
     access?: UserAccessFlags;
+    /** Everyone on the Users list, for "Reports to" (the Weekly Report goes to them). Left out, the field isn't shown. */
+    people?: UserRecord[];
 };
 
 type EditUserValues = ReturnType<typeof userToFormValues>;
 
-export default function EditUserForm({ user, roles, locations, describeRole, onClose, onSaved, onChangeAccess, access = FULL_ACCESS_TO_USER }: EditUserFormProps) {
+export default function EditUserForm({ user, roles, locations, describeRole, onClose, onSaved, onChangeAccess, access = FULL_ACCESS_TO_USER, people }: EditUserFormProps) {
     const branchNames = useMemo(() => locationNames(locations), [locations]);
     const initial = useMemo(() => userToFormValues(user), [user]);
     const [values, setValues] = useState(initial);
@@ -106,6 +108,17 @@ export default function EditUserForm({ user, roles, locations, describeRole, onC
         }
         return list;
     }, [roles, describeRole, initial.role]);
+
+    // Who this person can report to: any other active account, by name (never themselves). One already set stays offered even if deactivated.
+    const reportsToOptions = useMemo(() => [{ value: '', label: 'No one', description: 'Their Weekly Report has no one to go to', keywords: 'none nobody clear' }, ...(people || [])
+        .filter((p) => String(p._id) !== String(user._id) && (p.isActive !== false || String(p._id) === initial.reportsToId))
+        .map((p) => ({
+            value: String(p._id),
+            label: String(p.displayName || '').trim() || prettifyUsername(p.username),
+            description: [p.role, p.isActive === false ? 'deactivated' : ''].filter(Boolean).join(' · '),
+            keywords: `${p.username} ${p.email || ''}`
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label))], [people, user._id, initial.reportsToId]);
 
     // What counts as a change. The temporary password is pre-generated when
     // that option is picked, so it's the choice of reset that counts, not the
@@ -304,6 +317,21 @@ export default function EditUserForm({ user, roles, locations, describeRole, onC
                         error={shown('role')}
                     />
                 </FormField>
+                {people && (
+                    <FormField name="reportsToId" id="eu-reports-to" label="Reports to" error={shown('reportsToId')}>
+                        <FormSearchPicker
+                            id="eu-reports-to"
+                            value={values.reportsToId}
+                            onChange={(reportsToId) => { set({ reportsToId }); markTouched('reportsToId'); }}
+                            options={reportsToOptions}
+                            placeholder="No one"
+                            searchPlaceholder="Search people"
+                            sheetTitle="Reports to"
+                            keepInForm
+                            error={shown('reportsToId')}
+                        />
+                    </FormField>
+                )}
             </FormSection>
 
             <FormSection number={3} title="Where do they work?">

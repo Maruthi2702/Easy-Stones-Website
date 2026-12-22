@@ -1,6 +1,6 @@
 import {
     LayoutDashboard, User, Clock, Truck, Map as MapIcon, ClipboardList, Tag, TrendingDown, ArrowLeftRight, Boxes,
-    Users, Briefcase, Warehouse, ExternalLink, Layers, Shield, Calculator, Lock, HardHat, Building2, ShieldCheck, MapPin, ArrowUpDown, ListOrdered, Package, Receipt, Fuel, FolderOpen, Wallet, CreditCard, Tags, PackageCheck, Ship, MapPinned, BellRing, Mic, MailCheck
+    Users, Briefcase, Warehouse, ExternalLink, Layers, Shield, Calculator, Lock, HardHat, Building2, ShieldCheck, MapPin, ArrowUpDown, ListOrdered, Package, Receipt, Fuel, FolderOpen, Wallet, CreditCard, Tags, PackageCheck, Ship, MapPinned, BellRing, Mic, MailCheck, CalendarCheck
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -17,6 +17,7 @@ export const ITEM_ICONS: Readonly<Record<string, LucideIcon>> = {
     permits: HardHat,
     project_leads: Building2,
     team_files: FolderOpen,
+    weekly_report: CalendarCheck,
     lost_sales: TrendingDown,
     delivery_schedule: Truck,
     daily_report: ClipboardList,

@@ -169,7 +169,7 @@ describe('admin nav order', () => {
     const order = { sections: ['operations', 'sales'], items: { sales: ['lost_sales'], operations: ['checkin', 'delivery_schedule'] } };
     expect(ids(orderedSections(order))).toEqual([
       ['operations', ['checkin', 'delivery_schedule', 'daily_report', 'payments']],
-      ['sales', ['lost_sales', 'customers', 'route_planner', 'holds', 'permits', 'project_leads', 'team_files', 'card_receipts', 'crossover_sheet']],
+      ['sales', ['lost_sales', 'customers', 'route_planner', 'holds', 'permits', 'project_leads', 'team_files', 'weekly_report', 'card_receipts', 'crossover_sheet']],
       ['home', ['dashboard']],
       ['products', ['pricelist', 'inventory_analysis', 'incoming_material', 'live_inventory']],
       ['purchasing', ['supplier_pos']],
