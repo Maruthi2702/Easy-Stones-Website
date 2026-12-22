@@ -144,7 +144,7 @@ describe('the delete check', () => {
 });
 
 describe('the add / edit form (unchanged, kept honest)', () => {
-    const value = { customerId: 'c1', startTime: '2026-12-22T09:00:00.000', endTime: '2026-12-22T09:30:00.000', activityType: 'Visit', notes: '' };
+    const value = { customerId: 'c1', date: '2026-12-22', startTime: '2026-12-22T09:00:00.000', endTime: '2026-12-22T09:30:00.000', activityType: 'Visit', notes: '' };
 
     it('a refused save keeps the form open with the reason', async () => {
         saveActivity.mockResolvedValue(json(400, { message: 'End must be after start' }));

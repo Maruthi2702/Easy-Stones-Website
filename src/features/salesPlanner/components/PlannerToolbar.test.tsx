@@ -31,7 +31,7 @@ function toolbar(viewMode: 'day' | 'week' | 'month', currentDate: Date) {
     const utils = render(
         <PlannerToolbar
             viewMode={viewMode} currentDate={currentDate} titleLabel="title" todayCount={null} edgeDir={0}
-            dayLabel={null} dayCount={0} isCurrent={false} navHoverProps={() => ({})}
+            dayLabel={null} dayCount={0} isCurrent={false} navHoverProps={() => ({ onDragOver: () => {}, onDragLeave: () => {} })}
             onPrev={vi.fn()} onNext={vi.fn()} onToday={vi.fn()} onViewMode={vi.fn()} onDate={onDate}
         />
     );
