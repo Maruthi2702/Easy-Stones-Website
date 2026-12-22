@@ -4,7 +4,8 @@ import {
     weekdayLabels, monthGrid, WEEK_STARTS_ON, startOfWeek, weekBounds, decadeStart, yearCells,
     dayOutside, monthOutside, yearOutside, clampDay,
     formatDateText, formatDateNumeric, formatMonthText, formatRangeText, dayAfterKey, inDays,
-    readDateTime, roundedNow, clockParts, withClock, withDay, localDateTime, isoOf
+    readDateTime, roundedNow, clockParts, withClock, withDay, localDateTime, isoOf,
+    dateOfISO, startOfDate, shiftDate, shiftDateMonth, daysBetween, atMinutesOf, monthBounds
 } from './calendarDates';
 
 describe('reading the strings', () => {
@@ -201,5 +202,86 @@ describe('a date with a time', () => {
     });
     it('writes isoOf for a local date', () => {
         expect(isoOf(new Date(2026, 0, 5))).toBe('2026-01-05');
+    });
+});
+
+describe('local Date objects (the Sales Planner)', () => {
+    const at = (y: number, m: number, d: number, h = 0, min = 0, sec = 0) => new Date(y, m - 1, d, h, min, sec);
+
+    it('reads a day as local midnight and refuses one that is not real', () => {
+        expect(dateOfISO('2026-10-31')?.getTime()).toBe(at(2026, 10, 31).getTime());
+        expect(dateOfISO('2026-02-29')).toBeNull();
+        expect(dateOfISO('2026-13-01')).toBeNull();
+        expect(dateOfISO('')).toBeNull();
+        expect(dateOfISO('31/10/2026')).toBeNull();
+    });
+
+    it('takes a Date or milliseconds to its local midnight without changing the one passed in', () => {
+        const d = at(2026, 10, 31, 17, 45, 12);
+        expect(startOfDate(d).getTime()).toBe(at(2026, 10, 31).getTime());
+        expect(startOfDate(d.getTime()).getTime()).toBe(at(2026, 10, 31).getTime());
+        expect(d.getHours()).toBe(17);
+    });
+
+    it('moves by whole days, keeping the clock time, across a month and a year', () => {
+        expect(shiftDate(at(2026, 10, 31, 9, 30), 1).getTime()).toBe(at(2026, 11, 1, 9, 30).getTime());
+        expect(shiftDate(at(2026, 12, 31, 9, 30), 1).getTime()).toBe(at(2027, 1, 1, 9, 30).getTime());
+        expect(shiftDate(at(2026, 3, 1), -1).getTime()).toBe(at(2026, 2, 28).getTime());
+        expect(shiftDate(at(2026, 10, 14), 0).getTime()).toBe(at(2026, 10, 14).getTime());
+    });
+
+    it('moves by months with the 29th–31st clamped, never into the month after', () => {
+        expect(isoOf(shiftDateMonth(at(2026, 10, 31), 1))).toBe('2026-11-30');
+        expect(isoOf(shiftDateMonth(at(2026, 10, 31), -1))).toBe('2026-09-30');
+        expect(isoOf(shiftDateMonth(at(2026, 1, 31), 1))).toBe('2026-02-28');
+        expect(isoOf(shiftDateMonth(at(2028, 1, 30), 1))).toBe('2028-02-29');
+        expect(isoOf(shiftDateMonth(at(2026, 3, 29), -1))).toBe('2026-02-28');
+        expect(isoOf(shiftDateMonth(at(2026, 12, 31), 1))).toBe('2027-01-31');
+        expect(isoOf(shiftDateMonth(at(2027, 1, 31), -1))).toBe('2026-12-31');
+        expect(isoOf(shiftDateMonth(at(2026, 5, 15), 12))).toBe('2027-05-15');
+        expect(isoOf(shiftDateMonth(at(2026, 5, 15), 0))).toBe('2026-05-15');
+    });
+
+    it('keeps the clock time on a month step and leaves the Date passed in alone', () => {
+        const d = at(2026, 10, 31, 14, 5, 9);
+        const next = shiftDateMonth(d, 1);
+        expect([next.getHours(), next.getMinutes(), next.getSeconds()]).toEqual([14, 5, 9]);
+        expect(isoOf(d)).toBe('2026-10-31');
+    });
+
+    it('a month on from the 31st, twelve times over, lands on the last day each time it must', () => {
+        let d = at(2026, 1, 31);
+        const seen: string[] = [];
+        for (let i = 0; i < 12; i++) { d = shiftDateMonth(d, 1); seen.push(isoOf(d).slice(0, 7)); }
+        // One step is one month: never two in one press, never the same twice.
+        expect(seen).toEqual(['2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12', '2027-01']);
+    });
+
+    it('counts whole days between two Dates whatever their times, either way', () => {
+        expect(daysBetween(at(2026, 10, 31, 23, 59), at(2026, 11, 1, 0, 1))).toBe(1);
+        expect(daysBetween(at(2026, 11, 1), at(2026, 10, 31))).toBe(-1);
+        expect(daysBetween(at(2026, 1, 1), at(2026, 12, 31))).toBe(364);
+        expect(daysBetween(at(2026, 6, 1, 8), at(2026, 6, 1, 20))).toBe(0);
+    });
+
+    it('puts a day at minutes past midnight, rolling past the end of the day', () => {
+        expect(atMinutesOf(at(2026, 10, 31, 16, 20), 600).getTime()).toBe(at(2026, 10, 31, 10, 0).getTime());
+        expect(atMinutesOf(at(2026, 10, 31), 0).getTime()).toBe(at(2026, 10, 31).getTime());
+        expect(atMinutesOf(at(2026, 10, 31), 24 * 60 + 5).getTime()).toBe(at(2026, 11, 1, 0, 5).getTime());
+    });
+
+    it("gives a month's first and last day, leap Februaries included, and nothing for a day that isn't real", () => {
+        expect(monthBounds('2026-10-17')).toEqual({ start: '2026-10-01', end: '2026-10-31' });
+        expect(monthBounds('2026-02-10')).toEqual({ start: '2026-02-01', end: '2026-02-28' });
+        expect(monthBounds('2028-02-10')).toEqual({ start: '2028-02-01', end: '2028-02-29' });
+        expect(monthBounds('2026-12-31')).toEqual({ start: '2026-12-01', end: '2026-12-31' });
+        expect(monthBounds('2026-02-30')).toBeNull();
+        expect(monthBounds('nope')).toBeNull();
+    });
+
+    it("writes a date-time with :00 seconds, or the Date's own seconds when asked", () => {
+        const d = at(2026, 10, 25, 9, 5, 30);
+        expect(localDateTime(d)).toBe('2026-10-25T09:05:00.000');
+        expect(localDateTime(d, true)).toBe('2026-10-25T09:05:30.000');
     });
 });

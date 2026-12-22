@@ -2,7 +2,7 @@
    Tools/Filter (MapCanvas.css), reusing its .rpv2-panel-list/-empty for the
    day's visit list's scroll container/empty state. The visit cards below
    (.rpv2-schedule-card and friends) intentionally match the Dashboard's own
-   bordered .pl-item cards (SalesPage.css) — bordered container, coloured
+   bordered .pl-item cards (salesPlanner/SalesPlanner.css) — bordered container, coloured
    dot + name, one combined "time · type" meta line instead of a separate
    pill badge — using this screen's own --cd2-* panel tokens in place of
    .pl-item's --pl-* ones. One deliberate difference: .pl-item only reveals
@@ -275,7 +275,7 @@
 }
 
 /* Bordered card — a thin outline all the way round plus a heavier
-   colour-coded left edge, same combination as .pl-item (SalesPage.css).
+   colour-coded left edge, same combination as .pl-item (salesPlanner/SalesPlanner.css).
    align-items: flex-start (not center) so the edit/delete icons sit
    pinned near the top of the card regardless of how tall the note line
    below makes it, rather than re-centering against the card's full

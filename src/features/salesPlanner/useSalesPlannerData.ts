@@ -8,9 +8,10 @@ import {
 } from './plannerSchedule';
 import type { PlannerItem } from './plannerSchedule';
 import {
-    dayKey, startOfDay, rangeFor, groupByDay, weekdaysOf, weekendOf, weeksBetween,
+    dayKey, dayFromKey, rangeFor, groupByDay, weekdaysOf, weekendOf, weeksBetween, stepDate,
     type ViewMode
 } from './salesPlanner';
+import { useTodayKey } from './useNow';
 
 /**
  * Which week you were looking at is part of what you had open. Switching to the
@@ -46,7 +47,10 @@ export default function useSalesPlannerData(currentUserId: string | null, viewin
     const [loadError, setLoadError] = useState<string | null>(null);
     const [refreshKey, setRefreshKey] = useState(0);
 
-    const today = useMemo(() => startOfDay(new Date()), []);
+    // Read from the shared clock, so a planner left open past midnight moves its
+    // Today tag, "N stops today" chip and highlighted column on with the day.
+    const todayKey = useTodayKey();
+    const today = useMemo(() => dayFromKey(todayKey), [todayKey]);
 
     const range = useMemo(() => rangeFor(currentDate, viewMode), [currentDate, viewMode]);
 
@@ -150,13 +154,7 @@ export default function useSalesPlannerData(currentUserId: string | null, viewin
      * timer, where the date this render closed over is already history.
      */
     const stepPeriod = useCallback((dir: number) => {
-        setCurrentDate(prev => {
-            const d = new Date(prev);
-            if (viewMode === 'day') d.setDate(d.getDate() + dir);
-            else if (viewMode === 'week') d.setDate(d.getDate() + dir * 7);
-            else d.setMonth(d.getMonth() + dir);
-            return d;
-        });
+        setCurrentDate(prev => stepDate(prev, viewMode, dir));
     }, [viewMode]);
 
     return {

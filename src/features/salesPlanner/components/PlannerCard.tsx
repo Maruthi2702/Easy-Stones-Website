@@ -28,7 +28,7 @@ export type CardActions = {
 
 /**
  * One stop in a day column or the weekend rail: open, edit, delete, drag.
- * On a phone (SalesPage.css, under 640px) the time sits in its own column and
+ * On a phone (SalesPlanner.css, under 640px) the time sits in its own column and
  * the pencil and bin collapse into one "⋯" that opens a bottom sheet, so a
  * long name keeps its width and every action is a full touch target.
  */

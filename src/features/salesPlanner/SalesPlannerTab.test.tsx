@@ -26,10 +26,12 @@ const today = [
 ];
 let schedule: unknown[] = today;
 let refuse = false;
+let refuseDelete = false;
 const calls: { url: string; method: string; body?: string }[] = [];
 const answer = (url: string, init: RequestInit = {}) => {
     calls.push({ url, method: init.method || 'GET', body: init.body as string | undefined });
     if (refuse) return Promise.resolve(new Response('{}', { status: 500 }));
+    if (refuseDelete && init.method === 'DELETE') return Promise.resolve(new Response(JSON.stringify({ message: 'Only your own stops can be deleted.' }), { status: 403, headers: { 'Content-Type': 'application/json' } }));
     const body = (init.method || 'GET') === 'GET' ? schedule : { ok: true };
     return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 };
@@ -52,7 +54,7 @@ async function open(props: Record<string, unknown> = {}) {
     await view('Today');
 }
 
-beforeEach(() => { schedule = today; refuse = false; calls.length = 0; });
+beforeEach(() => { schedule = today; refuse = false; refuseDelete = false; calls.length = 0; });
 afterEach(async () => { await view('Week'); cleanup(); });
 
 describe('Sales Planner', () => {
@@ -210,6 +212,23 @@ describe('Sales Planner', () => {
         await settle();
         expect(calls.find((c) => c.method === 'DELETE')?.url).toMatch(/\/api\/schedule\/s1$/);
         expect(screen.queryByText('Delete this scheduled activity?')).toBeNull();
+    });
+
+    it('a refused delete keeps the check open and says why', async () => {
+        refuseDelete = true;
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        await open();
+        pick(/Delete/);
+        await settle();
+        fireEvent.click(document.querySelector('.pl-danger-btn') as Element);
+        await settle();
+        expect(screen.getByText('Delete this scheduled activity?')).toBeTruthy();
+        expect(screen.getByRole('alert').textContent).toBe('Only your own stops can be deleted.');
+        expect((document.querySelector('.pl-danger-btn') as HTMLButtonElement).disabled).toBe(false);
+        fireEvent.click(button('Cancel'));
+        await settle();
+        expect(screen.queryByText('Delete this scheduled activity?')).toBeNull();
+        vi.mocked(console.error).mockRestore();
     });
 
     it('picks a stop up with Space and puts it down with Escape', async () => {
