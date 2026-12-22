@@ -1715,7 +1715,7 @@ function; its seeds step warns "1 migration pending" — expected), and **right 
 `LAMBDA_ENV=prod node scripts/lambda-seeds.ts --migrations apply` (it answers `OK: migrated 1 (0059_email_log) …`; "migrations up to date" means the jobs function doesn't hold the new code yet). It can't go first: the jobs function
 applies only the migrations its own bundle holds. Until it runs every email still goes out and only logs a warning, and the Email Log screen fails.
 
-**The message, kept 30 days (2026-12-22, owner's ask, on `feat/email-log-bodies`).** Opening a row (`EmailMessage.tsx`, FormModal L, no
+**The message, kept 30 days (2026-12-22, owner's ask, on `claude/project-thread-tzs8li`).** Opening a row (`EmailMessage.tsx`, FormModal L, no
 footer) shows the email as it was sent. `sendEmail` hands its `html` to the log, which keeps it **once per email** in `email_log_bodies`
 (migration `0060`), the rows pointing at it by `body_id` and written in the same transaction (`recordEmails(rows, now, db, body)`). Kept
 **30 days** (`EMAIL_BODY_RETENTION_DAYS`), then deleted by the same retention job (`clearBodiesOlderThan`, its own `.catch`); the rows and
