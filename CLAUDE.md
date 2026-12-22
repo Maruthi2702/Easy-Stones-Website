@@ -256,7 +256,7 @@ not backfilled.
 ## Sales Planner on a phone (2026-10-29)
 
 Under 640px (where the phone tab bar is) the planner is laid out by the last
-block of its rules in `src/pages/SalesPage.css` ("Sales Planner on a phone");
+block of its rules in `src/features/salesPlanner/SalesPlanner.css` ("Sales Planner on a phone"; moved out of SalesPage.css 2026-12-22, imported right after it);
 tablet and desktop keep the rules above it. Design: claude.ai artifact **Sales
 Planner mobile redesign** (https://claude.ai/artifact/GumfdseBzFVABVrq5jAwMn).
 One header row ‹ date ›, the Day / Week / Month switch under it, a "Today"

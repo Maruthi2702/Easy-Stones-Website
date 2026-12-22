@@ -247,33 +247,8 @@ already on `main`, kept as they were.
 
 ## Sales Planner — other
 
-Found while moving the module into `src/features/salesPlanner` (2026-10-25);
-all already on `main`, kept as they were.
-
-- [ ] The planner does its own date arithmetic in local `Date` objects
-      instead of `calendarDates.js` (CLAUDE.md "Dates"): `dayKey`, `localISO`,
-      `startOfDay`, `addDays`, `mondayOf`, `dayOffset`, `atMinutes`,
-      `rangeFor`, `weekdaysOf` / `weekendOf` / `weeksBetween`, `titleFor` in
-      `salesPlanner.ts`, and the period step in `useSalesPlannerData.ts`.
-      Moved as they were; folding them into `calendarDates.js` is a separate
-      change.
-- [ ] Month view → Next / Previous on the 29th–31st skips a month: the step is
-      `setMonth(month ± 1)` with no clamp (`stepPeriod` in
-      `useSalesPlannerData.ts`), so Oct 31 → "Nov 31" = Dec 1. The edge-of-screen
-      flip during a drag goes the same way. `calendarDates.js`'s `shiftMonth`
-      clamps the 31st.
-- [ ] A refused delete does nothing: `confirmDelete` (`useActivityEditor.ts`)
-      only acts on `response.ok`, so the check stays open with no message.
-- [ ] "Today" is worked out once when the planner opens (`today` in
-      `useSalesPlannerData.ts`): left open past midnight, the Today tag, the
-      "N stops today" chip and the column highlight stay on yesterday until the
-      tab is reopened.
-- [ ] The Customer field passed `required` to `SearchableSelect`, which never
-      read it (the `*` and the "Pick a customer" check are the planner's own).
-      Dropped in the move; nothing changes.
-- [ ] Its styles are the "Sales Planner" section of `src/pages/SalesPage.css`
-      (`.pl-*`), not a file of its own: moving them out would change the built
-      CSS order, so they stay until that sheet is split.
+Nothing open: the six found while moving the module into `src/features/salesPlanner`
+(2026-10-25) were fixed 2026-12-22 — see **Fixed**.
 
 ## Credit Card Receipts — other
 
@@ -479,6 +454,11 @@ Ideas the owner wants kept for later. Not scheduled; don't build unprompted.
 
 | Date | Issue | Commit |
 |---|---|---|
+| 2026-12-22 | Sales Planner: Month view's Next / Previous (and the edge-of-screen flip mid-drag) skipped a month from the 29th–31st (Oct 31 → "Nov 31" = Dec 1). The step is now `stepDate` (`salesPlanner.ts`) on calendarDates' clamped `shiftDateMonth`: Oct 31 → Nov 30. | on `claude/project-thread-b5090w` |
+| 2026-12-22 | Sales Planner: a refused delete left the check open with no message. It now says why (the server's words, "no longer on your calendar" for a 404 with a refresh, or a connection line) and Delete reads "Deleting…" and can't be pressed twice (`useActivityEditor.ts`, `deleteRefusal`). | on `claude/project-thread-b5090w` |
+| 2026-12-22 | Sales Planner: "Today" was worked out once when the planner opened, so past midnight the Today tag, "N stops today" chip and column highlight stayed on yesterday. It now reads `useTodayKey()` (`useNow.ts`), which moves on within a minute of midnight and at once when a sleeping tab is shown again. | on `claude/project-thread-b5090w` |
+| 2026-12-22 | Sales Planner did its own date arithmetic (`dayKey`, `localISO`, `startOfDay`, `addDays`, `dayOffset`, `atMinutes`, `dayFromKey`, `parseISOLocal`, `rangeFor`'s month, the period step). Each is now calendarDates' rule (new Date-object helpers `dateOfISO`, `startOfDate`, `shiftDate`, `shiftDateMonth`, `daysBetween`, `atMinutesOf`, `monthBounds`; `localDateTime(d, keepSeconds)`); `parseISOLocal` is gone. | on `claude/project-thread-b5090w` |
+| 2026-12-22 | Sales Planner: the dead `required` on the Customer field had already gone in the move (nothing to do); its `.pl-*` styles moved out of `SalesPage.css` into `features/salesPlanner/SalesPlanner.css`, unchanged and imported right after `SalesPage.css` so the cascade stays the same. | on `claude/project-thread-b5090w` |
 | 2026-11-26 | Route Planner: with no rep ticked (or none owning customers with a map point) the map showed "No customer has coordinates yet — run node scripts/geocode-customers.ts --apply", a developer instruction. It now says "No customers to show on the map. Pick reps in Filters." (seen on the iPhone app's review login). | `37277527` |
 | 2026-10-31 | Review R1–R8: scoped customer reads/write responses, protected resource ownership, transactional placement/history/calendar updates, local date chips, dashboard retry, read-only contact controls and session recovery. | `9fba1a6` (merged by `93da4c8`) |
 | 2026-11-03 | Daily Report: the Transfers tile counted only transfers sent, so a branch that only received read 0 (SLC, Nov 3: 2 in, 93 slabs). Day sheet, Month view and both PDFs now count sent + received, split underneath. | `04c4486` |

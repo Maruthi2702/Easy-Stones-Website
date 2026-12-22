@@ -5,7 +5,7 @@
 .pl-headleft { display: inline-flex; align-items: baseline; gap: 0.45rem; min-width: 0; }
 .pl-headleft .pl-dnum { font-size: 1.35rem; line-height: 1; }
 .pl-headleft .pl-todaytag { align-self: center; }
-/* The route icon looks like the + beside it (.pl-addday, SalesPage.css) in gold. */
+/* The route icon looks like the + beside it (.pl-addday, SalesPlanner.css) in gold. */
 .pl-optday { width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--pl-gold-line); background: var(--pl-gold-soft); color: var(--pl-gold); cursor: pointer; transition: background 0.18s, border-color 0.18s, color 0.18s; }
 .pl-optday:hover { background: var(--pl-gold-fill); border-color: var(--pl-gold-fill); color: var(--pl-gold-ink); }
 

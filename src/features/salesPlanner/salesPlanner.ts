@@ -1,15 +1,18 @@
 import type { PlannerItem } from './plannerSchedule';
 import type { ScheduleInitial } from '../../components/shared/schedule/ScheduleActivityForm';
-import { startOfWeek } from '../../components/shared/calendar/calendarDates';
+import {
+    atMinutesOf, dateOfISO, daysBetween, isoOf, localDateTime, monthBounds, shiftDate, shiftDateMonth, startOfDate, startOfWeek, weekBounds
+} from '../../components/shared/calendar/calendarDates';
 import { DEFAULT_VISIT_MINUTES, defaultVisitDate, timeText, type BookedRow } from '../../utils/visitSlots';
 
 /**
  * The sales planner's pure rules: the days a view shows and fetches, where a
  * dropped stop lands, and the labels the calendar draws. No React, no network.
  *
- * The date helpers here are the planner's own (it works in local Date objects,
- * the shared calendar in 'YYYY-MM-DD' strings) — KNOWN_ISSUES.md lists them as
- * date arithmetic still to fold into calendarDates.js.
+ * The planner works in local Date objects, the shared calendar in 'YYYY-MM-DD'
+ * strings. Every date rule it uses is calendarDates' (CLAUDE.md "Dates"): the
+ * names below are the planner's words for those rules and do no date
+ * arithmetic of their own.
  */
 
 export type ViewMode = 'day' | 'week' | 'month';
@@ -20,27 +23,22 @@ export type ActivitySave = { customerId: string; startTime: string; endTime: str
 /** One move in the air, whichever input started it. */
 export type Drag = { item: PlannerItem; source: 'mouse' | 'touch' | 'keyboard'; dayKey: string | null; index: number | null };
 
-const pad = (n: number) => String(n).padStart(2, '0');
-
 /** 'YYYY-MM-DD' in local time — the key a day is stored and looked up under. */
-export const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const dayKey = (d: Date) => isoOf(d);
 
 /**
  * Schedules are stored as a local ISO string with no zone suffix, and are read
  * back the same way. Anything that builds a startTime has to match that or the
- * item lands on the wrong day for anyone east of UTC.
+ * item lands on the wrong day for anyone east of UTC. Seconds are kept, so a
+ * moved entry keeps whatever its start had.
  */
-export const localISO = (d: Date) =>
-    `${dayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.000`;
+export const localISO = (d: Date) => localDateTime(d, true);
 
-export const startOfDay = (d: Date | number) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
-export const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+export const startOfDay = (d: Date | number) => startOfDate(d);
+export const addDays = (d: Date, n: number) => shiftDate(d, n);
 
 /** First day of whatever week `d` falls in — the app's one rule, WEEK_STARTS_ON. */
 export const weekStartOf = (d: Date) => startOfWeek(d);
-
-/** 'YYYY-MM-DD' as local midnight. */
-export const parseISOLocal = (iso: string) => new Date(`${iso}T00:00:00`);
 
 export const isSameDay = (a: Date, b: Date) => dayKey(a) === dayKey(b);
 
@@ -49,7 +47,7 @@ export const isSameDay = (a: Date, b: Date) => dayKey(a) === dayKey(b);
  * a clock goes forward and back are 23 and 25 hours long, and a drag across
  * either of those edges must still count as one day.
  */
-export const dayOffset = (from: Date, to: Date) => Math.round((startOfDay(to).getTime() - startOfDay(from).getTime()) / 86400000);
+export const dayOffset = (from: Date, to: Date) => daysBetween(from, to);
 
 const MINUTES_IN_DAY = 24 * 60;
 
@@ -60,12 +58,8 @@ export const minutesOf = (value: string | Date | undefined): number | null => {
     return d.getHours() * 60 + d.getMinutes();
 };
 
-/** `day` at `minutes` past midnight. setMinutes rolls the hour over itself. */
-export const atMinutes = (day: Date, minutes: number) => {
-    const d = startOfDay(day);
-    d.setMinutes(minutes);
-    return d;
-};
+/** `day` at `minutes` past midnight. */
+export const atMinutes = (day: Date, minutes: number) => atMinutesOf(day, minutes);
 
 /**
  * The time a stop takes when it is dropped into slot `index` of `neighbours` —
@@ -158,11 +152,8 @@ export const planMove = (item: PlannerItem, day: Date, items: PlannerItem[], gap
  */
 export const gapsFor = (count: number): (number | null)[] => [null, ...Array.from({ length: count + 1 }, (_, i) => i)];
 
-/** The 'YYYY-MM-DD' key's day, back as a local Date. */
-export const dayFromKey = (key: string) => {
-    const [y, m, d] = key.split('-').map(Number);
-    return new Date(y, m - 1, d);
-};
+/** The 'YYYY-MM-DD' key's day, back as a local Date (an Invalid Date when the key isn't a real day). */
+export const dayFromKey = (key: string) => dateOfISO(key) ?? new Date(Number.NaN);
 
 export const ACTIVITY_COLORS: Record<string, string> = {
     'Visit': '#4ade80',
@@ -275,13 +266,27 @@ export const rangeFor = (date: Date, mode: ViewMode) => {
         const s = weekStartOf(date);
         return { start: s, end: addDays(s, 6) };
     }
-    // Weeks start where WEEK_STARTS_ON says, here as everywhere else.
-    const first = new Date(date.getFullYear(), date.getMonth(), 1);
-    const last = new Date(date.getFullYear(), date.getMonth() + 1, 0);
+    // Whole weeks from the one the 1st is in to the one the last day is in;
+    // weeks start where WEEK_STARTS_ON says, here as everywhere else.
+    const month = monthBounds(dayKey(date));
+    if (!month) return { start: startOfDay(date), end: startOfDay(date) }; // an Invalid Date stays one, as before
     return {
-        start: weekStartOf(first),
-        end: addDays(weekStartOf(last), 6)
+        start: dayFromKey(weekBounds(month.start)!.start),
+        end: dayFromKey(weekBounds(month.end)!.end)
     };
+};
+
+/**
+ * The day the view moves to for one press of Next (dir 1) or Previous (-1),
+ * or one flip at the screen's edge mid-drag: a day, a week, or a month. A
+ * month keeps the day number where the month has it and clamps where it
+ * doesn't — Oct 31 goes to Nov 30, never to "Nov 31", which Date reads as
+ * Dec 1 and so skipped November.
+ */
+export const stepDate = (date: Date, mode: ViewMode, dir: number): Date => {
+    if (mode === 'day') return shiftDate(date, dir);
+    if (mode === 'week') return shiftDate(date, dir * 7);
+    return shiftDateMonth(date, dir);
 };
 
 /** One pass over the response instead of a filter per day per render. */
