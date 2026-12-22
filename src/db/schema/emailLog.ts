@@ -1,5 +1,5 @@
 /**
- * Every email the app sends, one row per recipient (2026-12-21; rules in src/utils/emailLog.ts, screen Admin → Email Log).
+ * Every email the app sends, one row per recipient, tied together by `message_id` (2026-12-21; rules in src/utils/emailLog.ts, screen Admin → Email Log).
  * Written by `sendEmail` after the send, from Render and from every Lambda, so one list answers who got what. Postgres only
  * (new since the cutover, no MongoDB copy). Never holds an attachment. Append-only: no route edits or deletes a row;
  * `src/jobs/locationRetention.ts` removes rows older than a year. No foreign keys, like the other logs.
@@ -25,6 +25,11 @@ export const emailLog = pgTable('email_log', {
   error: text('error').notNull().default(''),
   /** Which server sent it: 'render' or 'lambda:<module>'. */
   runtime: text('runtime').notNull().default(''),
+  /**
+   * One email = one `message_id`, shared by the rows of everyone it went to (2026-12-22, migration 0061), so the screen counts and
+   * shows emails, not recipients. Null on a row written before 0061: that row is an email of its own (`coalesce(message_id, id)`).
+   */
+  messageId: text('message_id'),
   /** The email's kept message (`email_log_bodies.id`); shared by every recipient's row of one email. Null when none was kept. */
   bodyId: text('body_id'),
   /** 'kept' (a message was kept; gone after 30 days), 'withheld' (it held a sign-in link) or 'none' (sent before 0060). */
@@ -35,7 +40,8 @@ export const emailLog = pgTable('email_log', {
   oneOf('email_log', 'body_state', ['none', 'kept', 'withheld']),
   index('email_log_sent_at_idx').on(t.sentAt),
   index('email_log_kind_sent_at_idx').on(t.kind, t.sentAt),
-  index('email_log_address_sent_at_idx').on(t.toAddress, t.sentAt)
+  index('email_log_address_sent_at_idx').on(t.toAddress, t.sentAt),
+  index('email_log_message_idx').on(t.messageId)
 ]);
 
 /** One email's message, kept 30 days (src/utils/emailLog.ts → `EMAIL_BODY_RETENTION_DAYS`). */

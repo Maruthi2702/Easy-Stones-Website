@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 
-const ROW = { id: 'aaaaaaaaaaaaaaaaaaaaaaaa', sentAt: new Date(2026, 11, 22, 1, 0).toISOString(), to: 'kent@example.com', role: 'to', subject: 'Daily Report: Kent', kind: 'daily_report', result: 'sent', error: '', runtime: 'lambda:jobs' };
+const ROW = { id: 'aaaaaaaaaaaaaaaaaaaaaaaa', sentAt: new Date(2026, 11, 22, 1, 0).toISOString(), recipients: [{ address: 'kent@example.com', role: 'to' }, { address: 'ops@example.com', role: 'cc' }], subject: 'Daily Report: Kent', kind: 'daily_report', result: 'sent', error: '', runtime: 'lambda:jobs' };
 const KEPT = { state: 'kept', note: '', html: '<h1>Kent</h1><p>12 slabs delivered</p>', text: '', truncated: false, keptUntil: new Date(2027, 0, 21, 1, 0).toISOString() };
 const fake = { asked: [] as string[], message: KEPT as Record<string, unknown>, failDetail: false };
 const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
@@ -33,6 +33,17 @@ beforeEach(() => { fake.asked = []; fake.message = KEPT; fake.failDetail = false
 afterEach(cleanup);
 
 describe('opening an email', () => {
+  it('names everyone it went to, To and Cc on their own lines', async () => {
+    await show();
+    await open();
+    const dts = [...document.querySelectorAll('.elm-facts dt')].map((e) => e.textContent);
+    expect(dts).toContain('To');
+    expect(dts).toContain('Cc');
+    const value = (label: string) => [...document.querySelectorAll('.elm-facts > div')].find((d) => d.querySelector('dt')?.textContent === label)?.querySelector('dd')?.textContent;
+    expect(value('To')).toBe('kent@example.com');
+    expect(value('Cc')).toBe('ops@example.com');
+  });
+
   it('asks for the message only when a row is opened', async () => {
     await show();
     expect(fake.asked).toEqual(['/api/email-log']);
