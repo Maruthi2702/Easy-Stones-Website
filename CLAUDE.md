@@ -1702,7 +1702,7 @@ Cc) in `email_log`, all sharing one **`message_id`** (2026-12-22, migration `006
 to three people is one entry (first two addresses, "+1 more", everyone in the tooltip and the opened email, To and Cc on their own lines), one count in
 the tiles and the subtitle, one slot in a page; a search that matches one recipient shows the whole email. `recordEmails` is **one call = one email**
 (never hand it the rows of two emails: they would merge); a row older than 0061 has no `message_id` and is an email of its own
-(`coalesce(message_id, id)`, `MESSAGE` in `src/db/emailLog/index.ts`); `listEmails` / `getEmail` answer a `LoggedMessage` with `recipients`, and a
+(`coalesce(message_id, id)`; migration `0062` grouped the old rows that were written together — same `sent_at`, subject, feature, sender, result and kept message — and left single rows without one), `MESSAGE` in `src/db/emailLog/index.ts`); `listEmails` / `getEmail` answer a `LoggedMessage` with `recipients`, and a
 row's id opens its whole email (migration `0059`, Postgres only, `src/db/emailLog/`): time, address, role, **subject** (cut to 300), `kind`, result
 (`sent` = SES, `sent_backup` = the Gmail backup, `failed`), the failure's reason (300 chars) and `runtime` (`render` or `lambda:<module>`, read from
 `AWS_LAMBDA_FUNCTION_NAME`, so the jobs function shows as `lambda:jobs`). Never an attachment. The write is tracked
