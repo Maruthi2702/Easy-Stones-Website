@@ -18,6 +18,7 @@ import { defaultStatusFor, transferArrivalFor, columnIdFor, asDeliveryKind, asDe
 import type { TicketLike } from './deliveryTypes.ts';
 import type { DeliveryKind, DeliveryStatus } from '../types/delivery.ts';
 import { nextStopNumber } from './stopGrouping.ts';
+import { numberKey } from './deliveryNumber.ts';
 import { isThirdPartyTruck } from './deliveryPickup.ts';
 import { formatAmount, parseAmount } from './money';
 import type { CustomerOption } from './customerOptions';
@@ -52,7 +53,7 @@ export type DeliveryFormValues = {
 };
 /** The fields the type checks read — form values or a saved ticket's (ticketReportValues). */
 type TypeFields = { deliveryType?: string; truckId?: string; customerDropOff?: boolean };
-type ErrorField = 'date' | 'customer' | 'transferOrigin' | 'transferDestination' | 'expectedArrivalDate';
+type ErrorField = 'date' | 'customer' | 'transferOrigin' | 'transferDestination' | 'expectedArrivalDate' | 'soNumber';
 export type ReportDay = { location: string; date: string };
 export type PickerOption = { value: string; label: string; description?: string; disabled?: true };
 export type CurrentUserLike = { name?: string; location?: string } | null;
@@ -110,14 +111,15 @@ export const isThirdPartyPick = (v: TypeFields, trucks: TruckColumn[] = []): boo
 export const needsFreightDetails = (v: TypeFields, trucks: TruckColumn[] = []): boolean => isThirdPartyPick(v, trucks);
 
 // Order matches the form, top to bottom, so the error banner reads the same way.
-const ERROR_ORDER: ErrorField[] = ['date', 'customer', 'transferOrigin', 'transferDestination', 'expectedArrivalDate'];
+const ERROR_ORDER: ErrorField[] = ['date', 'customer', 'transferOrigin', 'transferDestination', 'expectedArrivalDate', 'soNumber'];
 
 export const fieldLabelsFor = (v: TypeFields): Record<ErrorField, string> => ({
   date: dateLabelFor(v),
   customer: 'Customer',
   transferOrigin: 'From',
   transferDestination: 'To',
-  expectedArrivalDate: 'Expected arrival'
+  expectedArrivalDate: 'Expected arrival',
+  soNumber: isTransfer(v) ? 'Transfer #' : 'SO / invoice #'
 });
 
 const today = () => formatForDateInput(new Date());
@@ -190,7 +192,8 @@ export function deliveryToFormValues(
 /** Errors keyed by field, in form order. Empty object = OK to save. */
 // Carrier name, BOL # and Agreed price are optional (owner's call,
 // 2026-10-05), so a 3rd-party truck adds no checks.
-export function validateDeliveryValues(v: DeliveryFormValues): Partial<Record<ErrorField, string>> {
+/** `isNew`: a transfer being put on the schedule must carry its Transfer # (older tickets without one can still be edited). */
+export function validateDeliveryValues(v: DeliveryFormValues, { isNew = false }: { isNew?: boolean } = {}): Partial<Record<ErrorField, string>> {
   const e: Partial<Record<ErrorField, string>> = {};
   if (!isPendingOrder(v) && !v.date) {
     e.date = isWillCall(v) || (isReturnType(v) && v.customerDropOff)
@@ -206,6 +209,7 @@ export function validateDeliveryValues(v: DeliveryFormValues): Partial<Record<Er
     // this date. A Pending one has no ship date to follow yet.
     if (v.date && !v.expectedArrivalDate) e.expectedArrivalDate = 'Pick the arrival date';
     else if (v.date && v.expectedArrivalDate < v.date) e.expectedArrivalDate = 'Can’t be before the ship date';
+    if (isNew && !numberKey(v.soNumber)) e.soNumber = trim(v.soNumber) ? 'Enter the real Transfer # (not “TBD” or “none”)' : 'Enter the Transfer #';
   }
   return Object.fromEntries(ERROR_ORDER.filter((k) => e[k]).map((k) => [k, e[k]]));
 }

@@ -182,6 +182,10 @@ Nothing open.
 
 ## Delivery Schedule — other
 
+- [ ] (2026-12-21, one live ticket per number) A transfer a receiver logs with the **wrong From** belongs to that wrong branch, so the real sender is told the number is taken but can't edit it. Needs a way for the logger to fix From, or for the real sender to claim it.
+- [ ] (2026-12-21) The number check reads the one SO / invoice # field: the same order typed under its packing-list number on one ticket and its invoice number on another is not caught.
+- [ ] (2026-12-21) MongoDB has no unique index for this (the stale copy); only the routes' check applies there.
+
 Found while moving the module into `src/features/delivery` (2026-10-24); all
 already on `main`, kept as they were.
 

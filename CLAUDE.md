@@ -699,6 +699,14 @@ on screen (`.sales-container` ends above it); it steps aside while a text box
 has the keyboard. Its
 z-index (96–98) is below every form, modal and the cart, so those cover it.
 
+## Deliveries: one live ticket per number (2026-12-21, on `feat/one-live-delivery-per-number`)
+
+Rules by screen: `docs/DELIVERIES_RULES.md` → *One live ticket per number*; the rule itself is `src/utils/deliveryNumber.ts`. A delivery / will call / return's SO # and a transfer's Transfer # are on the schedule **once**
+(transfers company-wide; jobsite and will call share a space; **a return has its own, so it may reuse its order's number** (owner, 2026-12-21), once; cancelled doesn't count; a typed `-1` / `/2` suffix makes a different number, so half deliveries work). It is checked before every write that takes a number
+(`src/services/deliveryNumberCheck.ts`), as you type on both forms (no "save anyway"), and by a partial unique index (`0058`) that turns a race into the same 409. **Deploy order matters:** run `scripts/delivery-duplicates.ts`
+(dry run, then `--apply`) on live, **then** `npm run pg:migrate -- --apply` for `0058` before the push, then redeploy the Lambdas — the index can't be built while duplicates exist. **Dry run on live 2026-12-21:** 51 numbers shared, 0 cancellable; the owner chose to **leave the old ones** — `0058` marks them `number_legacy` (all but the newest of a group) and the indexes skip those, so new duplicates are blocked from the day it applies. The script works before `0058` (a dry run reads without the new columns; `--apply` adds them empty first). **Not verified:** none of it has been opened in the real
+app with real logins, and the migration has never run on live data.
+
 ## Check In permissions: one card, one file (2026-10-14)
 
 Check In, the Check-In Log and the Selection Sheet share one Users & Roles
@@ -1690,7 +1698,7 @@ Design: claude.ai artifact **Email log design** (https://claude.ai/artifact/GFyG
 holds it until an admin ticks it; without it `GET /api/email-log` answers **404**). It answers "who got which email, from which feature, from which
 server, and did it go through" without opening AWS or Render's logs (the 2026-12-21 "147 customers to visit this week" question).
 **`sendEmail` is the only writer** (`src/services/emailLog.ts`, rules `src/utils/emailLog.ts`, tested): after the send, one row per recipient (To and
-Cc) in `email_log` (migration `0058`, Postgres only, `src/db/emailLog/`): time, address, role, **subject** (cut to 300), `kind`, result
+Cc) in `email_log` (migration `0059`, Postgres only, `src/db/emailLog/`): time, address, role, **subject** (cut to 300), `kind`, result
 (`sent` = SES, `sent_backup` = the Gmail backup, `failed`), the failure's reason (300 chars) and `runtime` (`render` or `lambda:<module>`, read from
 `AWS_LAMBDA_FUNCTION_NAME`, so the jobs function shows as `lambda:jobs`). **Never the body, an attachment or a link.** The write is tracked
 (`pendingWork.ts`, so a Lambda finishes it) but never awaited by the caller, and a failure to write is a warning: **a log line can never fail or
@@ -1701,9 +1709,11 @@ Rows are append-only (no route edits or deletes one), kept **1 year** (`EMAIL_LO
 shared `Pagination`; the day is the viewer's own local day, sent as two instants) and shows a tile per feature (also a filter) plus Failed, the
 shared Filters panel (Day with "Show all days", Feature, Result), `DashboardSearch`, a table on desktop and a card per email on a phone. The route
 lives under `/api/email-log` in the `sales` Lambda module and wave 2 (`src/lambda/modules.ts`). **Not built:** delivered / bounced status, push
-notifications in the log, emails from before 0058 (never recorded). **Not verified:** never opened in a real browser with real logins or on a phone;
-**run `npm run pg:migrate -- --apply` on Render for `0058` before the push** (every email would otherwise log a warning, nothing fails), then redeploy
-the Lambdas (server code) and run `npm run site:release` (the screen).
+notifications in the log, emails from before 0059 (never recorded). **Not verified:** never opened in a real browser with real logins or on a phone;
+**go-live (AWS, like 0058 on 2026-12-21):** merge (the GitHub deploy then ships the Lambdas, the screen and `drizzle/0059` inside the jobs
+function; its seeds step warns "1 migration pending" — expected), and **right after that run passes** apply it with
+`LAMBDA_ENV=prod node scripts/lambda-seeds.ts --migrations apply` (it answers `OK: migrated 1 (0059_email_log) …`; "migrations up to date" means the jobs function doesn't hold the new code yet). It can't go first: the jobs function
+applies only the migrations its own bundle holds. Until it runs every email still goes out and only logs a warning, and the Email Log screen fails.
 
 ## Forms: one template, everywhere
 
