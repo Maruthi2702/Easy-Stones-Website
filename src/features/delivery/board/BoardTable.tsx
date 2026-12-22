@@ -1,7 +1,8 @@
 import { Plus, ChevronLeft, ChevronRight } from 'lucide-react';
 import { MAX_TRUCK_CAPACITY } from '../../../api/deliverySchedule';
 import { dayLabel } from '../../../utils/deliveryWeek';
-import { DAY_COL_WIDTH, MIN_TABLE_WIDTH, MIN_TRUCK_COL_WIDTH, countLabel, isCounterColumn, columnNoun, getCapacityColorClass } from './boardRules';
+import { DAY_COL_WIDTH, MIN_TABLE_WIDTH, MIN_TRUCK_COL_WIDTH, countLabel, isCounterColumn, columnNoun, getCapacityColorClass, visitingTag, VISITING_TITLE } from './boardRules';
+import { isLockedColumn } from '../../../utils/deliveryColumns';
 import type { DropSlot } from './boardRules';
 import type { BoardColumn, Ticket } from '../types';
 
@@ -66,6 +67,7 @@ export default function BoardTable({
                   <div className="truck-text-details">
                     <span className="truck-name">{trk.driver || trk.name}</span>
                     {trk.inactive && <span className="truck-former-tag" title="Deactivated in Users & Roles — shown for the orders they had">Former</span>}
+                    {trk.visiting && <span className="truck-former-tag" title={VISITING_TITLE}>{visitingTag(trk)}</span>}
                     {trk.name && trk.driver && trk.name !== trk.driver && (
                       <span className="truck-driver">{trk.name}</span>
                     )}
@@ -101,11 +103,11 @@ export default function BoardTable({
                       key={trk.id}
                       className={`dispatch-cell ${dragOverCellKey === cellKey ? 'drop-target' : ''}`}
                       onDragOver={(e) => {
-                        if (!onMoveDelivery || trk.inactive) return;
+                        if (!onMoveDelivery || isLockedColumn(trk)) return;
                         e.preventDefault();
                         e.dataTransfer.dropEffect = 'move';
                       }}
-                      onDragEnter={() => onMoveDelivery && !trk.inactive && setDragOverCellKey(cellKey)}
+                      onDragEnter={() => onMoveDelivery && !isLockedColumn(trk) && setDragOverCellKey(cellKey)}
                       onDragLeave={() => {
                         if (!onMoveDelivery) return;
                         setDragOverCellKey(prev => (prev === cellKey ? null : prev));
@@ -122,7 +124,7 @@ export default function BoardTable({
                         >
                           {countLabel(trk, rawCount)}
                         </span>
-                        {editable && !trk.inactive && (
+                        {editable && !isLockedColumn(trk) && (
                           <button
                             type="button"
                             className="cell-add-btn"

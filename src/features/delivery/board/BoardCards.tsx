@@ -2,7 +2,8 @@ import { Plus } from 'lucide-react';
 // Day names come from the dates themselves — the board renders whichever days
 // the week actually shows, which is Mon-Fri plus any weekend day in use.
 import { dayLabel } from '../../../utils/deliveryWeek';
-import { countLabel, isCounterColumn, columnNoun } from './boardRules';
+import { countLabel, isCounterColumn, columnNoun, visitingTag, VISITING_TITLE } from './boardRules';
+import { isLockedColumn } from '../../../utils/deliveryColumns';
 import type { BoardColumn, Ticket } from '../types';
 
 export type BoardCardsProps = {
@@ -77,6 +78,7 @@ export default function BoardCards({
                   <span className="ux-driver-dot" style={{ background: trk.color || '#D4AF37' }} />
                   <span className="ux-driver-name">{trk.driver || trk.name}</span>
                   {trk.inactive && <span className="truck-former-tag" title="Deactivated in Users & Roles — shown for the orders they had">Former</span>}
+                  {trk.visiting && <span className="truck-former-tag" title={VISITING_TITLE}>{visitingTag(trk)}</span>}
                 </div>
 
                 <div className="ux-driver-actions">
@@ -86,7 +88,7 @@ export default function BoardCards({
                   <span className={`ux-capacity-badge ${capCount > 0 ? 'has-stops' : 'empty'}`}>
                     {countLabel(trk, capCount)}
                   </span>
-                  {editable && !trk.inactive && (
+                  {editable && !isLockedColumn(trk) && (
                     <button
                       type="button"
                       className="ux-btn-add-stop"

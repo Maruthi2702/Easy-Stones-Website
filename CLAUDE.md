@@ -1698,7 +1698,12 @@ Design: claude.ai artifact **Email log design** (https://claude.ai/artifact/GFyG
 holds it until an admin ticks it; without it `GET /api/email-log` answers **404**). It answers "who got which email, from which feature, from which
 server, and did it go through" without opening AWS or Render's logs (the 2026-12-21 "147 customers to visit this week" question).
 **`sendEmail` is the only writer** (`src/services/emailLog.ts`, rules `src/utils/emailLog.ts`, tested): after the send, one row per recipient (To and
-Cc) in `email_log` (migration `0059`, Postgres only, `src/db/emailLog/`): time, address, role, **subject** (cut to 300), `kind`, result
+Cc) in `email_log`, all sharing one **`message_id`** (2026-12-22, migration `0061`): **the screen counts and lists emails, never recipients** — an email
+to three people is one entry (first two addresses, "+1 more", everyone in the tooltip and the opened email, To and Cc on their own lines), one count in
+the tiles and the subtitle, one slot in a page; a search that matches one recipient shows the whole email. `recordEmails` is **one call = one email**
+(never hand it the rows of two emails: they would merge); a row older than 0061 has no `message_id` and is an email of its own
+(`coalesce(message_id, id)`, `MESSAGE` in `src/db/emailLog/index.ts`); `listEmails` / `getEmail` answer a `LoggedMessage` with `recipients`, and a
+row's id opens its whole email (migration `0059`, Postgres only, `src/db/emailLog/`): time, address, role, **subject** (cut to 300), `kind`, result
 (`sent` = SES, `sent_backup` = the Gmail backup, `failed`), the failure's reason (300 chars) and `runtime` (`render` or `lambda:<module>`, read from
 `AWS_LAMBDA_FUNCTION_NAME`, so the jobs function shows as `lambda:jobs`). Never an attachment. The write is tracked
 (`pendingWork.ts`, so a Lambda finishes it) but never awaited by the caller, and a failure to write is a warning: **a log line can never fail or

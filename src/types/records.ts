@@ -50,6 +50,8 @@ export type TruckColumn = {
   color: string;
   username?: string;
   inactive?: boolean;
+  /** Another branch's driver, drawn only for the incoming transfers on their truck (src/utils/deliveryColumns.ts `visitingColumns`). */
+  visiting?: boolean;
   location?: string;
   isContract?: boolean;
 };

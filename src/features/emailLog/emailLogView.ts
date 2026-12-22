@@ -1,5 +1,5 @@
 import { EMAIL_KINDS, kindLabel } from '../../utils/emailLog';
-import type { EmailSummary } from './emailLogApi';
+import type { EmailSummary, Recipient } from './emailLogApi';
 
 /** The Email log screen's own rules (pure; tested in emailLogView.test.ts). Server rules live in src/utils/emailLog.ts. */
 
@@ -43,6 +43,15 @@ export const keptUntilLabel = (iso: string | null | undefined): string => {
   const d = iso ? new Date(iso) : null;
   return d && !Number.isNaN(d.getTime()) ? `Kept until ${KEPT_FORMAT.format(d)}.` : '';
 };
+
+/** How many addresses a list row spells out before "+N"; the rest are in the tooltip and the opened email. */
+export const RECIPIENTS_SHOWN = 2;
+
+/** The people a row shows: the first few, how many more, and all of them as one line for a tooltip. */
+export function recipientsSummary(recipients: Recipient[], max = RECIPIENTS_SHOWN): { shown: Recipient[]; more: number; all: string } {
+  const shown = recipients.slice(0, max);
+  return { shown, more: recipients.length - shown.length, all: recipients.map(r => `${r.address}${r.role === 'cc' ? ' (cc)' : ''}`).join(', ') };
+}
 
 export type Filters = { day: string; kind: string; result: string; search: string };
 export const startingFilters = (today: string): Filters => ({ day: today, kind: '', result: '', search: '' });

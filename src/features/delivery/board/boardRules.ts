@@ -32,7 +32,14 @@ export const columnNoun = (trk: BoardColumn | undefined) => (trk?.isWillCall ? '
 // load), "2 pickups" in Will Call (no cap).
 export const countLabel = (trk: BoardColumn, count: number) => (isCounterColumn(trk)
   ? `${count} ${columnNoun(trk)}${count === 1 ? '' : 's'}`
-  : `${count}/${MAX_TRUCK_CAPACITY} stops`);
+  : trk.visiting
+    // Not this branch's truck: its load isn't ours to count against the cap.
+    ? `${count} transfer${count === 1 ? '' : 's'}`
+    : `${count}/${MAX_TRUCK_CAPACITY} stops`);
+
+/** The small tag on another branch's driver's column header, and its hover text. */
+export const visitingTag = (trk: BoardColumn) => trk.location || 'Other branch';
+export const VISITING_TITLE = "Another branch's driver — shown only for the transfers on their truck coming to this branch";
 
 // The order a cell reads in: explicit stop number first, then time as the
 // tie-break for everything still sitting on the default of 1. Shared by the

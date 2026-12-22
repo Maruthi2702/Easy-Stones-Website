@@ -152,7 +152,7 @@ Both scripts only preview until run with `--apply`.
 
 | # | Issue | Where | Suggested fix | Status |
 |---|---|---|---|---|
-| 4 | A transfer on a branch-only driver is invisible on the receiving branch's board (no column for that driver). 1 of 76 transfers today (Sergio); the rest use the all-branch "3rd party - delivery" driver, which shows on every board. | `BoardGrid.tsx` columns, `fetchDriverUsers` in `src/api/deliverySchedule.ts` | Blocked on question B | Open |
+| 4 | A transfer on a branch-only driver is invisible on the receiving branch's board (no column for that driver). 1 of 76 transfers today (Sergio); the rest use the all-branch "3rd party - delivery" driver, which shows on every board. | `BoardGrid.tsx` columns, `fetchDriverUsers` in `src/api/deliverySchedule.ts` | Read-only column for the visiting driver, built from the incoming transfers only (owner said yes 2026-12-22). Question B (the form's driver list) is separate and still open. | Fixed `e2e71ac5` |
 | 6 | A transfer line added by hand always counts as Outgoing; there's no way to add an incoming line. | `addTransfer` in `src/features/dailyReport/sheetEditing.ts`, PUT `/api/daily-reports/:date` | New feature: an In/Out toggle on manual lines | Fixed `a75e9b3` |
 | 7 | Minor: a driver assigned after the arrival day's 11:59 PM auto-submit never reaches that report. (The other half of this row — month view and CSV counting only outgoing transfers — is fixed; see Fixed.) | `src/jobs/autoSubmitDailyReports.ts` | Probably leave as-is | Open |
 
@@ -173,7 +173,7 @@ Both scripts only preview until run with `--apply`.
 
 1. Update the live data (above).
 2. ~~Issues 1 and 2~~ — fixed (see Fixed).
-3. Issue 3 is fixed (see Fixed); answer B before changing issue 4.
+3. Issues 3 and 4 are fixed (see Fixed); question B is still open.
 4. Decide whether 5 and 6 are worth building.
 
 ## Daily Report — other

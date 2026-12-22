@@ -7,9 +7,10 @@ import { keptUntilLabel, timeLabel } from './emailLogView';
 import './EmailMessage.css';
 
 type View = 'email' | 'text';
+const toLine = (recipients: EmailRow['recipients'], role: 'to' | 'cc') => recipients.filter((r) => r.role === role).map((r) => r.address).join(', ');
 
 /**
- * One opened row of the Email log (2026-12-22): who it went to, when, from which feature and server, and the message the log
+ * One opened email of the Email log (2026-12-22): everyone it went to, when, from which feature and server, and the message the log
  * kept (30 days). Read-only, on the form template's shell with no footer. The message is asked for only now (GET
  * /api/email-log/:id) and drawn in a sandboxed frame: no script runs, nothing loads from the internet, a link does nothing.
  */
@@ -37,7 +38,8 @@ export default function EmailMessage({ row, onClose }: { row: EmailRow; onClose:
     <FormModal title={email.subject || '(no subject)'} size="l" onClose={onClose} hideSubmit hideFooter>
       <div className="elm">
         <dl className="elm-facts">
-          <div><dt>To</dt><dd>{email.to}{email.role === 'cc' ? ' (cc)' : ''}</dd></div>
+          <div><dt>To</dt><dd>{toLine(email.recipients, 'to')}</dd></div>
+          {email.recipients.some((r) => r.role === 'cc') ? <div><dt>Cc</dt><dd>{toLine(email.recipients, 'cc')}</dd></div> : null}
           <div><dt>Sent</dt><dd>{timeLabel(email.sentAt, true)}</dd></div>
           <div><dt>Feature</dt><dd>{kindLabel(email.kind)}</dd></div>
           <div><dt>Result</dt><dd>{resultLabel(email.result)}{email.error ? ` · ${email.error}` : ''}</dd></div>

@@ -7,7 +7,9 @@ import {
   isDefaultOrder,
   cleanColumnOrder,
   moveItem,
-  MAX_SAVED_COLUMNS
+  MAX_SAVED_COLUMNS,
+  visitingColumns,
+  isLockedColumn
 } from './deliveryColumns.ts';
 import { WILL_CALL_COLUMN_ID } from './deliveryTypes.ts';
 
@@ -146,5 +148,59 @@ describe('moveItem', () => {
     const list = ['a', 'b'];
     expect(moveItem(list, 0, -1)).toBe(list);
     expect(moveItem(list, 1, 2)).toBe(list);
+  });
+});
+
+describe('visitingColumns (issue 4: another branch\'s driver on an incoming transfer)', () => {
+  const transfer = (truckId: string, driver = 'Sergio', extra: Loose = {}): Loose => ({ id: `t-${truckId}-${extra.date || 'd'}`, deliveryType: 'transfer', truckId, driver, location: 'Seattle', ...extra });
+
+  it('makes one read-only column for a transfer whose driver has no column here', () => {
+    const cols = visitingColumns([angel, brock], [transfer('drv_sergio')]);
+    expect(cols).toHaveLength(1);
+    expect(cols[0]).toMatchObject({ id: 'drv_sergio', name: 'Sergio', driver: 'Sergio', visiting: true, location: 'Seattle' });
+  });
+
+  it('makes one column however many transfers (or days) the driver has', () => {
+    const cols = visitingColumns([angel], [transfer('drv_sergio', 'Sergio', { date: '2026-12-22' }), transfer('drv_sergio', 'Sergio', { date: '2026-12-23' })]);
+    expect(cols).toHaveLength(1);
+  });
+
+  it('makes nothing when the board already has the driver\'s column', () => {
+    expect(visitingColumns([angel, col('sergio', 'Sergio')], [transfer('drv_sergio')])).toEqual([]);
+  });
+
+  it('only looks at transfers: another kind of ticket never adds a column', () => {
+    const jobsite = { id: 'j1', deliveryType: 'jobsite', truckId: 'drv_ghost', driver: 'Ghost' };
+    expect(visitingColumns([angel], [jobsite as Loose])).toEqual([]);
+  });
+
+  it('ignores a transfer with no driver, a will call column and a cancelled transfer', () => {
+    expect(visitingColumns([angel], [
+      transfer(''),
+      { id: 'c1', deliveryType: 'transfer', truckId: 'drv_sergio', status: 'cancelled' } as Loose
+    ])).toEqual([]);
+  });
+
+  it('falls back to the username when the ticket has no driver name', () => {
+    const cols = visitingColumns([], [transfer('drv_sergio', '')]);
+    expect(cols[0]!.driver).toBe('sergio');
+  });
+
+  it('takes the name from a later ticket if the first had none', () => {
+    const cols = visitingColumns([], [transfer('drv_sergio', ''), transfer('drv_sergio', 'Sergio R.')]);
+    expect(cols[0]!.driver).toBe('Sergio R.');
+  });
+
+  it('is tolerant of empty input', () => {
+    expect(visitingColumns()).toEqual([]);
+  });
+});
+
+describe('isLockedColumn', () => {
+  it('locks a former driver and a visiting driver, not an ordinary one', () => {
+    expect(isLockedColumn({ inactive: true })).toBe(true);
+    expect(isLockedColumn({ visiting: true })).toBe(true);
+    expect(isLockedColumn(angel)).toBe(false);
+    expect(isLockedColumn(null)).toBe(false);
   });
 });

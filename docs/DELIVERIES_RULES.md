@@ -93,7 +93,11 @@ branch view refetches through `getLocationScopedScheduleData` and never touches 
   order wins; a driver added since goes in ahead of the first later group; one-branch logins follow their one branch's order. **Arrange Driver Columns**
   (`ColumnOrderForm`, `PUT /delivery-columns/:location`, own locations only; an empty list = back to the default; at most 100 ids).
 - **A truck has a daily load**; the form's driver list shows each truck's load that day and **a full one can't be picked**. A will call belongs to no truck's load.
-- **Transfers on a branch-only driver** are invisible on the receiving branch (no column): open issue 4 in `KNOWN_ISSUES.md`.
+- **Another branch's driver on an incoming transfer** (issue 4, 2026-12-22): a board only has columns for drivers assigned to its own branch, so a transfer on a branch-only driver (Sergio, Seattle → Spokane) had no cell. The board now draws a
+  **read-only column for that driver** (`visitingColumns`, `deliveryColumns.ts`, tested), made **only from the transfers this board was sent** — never the driver's other work, which the server doesn't send to the receiving branch. It shows
+  the driver's name from the ticket with the sender's branch as a small tag, counts "N transfers" (not N/12, the load is the sender's), appears only on weeks that have such a transfer, and is **locked like a former driver's**
+  (`isLockedColumn`: no Add, no drop, no reordering). The receiving branch's rights are unchanged (`transferAccess.ts`). It sits in the column order by the default rule (our drivers A–Z, then contract trucks, Will Call).
+  Question B (which drivers the form lists when one branch logs for another) is still open.
 
 ## Read-only board (sales)
 - The same board with no drag, no Add, no menus: `view_delivery_schedule` alone. Sales also gets the **Pending / Cancelled** list scrolled into view from a search result.
@@ -151,7 +155,7 @@ branch view refetches through `getLocationScopedScheduleData` and never touches 
   receiver. Saved as the **sender's** transfer, **ship date = arrival day** (owner), completed and received, with `arrivalLogged`; the card reads "Logged by Seattle on arrival". The body carries its own id (a retry answers 200 `alreadySaved`);
   **the Transfer # is required, and one already on the schedule from any branch is a 409** (see *One live ticket per number*); a truck can't have arrived tomorrow. **Its line is added to BOTH branches' Daily Reports even when submitted** (`addTransferToSubmittedReports`, the one place a submitted
   report gains a line without being reopened), and the sender's Daily Report email list is told (`src/services/transferArrivalEmail.ts`).
-- **Open (`KNOWN_ISSUES.md`)**: issue **4** (branch-only driver invisible on the receiving board); issue **7** (a driver assigned after the arrival day's 11:59 PM auto-submit never reaches that report); question **B** (which drivers the form lists when one branch logs for another).
+- **Open (`KNOWN_ISSUES.md`)**: issue **7** (a driver assigned after the arrival day's 11:59 PM auto-submit never reaches that report); question **B** (which drivers the form lists when one branch logs for another).
 
 ## One live ticket per number (2026-12-21, on `feat/one-live-delivery-per-number`)
 Owner's calls: a number is on the schedule **once**. Rule and every word it shows: `src/utils/deliveryNumber.ts` (tested; never re-implement it).
@@ -189,7 +193,7 @@ Owner's calls: a number is on the schedule **once**. Rule and every word it show
 
 ## Not built / not verified
 - No by-screen design canvas for the board; a lasting log of who changed a ticket (the form says when, not who). **Not verified in the real app with real logins**: Log arrival end to end (both reports), the Incoming form, the column
-  order form, an ePOD on a real phone, a branch-only driver's transfer.
+  order form, an ePOD on a real phone, a branch-only driver's transfer (the visiting column was only checked in jsdom).
 
 ## Where the rules live (never re-implement)
 `src/utils/deliveryTypes.ts` (placement, `ticketAccentFor`, `customerDropOff`), `deliveryWeek.ts`, `stopGrouping.ts`, `deliveryColumns.ts`, `deliveryAccess.ts`, `transferAccess.ts`, `transferArrival.ts`, `deliveryForm.ts`, `deliverySearch.ts`,
