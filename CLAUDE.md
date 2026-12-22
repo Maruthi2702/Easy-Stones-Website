@@ -1701,7 +1701,7 @@ customers overdue on the visit schedule, month-to-date sales vs goal from the la
 sections (What I accomplished · Plan for next week · Sales activities, opportunities, customer updates · Operational issues and recommendations · Ideas).
 The rep edits (autosave, an offline copy on the phone, a conflict prompt), then **Send** emails the report (HTML + PDF, `kind: 'weekly_report'`, Reply-To the
 rep, Cc the rep) to **Reports to** and freezes it with its facts; Reopen needs a reason and the manager gets an "Updated" copy. Postgres only
-(migration `0061_weekly_report`: `weekly_reports`, `weekly_report_log`, `weekly_report_ai_usage`, `weekly_report_reminders`, `users.reports_to_id`).
+(migration `0062_weekly_report`: `weekly_reports`, `weekly_report_log`, `weekly_report_ai_usage`, `weekly_report_reminders`, `users.reports_to_id`).
 
 What must never be broken (details in the rules file):
 - **Three switches, no role names** (Users & Roles → Weekly Report: write own / see team's / see everyone's); none held until an admin ticks them; with none,
@@ -1713,11 +1713,10 @@ What must never be broken (details in the rules file):
   a sent report is frozen (409); the log is append-only.
 - **Reminders (Saturday 9 AM to the writer, Monday 9 AM summary to the manager) are built and OFF**: `WEEKLY_REPORT_REMINDERS` unset and the schedule paused. Nothing is sent until the owner says.
 
-**Go-live (nothing here has been run on real data):** merge (never without the owner's word), then apply `0061` (`npm run pg:migrate -- --apply` on Render, or
+**Go-live (nothing here has been run on real data):** merge (never without the owner's word), then apply `0062` (`npm run pg:migrate -- --apply` on Render, or
 `LAMBDA_ENV=prod node scripts/lambda-seeds.ts --migrations apply` right after the deploy), redeploy the Lambdas, run `node scripts/lambda-infra-config.ts --write
 <aws-infra>` and a CDK deploy for the two new jobs, have `ANTHROPIC_API_KEY` in the Lambda secret (`WEEKLY_REPORT_MODEL` optional), then tick the switches on a pilot role and set
-Reports to. **Migration number:** the Email log's `0061_email_log_message_id` was uncommitted when this was written — whichever merges second renumbers its file,
-snapshot and journal entry, and its journal `when` must stay newer than the other's or drizzle skips it. **Not verified:** never opened in a real browser or on a
+Reports to. **Migration number:** `0062`, numbered after the Email log's `0061_email_log_message_id` (it was `0061` until a rebase onto main on 2026-12-22 — if anything else lands first, renumber with `drizzle-kit generate`, never by hand, and keep its journal `when` newer than the one before or drizzle skips it). `weekly_reports.user_id` has **no foreign key** on purpose, like `location_points`: the Mongo → Postgres copy empties `users` with one TRUNCATE that fails on any table pointing at it. **Not verified:** never opened in a real browser or on a
 phone; no real Claude call, email delivery or PDF opened; the "Reports to" server check (`server.ts` admin PUT) has no test; no per-user rate limit on draft calls.
 Not built: an AI roll-up for managers, voice dictation.
 

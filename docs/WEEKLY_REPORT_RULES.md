@@ -9,13 +9,14 @@ drafted by Claude under Sree's five headings, edited by the rep, then **emailed 
 heading you are touching, and check each "never / always / only" line against the diff. If the diff makes a line false, fix the line in
 the same commit. If this file and `CLAUDE.md` disagree, `CLAUDE.md` wins and this file is fixed.
 
-Standing rules that apply here too: push to `main` only when told; **the migration (`0061_weekly_report`) must be applied right after the
+Standing rules that apply here too: push to `main` only when told; **the migration (`0062_weekly_report`) must be applied right after the
 merge** and the Lambdas redeployed; **no reminder push or email until the owner says** (built, OFF); ≥ 90 % coverage per pushed source file;
 nothing here has been opened in a real browser, on a phone, with real logins or with a real Claude key.
 
 ## Rules that never change
 
-- **Postgres only.** New tables (`weekly_reports`, `weekly_report_log`, `weekly_report_ai_usage`, `weekly_report_reminders`) and
+- **Postgres only.** `weekly_reports.user_id` has no foreign key on purpose (like `location_points`): a sent report outlives the account, and the Mongo → Postgres copy truncates `users` in one statement that fails on any table pointing at it.
+   New tables (`weekly_reports`, `weekly_report_log`, `weekly_report_ai_usage`, `weekly_report_reminders`) and
   `users.reports_to_id`, no MongoDB copy. A new column needs its schema line and a drizzle migration.
 - **Access is three switches, never a role name** (Users & Roles → **Weekly Report**): `write_weekly_report` (write your own),
   `view_team_weekly_reports` (read your team's), `view_all_weekly_reports` (read everyone's). Nobody holds them until an admin ticks them.
