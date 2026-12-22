@@ -90,6 +90,28 @@ describe('Delivery Schedule', () => {
     expect(screen.getAllByText('Clear signatures').length).toBeGreaterThan(0);
   });
 
+  it("another branch's driver: a read-only column for just the transfer on their truck (issue 4)", async () => {
+    const coming = { id: 'd6', deliveryType: 'transfer', truckId: 'drv_sergio', driver: 'Sergio', date: day(2), routeNumber: 1, status: 'scheduled', soNumber: 'TRF-77001', transferOrigin: 'Seattle', transferDestination: 'Spokane', expectedArrivalDate: day(2), location: 'Seattle' };
+    const at = routes.findIndex(([re]) => re.test('/api/deliveries?startDate=x') && !re.test('pending=true') && !re.test('cancelled=true') && re.source === '\\/api\\/deliveries\\?');
+    const original = routes[at]!;
+    routes[at] = [original[0], [...week, coming]];
+    try {
+      await open();
+      expect(screen.getAllByText('Sergio').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('TRF-77001', { exact: false }).length).toBeGreaterThan(0);
+      // Its header says whose branch it is, and nothing can be added to it.
+      expect(screen.getAllByText('Seattle').length).toBeGreaterThan(0);
+      const header = [...document.querySelectorAll('th.truck-col-header')].find((h) => h.textContent?.includes('Sergio')) as Element;
+      expect(header.querySelector('.truck-former-tag')?.textContent).toBe('Seattle');
+      const sergioIndex = [...document.querySelectorAll('th.truck-col-header')].indexOf(header);
+      const row = document.querySelector('tr.day-grid-row') as Element;
+      expect(row.querySelectorAll('td.dispatch-cell')[sergioIndex]!.querySelector('.cell-add-btn')).toBeNull();
+      expect(row.querySelectorAll('td.dispatch-cell')[0]!.querySelector('.cell-add-btn')).toBeTruthy();
+    } finally {
+      routes[at] = original;
+    }
+  });
+
   it('phone width: the board as day cards', async () => {
     setWidth(500);
     await open();

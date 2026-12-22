@@ -14,7 +14,7 @@ import { dropOnCell, dropOnStop, stopZoneFor } from './boardDrops';
 import type { DropMode, DropSlot } from './boardRules';
 import { formatForDateInput } from '../../../utils/dateUtils';
 import { isThirdPartyTruck } from '../../../utils/deliveryPickup';
-import { orderBoardColumns, WILL_CALL_COLUMN } from '../../../utils/deliveryColumns';
+import { orderBoardColumns, visitingColumns, isLockedColumn, WILL_CALL_COLUMN } from '../../../utils/deliveryColumns';
 import { columnIdFor } from '../../../utils/deliveryTypes';
 import { groupStops } from '../../../utils/stopGrouping';
 import type { Assignment, BoardColumn, StopOrder, Ticket } from '../types';
@@ -123,7 +123,7 @@ const BoardGrid = ({
   const renderCellTickets = (trk: BoardColumn, dateStr: string, cellDeliveries: Ticket[], listClassName: string) => {
     const cellKey = `${trk.id}_${dateStr}`;
     // Not in a former driver's column: nothing new can be dropped onto them.
-    const cellCanReorder = Boolean(editable && onReorderDeliveries && !trk?.inactive);
+    const cellCanReorder = Boolean(editable && onReorderDeliveries && !isLockedColumn(trk));
     // Plain {id, routeNumber} pairs, not the delivery objects — see the note on
     // handleDropOnStop above for why the handler needs data rather than a
     // reference into `deliveries`/`cellDeliveries`.
@@ -261,7 +261,10 @@ const BoardGrid = ({
     // on them can be dragged to someone else. Nothing can be added to them.
     const weekHasOrders = new Set(deliveries.map(d => d.truckId));
     const shown = trucks.filter(t => !t.inactive || weekHasOrders.has(t.id));
-    return orderBoardColumns([...shown, WILL_CALL_COLUMN], columnOrder);
+    // Another branch's driver carrying a transfer to this one has no column
+    // here: draw a read-only one for just those transfers (issue 4).
+    const visiting = visitingColumns(trucks, deliveries);
+    return orderBoardColumns([...shown, ...visiting, WILL_CALL_COLUMN], columnOrder);
   })();
 
   /**

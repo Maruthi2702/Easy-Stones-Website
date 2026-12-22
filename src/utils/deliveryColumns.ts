@@ -13,7 +13,7 @@ import type { ColumnLike } from './deliveryPickup.ts';
  * Shared by the board (BoardGrid), the Arrange Driver Columns window and the
  * server's save route, so all three agree on what an order is.
  */
-import { WILL_CALL_COLUMN_ID } from './deliveryTypes.ts';
+import { WILL_CALL_COLUMN_ID, columnIdFor } from './deliveryTypes.ts';
 import { isThirdPartyTruck } from './deliveryPickup.ts';
 
 // A will call is collected by the customer, so it belongs to no driver and to
@@ -32,6 +32,43 @@ export const WILL_CALL_COLUMN = {
   name: 'Will Call',
   color: '#2dd4bf',
   isWillCall: true
+};
+
+/** The grey a visiting driver's column is drawn in: not one of this branch's trucks. */
+export const VISITING_COLUMN_COLOR = '#94a3b8';
+
+/**
+ * A column that takes no new orders: a deactivated driver's (shown only for
+ * the orders they had) or another branch's driver (shown only for the
+ * transfers arriving on their truck). No Add, no drop, no reordering.
+ */
+export const isLockedColumn = (col: { inactive?: boolean; visiting?: boolean } | null | undefined) =>
+  Boolean(col?.inactive || col?.visiting);
+
+type VisitingTicket = Parameters<typeof columnIdFor>[0] & { driver?: string };
+
+/**
+ * Columns for another branch's drivers (KNOWN_ISSUES.md issue 4). A transfer
+ * carries its sender's driver (`drv_<username>`), but a board only has columns
+ * for the drivers assigned to its own branch, so an incoming transfer on a
+ * branch-only driver had no cell and was never drawn. One read-only column per
+ * such driver, built only from the transfers this board was sent: it never
+ * holds the driver's other work, which the server never sends here.
+ * `trucks` is the board's own columns; the result holds only the missing ones.
+ */
+export const visitingColumns = (trucks: { id?: string }[] = [], deliveries: VisitingTicket[] = []) => {
+  const known = new Set(trucks.map(t => t.id));
+  const missing = new Map<string, { id: string; name: string; driver: string; color: string; visiting: true; location?: string }>();
+  for (const d of deliveries) {
+    if (d?.deliveryType !== 'transfer') continue;
+    const id = columnIdFor(d);
+    if (!id || id === WILL_CALL_COLUMN_ID || known.has(id)) continue;
+    const name = String(d.driver || '').trim() || id.replace(/^drv_/, '');
+    const existing = missing.get(id);
+    if (!existing) missing.set(id, { id, name, driver: name, color: VISITING_COLUMN_COLOR, visiting: true, location: d.location });
+    else if (existing.name === id.replace(/^drv_/, '') && String(d.driver || '').trim()) existing.name = existing.driver = String(d.driver).trim();
+  }
+  return [...missing.values()];
 };
 
 // Enough for any branch's drivers; stops a bad request storing a huge list.

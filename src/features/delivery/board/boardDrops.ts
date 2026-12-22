@@ -3,6 +3,7 @@
 // space. BoardGrid keeps the highlight state and passes in how to clear it.
 import { groupStops, applyStopMove, flattenGroups, sameStopOrder } from '../../../utils/stopGrouping';
 import { columnIdFor, asDeliveryKind } from '../../../utils/deliveryTypes';
+import { isLockedColumn } from '../../../utils/deliveryColumns';
 import { assignmentFor } from './boardRules';
 import type { DropMode } from './boardRules';
 import type { Assignment, BoardColumn, StopOrder, Ticket } from '../types';
@@ -57,7 +58,7 @@ export const dropOnStop = (
 ) => {
   e.preventDefault();
   e.stopPropagation();
-  if (trk?.inactive) { clearHighlights(); return; } // a former driver takes no new orders
+  if (isLockedColumn(trk)) { clearHighlights(); return; } // a former or visiting driver takes no new orders
   clearHighlights();
 
   const deliveryId = e.dataTransfer.getData('text/plain');
@@ -102,7 +103,7 @@ export const dropOnCell = (
 ) => {
   e.preventDefault();
   clearCellHighlight();
-  if (!onMoveDelivery || trk.inactive) return; // a former driver takes no new orders
+  if (!onMoveDelivery || isLockedColumn(trk)) return; // a former or visiting driver takes no new orders
 
   const deliveryId = e.dataTransfer.getData('text/plain');
   const delivery = deliveries.find(d => d.id === deliveryId)
