@@ -12,7 +12,7 @@
   --dcs-gold-line: rgba(212, 175, 55, 0.4);
   --dcs-faint: #6b7380;
 }
-body.light-theme-active :is(.dcs-wrap, .dfx-find, .dfx-find-btn) { --dcs-gold-tint: #fbf3d9; --dcs-gold-line: #e6cf7f; --dcs-faint: #8a94a3; }
+body.light-theme-active :is(.dcs-wrap, .dfx-find, .dfx-find-btn) { --dcs-gold-tint: #fbf3d9; --dcs-gold-line: #e6cf7f; --dcs-faint: #5f6b7a; }
 .dcs-wrap {
   position: fixed; inset: 0; z-index: 2147483000;
   display: flex; justify-content: center; align-items: flex-start;

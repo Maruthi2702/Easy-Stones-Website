@@ -19,6 +19,7 @@ import { visitExportRows } from './visitExport';
 import { matchesWhere } from '../../utils/visitLocation';
 import type { WhereFilter } from '../../utils/visitLocation';
 import { VISIT_PERMISSIONS } from '../../utils/visitAccess';
+import { useVisitTypes } from '../../api/typeLists';
 
 /**
  * The Sales dashboard's data (MIGRATION_NOTES.md §4, step A6): the time
@@ -242,7 +243,8 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
             setDashboardDataVersion((v) => v + 1);
         } catch (error) {
             console.error('Error fetching dashboard data:', error);
-            if (reqId === dashboardDataReqRef.current) loadError('data', visitsOnly ? 'visits and follow-ups' : 'visits and resources');
+            // Resources report their own failure ('resources'), so this part is only the visits list.
+            if (reqId === dashboardDataReqRef.current) loadError('data', 'visits');
         } finally {
             if (reqId === dashboardDataReqRef.current) {
                 setDashboardDataLoading(false);
@@ -384,6 +386,10 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
     // Whether to offer Add Visit / Add Resource anywhere (Users & Roles → Visits → Add).
     const canAddVisits = canAddVisit(currentUser);
 
+    // Visit types (Admin → Visit Types): search matches the label rows show, not only the stored name.
+    const visitTypes = useVisitTypes();
+    const visitTypeList = visitTypes.types;
+    const typeLabelOf = (name: unknown): string | undefined => (name ? visitTypeList.find((t) => t.name === String(name))?.label : undefined);
     const visitsBeforeWhere = React.useMemo(() => {
         const startDate = dashboardDateRangeStart;
         const searchLower = dashboardSearchTerm.toLowerCase();
@@ -424,7 +430,9 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
             const searchMatch = !dashboardSearchTerm ||
                 (v.customerName?.toLowerCase().includes(searchLower)) ||
                 (v.notes?.toLowerCase().includes(searchLower)) ||
-                (v.purpose?.toLowerCase().includes(searchLower));
+                (v.purpose?.toLowerCase().includes(searchLower)) ||
+                // The label managers set, which is what the row shows (ISS-UX-05).
+                (typeLabelOf(v.purpose)?.toLowerCase().includes(searchLower));
 
 
 
@@ -446,7 +454,8 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
         };
 
         return [...filtered].sort((a, b) => parseSortDate(b) - parseSortDate(a));
-    }, [dashboardVisits, dashboardDateRangeStart, seesOthers, currentUserId, dashboardSearchTerm]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- typeLabelOf reads visitTypeList, the list that changes
+    }, [dashboardVisits, dashboardDateRangeStart, seesOthers, currentUserId, dashboardSearchTerm, visitTypeList]);
 
     // Where visits were logged (src/utils/visitLocation.ts), for the "Where logged" filter and By rep's
     // On site column. Only people with the "See where visits were logged" switch get either; the server

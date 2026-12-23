@@ -121,7 +121,9 @@ export default function DashboardPage({
         }
         onPlanRequestTaken?.();
     }, [planRequest, calendarIncludesMe, setActiveDashboardTab, onPlanRequestTaken]);
-    const failed = Object.values(data.dashboardErrors || {}).filter(Boolean);
+    // Each part names itself once ("summary totals, follow-ups and calendar"), never twice (ISS-REL-01's message).
+    const failed = [...new Set(Object.values(data.dashboardErrors || {}).filter(Boolean) as string[])];
+    const failedWords = failed.length > 1 ? `${failed.slice(0, -1).join(', ')} and ${failed[failed.length - 1]}` : failed.join('');
     const loadFailed = failed.length > 0;
     // The People filter, the same in the header (Sales Visits), Follow-up and Resources.
     const me = String(currentUserId || '');
@@ -178,7 +180,7 @@ export default function DashboardPage({
 
                     {loadFailed && (
                         <div className="dfx-load-error" role="alert">
-                            <div><strong>Couldn’t load {failed.join(', ')}.</strong><span>Your filters are kept. Retry to load the current view.</span></div>
+                            <div><strong>Couldn’t load {failedWords}.</strong><span>Your filters are kept. Retry to load the current view.</span></div>
                             <button type="button" className="dfx-retry" onClick={() => { void data.retryDashboard(); }}>Retry</button>
                         </div>
                     )}
@@ -220,7 +222,7 @@ export default function DashboardPage({
                             pagedVisits={data.pagedDashboardVisits}
                             totalCount={data.memoizedFilteredVisits.length}
                             searchTerm={data.dashboardSearchTerm}
-                            onSearchChange={data.setDashboardSearchTerm}
+                            onSearchChange={(value) => { data.setDashboardSearchTerm(value); data.setCurrentVisitsPage(1); }}
                             page={data.currentVisitsPage}
                             rowsPerPage={data.visitsPerPage}
                             onPageChange={data.setCurrentVisitsPage}

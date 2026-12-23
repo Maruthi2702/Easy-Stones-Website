@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { scrollListTop } from '../scrollListTop';
 import { createPortal } from 'react-dom';
 import { Download } from 'lucide-react';
 import LocationFilter from '../../../components/shared/LocationFilter';
@@ -63,6 +64,7 @@ export default function ResourcesPanel(p: ResourcesPanelProps) {
     const team = useMyTeam(p.currentUser, p.currentUserId);
     const { rows, page, rowsPerPage, onPageChange } = p;
     const isPhone = useIsPhone();
+    const panelRef = useRef<HTMLDivElement>(null);
     const [filters, setFilters] = useState<ResourceFilters>(NO_RESOURCE_FILTERS);
     const today = formatForDateInput(new Date());
 
@@ -111,7 +113,7 @@ export default function ResourcesPanel(p: ResourcesPanelProps) {
     };
 
     return (
-        <div className="visits-table-section rs-panel">
+        <div className="visits-table-section rs-panel" ref={panelRef}>
             {/* Title on the left, the dashboard's search box on the right (every tab). */}
             <div className="section-header rs-head dfx-tab-head">
                 <h2>Resources</h2>
@@ -177,7 +179,7 @@ export default function ResourcesPanel(p: ResourcesPanelProps) {
             <Pagination
                 currentPage={page}
                 totalPages={Math.ceil(filtered.length / rowsPerPage)}
-                onPageChange={(n) => { onPageChange(n); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                onPageChange={(n) => { onPageChange(n); scrollListTop(panelRef.current); }}
                 rowsPerPage={rowsPerPage}
                 onRowsPerPageChange={p.onRowsPerPageChange}
                 totalCount={filtered.length}
