@@ -609,6 +609,28 @@ like a repeat waits for its own Save anyway; a save carries `batch: {n, of}`.
 - **Not changed (open):** the waiting list is still selected wide and filtered in the app (pushing the approvers' scope
   into SQL would copy `receiptApproval.ts`); no server paging for Waiting or a custom range; no byte progress bar.
 
+## Speed (2026-12-23, branch `feat/cc-receipts-speed`; plan and evidence in `docs/card-receipts-audit/SPEED_PLAN.md`)
+
+- **The page opens with ONE call**: `GET /api/card-receipts/bootstrap?month=|from=&to=&statementMonth=&bank=` answers
+  `{ me, list, waiting, todo, cardholders, addForHolders }`. Each part is **its own route's handler** (`meHandler`, `listHandler`,
+  `cardholdersHandler`, `addForHoldersHandler`, run through `partOf`), so permissions and answers are identical to the separate
+  routes (`cardReceipts.test.ts` compares them); a part the login may not read is `null`; a part that fails is
+  `{ ok: false, status, message }` and never fails the others; only a failing `me` fails the call. The reads run on **one server
+  instance on purpose** (2026-12-11: parallel reads from the page each started their own Lambda, ~4 s per cold start). A new thing
+  the page needs at open goes into this call, never as another read after it.
+- **The page** (`useCardReceipts`) sends the period and statement kept on this device before the login is known, seeds its
+  lists from the answer and skips the first separate reads (`seeded`, `bootSeed`). A server with no such route, an answer that
+  isn't one, or a kept period the server's own today moves (so the list brought isn't the one wanted) goes back to the separate
+  reads / one extra list read. The old routes stay for everything else.
+- **Waiting for me is narrowed for the viewer** by `waitingScopeOf` in `receiptApproval.ts`: no Approve → nothing (no read);
+  Accounting approval or a second approval of any receipt → everything; otherwise a question put to them plus (second approval,
+  own branches) staff receipts of their branches (the branch as the list shows it: the receipt's own, else its card's). It is a
+  **hint that only skips rows; `waitingReason` stays the one rule**, and `receiptApproval.test.ts` proves on random receipts that
+  the hint admits everything `waitingReason` picks. Postgres applies it (`waitingScopeWhere`); MongoDB ignores it.
+- **Not built (open, and why in SPEED_PLAN.md):** server-side filter / search / paging of the list, thumbnails made at upload,
+  upload straight to storage with byte progress, ETag / refetch changes. Each waits for real numbers from the Server-Timing and
+  CloudWatch lines the app already writes (queries in SPEED_PLAN.md → Measuring).
+
 ---
 
 ## Not built / open (do not assume)
