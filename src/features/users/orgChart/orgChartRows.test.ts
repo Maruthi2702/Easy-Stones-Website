@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allParents, chartFor, chartSize, openAtStart, worksAt } from './orgChartView';
+import { allParents, chartFor, chartSize, openAtStart, worksAt } from './orgChartRows';
 import type { UserRecord } from '../types';
 
 const u = (id: string, locs: string[], reportsToId: string | null = null, extra: Partial<UserRecord> = {}): UserRecord =>

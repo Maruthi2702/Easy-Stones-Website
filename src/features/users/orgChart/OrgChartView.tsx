@@ -5,8 +5,8 @@ import { prettifyUsername } from '../../../utils/textUtils';
 import { homeLocationOf } from '../../../utils/locationFilter';
 import { roleDisplayName } from '../userList/usersList';
 import { FLAG_WORDS } from '../userList/peopleFlags';
-import { allParents, chartFor, chartSize, openAtStart } from './orgChartView';
-import type { ChartRow } from './orgChartView';
+import { allParents, chartFor, chartSize, openAtStart } from './orgChartRows';
+import type { ChartRow } from './orgChartRows';
 import type { PeopleFlags } from '../userList/peopleFlags';
 import type { AdminLocation, RoleRecord, UserRecord } from '../types';
 
