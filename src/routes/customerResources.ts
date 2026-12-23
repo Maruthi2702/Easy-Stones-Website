@@ -4,7 +4,7 @@ import { resourceTypeByName } from '../db/types/index.ts';
 import type { Request, RequestHandler, Response } from 'express';
 import mongoose from 'mongoose';
 import { canModifyVisit, canDeleteVisit, ANY_EDIT_VISIT_PERMISSIONS, ANY_DELETE_VISIT_PERMISSIONS } from '../utils/visitAccess.ts';
-import { teamOfRequest } from '../services/teamDirectory.ts';
+import { reachOfRequest } from '../services/teamDirectory.ts';
 import { normalizeVisitDate } from '../utils/visitDates.ts';
 import { parseResourceQty, RESOURCE_QTY_MAX } from '../utils/resourceForm.ts';
 import { PlacementConflict } from '../services/resourcePlacement.ts';
@@ -114,7 +114,7 @@ export default function createCustomerResourcesRouter(deps: Deps) {
 
   router.put('/:customerId/resources/:resourceId', authenticate, requireAnyPermission(...ANY_EDIT_VISIT_PERMISSIONS), async (req: StaffRequest, res) => {
     try {
-      const team = await teamOfRequest(req);
+      const team = await reachOfRequest(req);
       // Authorize before processing attachments, and recheck inside the transaction.
       const before = await customerData.resourceForEdit(String(req.params.resourceId));
       if (!before) throw new ResourceError(404, 'Resource not found');
@@ -131,7 +131,7 @@ export default function createCustomerResourcesRouter(deps: Deps) {
 
   router.delete('/:customerId/resources/:resourceId', authenticate, requireAnyPermission(...ANY_DELETE_VISIT_PERMISSIONS), async (req: StaffRequest, res) => {
     try {
-      const team = await teamOfRequest(req);
+      const team = await reachOfRequest(req);
       const events = await customerData.deleteResource({
         customerId: String(req.params.customerId), resourceId: String(req.params.resourceId), actor: actorOf(req), team
       });

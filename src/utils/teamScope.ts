@@ -1,23 +1,29 @@
 import type { Loose } from '../types/records.ts';
 /**
- * Whose visits, resources and follow-ups a person sees and may change, by the
- * REP's branch (owner's call, 2026-10-31): a manager's team is the staff who
- * work at one of the manager's locations, wherever their customers are.
- * Shared by the server (the dashboard routes and the visit/resource edit and
- * delete routes) and the screens (the People filter, Edit/Delete buttons), so
- * what a person is shown and what the server allows can't differ.
+ * Whose work a person sees and may act on, for every PEOPLE screen (visits, resources, follow-ups, calendars, goals,
+ * Team Location, Locate now, Send Notification…). One rule, from the level the person's role holds for that screen
+ * (src/utils/accessLevels.ts; design: the claude.ai Doc **Who sees whom**, https://claude.ai/artifact/6Stcvjbx6sz5YesCayZQRC):
  *
- *   viewer's locations   their Users & Roles → assigned locations ('*' = all)
- *   a person's locations their location plus assigned locations; someone
- *                        assigned '*' (an admin, the shared login) is on no
- *                        branch's team — only an all-locations viewer sees them
- *   teammates            everyone working at one of the viewer's locations,
- *                        deactivated people included (their history stays),
- *                        and the viewer themselves
+ *   own        only themselves
+ *   people     themselves and everyone below them in Reports to (src/utils/orgChart.ts)
+ *   locations  their teammates: everyone who works at one of their locations, by the REP's branch (owner's call,
+ *              2026-10-31), not the customer's
+ *   everyone   all staff
+ *
+ * `scopeOf(viewer, feature, staff)` is the one question every people screen and its server route ask, so the screen
+ * and the server can't disagree. Place screens (Deliveries, Daily Report…) go by the record's branch and don't use it.
+ *
+ *   viewer's locations   their home and assigned locations ('*' = all locations, so My locations = everyone)
+ *   a person's locations their location plus assigned locations; someone assigned '*' (an admin, the shared login) is
+ *                        on no branch's team — only an all-locations viewer sees them
+ *   teammates            everyone working at one of the viewer's locations, deactivated people included (their history
+ *                        stays), and the viewer themselves — minus anyone who SKIPS their branch (their Reports to
+ *                        works at none of their locations) unless the viewer is above them in Reports to
  *
  * A team is `ALL_PEOPLE` ('*', everyone) or a Set of user id strings.
  */
-import { visitViewScope } from './visitAccess.ts';
+import { levelOf, atLeast, type HeldLevel } from './accessLevels.ts';
+import { indexStaff, peopleBelow, skipsBranch, isAbove, type OrgIndex } from './orgChart.ts';
 
 export const ALL_PEOPLE = '*';
 
@@ -43,36 +49,100 @@ export const workLocationsOf = (person: Loose | null | undefined) =>
 export const teamLocationsOf = (person: Loose | null | undefined) =>
   list(person?.assignedLocations).includes('*') ? [] : workLocationsOf(person);
 
-/** The viewer's teammates (see above): `ALL_PEOPLE` or a Set of ids, always holding the viewer. */
-export const teammatesOf = (viewer: Loose | null | undefined, staff: Loose[] = []) => {
-  const locations = viewerLocations(viewer);
+/**
+ * The locations a viewer's people screens reach: their home and assigned locations (one way everywhere, 2026-12-23),
+ * `ALL_PEOPLE` for '*'. A valid home location is always one of the assigned ones, so this only differs from
+ * `viewerLocations` for an account saved with a home outside its Locations.
+ */
+export const reachLocations = (viewer: Loose | null | undefined) => {
+  const assigned = viewerLocations(viewer);
+  if (assigned === ALL_PEOPLE) return ALL_PEOPLE;
+  const home = typeof viewer?.location === 'string' ? viewer.location.trim() : '';
+  return [...new Set([...assigned, ...(home && home !== '*' ? [home] : [])])];
+};
+
+const indexOf = (staff: Loose[] | OrgIndex) => (Array.isArray(staff) ? indexStaff(staff) : staff);
+
+/**
+ * The viewer's teammates (see above): `ALL_PEOPLE` or a Set of ids, always holding the viewer. Someone who skips
+ * their branch (orgChart.ts `skipsBranch`) is left out unless the viewer is above them in Reports to.
+ */
+export const teammatesOf = (viewer: Loose | null | undefined, staff: Loose[] = [], index?: OrgIndex) => {
+  const locations = reachLocations(viewer);
   if (locations === ALL_PEOPLE) return ALL_PEOPLE;
+  const me = idOf(viewer);
+  const org = index ?? indexStaff(list(staff) as Loose[]);
   const ids = new Set(
     list(staff)
       .filter((p) => teamLocationsOf(p).some((l) => locations.includes(l)))
+      .filter((p) => idOf(p) === me || !skipsBranch(p, org) || isAbove(me, idOf(p), org))
       .map(idOf)
   );
-  const me = idOf(viewer);
   if (me) ids.add(me);
   return ids;
 };
+
+/** Themselves and everyone below them in Reports to: the My people team. */
+export const myPeopleOf = (viewer: Loose | null | undefined, staff: Loose[] | OrgIndex = []) => {
+  const me = idOf(viewer);
+  const ids = peopleBelow(me, indexOf(staff));
+  if (me) ids.add(me);
+  return ids;
+};
+
+/**
+ * Everything a viewer can reach, worked out once per request or screen: `locations` (teammates), `people` (My
+ * people) and `me`. `teamAt(reach, level)` picks the team a level means. Rules that take a `team` accept this object
+ * as well as the older ALL_PEOPLE / Set, which is read as the locations team.
+ */
+export type Reach = { kind: 'reach'; me: string; locations: typeof ALL_PEOPLE | Set<string>; people: Set<string> };
+
+export const reachOf = (viewer: Loose | null | undefined, staff: Loose[] = []): Reach => {
+  const index = indexStaff(list(staff) as Loose[]);
+  return { kind: 'reach', me: idOf(viewer), locations: teammatesOf(viewer, staff, index), people: myPeopleOf(viewer, index) };
+};
+
+export const isReach = (v: unknown): v is Reach => Boolean(v) && typeof v === 'object' && (v as Reach).kind === 'reach';
+
+/**
+ * The team a level means, from a Reach (or an older team: ALL_PEOPLE / a Set, read as the locations team; then a
+ * My people level falls back to only themselves, never wider).
+ */
+export const teamAt = (reach: unknown, level: HeldLevel, meId: unknown = ''): typeof ALL_PEOPLE | Set<string> => {
+  const me = isReach(reach) ? reach.me : String(meId ?? '');
+  const own = () => new Set(me ? [me] : []);
+  if (level === 'none') return new Set();
+  if (level === 'everyone') return ALL_PEOPLE;
+  if (level === 'own') return own();
+  if (isReach(reach)) return level === 'people' ? reach.people : reach.locations;
+  if (level === 'locations') return reach === ALL_PEOPLE ? ALL_PEOPLE : reach instanceof Set ? reach as Set<string> : own();
+  return own();
+};
+
+/**
+ * THE question every people screen asks: whose work `viewer` reaches on `featureId` (accessLevels.ts FEATURES), as
+ * ALL_PEOPLE or a Set of ids. A level of 'none' is an empty Set (the feature isn't on); 'own' is just them.
+ */
+export const scopeOf = (viewer: Loose | null | undefined, featureId: string, staff: Loose[] | Reach = []): typeof ALL_PEOPLE | Set<string> => {
+  const level = levelOf(viewer, featureId);
+  if (level === 'none' || level === 'own' || level === 'everyone') return teamAt(null, level, idOf(viewer));
+  const reach = isReach(staff) ? staff : reachOf(viewer, staff);
+  return teamAt(reach, level);
+};
+
+/** Whether the viewer's level for a feature reaches beyond themselves (My people or wider). */
+export const seesOthers = (viewer: Loose | null | undefined, featureId: string) => atLeast(levelOf(viewer, featureId), 'people');
 
 /** Whether `personId` is in `team`. */
 export const inTeam = (team: '*' | ReadonlySet<string> | null | undefined, personId: unknown) =>
   team === ALL_PEOPLE || (Boolean(personId) && team instanceof Set && team.has(String(personId)));
 
 /**
- * Whose work a viewer sees on the dashboard, from their Visits permissions
- * (Users & Roles → Visits): View all → everyone; View branch → their
- * teammates; neither → only themselves.
+ * Whose work a viewer sees on the dashboard: their level for "See visits and
+ * resources" (Users & Roles → Visits): Everyone (View all), My locations (View
+ * branch), My people, or only themselves.
  */
-export const visiblePeople = (viewer: Loose | null | undefined, staff: Loose[] = []) => {
-  const scope = visitViewScope(viewer);
-  if (scope.kind === 'all') return ALL_PEOPLE;
-  if (scope.kind === 'branches') return teammatesOf(viewer, staff);
-  const me = idOf(viewer);
-  return new Set(me ? [me] : []);
-};
+export const visiblePeople = (viewer: Loose | null | undefined, staff: Loose[] = []) => scopeOf(viewer, 'visits_view', staff);
 
 /**
  * Narrow `visible` to the dashboard's People and Location filters. Never
@@ -98,14 +168,18 @@ export const narrowPeople = (visible: '*' | ReadonlySet<string>, { reps = [], lo
 };
 
 /**
- * The branches a viewer's People list may show headings for, from their Visits
- * permissions (Users & Roles → Visits): `ALL_PEOPLE` with View all, the
- * locations they're assigned with View branch, none with only their own.
+ * The branches a viewer's People list may show headings for, from their level for
+ * seeing visits: `ALL_PEOPLE` at Everyone, the locations they're assigned at My
+ * locations, none at My people or Own (a My people list is grouped as "Other"…
+ * by the person's own first branch, see branchHeadingFor).
  */
 export const permittedBranches = (viewer: Loose | null | undefined): typeof ALL_PEOPLE | string[] => {
-  const scope = visitViewScope(viewer);
-  if (scope.kind === 'all') return ALL_PEOPLE;
-  if (scope.kind === 'branches') return scope.locations;
+  const level = levelOf(viewer, 'visits_view');
+  if (level === 'everyone') return ALL_PEOPLE;
+  if (level === 'locations') {
+    const locations = viewerLocations(viewer);
+    return locations === ALL_PEOPLE ? ALL_PEOPLE : locations;
+  }
   return [];
 };
 
@@ -119,7 +193,7 @@ export const permittedBranches = (viewer: Loose | null | undefined): typeof ALL_
 export const branchHeadingFor = (viewer: Loose | null | undefined, person: Loose | null | undefined): string => {
   const allowed = permittedBranches(viewer);
   const mine = workLocationsOf(person);
-  if (allowed === ALL_PEOPLE) return mine[0] || '';
+  if (allowed === ALL_PEOPLE || levelOf(viewer, 'visits_view') === 'people') return mine[0] || '';
   return mine.find((l) => allowed.includes(l)) || '';
 };
 
@@ -143,17 +217,15 @@ export const peopleOptions = (viewer: Loose | null | undefined, staff: Loose[] =
 };
 
 /**
- * Calendars (2026-10-31): Users & Roles → Visits → "Team calendar"
- * (`view_team_calendar`) shows the calendars of the person's teammates, read
- * only — by the same rep's-branch rule. Without it, only their own.
+ * Calendars (2026-10-31): Users & Roles → Visits → Calendars ("Team calendar", `view_team_calendar`, is My
+ * locations; My people is `view_people_calendar`) shows the calendars of the people the level reaches, read only.
+ * Without either, only their own. A rep who skips their branch is hidden from that branch's managers here too
+ * (decision 4, 2026-12-23).
  */
 export const TEAM_CALENDAR = 'view_team_calendar';
 
-export const canSeeTeamCalendar = (viewer: Loose | null | undefined) => list(viewer?.permissions).includes(TEAM_CALENDAR);
+/** Whether the viewer sees anyone's calendar but their own (My people or My locations). */
+export const canSeeTeamCalendar = (viewer: Loose | null | undefined) => seesOthers(viewer, 'team_calendar');
 
 /** Whose calendars a viewer may see: ALL_PEOPLE or a Set of ids, always holding the viewer. */
-export const calendarPeople = (viewer: Loose | null | undefined, staff: Loose[] = []) => {
-  if (canSeeTeamCalendar(viewer)) return teammatesOf(viewer, staff);
-  const me = idOf(viewer);
-  return new Set(me ? [me] : []);
-};
+export const calendarPeople = (viewer: Loose | null | undefined, staff: Loose[] = []) => scopeOf(viewer, 'team_calendar', staff);

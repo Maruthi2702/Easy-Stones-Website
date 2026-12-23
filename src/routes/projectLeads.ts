@@ -9,7 +9,7 @@ import { SORTS, type LeadFilter, type Sort } from '../db/projectLeads/index.ts';
 import { runWorkbookParse } from '../utils/runWorkbookParse.ts';
 import { isLeadStatus, type LeadStatus, type ReadLeads } from '../utils/projectLeads.ts';
 import { canViewProjectLeads, canEditProjectLeads, canImportProjectLeads, canExportProjectLeads, canTakeLead, canReleaseLead } from '../utils/projectLeadAccess.ts';
-import { teamOfRequest } from '../services/teamDirectory.ts';
+import { reachOfRequest } from '../services/teamDirectory.ts';
 import { adoptStaged } from '../services/stagedUploads.ts';
 
 /**
@@ -112,7 +112,7 @@ export default function createProjectLeadsRouter({ authenticate }: { authenticat
   /** Adds what the caller may do with each lead's assignment. */
   const withAccess = async <T extends { assignedTo: string; assignedToId: string }>(req: express.Request, items: T[]) => {
     const user = userOf(req);
-    const team = items.some((l) => l.assignedTo) ? await teamOfRequest(req) : undefined;
+    const team = items.some((l) => l.assignedTo) ? await reachOfRequest(req) : undefined;
     return items.map((l) => ({ ...l, canTake: canTakeLead(user, l), canRelease: canReleaseLead(user, l, team) }));
   };
   const refuse = (res: express.Response, what: string) => res.status(403).json({ message: `Your role can’t ${what}.` });
@@ -265,7 +265,7 @@ export default function createProjectLeadsRouter({ authenticate }: { authenticat
           change.assignedTo = who(req);
           change.assignedToId = user.id;
         } else if (current.assignedTo) {
-          if (!canReleaseLead(user, current, await teamOfRequest(req))) {
+          if (!canReleaseLead(user, current, await reachOfRequest(req))) {
             return res.status(403).json({ message: `Only ${current.assignedTo} or their manager can release this lead.` });
           }
           change.assignedTo = '';
@@ -314,7 +314,7 @@ export default function createProjectLeadsRouter({ authenticate }: { authenticat
           change.assignedTo = who(req);
           change.assignedToId = user.id;
         } else if (current.assignedTo) {
-          if (!canReleaseLead(user, current, await teamOfRequest(req))) {
+          if (!canReleaseLead(user, current, await reachOfRequest(req))) {
             return res.status(403).json({ message: `Only ${current.assignedTo} or their manager can release this lead.` });
           }
           change.assignedTo = '';

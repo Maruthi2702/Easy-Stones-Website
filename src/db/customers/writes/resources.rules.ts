@@ -14,7 +14,7 @@ export class ResourceError extends Error {
 /** Who is saving, as visitAccess.ts reads them. */
 export interface ResourceActor { id?: string; permissions?: string[] }
 
-/** teamOfRequest(req): '*' or a Set of user ids (src/services/teamDirectory.ts). */
+/** reachOfRequest(req) (src/services/teamDirectory.ts), or an older team: '*' or a Set of user ids. */
 export type ResourceTeam = unknown;
 
 /** A calendar change for emitScheduleUpdate, sent by the route after the save. */

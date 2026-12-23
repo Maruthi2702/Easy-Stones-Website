@@ -206,7 +206,7 @@ import { startAutoSubmitDailyReports } from './src/jobs/autoSubmitDailyReports.t
 import { ANY_EDIT_VISIT_PERMISSIONS, ANY_DELETE_VISIT_PERMISSIONS } from './src/utils/visitAccess.ts';
 import { homeLocationOf, homeLocationProblem, fallbackHomeLocation } from './src/utils/locationFilter.ts';
 import { dashboardRangeDates } from './src/utils/dashboardMatch.ts';
-import { dashboardPeopleOf, teamOfRequest, useStaffDirectoryCache } from './src/services/teamDirectory.ts';
+import { dashboardPeopleOf, reachOfRequest, useStaffDirectoryCache } from './src/services/teamDirectory.ts';
 import { pickPanelFollowUps } from './src/utils/followUpPanel.ts';
 import { FOLLOW_UP_RANGE_IDS, FOLLOW_UP_STATUSES, followUpsInView, withStatus, followUpCounts, doneThisWeek } from './src/utils/followUpList.ts';
 import createScheduleRouter, { createScheduleEmitter } from './src/routes/schedule.ts';
@@ -1198,6 +1198,8 @@ const authenticate = async (req: Request, res: Response, next: NextFunction) => 
       role: dbUser.role,
       permissions: dbUser.permissions,   // always fresh from DB
       assignedLocations: dbUser.assignedLocations || ['Seattle'],
+      // The home location: people screens measure "my locations" as home + assigned (src/utils/teamScope.ts).
+      location: dbUser.location ?? undefined,
       type: 'staff'
     };
 
@@ -3370,7 +3372,7 @@ app.delete('/api/customers/:customerId/visits/:visitId', authenticate, requireAn
     // src/db/customers: MongoDB, or Postgres once DB_CUSTOMERS=postgres.
     const result = await customerData.deleteVisitWithResource({
       customerId, visitId, actor: { id: req.userId, permissions: req.user?.permissions },
-      team: () => teamOfRequest(req), performer: { id: performedBy, name: performedByName },
+      team: () => reachOfRequest(req), performer: { id: performedBy, name: performedByName },
       performedByRole: req.authType, logId: newId()
     });
     if (result.outcome === 'no-customer') {
