@@ -11,14 +11,15 @@ import type { Loose } from '../types/records.ts';
  */
 import { legacyCalendarPeople, legacySwitchTeam, legacyTeammatesOf, legacyVisiblePeople } from './accessLegacy.ts';
 import { ALL_PEOPLE, scopeOf, teammatesOf } from './teamScope.ts';
-import { indexStaff, isActivePerson, loopIds, managerIdOf, personId, skipsBranch } from './orgChart.ts';
-import { usesMyPeople } from './accessLevels.ts';
+import { chainAbove, indexStaff, isActivePerson, loopIds, managerIdOf, personId, skipsBranch } from './orgChart.ts';
+import type { OrgIndex } from './orgChart.ts';
+import { atLeast, levelOf, usesMyPeople } from './accessLevels.ts';
 import { WEEKLY_REPORT } from './weeklyReport.ts';
 
 type Team = typeof ALL_PEOPLE | Set<string>;
 export type AccessDifference = { viewer: string; feature: string; gained: string[]; lost: string[] };
 export type SkipHidden = { person: string; hiddenFrom: string[] };
-export type AccessFlags = { needsReportsTo: string[]; managerInactive: string[]; onLoop: string[] };
+export type AccessFlags = { needsReportsTo: string[]; managerInactive: string[]; onLoop: string[]; skipping: string[] };
 export type AccessCheck = { people: number; changed: AccessDifference[]; skipHidden: SkipHidden[]; flags: AccessFlags };
 
 const membersOf = (team: Team, all: string[]) => (team === ALL_PEOPLE ? all : [...team]);
@@ -63,13 +64,36 @@ export function checkAccess(staff: Loose[]): AccessCheck {
     if (hiddenFrom.length) skipHidden.push({ person: id, hiddenFrom });
   }
 
-  // Reports to is needed by Weekly Report writers and by anyone at a location of a My people manager (decision 2).
-  const peopleManagersAt = new Set(active.filter((v) => usesMyPeople(v.permissions)).flatMap((v) => [v.location, ...(v.assignedLocations || [])]).filter((l) => l && l !== '*'));
+  return { people: staff.length, changed, skipHidden, flags: accessFlags(staff, index) };
+}
+
+/**
+ * Who the Users page flags (also the check script's third question): who needs a Reports to and lacks one, whose
+ * manager is deactivated, who is on a loop, and who skips their branch manager. Reports to is needed by Weekly Report
+ * writers and by anyone at a location of a My people manager (decision 2), except that manager's own managers and
+ * people on All locations (the top of the company). Deactivated people are never flagged.
+ */
+export function accessFlags(staff: Loose[], index: OrgIndex = indexStaff(staff)): AccessFlags {
+  const active = staff.filter(isActivePerson);
+  // A My people manager's locations, and who sits above them (their own managers never need to report to them).
+  const peopleManagers = active.filter((v) => usesMyPeople(v.permissions));
+  const peopleManagersAt = new Set(peopleManagers.flatMap((v) => [v.location, ...(v.assignedLocations || [])]).filter((l) => l && l !== '*'));
+  const aboveThem = new Set(peopleManagers.flatMap((v) => chainAbove(personId(v), index)));
+  const allLocations = (p: Loose) => Array.isArray(p.assignedLocations) && p.assignedLocations.includes('*');
   const needsReportsTo = active.filter((p) => !managerIdOf(p) && (
     (Array.isArray(p.permissions) && p.permissions.includes(WEEKLY_REPORT.WRITE)) ||
-    (!usesMyPeople(p.permissions) && [p.location, ...(p.assignedLocations || [])].some((l) => peopleManagersAt.has(l)))
+    (!usesMyPeople(p.permissions) && !allLocations(p) && !aboveThem.has(personId(p)) &&
+      [p.location, ...(p.assignedLocations || [])].some((l) => peopleManagersAt.has(l)))
   )).map(personId).sort();
   const managerInactive = active.filter((p) => { const m = index.byId.get(managerIdOf(p)); return Boolean(m) && !isActivePerson(m); }).map(personId).sort();
-  const onLoop = [...loopIds(index)].sort();
-  return { people: staff.length, changed, skipHidden, flags: { needsReportsTo, managerInactive, onLoop } };
+  const loops = loopIds(index);
+  const onLoop = active.map(personId).filter((id) => loops.has(id)).sort();
+  // Skipping only counts where there is a branch manager to skip: someone else at their location who sees by
+  // location (My locations) on a people screen, and isn't below them.
+  const placesOf = (p: Loose) => [p.location, ...(p.assignedLocations || [])].filter((l) => l && l !== '*');
+  const branchViewers = active.filter((v) => !allLocations(v) && (atLeast(levelOf(v, 'visits_view'), 'locations') || atLeast(levelOf(v, 'team_calendar'), 'locations')));
+  const skipping = active.filter((p) => skipsBranch(p, index) && branchViewers.some((v) =>
+    personId(v) !== personId(p) && placesOf(v).some((l) => placesOf(p).includes(l)) && !chainAbove(personId(v), index).includes(personId(p))
+  )).map(personId).sort();
+  return { needsReportsTo, managerInactive, onLoop, skipping };
 }

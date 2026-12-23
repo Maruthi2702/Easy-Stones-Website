@@ -1,5 +1,5 @@
-import React from 'react';
-import { Users, ShieldAlert, MapPin } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Users, ShieldAlert, MapPin, Network } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { hasTeamUserAccess } from '../../utils/teamAccess';
 // The sections and dialogs in the order their stylesheets have always loaded:
@@ -8,6 +8,8 @@ import { hasTeamUserAccess } from '../../utils/teamAccess';
 import UsersSection from './userList/UsersSection';
 import RolesSection from './roles/RolesSection';
 import LocationsSection from './locations/LocationsSection';
+import OrgChartView from './orgChart/OrgChartView';
+import { peopleFlags } from './userList/peopleFlags';
 import LocationForm from './locations/LocationForm';
 import AddUserForm from './userForm/AddUserForm';
 import EditUserForm from './userForm/EditUserForm';
@@ -68,6 +70,10 @@ const UsersRolesTab = ({ section = 'users', sidebarToggle, locations = [], fetch
     const roleEditor = useRoleEditor(roles, data.setRoles);
     const filter = useUserFilter(users, live);
     const userActions = useUserActions({ setUsers: data.setUsers, reload: data.reload });
+    // Users: the list or the org chart (team access sees only the list: it reads no Reports to).
+    const [usersView, setUsersView] = useState<'people' | 'chart'>('people');
+    const showChartSwitch = section === 'users' && !teamMode && !loading && !error;
+    const flags = useMemo(() => (teamMode ? undefined : peopleFlags(users, roles)), [teamMode, users, roles]);
 
     return (
         <div className="users-roles-container">
@@ -77,6 +83,16 @@ const UsersRolesTab = ({ section = 'users', sidebarToggle, locations = [], fetch
                     {React.createElement(SECTION_TITLES[section]?.icon || Users, { size: 20 })}
                     {SECTION_TITLES[section]?.title || 'Users'}
                 </h2>
+                {showChartSwitch && (
+                    <div className="tabs-capsule users-view-switch" role="tablist" aria-label="Show">
+                        <button type="button" role="tab" aria-selected={usersView === 'people'} className={`sub-tab-btn ${usersView === 'people' ? 'active' : ''}`} onClick={() => setUsersView('people')}>
+                            <Users size={16} /> People
+                        </button>
+                        <button type="button" role="tab" aria-selected={usersView === 'chart'} className={`sub-tab-btn ${usersView === 'chart' ? 'active' : ''}`} onClick={() => setUsersView('chart')}>
+                            <Network size={16} /> Org chart
+                        </button>
+                    </div>
+                )}
             </div>
 
             {loading ? (
@@ -92,8 +108,9 @@ const UsersRolesTab = ({ section = 'users', sidebarToggle, locations = [], fetch
                 </div>
             ) : (
                 <div className="sub-tab-content">
-                    {subTab === 'users' && (
-                        <UsersSection users={users} roles={roles} live={live} filter={filter} actions={userActions} allow={allow} teamMode={teamMode} />
+                    {subTab === 'users' && (usersView === 'chart' && showChartSwitch
+                        ? <OrgChartView users={users} roles={roles} locations={locations} flags={flags!} onOpen={userActions.openEditUser} />
+                        : <UsersSection users={users} roles={roles} live={live} filter={filter} actions={userActions} allow={allow} teamMode={teamMode} flags={flags} />
                     )}
                     {subTab === 'roles' && <RolesSection roles={roles} editor={roleEditor} allow={allow} />}
                     {subTab === 'locations' && <LocationsSection locations={locations} actions={locationActions} allow={allow} />}
@@ -144,6 +161,7 @@ const UsersRolesTab = ({ section = 'users', sidebarToggle, locations = [], fetch
                     onDisplayName={(displayName) => roleEditor.setRoleForm(prev => ({ ...prev, displayName }))}
                     onSubmit={roleEditor.createRole}
                     onClose={roleEditor.closeCreateRole}
+                    copyOf={roleEditor.roleForm.copyOf?.displayName ?? null}
                 />
             )}
         </div>

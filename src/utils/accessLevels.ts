@@ -55,6 +55,8 @@ export type AccessFeature = {
   card: string;
   /** What the picker is labelled. */
   label: string;
+  /** The same in a word or two, for the card's summary pills. */
+  short: string;
   /**
    * The level a role is at with none of `keys`: 'own' when everyone always sees their own (seeing visits), 'none' when
    * the feature is an action that must be switched on (editing, deleting).
@@ -78,40 +80,40 @@ export type AccessFeature = {
  */
 export const FEATURES: readonly AccessFeature[] = Object.freeze([
   {
-    id: 'visits_view', card: 'visits', label: 'See visits and resources', base: 'own',
+    id: 'visits_view', card: 'visits', label: 'See visits and resources', short: 'See', base: 'own',
     keys: { people: 'view_people_visits', locations: 'view_branch_visits', everyone: 'view_all_visits' },
     note: 'The dashboard’s Visits, Resources and Follow-ups, and comments on a visit, follow this.'
   },
   {
-    id: 'visits_edit', card: 'visits', label: 'Edit visits and resources', base: 'none',
+    id: 'visits_edit', card: 'visits', label: 'Edit visits and resources', short: 'Edit', base: 'none',
     keys: { own: 'edit_own_visits', people: 'edit_people_visits', locations: 'edit_branch_visits', everyone: 'edit_all_visits' },
     note: 'Releasing someone else’s Multifamily lead follows this too.'
   },
   {
-    id: 'visits_delete', card: 'visits', label: 'Delete visits and resources', base: 'none',
+    id: 'visits_delete', card: 'visits', label: 'Delete visits and resources', short: 'Delete', base: 'none',
     keys: { own: 'delete_own_visits', people: 'delete_people_visits', locations: 'delete_branch_visits', everyone: 'delete_all_visits' }
   },
   {
-    id: 'team_calendar', card: 'visits', label: 'Calendars', base: 'own',
+    id: 'team_calendar', card: 'visits', label: 'Calendars', short: 'Calendars', base: 'own',
     keys: { people: 'view_people_calendar', locations: 'view_team_calendar' },
     note: 'Read only. Everyone sees their own.'
   },
   {
-    id: 'sales_goals', card: 'visits', label: 'Sales goals and visit schedule', base: 'none',
+    id: 'sales_goals', card: 'visits', label: 'Sales goals and visit schedule', short: 'Goals', base: 'none',
     keys: { own: 'view_goals', people: 'view_people_goals', locations: 'view_team_goals' },
     impliedBy: { set_sales_goals: 'locations' },
     note: 'Set goals changes goals for the same people.'
   },
   {
-    id: 'team_location', card: 'location_tracking', label: 'Team Location', base: 'none',
+    id: 'team_location', card: 'location_tracking', label: 'Team Location', short: 'Team Location', base: 'none',
     keys: { people: 'view_people_locations', locations: 'view_team_locations' }
   },
   {
-    id: 'locate_now', card: 'location_tracking', label: 'Locate now', base: 'none',
+    id: 'locate_now', card: 'location_tracking', label: 'Locate now', short: 'Locate now', base: 'none',
     keys: { people: 'locate_people_on_request', locations: 'locate_on_request' }
   },
   {
-    id: 'send_notification', card: 'notifications', label: 'Send Notification', base: 'none',
+    id: 'send_notification', card: 'notifications', label: 'Send Notification', short: 'Send', base: 'none',
     keys: { people: 'send_people_notifications', locations: 'send_notifications' }
   }
 ] as AccessFeature[]);

@@ -25,9 +25,11 @@ export function useRoleEditor(roles: RoleRecord[], setRoles: Dispatch<SetStateAc
     const [pagePopup, setPagePopup] = useState<PageDef | null>(null); // the PAGE_PERMISSIONS entry being edited
 
     const [showRoleModal, setShowRoleModal] = useState(false);
-    const [roleForm, setRoleForm] = useState({
+    // copyOf: Duplicate role — the new role starts with this one's switches, levels and "People … can manage".
+    const [roleForm, setRoleForm] = useState<{ name: string; displayName: string; copyOf?: RoleRecord | null }>({
         name: '',
-        displayName: ''
+        displayName: '',
+        copyOf: null
     });
 
     // Handle role selection change (also the first role shown once they load)
@@ -108,7 +110,8 @@ export function useRoleEditor(roles: RoleRecord[], setRoles: Dispatch<SetStateAc
                 },
                 body: JSON.stringify({
                     name: roleForm.displayName.toLowerCase().replace(/\s+/g, '_'),
-                    displayName: roleForm.displayName
+                    displayName: roleForm.displayName,
+                    ...(roleForm.copyOf ? { permissions: roleForm.copyOf.permissions || [], manageableRoles: roleForm.copyOf.manageableRoles || [] } : {})
                 })
             });
 
@@ -118,12 +121,12 @@ export function useRoleEditor(roles: RoleRecord[], setRoles: Dispatch<SetStateAc
             }
 
             const newRole = await res.json();
+            const copied = Boolean(roleForm.copyOf);
             setRoles(prev => [...prev, newRole.role]);
-            setSelectedRole(newRole.role);
-            setEditedPermissions([]);
+            selectRole(newRole.role);
             setShowRoleModal(false);
-            setRoleForm({ name: '', displayName: '' });
-            alert('Custom role created successfully!');
+            setRoleForm({ name: '', displayName: '', copyOf: null });
+            alert(copied ? 'Role duplicated. Change what differs, then Save Permissions.' : 'Custom role created successfully!');
         } catch (err) {
             alert((err as Error).message);
         }
@@ -159,15 +162,16 @@ export function useRoleEditor(roles: RoleRecord[], setRoles: Dispatch<SetStateAc
         }
     };
 
-    const openCreateRole = () => setShowRoleModal(true);
-    const closeCreateRole = () => setShowRoleModal(false);
+    const openCreateRole = () => { setRoleForm({ name: '', displayName: '', copyOf: null }); setShowRoleModal(true); };
+    const duplicateRole = (role: RoleRecord) => { setRoleForm({ name: '', displayName: `${role.displayName} copy`, copyOf: role }); setShowRoleModal(true); };
+    const closeCreateRole = () => { setShowRoleModal(false); setRoleForm({ name: '', displayName: '', copyOf: null }); };
     const openPage = (page: PageDef) => setPagePopup(page);
     const closePage = () => setPagePopup(null);
 
     return {
         selectedRole, editedPermissions, editedManageable, savingPermissions, pagePopup, showRoleModal, roleForm, setRoleForm,
         selectRole, changePermissions, togglePermission, toggleManageable, savePermissions, createRole, deleteRole,
-        openCreateRole, closeCreateRole, openPage, closePage
+        openCreateRole, duplicateRole, closeCreateRole, openPage, closePage
     };
 }
 

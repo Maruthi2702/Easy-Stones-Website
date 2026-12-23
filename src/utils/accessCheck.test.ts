@@ -13,7 +13,7 @@ describe('the access sign-off check', () => {
     const r = checkAccess(staff);
     expect(r.people).toBe(4);
     expect(r.changed).toEqual([]);
-    expect(r.flags).toEqual({ needsReportsTo: [], managerInactive: [], onLoop: [] });
+    expect(r.flags).toEqual({ needsReportsTo: [], managerInactive: [], onLoop: [], skipping: [] });
   });
 
   it('names a change a stale home location would make', () => {
@@ -38,5 +38,24 @@ describe('the access sign-off check', () => {
     expect(flags.needsReportsTo).toEqual(['under', 'writer']); // the lead uses My people themselves, so isn't asked
     expect(flags.managerInactive).toEqual(['orphan']);
     expect(flags.onLoop).toEqual(['a', 'b']);
+  });
+
+  it('never asks the top of the company, or a My people manager’s own managers, for a Reports to', () => {
+    const staff = [
+      p('owner', ['*'], [], null, { location: 'Seattle' }),
+      p('boss', ['Seattle']),
+      p('lead', ['Seattle'], ['view_people_visits'], 'boss'),
+      p('rep', ['Seattle'])
+    ];
+    expect(checkAccess(staff).flags.needsReportsTo).toEqual(['rep']);
+  });
+
+  it('flags who skips their branch, and only active people', () => {
+    const staff = [
+      p('ceo', ['*']), p('mgr', ['Puyallup'], ['view_branch_visits'], 'ceo'), p('zoe', ['Puyallup'], [], 'ceo'), p('old', ['Puyallup'], [], 'ceo', { isActive: false }),
+      p('solo', ['Tacoma'], [], 'ceo') // nobody at Tacoma sees by location, so there is no branch manager to skip
+    ];
+    // mgr reports to the CEO too, but is the branch manager: nobody at Puyallup is skipped over them.
+    expect(checkAccess(staff).flags.skipping).toEqual(['zoe']);
   });
 });

@@ -5,6 +5,8 @@ import { FormSection } from '../../../components/shared/form/FormControls';
 import { groupBySection, fullAccessOn, listedActions, setAllIn } from './permissionGroups';
 import { AutoRemindersSwitch } from '../../cardReceipts';
 import { givesAccountingApproval } from '../../../utils/receiptApproval';
+import { LEVEL_KEYS, featuresOnCard } from '../../../utils/accessLevels';
+import { LevelRow } from './AccessLevels';
 import type { PageDef } from '../types';
 
 export type PagePermissionDialogProps = {
@@ -22,8 +24,11 @@ export type PagePermissionDialogProps = {
 export default function PagePermissionDialog({ page, roleName, editedPermissions, canEdit, onToggle, onChange, onClose }: PagePermissionDialogProps) {
     // Group the card's switches by section. A switch implied by another
     // that is on (Full access) isn't listed: one note instead.
-    const groups = groupBySection(page.actions);
-    const fullOn = fullAccessOn(page.actions, editedPermissions);
+    // A level key (whose work: own / my people / my locations / everyone) is set by its picker, not a switch.
+    const switches = page.actions.filter(a => !LEVEL_KEYS.has(a.key));
+    const groups = groupBySection(switches);
+    const fullOn = fullAccessOn(switches, editedPermissions);
+    const levelFeatures = featuresOnCard(page.id);
     return (
         <FormModal
             title={<>{page.page} <span className="fm-title-sub">· {roleName}</span></>}
@@ -32,6 +37,13 @@ export default function PagePermissionDialog({ page, roleName, editedPermissions
             onSubmit={onClose}
             submitLabel="Done"
         >
+            {levelFeatures.length > 0 && (
+                <FormSection title="Whose work">
+                    <div className="perm-form-levels">
+                        {levelFeatures.map(f => <LevelRow key={f.id} feature={f} permissions={editedPermissions} canEdit={canEdit} onChange={onChange} />)}
+                    </div>
+                </FormSection>
+            )}
             {groups.map(group => {
                 const listed = listedActions(group, fullOn);
                 if (listed.length === 0) return null;

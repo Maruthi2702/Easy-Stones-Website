@@ -2073,3 +2073,127 @@ body.light-theme-active .location-missing-banner { background: #fffbeb; border-c
 .perm-form-text { display: flex; flex-direction: column; gap: 0.15rem; }
 .perm-form-label { font-weight: 600; font-size: 0.92rem; }
 .perm-form-desc { font-size: 0.8rem; color: var(--fm-mut); }
+
+/* ── Users: People | Org chart, Reports to and its warnings (2026-12-23, the access redesign) ── */
+.users-view-switch { margin-left: auto; }
+.users-view-switch .sub-tab-btn { padding: 0.5rem 1.1rem; }
+
+.people-flags-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: -0.5rem 0 1rem; }
+.people-flag-chip {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 0.45rem 0.9rem; border-radius: 999px; border: 1px solid transparent;
+    font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+}
+.people-flag-chip.red   { background: rgba(239, 68, 68, 0.14);  color: #fca5a5; }
+.people-flag-chip.amber { background: rgba(245, 158, 11, 0.14); color: #fcd34d; }
+.people-flag-chip.blue  { background: rgba(59, 130, 246, 0.14); color: #93c5fd; }
+.people-flag-chip.active { border-color: currentColor; }
+.people-flag-chip:focus-visible { outline: 2px solid #d4af37; outline-offset: 2px; }
+
+.people-flag-pill {
+    display: inline-block; margin: 0.25rem 0.3rem 0 0; padding: 0.12rem 0.5rem; border-radius: 999px;
+    font-size: 0.72rem; font-weight: 600; white-space: nowrap;
+}
+.people-flag-pill.red   { background: rgba(239, 68, 68, 0.14);  color: #fca5a5; }
+.people-flag-pill.amber { background: rgba(245, 158, 11, 0.14); color: #fcd34d; }
+.people-flag-pill.blue  { background: rgba(59, 130, 246, 0.14); color: #93c5fd; }
+.reports-to-cell > span:first-child { display: block; }
+.reports-to-none { color: #94a3b8; }
+
+body.light-theme-active .people-flag-chip.red,   body.light-theme-active .people-flag-pill.red   { background: #fee2e2; color: #991b1b; }
+body.light-theme-active .people-flag-chip.amber, body.light-theme-active .people-flag-pill.amber { background: #fef3c7; color: #92400e; }
+body.light-theme-active .people-flag-chip.blue,  body.light-theme-active .people-flag-pill.blue  { background: #dbeafe; color: #1e40af; }
+body.light-theme-active .reports-to-none { color: #64748b; }
+
+/* Org chart */
+.org-chart-toolbar { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.org-chart-location { width: 260px; max-width: 100%; }
+.org-chart-count { color: #94a3b8; font-size: 0.9rem; margin-right: auto; }
+.org-chart-note { margin: -0.25rem 0 1rem; color: #94a3b8; font-size: 0.85rem; }
+.org-tree, .org-children { list-style: none; margin: 0; padding: 0; }
+.org-children { margin-left: 1.6rem; padding-left: 1rem; border-left: 1px solid rgba(255, 255, 255, 0.1); }
+.org-node { margin: 0.5rem 0; }
+.org-card {
+    display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
+    padding: 0.6rem 0.9rem; border-radius: 10px;
+    background: rgba(15, 23, 42, 0.3); border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.org-card-context { opacity: 0.55; }
+.org-toggle, .org-toggle-space { width: 28px; height: 28px; flex: 0 0 28px; }
+.org-toggle {
+    display: inline-flex; align-items: center; justify-content: center; border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.35); background: transparent; color: inherit; cursor: pointer;
+}
+.org-toggle svg { transition: transform 0.15s ease; }
+.org-toggle.open svg { transform: rotate(90deg); }
+.org-person { display: inline-flex; align-items: center; gap: 0.65rem; min-width: 200px; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.org-person:hover .org-person-name { text-decoration: underline; }
+.org-person-names { display: flex; flex-direction: column; }
+.org-person-name { font-weight: 600; }
+.org-person-names small { color: #94a3b8; }
+.org-count { margin-left: auto; color: #94a3b8; font-size: 0.82rem; white-space: nowrap; }
+body.light-theme-active .org-card { background: #fff; border-color: #e5e7eb; }
+body.light-theme-active .org-children { border-left-color: #e2e8f0; }
+body.light-theme-active .org-toggle { border-color: #e2e8f0; }
+body.light-theme-active .org-chart-count, body.light-theme-active .org-chart-note,
+body.light-theme-active .org-person-names small, body.light-theme-active .org-count { color: #64748b; }
+@media (max-width: 640px) {
+    .users-view-switch .sub-tab-btn { padding: 0.45rem 0.8rem; }
+    .org-children { margin-left: 0.8rem; padding-left: 0.6rem; }
+    .org-person { min-width: 0; }
+    .org-count { margin-left: 0; }
+}
+
+/* Roles & Permissions: whose work a role sees (src/utils/accessLevels.ts), and Duplicate role */
+.duplicate-role-btn:hover { color: #d4af37; background: rgba(212, 175, 55, 0.12); }
+.role-list-item .duplicate-role-btn { margin-left: auto; }
+.access-levels-panel {
+    margin: 0.25rem 0 0.5rem; padding: 1.25rem 1.25rem 0.5rem; border-radius: 14px;
+    background: rgba(255, 255, 255, 0.03); border: 1.5px solid rgba(255, 255, 255, 0.08);
+}
+.access-levels-head h4 { margin: 0 0 0.3rem; font-size: 1rem; }
+.access-levels-head .subtitle { margin: 0 0 0.75rem; font-size: 0.85rem; line-height: 1.45; }
+.access-levels-group + .access-levels-group { margin-top: 0.5rem; }
+.access-levels-card {
+    margin: 0.75rem 0 0.25rem; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em;
+    text-transform: uppercase; color: #94a3b8;
+}
+.level-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+    padding: 0.7rem 0; border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.level-row-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.level-row-label { font-weight: 600; }
+.level-row-note { font-size: 0.8rem; color: #94a3b8; }
+.level-seg {
+    display: inline-flex; flex: 0 0 auto; padding: 3px; border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.level-seg-btn {
+    border: 0; background: transparent; color: #94a3b8; font: inherit; font-size: 0.82rem; font-weight: 600;
+    padding: 0.4rem 0.75rem; border-radius: 8px; cursor: pointer; white-space: nowrap;
+}
+.level-seg-btn:hover:not(:disabled):not(.on) { color: inherit; }
+.level-seg-btn.on { background: var(--gradient-primary, linear-gradient(135deg, #d4af37, #aa882c)); color: #0f172a; box-shadow: 0 2px 8px rgba(212, 175, 55, 0.2); }
+.level-seg-btn.off.on { background: rgba(148, 163, 184, 0.25); color: inherit; box-shadow: none; }
+.level-seg-btn:disabled { cursor: default; }
+.level-seg-btn:focus-visible { outline: 2px solid #d4af37; outline-offset: 1px; }
+.perm-form-levels .level-row:first-child { border-top: 0; }
+
+body.light-theme-active .access-levels-panel { background: #fff; border-color: rgba(0, 0, 0, 0.08); }
+body.light-theme-active .level-row { border-top-color: #eef0f3; }
+body.light-theme-active .level-seg { background: #f1f4f8; border-color: #e5e7eb; }
+body.light-theme-active .level-seg-btn { color: #475569; }
+body.light-theme-active .level-seg-btn.off.on { background: #e2e8f0; color: #0f172a; }
+body.light-theme-active .access-levels-card, body.light-theme-active .level-row-note { color: #64748b; }
+
+@media (max-width: 900px) {
+    .level-row { flex-direction: column; align-items: stretch; }
+    .level-seg { display: flex; width: 100%; }
+    /* Equal shares that may wrap, so the row never sets the page's width on a phone. */
+    .level-seg-btn { flex: 1 1 0; min-width: 0; white-space: normal; line-height: 1.2; padding: 0.45rem 0.3rem; }
+}
+.permissions-config-panel, .access-levels-panel, .level-row-text { min-width: 0; }
+.level-seg { max-width: 100%; }
+@media (max-width: 1024px) { .permissions-config-panel { width: 100%; box-sizing: border-box; } }
+@media (max-width: 500px) { .level-seg-btn { font-size: 0.74rem; padding: 0.45rem 0.15rem; } .access-levels-panel { padding: 1rem 0.7rem 0.25rem; } }

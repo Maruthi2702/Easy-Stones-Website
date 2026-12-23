@@ -1,9 +1,11 @@
 import React from 'react';
-import { Plus, Trash2, Save } from 'lucide-react';
+import { Plus, Trash2, Save, Copy } from 'lucide-react';
 import { TEAM_PERMISSION } from '../../../utils/teamAccess';
 import { FULL_ACCESS } from '../../../utils/usersAccess';
 import PagePermissionDialog from './PagePermissionDialog';
 import { PAGE_PERMISSIONS } from './pagePermissions';
+import { AccessLevelsPanel, levelPills } from './AccessLevels';
+import { LEVEL_KEYS } from '../../../utils/accessLevels';
 import type { UsersAllow } from '../usersAllow';
 import type { RoleRecord } from '../types';
 import type { RoleEditor } from './useRoleEditor';
@@ -44,6 +46,16 @@ export default function RolesSection({ roles, editor, allow }: RolesSectionProps
                                 <span className="role-display-name">{r.displayName}</span>
                                 <span className="role-system-name">({r.name})</span>
                             </div>
+                            {allow.addRole && (
+                                <button
+                                    className="delete-role-btn-icon duplicate-role-btn"
+                                    onClick={(e) => { e.stopPropagation(); editor.duplicateRole(r); }}
+                                    title={`Duplicate ${r.displayName}`}
+                                    aria-label={`Duplicate ${r.displayName}`}
+                                >
+                                    <Copy size={14} />
+                                </button>
+                            )}
                             {!r.isSystem && allow.deleteRole && (
                                 <button 
                                     className="delete-role-btn-icon" 
@@ -63,7 +75,7 @@ export default function RolesSection({ roles, editor, allow }: RolesSectionProps
                     <div className="permissions-panel-header">
                         <div>
                             <h3>{selectedRole.displayName} Access Permissions</h3>
-                            <p className="subtitle">Click a page card to configure which actions this role can perform.</p>
+                            <p className="subtitle">Pick whose work they see, then click a page card for what they can do there.</p>
                         </div>
                         {allow.editRole && (
                             <button 
@@ -77,11 +89,20 @@ export default function RolesSection({ roles, editor, allow }: RolesSectionProps
                         )}
                     </div>
 
+                    <AccessLevelsPanel
+                        roleName={selectedRole.displayName}
+                        permissions={editedPermissions}
+                        canEdit={allow.editRole}
+                        onChange={editor.changePermissions}
+                    />
+
                     <div className="page-permissions-grid">
                         {PAGE_PERMISSIONS.map(pageDef => {
                             const PageIcon = pageDef.icon;
-                            const enabledActions = pageDef.actions.filter(a => editedPermissions.includes(a.key));
-                            const hasAny = enabledActions.length > 0;
+                            // The level keys show as "See: My locations" pills (AccessLevels.tsx), not one by one.
+                            const enabledActions = pageDef.actions.filter(a => !LEVEL_KEYS.has(a.key) && editedPermissions.includes(a.key));
+                            const levels = levelPills(pageDef.id, editedPermissions);
+                            const hasAny = enabledActions.length > 0 || levels.length > 0;
 
                             return (
                                 <div
@@ -95,13 +116,18 @@ export default function RolesSection({ roles, editor, allow }: RolesSectionProps
                                             <PageIcon size={20} style={{ color: hasAny ? pageDef.color : undefined }} />
                                         </div>
                                         <div className="page-access-badge">
-                                            {hasAny ? `${enabledActions.length} action${enabledActions.length > 1 ? 's' : ''}` : 'No access'}
+                                            {hasAny ? `${enabledActions.length + levels.length} action${enabledActions.length + levels.length > 1 ? 's' : ''}` : 'No access'}
                                         </div>
                                     </div>
                                     <div className="page-perm-card-title">{pageDef.page}</div>
                                     <div className="page-perm-card-desc">{pageDef.description}</div>
                                     {hasAny && (
                                         <div className="page-perm-action-pills">
+                                            {levels.map(l => (
+                                                <span key={l.key} className="action-pill level-pill" style={{ background: pageDef.color + '33', color: pageDef.color }}>
+                                                    {l.label}
+                                                </span>
+                                            ))}
                                             {enabledActions.map(a => (
                                                 <span key={a.key} className="action-pill" style={{ background: pageDef.color + '33', color: pageDef.color }}>
                                                     {a.label}
