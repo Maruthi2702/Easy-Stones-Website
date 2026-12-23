@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Current state screenshots</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>body{margin:0;font-family:Inter,system-ui,sans-serif}</style>
+</helmet>
+<div style="width:1440px;box-sizing:border-box;padding:48px 56px;background:#f6f7f9;color:#1a2230;display:flex;flex-direction:column;gap:28px">
+<div style="display:flex;flex-direction:column;gap:8px">
+<h1 style="margin:0;font-size:36px">Current state</h1>
+<p style="margin:0;font-size:16px;line-height:1.5;color:#3a4558;max-width:900px">Production build, mocked API, synthetic merchants and amounts. 8 of about 100 captures are shown; the rest are in <code>docs/card-receipts-audit/screenshots/current/</code> at all six widths.</p>
+</div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;align-items:start">
+<figure style="margin:0;background:#fff;border:1px solid #d9dee6;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px">
+<img src="/_blob/af137c480a59dd4f1ecd4178bedfe249" alt="Expenses list at 1440 px" style="width:100%;height:auto;display:block;border:1px solid #e3e7ed">
+<figcaption style="font-size:14px;line-height:1.45"><b>Expenses · 1440 px.</b> Table with Receipt thumbnail column. Works. Every thumbnail is the full-size photo (R-06).</figcaption>
+</figure>
+<figure style="margin:0;background:#fff;border:1px solid #d9dee6;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px">
+<img src="/_blob/5fe8c1679e97c3ffbb8b8ea96263a714" alt="Expenses list at 768 px with the table cut off on the right" style="width:100%;height:auto;display:block;border:1px solid #e3e7ed">
+<figcaption style="font-size:14px;line-height:1.45"><b>Expenses · 768 px.</b> Table cut off at the right edge: Receipt column and row ⋯ menu unreachable (R-02).</figcaption>
+</figure>
+</div>
+<div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:20px;align-items:start">
+<figure style="margin:0;background:#fff;border:1px solid #d9dee6;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px">
+<img src="/_blob/2b51d4ed1f966605b3cf0eac11e9e931" alt="Cardholder list at 390 px" style="width:100%;height:auto;display:block">
+<figcaption style="font-size:13px;line-height:1.4"><b>Cardholder · 390.</b> Cards by day; round camera button.</figcaption>
+</figure>
+<figure style="margin:0;background:#fff;border:1px solid #d9dee6;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px">
+<img src="/_blob/944f61f036cbbf1917a899b06fe14b13" alt="Failed upload at 320 px with overlapping buttons" style="width:100%;height:auto;display:block">
+<figcaption style="font-size:13px;line-height:1.4"><b>Upload failed · 320.</b> Label overflows its pill and meets “I lost it” (R-05); no Retry (R-04).</figcaption>
+</figure>
+<figure style="margin:0;background:#fff;border:1px solid #d9dee6;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px">
+<img src="/_blob/48a02c2f6d792d4892cec91d6e67419e" alt="List failed to load but the screen says no receipts" style="width:100%;height:auto;display:block">
+<figcaption style="font-size:13px;line-height:1.4"><b>List error · 390.</b> A failed request reads as “No receipts” with Add receipt (R-01).</figcaption>
+</figure>
+<figure style="margin:0;background:#fff;border:1px solid #d9dee6;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px">
+<img src="/_blob/975699356c94196face2e667c8c5822e" alt="Waiting for me at 390 px" style="width:100%;height:auto;display:block">
+<figcaption style="font-size:13px;line-height:1.4"><b>Waiting · 390.</b> Approve and Send back sit inside a row that is itself a button (R-12).</figcaption>
+</figure>
+<figure style="margin:0;background:#fff;border:1px solid #d9dee6;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px">
+<img src="/_blob/ebb77150345070791d67a85d1d36b366" alt="Receipt drawer at 390 px" style="width:100%;height:auto;display:block">
+<figcaption style="font-size:13px;line-height:1.4"><b>Receipt · 390.</b> Drawer with full-size control.</figcaption>
+</figure>
+<figure style="margin:0;background:#fff;border:1px solid #d9dee6;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px">
+<img src="/_blob/a65cf9a55ba1316f333c7965b569a6db" alt="Statements at 390 px" style="width:100%;height:auto;display:block">
+<figcaption style="font-size:13px;line-height:1.4"><b>Statements · 390.</b> Tab roles flagged at 1440 (R-12).</figcaption>
+</figure>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1620}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

@@ -14,7 +14,6 @@
  * no link is saved. Set it to `true` to bring the step back; its code is untouched.
  */
 import { useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
 import { AlertTriangle, Upload } from 'lucide-react';
 import FormModal from '../../../components/shared/form/FormModal';
 import { FormSearchPicker } from '../../../components/shared/form/FormControls';
@@ -68,6 +67,8 @@ export default function SalesImportModal({ onClose, matchNames = MATCH_NAMES_STE
         if (!f) return;
         setBusy(true);
         try {
+            // Loaded when a file is picked, not with the page (audit R-11, 2026-12-23: this import pulled the spreadsheet library into the first load).
+            const XLSX = await import('xlsx');
             const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
             const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: null, raw: true });
             const meta = wb.Sheets['Metadata'] ? XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets['Metadata'], { header: 1 }) : [];

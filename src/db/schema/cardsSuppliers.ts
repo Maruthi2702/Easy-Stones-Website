@@ -162,6 +162,8 @@ export const cardExpenses = pgTable('card_expenses', {
 }, t => [
   idFormat('card_expenses'),
   index('card_expenses_month_day_idx').on(t.month, t.day),
+  // A From–To range reads by day alone (audit R-09, 2026-12-23): without this a 12-month range scanned the whole table.
+  index('card_expenses_day_idx').on(t.day),
   index('card_expenses_user_month_idx').on(t.userId, t.month),
   index('card_expenses_status_user_idx').on(t.status, t.userId),
   index('card_expenses_receipt_hash_idx').on(t.receiptHash),

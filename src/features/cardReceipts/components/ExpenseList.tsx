@@ -1,5 +1,6 @@
 import RowMenu from '../../../components/shared/RowMenu';
 import type { RowMenuItem } from '../../../components/shared/RowMenu';
+import { thumbUrl } from '../../../utils/receiptFile';
 import { formatMoney, isBigReceipt, statusOf, usDate } from '../../../utils/cardReceipts';
 import { statementKindLabel } from '../../../utils/statementRows';
 import { askAgeText } from '../../../utils/receiptApproval';
@@ -31,10 +32,10 @@ export function ApprovalChips({ e }: { e: Expense }) {
 export function Thumb({ e }: { e: Expense }) {
   if (e.receiptUrl) {
     return isPdfUrl(e.receiptUrl)
-      ? <span className="ccr-thumb is-pdf" aria-label="PDF receipt">PDF</span>
-      : <img className="ccr-thumb" src={e.receiptUrl} alt="" loading="lazy" decoding="async" fetchPriority="low" />;
+      ? <span className="ccr-thumb is-pdf" role="img" aria-label="PDF receipt">PDF</span>
+      : <img className="ccr-thumb" src={thumbUrl(e.receiptUrl)} alt="" loading="lazy" decoding="async" fetchPriority="low" />;
   }
-  return <span className={`ccr-thumb ${e.lostReason ? 'is-lost' : 'is-none'}`} aria-label={e.lostReason ? 'Lost receipt' : 'No receipt yet'} />;
+  return <span className={`ccr-thumb ${e.lostReason ? 'is-lost' : 'is-none'}`} role="img" aria-label={e.lostReason ? 'Lost receipt' : 'No receipt yet'} />;
 }
 
 /**
@@ -153,8 +154,8 @@ export default function ExpenseList({ rows, isPhone, categories, showHolder, sho
                   </td>
                 ) : null}
                 <td className="ccr-st-date">
-                  <button type="button" className="ccr-link-btn" onClick={(ev) => { ev.stopPropagation(); onOpen(e); }}
-                    style={{ all: 'unset', cursor: 'pointer' }} aria-label={`Open ${e.merchant} ${formatMoney(e.cents)}`}>
+                  <button type="button" className="ccr-date-open" onClick={(ev) => { ev.stopPropagation(); onOpen(e); }}
+                    aria-label={`Open ${e.merchant} ${formatMoney(e.cents)}`}>
                     {usDate(e.date)}
                   </button>
                 </td>

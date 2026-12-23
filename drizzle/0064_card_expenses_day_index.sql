@@ -1,0 +1,1 @@
+CREATE INDEX "card_expenses_day_idx" ON "card_expenses" USING btree ("day");

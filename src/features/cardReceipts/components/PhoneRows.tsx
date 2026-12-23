@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import type { KeyboardEvent, PointerEvent } from 'react';
+import type { PointerEvent } from 'react';
 import { Check } from 'lucide-react';
 import { formatMoney, isBigReceipt, statusOf } from '../../../utils/cardReceipts';
 import { statementKindLabel } from '../../../utils/statementRows';
@@ -72,13 +72,14 @@ export default function PhoneRows({ rows, today, categories, showHolder, selecti
               const showActs = Boolean(quick && (button || act.sendBack || (act.withdrawAsk && !act.answer)));
               const busy = quick?.busyId === e.id;
               return (
-                <div key={e.id} role="button" tabIndex={0}
+                <div key={e.id}
                   className={`ccr-pr${ticking ? ' is-ticking' : ''}${ticked ? ' is-ticked' : ''}${e.onStatement === true ? ' is-ok' : ''}${ticking && !canTick ? ' is-off' : ''}`}
-                  aria-pressed={ticking ? ticked : undefined}
                   onClick={() => press(e)}
-                  onKeyDown={(ev: KeyboardEvent) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); press(e); } }}
                   onPointerDown={(ev) => down(e, ev)} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop} onPointerLeave={stop}
                   onContextMenu={(ev) => { if (selection?.onStart) ev.preventDefault(); }}>
+                  {/* The row's one real button (audit R-12): it covers the row, so a tap or Enter opens it, and Approve / Send back sit beside it, never inside it. */}
+                  <button type="button" className="ccr-pr-open" aria-pressed={ticking ? ticked : undefined}
+                    aria-label={`${ticking ? 'Select' : 'Open'} ${e.merchant} ${formatMoney(e.cents)}`} />
                   {ticking ? <span className="ccr-card-tick" aria-hidden="true">{ticked ? <Check size={14} strokeWidth={3} /> : null}</span> : null}
                   <span className="ccr-pr-main">
                     {showHolder ? <span className="ccr-pr-l1"><b>{e.holderName}</b>{e.cardLabel ? <span className="ccr-pr-id">{e.cardLabel}</span> : null}</span> : null}

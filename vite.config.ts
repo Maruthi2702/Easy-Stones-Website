@@ -4,6 +4,16 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  build: {
+    rolldownOptions: {
+      output: {
+        // The spreadsheet library (about 450 KB) is used by many lazy screens, so the bundler hoisted it into a shared chunk that the
+        // first page also loaded (audit R-11, 2026-12-23: a 160 KB gzip chunk on every cold open). Its own chunk means only a screen
+        // that imports it pays for it.
+        advancedChunks: { groups: [{ name: 'xlsx', test: /node_modules[\\/]xlsx[\\/]/ }] }
+      }
+    }
+  },
   plugins: [
     react(),
     VitePWA({

@@ -39,7 +39,7 @@ describe('PhoneRows', () => {
 
   it('puts holder and card ID first, then the merchant, the category, and the amount and status on the right', () => {
     render(<PhoneRows rows={[rows[0]!]} today="2026-11-25" categories={categories} showHolder selection={null} onOpen={() => {}} />);
-    const row = screen.getByRole('button');
+    const row = document.querySelector('.ccr-pr') as HTMLElement;
     expect(within(row).getByText('Jordan Hale')).toBeTruthy();
     expect(within(row).getByText('JORD40218')).toBeTruthy();
     expect(within(row).getByText('Home Depot')).toBeTruthy();
@@ -159,23 +159,25 @@ describe('PhoneRows corners', () => {
 
   it('does not block the menu without a way to select, and does not start while already selecting', () => {
     const { unmount } = render(<PhoneRows rows={[rows[0]!]} today="" categories={categories} showHolder selection={null} onOpen={vi.fn()} />);
-    expect(fireEvent.contextMenu(screen.getByRole('button'))).toBe(true);
+    expect(fireEvent.contextMenu(document.querySelector('.ccr-pr')!)).toBe(true);
     unmount();
     const sel = selection({ active: true });
     render(<PhoneRows rows={[rows[0]!]} today="" categories={categories} showHolder selection={sel} onOpen={vi.fn()} />);
-    fireEvent.pointerDown(screen.getByRole('button'));
+    fireEvent.pointerDown(document.querySelector('.ccr-pr')!);
     act(() => { vi.advanceTimersByTime(500); });
     expect(sel.onStart).not.toHaveBeenCalled();
   });
 
-  it('opens with Enter or Space and ignores other keys', () => {
+  it('opens through its one real button, and the row itself is not a button (audit R-12)', () => {
     const onOpen = vi.fn();
     render(<PhoneRows rows={[rows[0]!]} today="" categories={categories} showHolder selection={null} onOpen={onOpen} />);
-    const row = screen.getByRole('button');
-    fireEvent.keyDown(row, { key: 'Enter' });
-    fireEvent.keyDown(row, { key: ' ' });
-    fireEvent.keyDown(row, { key: 'a' });
-    expect(onOpen).toHaveBeenCalledTimes(2);
+    const row = document.querySelector('.ccr-pr') as HTMLElement;
+    expect(row.getAttribute('role')).toBeNull();
+    expect(row.getAttribute('tabindex')).toBeNull();
+    const button = screen.getByRole('button', { name: 'Open Home Depot $86.42' });
+    expect(row.contains(button)).toBe(true);
+    fireEvent.click(button);
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
   it('tags a statement row, a no-receipt one, a lost one, a recurring one and an open question, and shows a plain card with none', () => {

@@ -464,6 +464,18 @@ describe('who sees what', () => {
     expect(await merchantsFor(ADMIN1, '/expenses?month=2026-10')).toEqual(['Costco']);
   });
 
+  it('leaves the activity history out of list rows and keeps it on the one receipt (audit R-07)', async () => {
+    const id = (await as(REP).post('/expenses', receipt()).expect(201)).body.expense.id;
+    const row = (await as(REP).get('/expenses?month=2026-10').expect(200)).body.expenses[0];
+    expect(row.history).toEqual([]);
+    expect(row.historyOmitted).toBe(true);
+    const one = (await as(REP).get(`/expenses/${id}`).expect(200)).body.expense;
+    expect(one.history.length).toBeGreaterThan(0);
+    expect(one.historyOmitted).toBeUndefined();
+    const waiting = (await as(ACCOUNTING).get('/expenses?scope=waiting').expect(200)).body.expenses;
+    expect(waiting.every((e: Loose) => e.historyOmitted === true && e.history.length === 0)).toBe(true);
+  });
+
   it('shows people their own, view-all everyone’s, and approvers what waits for them', async () => {
     await as(REP).post('/expenses', receipt()).expect(201);
     await as(MANAGER).post('/expenses', receipt({ merchant: 'Staples', total: '86.42', category: 'office_supplies' })).expect(201);
@@ -1077,6 +1089,25 @@ describe('private receipt files', () => {
     await as(NOBODY).get(`/files/${PRIV}`).expect(403);
     await as(REP).get('/files/../secret.webp').expect(404);
     await as(REP).get('/files/img_1_zz.webp').expect(404);
+  });
+
+  it('sends a small copy with ?w=, the whole file when it can’t be shrunk or the width is not sane (audit R-06)', async () => {
+    const sharp = (await import('sharp')).default;
+    const big = await sharp({ create: { width: 1200, height: 900, channels: 3, background: '#cccccc' } }).png().toBuffer();
+    files.set(`private/CardReceipts/${PRIV}`, { body: big, contentType: 'image/png', metadata: { uploader: ids.rep } });
+    const small = await as(REP).get(`/files/${PRIV}?w=240`).expect(200);
+    expect(small.headers['content-type']).toMatch(/image\/jpeg/);
+    expect((await sharp(small.body).metadata()).width).toBe(240);
+    expect(small.body.length).toBeLessThan(big.length);
+    expect(small.headers['cache-control']).toBe('private, max-age=3600');
+    // A width that isn't sane, or a file that isn't a picture, goes out whole.
+    expect((await as(REP).get(`/files/${PRIV}?w=99999`).expect(200)).body.length).toBe(big.length);
+    put(ids.rep);
+    const same = await as(REP).get(`/files/${PRIV}?w=240`).expect(200);
+    expect(same.headers['content-type']).toMatch(/image\/webp/);
+    expect(same.body.toString()).toBe('IMG');
+    // Someone who may not see it still gets nothing, thumbnail or not.
+    await as(MANAGER).get(`/files/${PRIV}?w=240`).expect(404);
   });
 
   it('saves only a file the person uploaded, and then opens it for who may see the expense', async () => {

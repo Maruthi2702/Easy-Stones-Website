@@ -584,6 +584,31 @@ like a repeat waits for its own Save anyway; a save carries `batch: {n, of}`.
 - **Never tried on a real iPhone**: press-and-hold, the sideways tabs, the Approve buttons, the camera
   shutter, the Filters sheet (its handle doesn't drag; ✕, the dimmed page and "Show N" close it).
 
+## Audit fixes (2026-12-23, branch `feat/cc-receipts-audit-fixes`; findings in `docs/card-receipts-audit/ISSUES.md`)
+
+- **A list that failed to load never says "No receipts".** The red banner has **Try again**, and the empty block says
+  "Couldn't load your receipts" (Expenses and Todo; Waiting already had its own). The page's tab strip is
+  `.ccr-tablist` (the only `role="tablist"`, holding only the tabs).
+- **List rows carry no activity history.** `GET /expenses` answers each row with `history: []` and
+  `historyOmitted: true` (`withoutHistory` in `routes/cardReceipts.ts`); `GET /expenses/:id` still sends the full
+  history, and the drawer fetches it for an opened row (`useOpenedHistory`). The Activity section stays hidden while the
+  history is not there. A new screen that shows a row's history must go through that hook, never read `history` off a list row.
+- **List thumbnails are small copies.** `GET /files/:name?w=<64–600>` answers a JPEG resized by `sharp` (the screens ask for
+  `THUMB_WIDTH` = 240 through `thumbUrl`, which only touches our own `/api/card-receipts/files/img_…` links); access checks
+  are the same as the full file, and if the resize fails the original is sent. Full-size views still use the plain link.
+- **An upload can be stopped and retried.** `uploadGuard.ts`: "Slow connection" line after 12 s, the request is stopped after
+  45 s, **Cancel** any time, and a failure keeps the picked photo with **Try again** (it does not clear the file). `fetch`
+  has no upload progress, so there is no percentage.
+- **Phone rows** are a `div` holding one real button (`.ccr-pr-open`) over the row; Approve / Send back are sibling buttons,
+  not nested in a `role="button"`. Press-and-hold selecting is unchanged.
+- **Focus and touch**: one `:focus-visible` ring for every control in `.ccr-page`; on a coarse pointer this module's own
+  small buttons are 44 px. The shared pager, search box and Filters button are **not** changed (the Dashboard uses them).
+- **Index `card_expenses_day_idx` on `day`** (migration `0064`, must be applied on Render before the push). **The Dashboard
+  tab's data loads only when the Dashboard is first shown** (`useDashboardData`, `active`), no longer when Credit Card
+  Receipts opens. SheetJS (`xlsx`) is its own chunk, loaded by the screens that import or export a workbook.
+- **Not changed (open):** the waiting list is still selected wide and filtered in the app (pushing the approvers' scope
+  into SQL would copy `receiptApproval.ts`); no server paging for Waiting or a custom range; no byte progress bar.
+
 ---
 
 ## Not built / open (do not assume)

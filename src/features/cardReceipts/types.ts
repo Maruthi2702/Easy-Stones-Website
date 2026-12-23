@@ -66,7 +66,7 @@ export type Expense = {
   reminders?: Reminders;
   sentBack: Decision | null;
   voided: { at: string; by: string; reason: string } | null;
-  createdAt: string; updatedAt: string; history: { at: string; by: string; action: string; changes: string }[];
+  createdAt: string; updatedAt: string; /** A list answer leaves the history out (audit R-07): `history` is [] and this is true until GET /expenses/:id fills it. */ historyOmitted?: boolean; history: { at: string; by: string; action: string; changes: string }[];
   mine: boolean;
   /** A line on a bank statement answers it (true), none does yet (false), or that isn't known (null / missing). */
   onStatement?: boolean | null;

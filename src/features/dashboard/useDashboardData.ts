@@ -309,17 +309,26 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
     const fullRefreshWaitingRef = React.useRef(false);
     const [visitRefreshTrigger, setVisitRefreshTrigger] = useState(0);
     const refreshVisits = useCallback(() => setVisitRefreshTrigger(value => value + 1), []);
+    // Read the dashboard's lists when it is first on screen, and again only if what they are for changed (range, location,
+    // People pick, access) — not on every visit to the tab, and not at all for someone who opens Credit Card Receipts, Customers
+    // or the Route Planner and never the Dashboard (audit R-10, 2026-12-23: that page used to fire ~8 Dashboard reads on open,
+    // including the all-time follow-up list). A live change meanwhile is waited for by the effect below.
     // The first load goes at once; a change after it waits RANGE_CHANGE_DELAY_MS so three quick
     // range or People clicks read once, for the last one (ISS-P-04).
+    const loadedFor = React.useRef<{ stats: unknown; data: unknown; access: unknown } | null>(null);
     const firstLoadDoneRef = React.useRef(false);
     useEffect(() => {
+        if (!active) return;
+        const last = loadedFor.current;
+        if (last && last.stats === fetchDashboardStats && last.data === fetchDashboardData && last.access === dashboardAccessKey) return;
         liveChangeWaitingRef.current = false;
         fullRefreshWaitingRef.current = false;
-        const load = () => { Promise.all([fetchDashboardStats(), fetchDashboardData()]); };
+        // Remembered when the read goes, so a tab closed inside the delay still loads on the next show.
+        const load = () => { loadedFor.current = { stats: fetchDashboardStats, data: fetchDashboardData, access: dashboardAccessKey }; Promise.all([fetchDashboardStats(), fetchDashboardData()]); };
         if (!firstLoadDoneRef.current) { firstLoadDoneRef.current = true; load(); return; }
         const timer = window.setTimeout(load, RANGE_CHANGE_DELAY_MS);
         return () => window.clearTimeout(timer);
-    }, [fetchDashboardStats, fetchDashboardData, dashboardAccessKey]);
+    }, [active, fetchDashboardStats, fetchDashboardData, dashboardAccessKey]);
 
     // By rep opened (or its People / branch changed while open): read the follow-up list if the one
     // on hand isn't for this query.

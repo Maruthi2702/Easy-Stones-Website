@@ -1,0 +1,50 @@
+PGlite, 20000 expenses over 24 months (833 a month), 80000 history lines, 60 holders. 7 runs each.
+
+listExpenses month, everyone (View all)                        median    35.1 ms  rows    557  json    745 KB
+listExpenses month, one holder (My receipts)                   median     1.5 ms  rows      9  json     10 KB
+listExpenses month, a team of 10                               median     7.0 ms  rows     95  json    124 KB
+listExpenses waiting (any month)                               median   338.3 ms  rows   5715  json   7688 KB
+listExpenses todo, one holder (any month)                      median     5.7 ms  rows     95  json    101 KB
+listExpenses custom range, 12 months, everyone                 median   544.3 ms  rows  10032  json  13419 KB
+   month list as sent: 745 KB; the same without 'history': 482 KB
+countExpenses month                                            median     0.4 ms  rows      1  json      0 KB
+findExpenseByReceipt (the file route, indexed)                 median     1.6 ms  rows      1  json      1 KB
+expensesByReceipt                                              median     1.5 ms  rows      1  json      1 KB
+expensesWithReceiptHash (same photo check)                     median     1.5 ms  rows      1  json      1 KB
+usualCategoryRows, one holder                                  median     1.1 ms  rows    239  json     18 KB
+findExpense by id                                              median     1.0 ms  rows      1  json      1 KB
+
+Plan: month list (everyone)
+  Limit  (cost=813.34..814.74 rows=557 width=746)
+    ->  Sort  (cost=813.34..814.74 rows=557 width=746)
+          Sort Key: day DESC, created_at DESC, id DESC
+          ->  Bitmap Heap Scan on card_expenses  (cost=8.60..787.94 rows=557 width=746)
+                Recheck Cond: (month = '2026-12'::text)
+                ->  Bitmap Index Scan on card_expenses_month_day_idx  (cost=0.00..8.46 rows=557 width=0)
+                      Index Cond: (month = '2026-12'::text)
+
+Plan: waiting list
+  Limit  (cost=3220.65..3234.94 rows=5715 width=746)
+    ->  Sort  (cost=3220.65..3234.94 rows=5715 width=746)
+          Sort Key: day DESC, created_at DESC, id DESC
+          ->  Bitmap Heap Scan on card_expenses  (cost=80.58..967.02 rows=5715 width=746)
+                Recheck Cond: (status = 'waiting'::text)
+                Filter: (voided_at IS NULL)
+                ->  Bitmap Index Scan on card_expenses_status_user_idx  (cost=0.00..79.15 rows=5715 width=0)
+                      Index Cond: (status = 'waiting'::text)
+
+Plan: range list
+  Limit  (cost=5114.70..5139.81 rows=10045 width=746)
+    ->  Sort  (cost=5114.70..5139.81 rows=10045 width=746)
+          Sort Key: day DESC, created_at DESC, id DESC
+          ->  Seq Scan on card_expenses  (cost=0.00..1115.00 rows=10045 width=746)
+                Filter: ((day >= '2025-12-22'::date) AND (day <= '2026-12-22'::date))
+
+Plan: file lookup
+  Bitmap Heap Scan on card_expenses  (cost=306.21..310.22 rows=1 width=746)
+    Recheck Cond: ((receipt_url = '/api/card-receipts/files/000000000000000000895447.jpg'::text) OR (more_receipts @> '[{"url": "x"}]'::jsonb))
+    ->  BitmapOr  (cost=306.21..306.21 rows=1 width=0)
+          ->  Bitmap Index Scan on card_expenses_receipt_url_idx  (cost=0.00..4.42 rows=1 width=0)
+                Index Cond: (receipt_url = '/api/card-receipts/files/000000000000000000895447.jpg'::text)
+          ->  Bitmap Index Scan on card_expenses_more_receipts_idx  (cost=0.00..301.79 rows=1 width=0)
+                Index Cond: (more_receipts @> '[{"url": "x"}]'::jsonb)

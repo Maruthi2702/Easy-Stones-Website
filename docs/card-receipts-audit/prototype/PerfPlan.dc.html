@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Performance, structure and phases</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>body{margin:0;font-family:Inter,system-ui,sans-serif;color:#1a2230;background:#f6f7f9}</style>
+</helmet>
+<div style="box-sizing:border-box;max-width:1280px;margin:0 auto;padding:48px 56px;display:flex;flex-direction:column;gap:32px">
+<h1 style="margin:0;font-size:36px">Performance, structure and phases</h1>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:22px">Performance baseline</h2>
+<p style="margin:0;font-size:14px;line-height:1.5;color:#3a4558;max-width:900px">Bars show response size. Database figures: PGlite with 20 000 synthetic expenses — relative cost and payload only, <b>not</b> RDS or Lambda. Browser figures: production build on localhost, no throttling. Real file sizes and AWS timings were not measured.</p>
+<div style="background:#fff;border:1px solid #d9dee6;border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:12px">
+<sc-for list="{{bars}}" as="b" hint-placeholder-count="6">
+<div style="display:grid;grid-template-columns:260px minmax(0,1fr) 150px;gap:14px;align-items:center;font-size:14px">
+<div>{{b.name}}</div>
+<div style="height:16px;background:#e8edf3;border-radius:4px;overflow:hidden"><div style="height:100%;background:{{b.color}};width:{{b.pct}}"></div></div>
+<div style="font-weight:600">{{b.value}}</div>
+</div>
+</sc-for>
+</div>
+<div style="font-size:14px;line-height:1.6;color:#243044">Cold open: 86 JS files, 1 860 KB raw (589 KB gzip); CSS 551 KB (103 KB gzip); the page chunk is 73 KB gzip; a shared 160 KB gzip chunk holds the spreadsheet library. Open waterfall: me → expenses → waiting → todo → cardholders, plus 8–9 Sales-shell reads. 49 image requests for 50 rows.</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:22px">Optimisation plan (in order)</h2>
+<ol style="margin:0;padding-left:22px;font-size:15px;line-height:1.7;color:#243044">
+<li>Leave <code>history</code> and <code>reminders</code> out of list rows; the drawer reads one expense. About −35 % payload.</li>
+<li>240 px thumbnails made at upload, backfilled lazily. Measure real files first.</li>
+<li>Server paging for Waiting and ranges; approver scope in SQL.</li>
+<li>Index on <code>day</code> (migration applied on Render before the push).</li>
+<li>One bootstrap call or parallel start instead of the waterfall.</li>
+<li>Dashboard data only on the Dashboard tab (shared shell — check both screens).</li>
+<li>Find the static import that pulls the spreadsheet library into first load.</li>
+</ol>
+<div style="font-size:14px;color:#3a4558">Not proposed: caching lists (approvals change them; a 30 s refresh on return already exists).</div>
+</section>
+
+<section style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px">
+<div style="background:#fff;border:1px solid #d9dee6;border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:8px">
+<h3 style="margin:0;font-size:18px">Proposed file structure</h3>
+<pre style="margin:0;font-size:13px;line-height:1.6;white-space:pre-wrap;color:#243044">src/features/cardReceipts/
+  CardReceiptsPage.tsx      shell and tabs only
+  ExpensesTab.tsx           (new) list, filters, pager
+  WaitingTab.tsx            (new)
+  ListStates.tsx            (new) loading · error + retry · empty
+  components/
+    ReceiptUpload.tsx       (new) progress, timeout, cancel, retry
+    useReceiptUpload.ts     (new) keeps the File
+    ReceiptThumb.tsx        (new) 240 px, role="img"
+    ExpenseForm.tsx         composes ReceiptUpload
+src/routes/
+  cardReceiptsList.ts       (split out) list and read routes
+  cardReceipts.ts           writes, files
+kept: useCardReceipts.ts, receiptApproval.ts</pre>
+<div style="font-size:13px;color:#3a4558">Share with Dashboard: Pagination, RowMenu, search, filters (already); DashboardAddButton and the list-state blocks (new).</div>
+</div>
+<div style="background:#fff;border:1px solid #d9dee6;border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:8px">
+<h3 style="margin:0;font-size:18px">Phases</h3>
+<ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.7;color:#243044">
+<li><b>Safe UX fixes</b> — R-01, R-02, R-05, R-12, R-13, R-14 (front end only)</li>
+<li><b>Upload resilience</b> — R-03, R-04</li>
+<li><b>Payload and images</b> — R-06 to R-11 (one migration, Lambda redeploy)</li>
+<li><b>Verification</b> — six widths, axe, keyboard, before/after numbers</li>
+</ol>
+<h3 style="margin:8px 0 0;font-size:18px">Acceptance criteria</h3>
+<ul style="margin:0;padding-left:20px;font-size:14px;line-height:1.6;color:#243044">
+<li>Failed list load never shows “No receipts”; Try again works</li>
+<li>768 px: row menu and Receipt reachable</li>
+<li>Hung upload: Cancel after 45 s, typed data kept; failed upload retries the same photo</li>
+<li>No overlap at 320 / 375 / 390 px</li>
+<li>Axe: no serious or critical issues on the four main screens</li>
+<li>Visible focus on every control; touch targets ≥ 44 px</li>
+<li>Month list ≤ 60 % of baseline JSON; tests, typecheck, build pass; ≥ 90 % coverage on new files</li>
+<li>Still needs a human: real logins, real phones, real receipt sizes, AWS timings</li>
+</ul>
+</div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1500}}'>
+class Component extends DCLogic {
+renderVals() {
+return { bars: [
+{name:"Month list, everyone (557 rows) · JSON",pct:"5.5%",color:"#8a6a00",value:"745 KB · 35 ms"},
+{name:"…same without history",pct:"3.6%",color:"#2f7d4f",value:"482 KB (−35 %)"},
+{name:"Waiting, any month (5 715 rows)",pct:"57%",color:"#a12a00",value:"7.7 MB · 338 ms"},
+{name:"Custom range, 12 months (10 032 rows)",pct:"100%",color:"#a12a00",value:"13.4 MB · 544 ms"},
+{name:"One holder, month (9 rows)",pct:"0.1%",color:"#2f7d4f",value:"10 KB · 1.5 ms"},
+{name:"File / hash / id lookup",pct:"0.1%",color:"#2f7d4f",value:"≈ 1–1.6 ms"}
+]};
+}
+}
+</script>
+</body>
+</html>

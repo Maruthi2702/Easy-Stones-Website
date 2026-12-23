@@ -348,7 +348,7 @@ describe('on a phone, the Waiting rows', () => {
 
   it('press and hold on a row starts selecting with it ticked', async () => {
     await show();
-    const row = screen.getAllByText('Shop a')[0]!.closest('button, [role=button]')!;
+    const row = screen.getAllByText('Shop a')[0]!.closest('.ccr-pr')!;
     fireEvent.pointerDown(row, { clientX: 5, clientY: 5, pointerId: 1 });
     await act(async () => { await new Promise((r) => setTimeout(r, 520)); });
     expect(screen.queryByRole('region', { name: 'Selected receipts' })).toBeTruthy();

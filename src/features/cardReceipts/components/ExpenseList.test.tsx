@@ -28,6 +28,9 @@ describe('StatusChip and Thumb', () => {
   it('the thumbnail is the photo, "PDF", a lost box or an empty one', () => {
     const { container, rerender } = render(<Thumb e={exp('a', { receiptUrl: 'https://x/a.jpg' }) as never} />);
     expect(container.querySelector('img')!.getAttribute('src')).toBe('https://x/a.jpg');
+    const ours = '/api/card-receipts/files/img_1797990000000_0123456789abcdef01234567.jpg';
+    rerender(<Thumb e={exp('a', { receiptUrl: ours }) as never} />);
+    expect(container.querySelector('img')!.getAttribute('src')).toBe(`${ours}?w=240`);
     rerender(<Thumb e={exp('a', { receiptUrl: 'https://x/a.pdf' }) as never} />);
     expect(screen.getByLabelText('PDF receipt')).toBeTruthy();
     rerender(<Thumb e={exp('a', { lostReason: 'Dropped it' }) as never} />);

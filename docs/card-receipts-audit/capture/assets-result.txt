@@ -1,0 +1,16 @@
+
+== 390px, cold cache, local server (no network throttling) ==
+nav timings ms: {"domContentLoaded":142,"load":142,"lcp":null} wall to .ccr: 1291 ms
+javascript   86 files  raw   1860 KB  gzip    589 KB
+css          11 files  raw    551 KB  gzip    103 KB
+font          1 files  raw     47 KB  gzip     47 KB
+image         0 files  raw      0 KB  gzip      0 KB
+largest JS: SalesPage-CMWGW6M8.js 542KB/157KB gz | logFormat-B__SIayF.js 497KB/160KB gz | index-BgoqDlpt.js 267KB/85KB gz | CardReceiptsPage-CeiT3uTZ.js 257KB/73KB gz | CustomerList-DD3_SktY.js 72KB/21KB gz | liveSocket-WYhUy1R9.js 44KB/13KB gz
+
+== 1440px, cold cache, local server (no network throttling) ==
+nav timings ms: {"domContentLoaded":104,"load":104,"lcp":null} wall to .ccr: 1247 ms
+javascript   86 files  raw   1860 KB  gzip    589 KB
+css          11 files  raw    551 KB  gzip    103 KB
+font          1 files  raw     47 KB  gzip     47 KB
+image         0 files  raw      0 KB  gzip      0 KB
+largest JS: SalesPage-CMWGW6M8.js 542KB/157KB gz | logFormat-B__SIayF.js 497KB/160KB gz | index-BgoqDlpt.js 267KB/85KB gz | CardReceiptsPage-CeiT3uTZ.js 257KB/73KB gz | CustomerList-DD3_SktY.js 72KB/21KB gz | liveSocket-WYhUy1R9.js 44KB/13KB gz

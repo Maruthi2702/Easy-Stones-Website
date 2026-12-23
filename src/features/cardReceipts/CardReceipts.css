@@ -472,6 +472,13 @@ body.light-theme-active .ccr-preview { background: var(--fm-card); }
   .ccr-page { padding: 18px 20px 120px; }
   .ccr-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ccr-col-wide { display: none; }
+  /* 768px (audit R-02): the row's ⋯ was cut off at the right. Tighter cells make the table fit; the menu column also
+     sticks to the right edge, so it stays reachable if a wide merchant or status still needs the box to scroll. */
+  .ccr-table th, .ccr-table td { padding-left: 8px; padding-right: 8px; }
+  .ccr-table th.ccr-rowmenu, .ccr-table td.ccr-rowmenu { position: sticky; right: 0; padding-left: 4px; padding-right: 8px; background: var(--ccr-surface); }
+  .ccr-table th.ccr-rowmenu { background: var(--ccr-head); }
+  .ccr-table tbody tr.is-ok td.ccr-rowmenu { background: var(--ccr-row-ok); }
+  .ccr-table tbody tr.is-ticked td.ccr-rowmenu { background: var(--ccr-gold-tint); }
   .ccr-view-top { grid-template-columns: minmax(0, 1fr); }
   .ccr-receipt img { max-height: 280px; }
 }
@@ -1056,3 +1063,35 @@ body.light-theme-active .ccr-bank.is-encore { background: #f1e9ff; color: #5b21b
 .ccr-changed .ccr-changed-parts { font-weight: 600; }
 .ccr-changed-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 @media (max-width: 639px) { .ccr-changed-actions .fm-btn { flex: 1 1 100%; min-height: 44px; } }
+
+/* Add receipt's upload on a weak signal (audit R-03 / R-04, 2026-12-23): Cancel while it sends, Try again after it fails. */
+.ccr-up-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; color: var(--fm-mut, var(--ccr-muted)); }
+.ccr-up-line .ccr-btn { min-height: 44px; }
+.ccr-up-line.is-fail { color: var(--ccr-text); }
+/* The photo actions (audit R-05): with no photo yet there are only two, and "Take photo or choose file" is long. Let the label
+   wrap and let the buttons share the row by width, instead of three fixed thirds that the label ran out of. */
+@media (max-width: 639px) {
+  .ccr-bd-actions .ccr-bill-links { grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr)); }
+  .ccr-bd-actions .ccr-textbtn { white-space: normal; line-height: 1.2; padding: 6px 8px; }
+}
+
+/* Audit R-12 / R-13 (2026-12-23). Only the tabs are the tablist; its wrapper adds no box. */
+.ccr-tablist { display: contents; }
+/* The phone row's one real button covers the row (the row itself is no longer a button, so Approve / Send back aren't nested in one). */
+.ccr-pr { position: relative; }
+.ccr-pr-open { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; background: none; cursor: pointer; border-radius: inherit; -webkit-tap-highlight-color: transparent; }
+.ccr-pr-open:focus-visible { outline: 2px solid var(--ccr-gold-ink, var(--ccr-gold)); outline-offset: -2px; }
+.ccr-pr.is-off .ccr-pr-open { cursor: default; }
+.ccr-pr-acts { position: relative; z-index: 1; }
+/* The desktop row's date opens the receipt. It had `all: unset` inline, which also unset the focus ring. */
+.ccr-date-open { all: unset; cursor: pointer; }
+.ccr-date-open:focus-visible { outline: 2px solid var(--ccr-gold-ink, var(--ccr-gold)); outline-offset: 3px; border-radius: 4px; }
+/* One visible focus ring for this screen's own controls (keyboard only; a mouse click shows none). */
+.ccr-page :is(button, a, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--ccr-gold-ink, var(--ccr-gold)); outline-offset: 2px; }
+.ccr-page .ccr-table tbody tr:focus-visible { outline-offset: -2px; }
+/* Touch screens: this screen's own small controls reach 44px. (The shared pager, search and Filters are not changed here: they are the Dashboard's too.) */
+@media (pointer: coarse) {
+  .ccr-month .ccr-btn.is-small { height: 44px; }
+  .ccr-up-line .ccr-btn, .ccr-btn.is-small { min-height: 44px; }
+  .ccr-receipt-zoom { min-height: 44px; }
+}

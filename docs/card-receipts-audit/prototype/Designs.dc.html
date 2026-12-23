@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Proposed designs</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif}
+.ph{width:390px;box-sizing:border-box;background:#fff;border:1px solid #cfd5de;border-radius:24px;overflow:hidden;display:flex;flex-direction:column;min-height:640px;color:#1a2230}
+.hd{padding:16px 20px;border-bottom:1px solid #e3e7ed;font-size:18px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+.x{width:44px;height:44px;border-radius:999px;background:#d62b2b;color:#fff;border:0;font-size:18px;font-weight:700}
+.bd{padding:20px;display:flex;flex-direction:column;gap:14px;flex:1}
+.btn{min-height:48px;border-radius:12px;border:1.5px solid #8a6a00;background:#fff;color:#5a4200;font:600 15px Inter,sans-serif;padding:0 16px}
+.gold{background:#c9a227;border-color:#c9a227;color:#1a1400}
+.cap{font-size:14px;line-height:1.5;color:#3a4558;max-width:390px}
+.lbl{font-size:13px;font-weight:600;color:#3a4558}
+.row{display:flex;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #e3e7ed}
+.th{width:56px;height:72px;border-radius:8px;background:#f1ede4;border:1px solid #dcd5c4;flex:none}
+.pill{border:1px solid #cfd5de;border-radius:8px;padding:2px 8px;font-size:12px;color:#3a4558}
+</style>
+</helmet>
+<div style="width:1760px;box-sizing:border-box;padding:48px 56px;background:#f6f7f9;color:#1a2230;display:flex;flex-direction:column;gap:32px">
+<div style="display:flex;flex-direction:column;gap:8px">
+<h1 style="margin:0;font-size:36px">Proposed designs</h1>
+<p style="margin:0;font-size:16px;line-height:1.5;color:#3a4558;max-width:980px">Same look as today (gold accent, rounded cards, shared Pagination, RowMenu, FormModal). Changes are to states and layout only. All text is synthetic.</p>
+</div>
+
+<div style="display:flex;gap:40px;align-items:flex-start">
+<div style="display:flex;flex-direction:column;gap:12px">
+<div class="ph">
+<div class="hd"><span>Add receipt</span><button class="x" aria-label="Close">✕</button></div>
+<div class="bd">
+<div class="lbl">Receipt photo</div>
+<div style="border:1.5px solid #cfd5de;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;gap:12px;align-items:center"><div class="th"></div>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px"><div style="font-weight:600;font-size:15px">Uploading photo…</div><div style="font-size:13px;color:#3a4558">1.4 MB of 3.2 MB · slow connection</div>
+<div style="height:8px;border-radius:99px;background:#e3e7ed;overflow:hidden"><div style="width:44%;height:100%;background:#c9a227"></div></div></div></div>
+<div style="display:flex;gap:10px"><button class="btn" style="flex:1">Cancel</button><button class="btn" style="flex:1" disabled>Send for approval</button></div>
+</div>
+<div style="font-size:13px;color:#3a4558;line-height:1.5">You can fill in the details while it uploads. If it takes longer than 45 seconds you can Cancel or try again — nothing you typed is lost.</div>
+<div class="lbl">Merchant</div><div style="border:1.5px solid #cfd5de;border-radius:12px;min-height:48px;padding:0 14px;display:flex;align-items:center;font-size:16px">Sample Fuel &amp; Mart</div>
+</div></div>
+<div class="cap"><b>A · Upload in progress (R-03).</b> Real progress, a 45 s timeout, Cancel, and the form stays editable.</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:12px">
+<div class="ph">
+<div class="hd"><span>Add receipt</span><button class="x" aria-label="Close">✕</button></div>
+<div class="bd">
+<div role="alert" style="background:#fdecec;border:1px solid #d62b2b;border-radius:12px;padding:12px 14px;font-size:15px;line-height:1.4">The upload didn’t finish. Your photo is kept.</div>
+<div style="border:1.5px solid #cfd5de;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;gap:12px;align-items:center"><div class="th"></div><div style="font-weight:600;font-size:15px">receipt-1042.jpg · 3.2 MB</div></div>
+<button class="btn gold">Try again</button>
+<button class="btn">Choose another photo</button>
+<button class="btn">I lost it</button>
+</div>
+</div></div>
+<div class="cap"><b>B · Upload failed (R-04, R-05).</b> The file is kept; actions stack full width, no overlap at 320 px.</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:12px">
+<div class="ph">
+<div class="hd"><span>Receipts · Dec 2026</span></div>
+<div class="bd" style="align-items:center;justify-content:center;text-align:center;gap:12px">
+<div style="width:56px;height:56px;border-radius:99px;background:#fdecec;border:1px solid #d62b2b;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:24px;color:#a11">!</div>
+<div style="font-size:18px;font-weight:700">Couldn’t load your receipts</div>
+<div style="font-size:15px;line-height:1.5;color:#3a4558;max-width:280px">Check your connection and try again. Your receipts are not lost.</div>
+<button class="btn gold" style="min-width:180px">Try again</button>
+</div></div>
+<div class="cap"><b>C · List failed to load (R-01).</b> A real error with a retry; “No receipts” and Add receipt appear only when the load succeeded and was empty.</div>
+</div>
+</div>
+
+<div style="display:flex;gap:40px;align-items:flex-start">
+<div style="display:flex;flex-direction:column;gap:12px;width:768px">
+<div style="background:#fff;border:1px solid #cfd5de;border-radius:14px;padding:8px 20px;color:#1a2230">
+<div class="row" style="border-top:0"><div class="th" style="width:44px;height:56px"></div>
+<div style="flex:1;display:flex;flex-direction:column;gap:4px"><div style="font-weight:600;font-size:16px">Sample Fuel &amp; Mart</div><div><span class="pill">Fuel</span></div></div>
+<div style="flex:1;display:flex;flex-direction:column;gap:4px;font-size:14px;color:#3a4558"><div>Dec 22 · Card ••0000</div><div>Priya Example · Seattle</div></div>
+<div style="display:flex;flex-direction:column;gap:4px;text-align:right"><div style="font-weight:700;font-size:17px">$90.69</div><div style="font-size:13px;font-weight:600;color:#7a5a00">Waiting</div></div>
+<button class="btn" style="width:44px;padding:0" aria-label="Row menu">⋯</button></div>
+<div class="row"><div class="th" style="width:44px;height:56px"></div>
+<div style="flex:1;display:flex;flex-direction:column;gap:4px"><div style="font-weight:600;font-size:16px">Example Office Supply</div><div><span class="pill">Office</span></div></div>
+<div style="flex:1;display:flex;flex-direction:column;gap:4px;font-size:14px;color:#3a4558"><div>Dec 21 · Card ••0001</div><div>Sam Sample · Kent</div></div>
+<div style="display:flex;flex-direction:column;gap:4px;text-align:right"><div style="font-weight:700;font-size:17px">$212.40</div><div style="font-size:13px;font-weight:600;color:#1d6b3a">Approved</div></div>
+<button class="btn" style="width:44px;padding:0" aria-label="Row menu">⋯</button></div>
+</div>
+<div class="cap" style="max-width:768px"><b>D · Tablet, 768 px (R-02).</b> Two lines per row, every row fits the width, thumbnail is a 240 px image, the ⋯ menu is always reachable. Same pattern as the Network tab.</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:12px;width:760px">
+<div style="background:#fff;border:1px solid #cfd5de;border-radius:14px;padding:16px 20px;color:#1a2230;font-size:14px;line-height:1.6">
+<div style="font-weight:700;font-size:16px;margin-bottom:6px">E · Accessibility and focus (R-12, R-13, R-14)</div>
+<ul style="margin:0;padding-left:20px">
+<li>Visible focus ring on every control: 2 px outline #7a5a00, 2 px offset, one shared token.</li>
+<li>Phone Waiting row: the open action is a real link; Approve and Send back are sibling buttons, not nested.</li>
+<li>Thumbnails are <code>role="img"</code> with the merchant as the label.</li>
+<li>Pager, Search, Close, Filters and month buttons are 44 px on touch screens.</li>
+<li>Receipt preview scroller is focusable; Statements tabs get proper tab roles.</li>
+</ul></div>
+<div class="cap" style="max-width:760px">Desktop at 1024 and 1440 keeps today’s table; the only desktop changes are focus rings, the thumbnail source and the error / loading states from A–C.</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1760,"height":1320}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>
