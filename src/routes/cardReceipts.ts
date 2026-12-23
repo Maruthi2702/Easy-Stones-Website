@@ -1,3 +1,4 @@
+import { filtersFromQuery, receiptPage, waitingCounts } from '../utils/receiptListQuery.ts';
 import { pushReceiptSentBack, pushReceiptReopened } from '../services/pushEvents.ts';
 import { stagedDataUrl } from '../services/stagedUploads.ts';
 import { notifyAsked as defaultNotifyAsked, notifyAnswered as defaultNotifyAnswered, type AskNotifyDeps } from '../services/receiptAskNotify.ts';
@@ -633,7 +634,11 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     }
   });
 
-  const listHandler = async (req: Request, res: Response) => {
+  /**
+   * The list a request names, as the screens get it: each row's view for this viewer, the Waiting queue cut to what waits for them.
+   * Answers the request itself (and returns null) when it can't be read. Shared by the whole list and by its pages.
+   */
+  const readList = async (req: Request, res: Response): Promise<{ views: ReturnType<typeof withoutHistory<Awaited<ReturnType<typeof viewsOf>>[number]>>[]; truncated: boolean } | null> => {
     const { scope = '', month = '', from = '', to = '', statementMonth = '', bank = '' } = scalarQuery(req) as { scope?: string; month?: string; from?: string; to?: string; statementMonth?: string; bank?: string };
     const me = userIdOf(req);
     try {
@@ -641,18 +646,18 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       // A statement month (2026-12-11, src/utils/statementScope.ts): the receipts one bank's statement answers, whatever their own day.
       // Accounting and Admin only (the Amex check switch), and only where statements are kept (Postgres).
       const picked = parseScope(statementMonth, bank);
-      if (picked.problem) return res.status(400).json({ message: picked.problem });
+      if (picked.problem) { res.status(400).json({ message: picked.problem }); return null; }
       const statement = picked.scope;
       if (statement && scope !== 'todo') {
-        if (!mayUseStatements(userOf(req))) return res.status(403).json({ message: 'Your role can’t list receipts by statement.' });
-        if (areaOn('card_receipts') !== 'postgres') return res.status(503).json({ message: 'Statements need Credit Card Receipts on Postgres.' });
+        if (!mayUseStatements(userOf(req))) { res.status(403).json({ message: 'Your role can’t list receipts by statement.' }); return null; }
+        if (areaOn('card_receipts') !== 'postgres') { res.status(503).json({ message: 'Statements need Credit Card Receipts on Postgres.' }); return null; }
       }
       let filter: db.ExpenseFilter;
       if (scope === 'waiting') {
         // A login with no Approve can never have anything waiting (every way in needs it): nothing to read. Others read only the
         // rows their switches could ever make theirs (waitingScopeOf); the check below stays the one that decides.
         const scopeOfViewer = waitingScopeOf(viewer);
-        if (scopeOfViewer.kind === 'none') return res.json({ expenses: [] });
+        if (scopeOfViewer.kind === 'none') return { views: [], truncated: false };
         filter = { kind: 'waiting', scope: scopeOfViewer, ...(statement ? { statement } : {}) };
       } else if (scope === 'todo') {
         // Review B1 (2026-11-24): the caller's own receipts still to finish, from any month — a charge from
@@ -665,10 +670,10 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
           period = { kind: 'statement', statement };
         } else if (from || to) {
           const problem = rangeProblem(from, to);
-          if (problem) return res.status(400).json({ message: problem });
+          if (problem) { res.status(400).json({ message: problem }); return null; }
           period = { kind: 'range', from, to };
         } else {
-          if (!isMonth(month)) return res.status(400).json({ message: 'Provide a month as YYYY-MM.' });
+          if (!isMonth(month)) { res.status(400).json({ message: 'Provide a month as YYYY-MM.' }); return null; }
           period = { kind: 'month', month };
         }
         if (scope === 'all') {
@@ -679,7 +684,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
             const team = await teamOfRequest(req);
             filter = team === ALL_PEOPLE ? { ...period } : { ...period, userIds: [...team] };
           } else {
-            return res.status(403).json({ message: 'You can see your own expenses only.' });
+            res.status(403).json({ message: 'You can see your own expenses only.' }); return null;
           }
         } else {
           filter = { ...period, userId: me };
@@ -690,13 +695,46 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       let views = (await viewsOf(rows, viewer)).filter((v) => mayViewHolderReceipts(viewer, v.holderKind, v.userId)).map(withoutHistory);
       // Waiting for me: what the rules say waits for the caller (an approval theirs to give, or a question to them).
       if (scope === 'waiting') views = views.filter((v) => v.waitingReason != null);
-      res.json({ expenses: views, ...(rows.length >= EXPENSE_LIST_CAP ? { truncated: true } : {}) });
+      return { views, truncated: rows.length >= EXPENSE_LIST_CAP };
     } catch (error) {
       console.error('[card-receipts] list failed:', error);
       res.status(500).json({ message: 'Could not load the expenses.' });
+      return null;
     }
   };
+  const listHandler = async (req: Request, res: Response) => {
+    const list = await readList(req, res);
+    if (list) res.json({ expenses: list.views, ...(list.truncated ? { truncated: true } : {}) });
+  };
   router.get('/expenses', opener, validateScalarRequest, listHandler);
+
+  /**
+   * One page of the same list (2026-12-23, speed plan phase 3): the same reading as GET /expenses, cut on the server with the
+   * screen's own rules (src/utils/receiptListQuery.ts) — `people`, `category`, `cardBank` (the card's bank — `bank` is the statement scope's), `statementState` (on / off), `status`,
+   * `q` (search), `waiting` (the Waiting queue: accounting / second / asked), `page`, `limit` (25 / 50 / 100). It answers the page's rows, the
+   * tile totals (`totals` = before status and search, `shown` = what matches), the counts beside every Filters choice and the
+   * ids of every match, so a screen need not hold the month. Nothing else changes: the whole list is still GET /expenses.
+   */
+  router.get('/expenses/page', opener, validateScalarRequest, async (req: Request, res: Response) => {
+    const list = await readList(req, res);
+    if (!list) return;
+    try {
+      const q = scalarQuery(req) as Record<string, string>;
+      const categories = (await categoriesList()).map(categoryView);
+      const wait = ['accounting', 'second', 'asked'].includes(q.waiting || '') ? q.waiting : '';
+      const source = wait ? list.views.filter((v) => v.waitingReason === wait) : list.views;
+      const page = receiptPage(source, filtersFromQuery(q), categories, q.page, q.limit);
+      res.json({
+        expenses: page.rows, page: page.page, pages: page.pages, rowsPerPage: page.rowsPerPage, total: page.total,
+        totals: page.totals, shown: page.shown, counts: page.counts, ids: page.ids,
+        ...(wait || q.scope === 'waiting' ? { waitCounts: waitingCounts(list.views) } : {}),
+        ...(list.truncated ? { truncated: true } : {})
+      });
+    } catch (error) {
+      console.error('[card-receipts] list page failed:', error);
+      res.status(500).json({ message: 'Could not load the expenses.' });
+    }
+  });
 
   /**
    * Opening the page in ONE call (2026-12-23, docs/card-receipts-audit/SPEED_PLAN.md phase 1): who's signed in, the month's list,

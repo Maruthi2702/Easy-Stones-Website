@@ -1,3 +1,4 @@
+import { NO_FILTERS, facetCounts, visibleExpenses, waitingCounts as waitCounts } from '../utils/receiptListQuery.ts';
 import type { Loose } from '../types/records.ts';
 // Credit Card Receipts (src/routes/cardReceipts.ts) against a throwaway
 // in-memory MongoDB: categories seeded once and managed, one card per person,
@@ -1762,5 +1763,68 @@ describe('Waiting for me reads only what the caller could ever be asked about (s
 
   it('a statement asked for without the Amex check is still refused, even where the list would be empty', async () => {
     await as(REP).get('/expenses?scope=waiting&statementMonth=2026-10').expect(403);
+  });
+});
+
+describe('GET /expenses/page: the list cut on the server (speed plan, phase 3)', () => {
+  const MONTH = '2026-10';
+  const seed = async () => {
+    for (let i = 0; i < 7; i += 1) {
+      await as(REP).post('/expenses', receipt({ date: `2026-10-${String(10 + i).padStart(2, '0')}`, merchant: i % 2 ? 'Home Depot' : `Cafe ${i}`, total: `${10 + i}.00`, category: i % 3 ? 'office_supplies' : 'travel_lunch' })).expect(201);
+    }
+  };
+
+  it('holds exactly what the screen would show from the whole list: rows, totals, shown and every count', async () => {
+    await seed();
+    const whole = (await as(ACCOUNTING).get(`/expenses?scope=all&month=${MONTH}`).expect(200)).body.expenses as Loose[];
+    const cats = (await as(ACCOUNTING).get('/categories').expect(200)).body.categories;
+    for (const f of [NO_FILTERS, { ...NO_FILTERS, category: 'office_supplies' }, { ...NO_FILTERS, search: 'home depot' }, { ...NO_FILTERS, status: 'waiting', bank: 'amex' }, { ...NO_FILTERS, people: [ids.rep] }]) {
+      const query = new URLSearchParams({ scope: 'all', month: MONTH, limit: '25', q: f.search, status: f.status, category: f.category, cardBank: f.bank, people: f.people.join(',') }).toString();
+      const page = (await as(ACCOUNTING).get(`/expenses/page?${query}`).expect(200)).body;
+      const want = visibleExpenses(whole as never[], f, cats);
+      expect(page.expenses.map((e: Loose) => e.id)).toEqual(want.rows.map((e) => e.id));
+      expect(page.ids).toEqual(want.rows.map((e) => e.id));
+      expect(page.total).toBe(want.rows.length);
+      expect(page.totals).toEqual(want.totals);
+      expect(page.shown).toEqual(want.shown);
+      expect(page.counts).toEqual(facetCounts(whole as never[], f, cats));
+    }
+  });
+
+  it('cuts pages of 25 / 50 / 100 that join into the whole list with no row twice, and clamps a page past the end', async () => {
+    await seed();
+    const all = (await as(ACCOUNTING).get(`/expenses?scope=all&month=${MONTH}`).expect(200)).body.expenses.map((e: Loose) => e.id);
+    expect(all.length).toBe(7);
+    const first = (await as(ACCOUNTING).get(`/expenses/page?scope=all&month=${MONTH}&limit=25&page=1`).expect(200)).body;
+    expect(first.expenses.map((e: Loose) => e.id)).toEqual(all);
+    expect(first).toMatchObject({ page: 1, pages: 1, rowsPerPage: 25, total: 7 });
+    const past = (await as(ACCOUNTING).get(`/expenses/page?scope=all&month=${MONTH}&page=9`).expect(200)).body;
+    expect(past.page).toBe(1);
+    const odd = (await as(ACCOUNTING).get(`/expenses/page?scope=all&month=${MONTH}&limit=7`).expect(200)).body;
+    expect(odd.rowsPerPage).toBe(50);
+    expect(first.expenses.every((e: Loose) => e.historyOmitted === true)).toBe(true);
+  });
+
+  it('keeps the list\'s walls: a cardholder sees only their own, View all is required for scope=all, a bad month is refused', async () => {
+    await seed();
+    await as(MANAGER).post('/expenses', receipt({ merchant: 'Manager lunch' })).expect(201);
+    const mine = (await as(REP).get(`/expenses/page?scope=mine&month=${MONTH}`).expect(200)).body;
+    expect(mine.total).toBe(7);
+    await as(REP).get(`/expenses/page?scope=all&month=${MONTH}`).expect(403);
+    await as(REP).get('/expenses/page?scope=mine&month=nope').expect(400);
+    await as(NOBODY).get(`/expenses/page?scope=mine&month=${MONTH}`).expect(403);
+    await as(REP).get(`/expenses/page?scope=mine&statementMonth=${MONTH}`).expect(403);
+  });
+
+  it('Waiting for me: only what waits for the caller, narrowed by queue, with the queue counts of the whole queue', async () => {
+    await seed();
+    const whole = (await as(ACCOUNTING).get('/expenses?scope=waiting').expect(200)).body.expenses as Loose[];
+    const all = (await as(ACCOUNTING).get('/expenses/page?scope=waiting').expect(200)).body;
+    expect(all.expenses.map((e: Loose) => e.id)).toEqual(whole.map((e) => e.id));
+    expect(all.waitCounts).toEqual(waitCounts(whole as never[]));
+    const accounting = (await as(ACCOUNTING).get('/expenses/page?scope=waiting&waiting=accounting').expect(200)).body;
+    expect(accounting.expenses.every((e: Loose) => e.waitingReason === 'accounting')).toBe(true);
+    expect(accounting.waitCounts).toEqual(all.waitCounts);
+    expect((await as(REP).get('/expenses/page?scope=waiting').expect(200)).body.expenses).toEqual([]);
   });
 });
