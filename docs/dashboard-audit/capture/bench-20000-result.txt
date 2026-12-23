@@ -1,0 +1,30 @@
+PGlite, 20000 visits, 4000 resources, 2000 customers, 30 reps (team of 10). 5 runs each.
+-- one rep
+visits Today                                               median     3 ms  min     3 ms  rows 1  json 1 KB
+visits 30 days                                             median     5 ms  min     5 ms  rows 36  json 19 KB
+follow-up read (filterType=followup, all time)             median    31 ms  min    29 ms  rows 667  json 377 KB
+   of which are follow-ups: 204; in Today's view: 2; pending 2
+rollups Today                                              median     6 ms  min     5 ms  rows -  json 0 KB
+resources 30 days                                          median     3 ms  min     3 ms  rows 36  json 14 KB
+-- team of 10
+visits Today                                               median     3 ms  min     3 ms  rows 9  json 5 KB
+visits 30 days                                             median    12 ms  min    12 ms  rows 305  json 164 KB
+follow-up read (filterType=followup, all time)             median   252 ms  min   244 ms  rows 6670  json 3752 KB
+   of which are follow-ups: 1920; in Today's view: 19; pending 19
+rollups Today                                              median     6 ms  min     6 ms  rows -  json 0 KB
+resources 30 days                                          median     4 ms  min     4 ms  rows 63  json 25 KB
+-- everyone (*)
+visits Today                                               median     4 ms  min     4 ms  rows 33  json 18 KB
+visits 30 days                                             median    32 ms  min    29 ms  rows 854  json 458 KB
+follow-up read (filterType=followup, all time)             median   800 ms  min   793 ms  rows 20000  json 11271 KB
+   of which are follow-ups: 5951; in Today's view: 56; pending 56
+rollups Today                                              median     5 ms  min     5 ms  rows -  json 0 KB
+resources 30 days                                          median     6 ms  min     6 ms  rows 181  json 71 KB
+
+Plan for the team visit scope:
+Aggregate  (cost=642.38..642.39 rows=1 width=8)
+  ->  Bitmap Heap Scan on visits  (cost=14.84..642.27 rows=43 width=0)
+        Recheck Cond: (visit_date >= '2026-11-22'::date)
+        Filter: (COALESCE(created_by_id, created_by_customer_id) = ANY ('{000000000000000000000064,000000000000000000000065,000000000000000000000066,000000000000000000000067,000000000000000000000068,000000000000000000000069,00000000000000000000006a,00000000000
+        ->  Bitmap Index Scan on visits_date_idx  (cost=0.00..14.80 rows=869 width=0)
+              Index Cond: (visit_date >= '2026-11-22'::date)

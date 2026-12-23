@@ -1,0 +1,15 @@
+import { chromium } from 'playwright';
+import * as F from './fixture.mjs';
+const BASE='http://127.0.0.1:4175'; const ALL=F.visitsFor(120,9); const me=F.people[0];
+const user={...me,id:me._id,type:'internal',pinnedTabs:[],permissions:['view_dashboard','view_customers','view_branch_visits']};
+const b=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,args:['--no-sandbox','--disable-gpu','--no-zygote']});
+const page=await (await b.newContext({viewport:{width:1440,height:900},serviceWorkers:'block',permissions:['geolocation'],geolocation:{latitude:47.6,longitude:-122.3}})).newPage();
+await page.routeWebSocket('**/socket.io/**',s=>s.close());
+await page.route(`${BASE}/api/**`,r=>{const u=new URL(r.request().url());const p=u.pathname;const j=x=>r.fulfill({json:x});
+ if(p==='/api/auth/verify')return j({valid:true,authType:'admin'}); if(p==='/api/user/me')return j(user); if(p==='/api/salesreps')return j({data:F.people});
+ if(p==='/api/dashboard/visits')return j(ALL); if(p==='/api/dashboard/stats')return j({visits:ALL.length}); return j([]);});
+await page.goto(`${BASE}/sales?tab=dashboard`); await page.waitForSelector('[aria-label="Sales visits"] > li'); await page.waitForTimeout(800);
+const scrollers=async()=>page.evaluate(()=>{const out=[];for(const el of [document.scrollingElement,document.body,...document.querySelectorAll('*')]){if(el&&el.scrollTop>0)out.push((el.className||el.tagName)+':'+el.scrollTop)}return [...new Set(out)].slice(0,4)});
+await page.getByRole('button',{name:'Next page'}).scrollIntoViewIfNeeded(); console.log('before:',await scrollers());
+await page.getByRole('button',{name:'Next page'}).click(); await page.waitForTimeout(1200); console.log('after next page:',await scrollers());
+await b.close();
