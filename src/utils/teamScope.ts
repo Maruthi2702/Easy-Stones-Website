@@ -17,8 +17,8 @@ import type { Loose } from '../types/records.ts';
  *   a person's locations their location plus assigned locations; someone assigned '*' (an admin, the shared login) is
  *                        on no branch's team — only an all-locations viewer sees them
  *   teammates            everyone working at one of the viewer's locations, deactivated people included (their history
- *                        stays), and the viewer themselves — minus anyone who SKIPS their branch (their Reports to
- *                        works at none of their locations) unless the viewer is above them in Reports to
+ *                        stays), and the viewer themselves — and, once SKIP_RULE_ON, minus anyone who SKIPS their
+ *                        branch (their Reports to works at none of their locations) unless the viewer is above them
  *
  * A team is `ALL_PEOPLE` ('*', everyone) or a Set of user id strings.
  */
@@ -61,21 +61,30 @@ export const reachLocations = (viewer: Loose | null | undefined) => {
   return [...new Set([...assigned, ...(home && home !== '*' ? [home] : [])])];
 };
 
+/**
+ * The skip rule (phase 2 of the design): someone whose Reports to works at none of their locations is hidden from their
+ * branch's My locations viewers. OFF until Krish turns it on after the phase 2 check, because filling in Reports to for
+ * the Weekly Report (a regional manager → the sales director on All locations) would otherwise hide people at once.
+ * scripts/access-levels-check.ts shows who it would hide from whom. Turning it on is this one line and a deploy.
+ */
+export const SKIP_RULE_ON = false;
+export type ReachOptions = { skipRule?: boolean };
+
 const indexOf = (staff: Loose[] | OrgIndex) => (Array.isArray(staff) ? indexStaff(staff) : staff);
 
 /**
  * The viewer's teammates (see above): `ALL_PEOPLE` or a Set of ids, always holding the viewer. Someone who skips
  * their branch (orgChart.ts `skipsBranch`) is left out unless the viewer is above them in Reports to.
  */
-export const teammatesOf = (viewer: Loose | null | undefined, staff: Loose[] = [], index?: OrgIndex) => {
+export const teammatesOf = (viewer: Loose | null | undefined, staff: Loose[] = [], index?: OrgIndex, { skipRule = SKIP_RULE_ON }: ReachOptions = {}) => {
   const locations = reachLocations(viewer);
   if (locations === ALL_PEOPLE) return ALL_PEOPLE;
   const me = idOf(viewer);
-  const org = index ?? indexStaff(list(staff) as Loose[]);
+  const org = skipRule ? index ?? indexStaff(list(staff) as Loose[]) : null;
   const ids = new Set(
     list(staff)
       .filter((p) => teamLocationsOf(p).some((l) => locations.includes(l)))
-      .filter((p) => idOf(p) === me || !skipsBranch(p, org) || isAbove(me, idOf(p), org))
+      .filter((p) => !org || idOf(p) === me || !skipsBranch(p, org) || isAbove(me, idOf(p), org))
       .map(idOf)
   );
   if (me) ids.add(me);
@@ -97,9 +106,9 @@ export const myPeopleOf = (viewer: Loose | null | undefined, staff: Loose[] | Or
  */
 export type Reach = { kind: 'reach'; me: string; locations: typeof ALL_PEOPLE | Set<string>; people: Set<string> };
 
-export const reachOf = (viewer: Loose | null | undefined, staff: Loose[] = []): Reach => {
+export const reachOf = (viewer: Loose | null | undefined, staff: Loose[] = [], options: ReachOptions = {}): Reach => {
   const index = indexStaff(list(staff) as Loose[]);
-  return { kind: 'reach', me: idOf(viewer), locations: teammatesOf(viewer, staff, index), people: myPeopleOf(viewer, index) };
+  return { kind: 'reach', me: idOf(viewer), locations: teammatesOf(viewer, staff, index, options), people: myPeopleOf(viewer, index) };
 };
 
 export const isReach = (v: unknown): v is Reach => Boolean(v) && typeof v === 'object' && (v as Reach).kind === 'reach';
@@ -123,10 +132,10 @@ export const teamAt = (reach: unknown, level: HeldLevel, meId: unknown = ''): ty
  * THE question every people screen asks: whose work `viewer` reaches on `featureId` (accessLevels.ts FEATURES), as
  * ALL_PEOPLE or a Set of ids. A level of 'none' is an empty Set (the feature isn't on); 'own' is just them.
  */
-export const scopeOf = (viewer: Loose | null | undefined, featureId: string, staff: Loose[] | Reach = []): typeof ALL_PEOPLE | Set<string> => {
+export const scopeOf = (viewer: Loose | null | undefined, featureId: string, staff: Loose[] | Reach = [], options: ReachOptions = {}): typeof ALL_PEOPLE | Set<string> => {
   const level = levelOf(viewer, featureId);
   if (level === 'none' || level === 'own' || level === 'everyone') return teamAt(null, level, idOf(viewer));
-  const reach = isReach(staff) ? staff : reachOf(viewer, staff);
+  const reach = isReach(staff) ? staff : reachOf(viewer, staff, options);
   return teamAt(reach, level);
 };
 

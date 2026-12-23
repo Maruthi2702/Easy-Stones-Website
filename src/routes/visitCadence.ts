@@ -3,7 +3,7 @@ import type { Request, RequestHandler } from 'express';
 import * as staffData from '../db/staff/index.ts';
 import * as data from '../db/visitCadence/index.ts';
 import { attachPermissions } from '../services/rolePermissions.ts';
-import { teamOfRequest } from '../services/teamDirectory.ts';
+import { scopeOfRequest } from '../services/teamDirectory.ts';
 import { personWeeks, todayAt } from '../services/visitWeek.ts';
 import { deliverVisitMessage } from '../services/visitReminders.ts';
 import type { ReminderSenders } from '../services/receiptReminders.ts';
@@ -186,7 +186,7 @@ export default function createVisitCadenceRouter({ authenticate, requireSalesPag
   async function peopleFor(req: StaffRequest, asked: string) {
     const viewer = viewerOf(req);
     const staff = await staffDirectory();
-    const team = canViewTeamGoals(viewer) ? await teamOfRequest(req) : null;
+    const team = canViewTeamGoals(viewer) ? await scopeOfRequest(req, 'sales_goals') : null;
     const wanted = asked === 'team' ? staff.filter((u) => team && inTeam(team, u._id) && isSalesRep(u)).map((u) => String(u._id))
       : (asked ? asked.split(',') : ['me']).map((s) => (s === 'me' ? viewer.id : s.toLowerCase()));
     const allowed = new Set<string>();
