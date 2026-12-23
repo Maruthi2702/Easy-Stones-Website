@@ -226,9 +226,10 @@ describe('dashboard live changes', () => {
     });
 
     it('defers a visit refresh while hidden and uses the latest filters on return', async () => {
-        const live = { active: false };
+        const live = { active: true };
         const { result, rerender } = renderHook(() => useDashboardData(deps(live)));
         await waitFor(() => expect(result.current.dashboardTableLoading).toBe(false));
+        live.active = false; rerender();
         request.mockClear();
         vi.useFakeTimers();
         try {
@@ -262,9 +263,10 @@ describe('dashboard live changes', () => {
     });
 
     it('waits while the dashboard is not on screen, then reloads when it is', async () => {
-        const live = { customerRefreshTrigger: 0, resourceRefreshTrigger: 0, active: false };
+        const live = { customerRefreshTrigger: 0, resourceRefreshTrigger: 0, active: true };
         const { result, rerender } = renderHook(() => useDashboardData(deps(live)));
         await waitFor(() => expect(result.current.statsLoading).toBe(false));
+        live.active = false; rerender();
         const before = calls('/dashboard/stats').length;
         vi.useFakeTimers();
         try {
@@ -276,6 +278,20 @@ describe('dashboard live changes', () => {
             await act(async () => { vi.advanceTimersByTime(0); });
             expect(calls('/dashboard/stats').length).toBe(before + 1);
         } finally { vi.useRealTimers(); }
+    });
+
+    it('reads nothing while another page is open, loads once when the Dashboard is first shown, and not again on each return (audit R-10)', async () => {
+        const live = { active: false };
+        const { rerender } = renderHook(() => useDashboardData(deps(live)));
+        await act(async () => { await Promise.resolve(); });
+        expect(calls('/dashboard/stats')).toHaveLength(0);
+        expect(calls('/dashboard/visits')).toHaveLength(0);
+        live.active = true; rerender();
+        await waitFor(() => expect(calls('/dashboard/stats')).toHaveLength(1));
+        live.active = false; rerender();
+        live.active = true; rerender();
+        await act(async () => { await Promise.resolve(); });
+        expect(calls('/dashboard/stats')).toHaveLength(1);
     });
 
     it('still shows loading for a new range', async () => {

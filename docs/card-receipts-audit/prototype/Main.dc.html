@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CC Receipts audit overview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#1a2230;background:#f6f7f9}
+a{color:#7a5a00}a:hover{color:#4d3900}
+</style>
+</helmet>
+<div style="box-sizing:border-box;max-width:1280px;margin:0 auto;padding:48px 56px;display:flex;flex-direction:column;gap:32px">
+<div style="display:flex;flex-direction:column;gap:12px">
+<h1 style="margin:0;font-size:40px;line-height:1.1;letter-spacing:-0.5px">CC Receipts — audit and redesign proposal</h1>
+<p style="margin:0;font-size:17px;line-height:1.5;color:#3a4558;max-width:860px">Phase 1 of 2. Screens, workflows, evidence and proposed designs for Sales → Credit Card Receipts. <b>Nothing in the app has been changed.</b> Approve, change or reject items below and phase 2 (implementation and before/after checks) starts.</p>
+<div style="display:flex;gap:12px;flex-wrap:wrap">
+<span style="background:#fff4cc;border:1px solid #c9a227;border-radius:999px;padding:6px 14px;font-size:14px;font-weight:600;color:#4d3900">Awaiting approval</span>
+<span style="background:#e8edf3;border-radius:999px;padding:6px 14px;font-size:14px;color:#2a3546">All screenshots use synthetic data</span>
+<span style="background:#e8edf3;border-radius:999px;padding:6px 14px;font-size:14px;color:#2a3546">Widths 320 · 375 · 390 · 768 · 1024 · 1440</span>
+</div>
+</div>
+
+<section style="display:flex;flex-direction:column;gap:14px">
+<h2 style="margin:0;font-size:24px">Highest-impact recommendations</h2>
+<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px">
+<sc-for list="{{top}}" as="t" hint-placeholder-count="5">
+<div style="background:#fff;border:1px solid #d9dee6;border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:8px">
+<div style="font-size:13px;font-weight:700;color:#7a5a00">{{t.ids}}</div>
+<div style="font-size:16px;font-weight:600;line-height:1.3">{{t.title}}</div>
+<div style="font-size:14px;line-height:1.45;color:#3a4558">{{t.body}}</div>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:14px">
+<h2 style="margin:0;font-size:24px">Findings (15)</h2>
+<div style="overflow-x:auto;background:#fff;border:1px solid #d9dee6;border-radius:12px">
+<table style="border-collapse:collapse;width:100%;min-width:900px;font-size:14px;line-height:1.45">
+<thead><tr style="text-align:left;background:#eef1f5"><th style="padding:12px 14px;width:56px">ID</th><th style="padding:12px 14px;width:56px">Pri</th><th style="padding:12px 14px">Finding and evidence</th><th style="padding:12px 14px;width:300px">Proposed fix</th></tr></thead>
+<tbody>
+<sc-for list="{{issues}}" as="i" hint-placeholder-count="6">
+<tr style="border-top:1px solid #e3e7ed;vertical-align:top">
+<td style="padding:12px 14px;font-weight:700">{{i.id}}</td>
+<td style="padding:12px 14px;font-weight:700;color:#7a2a00">{{i.p}}</td>
+<td style="padding:12px 14px"><b>{{i.title}}</b><br><span style="color:#3a4558">{{i.ev}}</span></td>
+<td style="padding:12px 14px;color:#243044">{{i.fix}}</td>
+</tr>
+</sc-for>
+</tbody></table>
+</div>
+<p style="margin:0;font-size:14px;color:#3a4558">Full register with affected files: <code>docs/card-receipts-audit/ISSUES.md</code>.</p>
+</section>
+
+<section style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px">
+<div style="background:#fff;border:1px solid #d9dee6;border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:8px">
+<h3 style="margin:0;font-size:18px">Tested</h3>
+<ul style="margin:0;padding-left:20px;font-size:14px;line-height:1.6;color:#243044">
+<li>Layout at six widths, two personas (accounting; a plain cardholder)</li>
+<li>Loading, empty, error, slow, upload-failed, save-failed states</li>
+<li>Automated accessibility scan (axe) at 390 and 1440; Tab order; Esc</li>
+<li>Hung upload, tab-switch refetches, open-time request list</li>
+<li>20 000-row query bench (relative, PGlite) and cold-open asset sizes</li>
+</ul></div>
+<div style="background:#fff;border:1px solid #d9dee6;border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:8px">
+<h3 style="margin:0;font-size:18px">Not tested or not measurable here</h3>
+<ul style="margin:0;padding-left:20px;font-size:14px;line-height:1.6;color:#243044">
+<li>Real logins and permissions on real data; a real iPhone or Android</li>
+<li>Real receipt file sizes; RDS, Lambda and S3 timings</li>
+<li>Dark mode, 200 % zoom, on-screen keyboard</li>
+<li>Double-tap on Send and saving offline (probes inconclusive)</li>
+<li>Receipt Categories admin, statement upload, export and audit dialogs</li>
+<li>Reminders and digest (off by rule, never run)</li>
+</ul></div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2300}}'>
+class Component extends DCLogic {
+renderVals() {
+return {
+top: [
+{ids:"R-03 · R-04 · R-05",title:"Uploads that survive weak signal",body:"Progress, timeout, Cancel, and a Retry that keeps the photo. Fix the overflowing failed-upload row on phones."},
+{ids:"R-01",title:"A failed load is not \"No receipts\"",body:"Show a real error with Try again; never offer an empty month when the request failed."},
+{ids:"R-02",title:"Tablet table",body:"At 768 px the Receipt column and the row menu are cut off. Use the two-line row layout."},
+{ids:"R-06 · R-07",title:"Lighter list",body:"Real thumbnails instead of full photos; leave history and reminders out of list rows."},
+{ids:"R-12 · R-13",title:"Accessibility",body:"Nested buttons, missing roles, and 26 of 30 Tab stops with no visible focus."}
+],
+issues: [
+{id:"R-01",p:"P1",title:"Error state shows the empty state",ev:"List failure shows “No receipts for December 2026”, Add receipt and a pager; no Try again.",fix:"Separate error block with Try again."},
+{id:"R-02",p:"P1",title:"768 px table clipped",ev:"Receipt column and row ⋯ menu unreachable on tablet; 1024 and 1440 fine.",fix:"Two-line rows ≤ 900 px or a scrolling table with a sticky action column."},
+{id:"R-03",p:"P1",title:"No upload timeout, progress or cancel",ev:"Mocked hang: still “Uploading…” after 30 s, Send disabled, only exit is closing the form.",fix:"Progress, 45 s timeout, Cancel; keep the form."},
+{id:"R-04",p:"P1",title:"No Retry after failed upload",ev:"Input cleared and photo dropped; no retry button.",fix:"Keep the File; Try again / Choose another."},
+{id:"R-05",p:"P1",title:"Failed-upload row overflows ≤ 390 px",ev:"“Take photo or choose file” runs out of its pill and hits “I lost it”; worst at 320.",fix:"Stack actions; let the label wrap."},
+{id:"R-06",p:"P1",title:"Thumbnails are full-size originals",ev:"49 image requests at open for 50 rows; no thumbnail variant. Real byte sizes not measured.",fix:"240 px thumbnail at upload, lazy backfill."},
+{id:"R-07",p:"P1",title:"List rows carry history and reminders",ev:"About 35 % of payload (745 → 482 KB at 557 rows); waiting and range reads unpaginated.",fix:"Slim list; fetch detail on open; server paging."},
+{id:"R-08",p:"P2",title:"Waiting query not scoped in SQL",ev:"338 ms, 7.7 MB at 20 000 rows (stress mix, PGlite).",fix:"Push approver scope and reason into SQL."},
+{id:"R-09",p:"P2",title:"No index on day",ev:"12-month range: seq scan, 544 ms, 13.4 MB.",fix:"Index (day, created_at); page the range."},
+{id:"R-10",p:"P2",title:"Sales shell loads Dashboard data here",ev:"8–9 unrelated requests at open, including all-time follow-ups.",fix:"Load per tab (shared shell — check Dashboard)."},
+{id:"R-11",p:"P2",title:"Cold-open weight",ev:"589 KB gzip JS; a 160 KB gzip chunk holds the spreadsheet library.",fix:"Trace the static import; keep it dynamic."},
+{id:"R-12",p:"P2",title:"Accessibility scan",ev:"Nested buttons in phone Waiting rows, aria-label on spans, tab roles on Statements, unfocusable scroller, contrast.",fix:"Real controls and roles; contrast tokens."},
+{id:"R-13",p:"P2",title:"Focus ring missing",ev:"26 of the first 30 Tab stops show no visible focus.",fix:"One :focus-visible token."},
+{id:"R-14",p:"P3",title:"Touch targets under 44 px",ev:"Pager 38×40 (shared), search 42, close 36, filters 42, month stepper 32.",fix:"44 px on coarse pointers; re-check Dashboard."},
+{id:"R-15",p:"P3",title:"Phone FAB over rows mid-scroll",ev:"End of list clears it; hand-rolled, not the Dashboard + button.",fix:"Reuse DashboardAddButton."}
+]
+};
+}
+}
+</script>
+</body>
+</html>

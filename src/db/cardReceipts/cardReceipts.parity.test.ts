@@ -168,7 +168,9 @@ describe('categories', () => {
     expect(moved.body).toEqual({ deleted: true, moved: 1 });
     const kept = (await same(REP, a => a.get('/expenses?month=2026-10'))).body.expenses.find((e: Loose) => e.id === seeded.waiting);
     expect(kept.category).toBe('fuel');
-    expect(kept.history.at(-1).changes).toMatch(/Travel Lunch → Fuel/);
+    // A list row leaves its history out (audit R-07); the one receipt has it.
+    const one = (await same(REP, a => a.get(`/expenses/${seeded.waiting}`))).body.expense;
+    expect(one.history.at(-1).changes).toMatch(/Travel Lunch → Fuel/);
     // One nothing uses goes on its own.
     const parking = cats.find((c: Loose) => c.name === 'parking');
     expect((await same(ACCOUNTING, a => a.del(`/categories/${parking._id}`))).body).toEqual({ deleted: true, moved: 0 });

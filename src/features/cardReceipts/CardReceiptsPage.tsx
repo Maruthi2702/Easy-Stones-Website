@@ -15,6 +15,7 @@ import { usePagination } from '../../components/shared/paginationConfig';
 import { BANK_FILTERS, CARD_RECEIPTS, FILTER_STATUSES, STATUSES, can, formatMoney, inRange, rangeLabel, holderMayEdit, anyoneMayEdit, managerMayEdit, onBank, monthLabel, shiftMonth, monthOf, usDate } from '../../utils/cardReceipts';
 import { useCardReceipts } from './useCardReceipts';
 import { useReceiptLink } from './useReceiptLink';
+import { useOpenedHistory } from './useOpenedHistory';
 import { listAllExpenses, listPeriodForExport, loadNoReceiptReasons, warmReader } from './cardReceiptsApi';
 import { wakesReader } from './readWhileUploading';
 import { exportFileName, exportPeriodKey, exportScope, statementPeriodText, type ExportChoice } from '../../utils/cardReceiptsExport';
@@ -208,8 +209,9 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
     }
   } : undefined;
 
-  const opened = openId ? source.find((e) => e.id === openId) || data.expenses.find((e) => e.id === openId) || data.waiting.find((e) => e.id === openId)
+  const openedRow = openId ? source.find((e) => e.id === openId) || data.expenses.find((e) => e.id === openId) || data.waiting.find((e) => e.id === openId)
     || data.todo.find((e) => e.id === openId) || (data.pinned?.id === openId ? data.pinned : null) : null;
+  const opened = useOpenedHistory(openedRow);
   const index = opened ? rows.findIndex((e) => e.id === opened.id) : -1;
   // The arrows in an opened receipt step through the page of the list on screen, in its order (never across pages).
   const around = opened ? neighboursOf(paged.map((e) => e.id), opened.id) : null;
@@ -424,7 +426,9 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
         {phoneHead ? <div className="ccr-psearch">{searchNode}</div> : null}
 
         {showWaiting || canCards || canStatements ? (
-          <div className={`ccr-tabs${tab === 'statements' && data.month && !isPhone ? ' has-month' : ''}`} role="tablist">
+          <div className={`ccr-tabs${tab === 'statements' && data.month && !isPhone ? ' has-month' : ''}`}>
+            {/* Only the tabs are the tablist (audit R-12): the month stepper and tools beside them are not tabs. `display: contents` keeps the layout. */}
+            <div className="ccr-tablist" role="tablist">
             <button type="button" role="tab" aria-selected={tab === 'expenses'} className={`ccr-tab${tab === 'expenses' ? ' is-on' : ''}`} onClick={() => setTab('expenses')}>
               <ReceiptText size={17} aria-hidden="true" />{data.viewAll ? 'Expenses' : 'My expenses'}
             </button>
@@ -443,6 +447,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
                 <CreditCard size={17} aria-hidden="true" />Cards
               </button>
             ) : null}
+            </div>
             {tab === 'statements' && data.month && !isPhone ? <span className="ccr-tabs-break" aria-hidden="true" /> : null}
             {tab === 'statements' && data.month && !isPhone ? <PeriodBar month={data.month} today={me?.today || ''} onMonth={stepMonth} statement={statementPeriod} /> : null}
             {tab === 'statements' && !isPhone ? <span className="ccr-tab-tools" ref={setTabSlot} /> : null}
@@ -453,7 +458,9 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
         {/* Phone: the period (or what's waiting) as a quiet line under the tabs. */}
         {phoneHead && phoneSub ? <div className="ccr-fbar"><span className="ccr-ttl-sub">{phoneSub}</span></div> : null}
 
-        {data.error ? <div className="ccr-note is-error" role="alert">{data.error}</div> : null}
+        {data.error ? (
+          <div className="ccr-note is-error" role="alert"><span>{data.error}</span> <button type="button" className="ccr-btn" onClick={data.reload}>Try again</button></div>
+        ) : null}
         {data.truncated && tab !== 'waiting' ? (
           <div className="ccr-note is-error" role="alert">This list is too long to show in full: the newest receipts are here and older ones are left out, so the totals below are only for these. Narrow the month, range or filters to see the rest.</div>
         ) : null}
@@ -537,7 +544,9 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
                   rowActions={showRowActions ? rowActions : undefined} today={me?.today || ''} quick={quick} />
               ) : (
                 <div className="ccr-empty">
-                  {data.loading ? <span>Loading…</span> : tab === 'waiting' && data.waitingError ? (
+                  {data.loading ? <span>Loading…</span> : data.error && tab !== 'waiting' ? (
+                    <><h3>Couldn’t load your receipts</h3><span>Check your connection and try again. Your receipts are not lost.</span></>
+                  ) : tab === 'waiting' && data.waitingError ? (
                     <span>The receipts waiting for you couldn’t be loaded.</span>
                   ) : base.length || filtered || filters.search ? (
                     <><h3>Nothing matches</h3><span>Clear the search or the filters.</span></>

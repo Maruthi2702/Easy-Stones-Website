@@ -837,7 +837,7 @@ describe('on a phone (owner’s design, 2026-11-26)', () => {
     const day = screen.getByRole('region', { name: 'Fri, Oct 9' });
     // The day's total, and the row's own amount.
     expect(within(day).getAllByText('$115.79')).toHaveLength(2);
-    const row = within(day).getByRole('button');
+    const row = day.querySelector('.ccr-pr') as HTMLElement;
     expect(within(row).getByText('Maruthi Ponugupati')).toBeTruthy();
     expect(within(row).getByText('MARU92069')).toBeTruthy();
     expect(within(row).getByText('JINYA Ramen Bar')).toBeTruthy();

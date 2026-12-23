@@ -13,6 +13,7 @@ import { duplicatePhotoLine, receiptFileProblem } from '../../../utils/receiptFi
 import { MAX_RECEIPT_FILES, billMismatchLine, centsText, cleanExpense, defaultSubOf, fieldsOf, mayStayIncomplete, typedBillMismatch, type ExpenseInput, type ExpenseProblems, type RepeatInfo } from '../../../utils/cardReceipts';
 import { suggestCategory, type UsualCategory } from '../../../utils/merchantCategory';
 import { NOT_ONE_PAYMENT_LINE, fillFromScan, scanIsEmpty, scanLine, type ReceiptScan, type ScanField } from '../../../utils/receiptScan';
+import { SLOW_AFTER_MS, UPLOAD_TIMEOUT_MS, uploadFailLine } from '../uploadGuard';
 import type { ExpenseBody, ScanWhat, UploadOptions, UploadResult } from '../cardReceiptsApi';
 import { readingOf, startEarlyRead, type ScanAnswer } from '../readWhileUploading';
 import { fingerprintOf } from '../receiptFingerprint';
@@ -99,6 +100,11 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  // A slow upload says so, can be cancelled and is stopped after UPLOAD_TIMEOUT_MS; a failed one keeps its file for Try again (audit R-03 / R-04).
+  const [slow, setSlow] = useState(false);
+  const [retry, setRetry] = useState<{ file: File; skipRead: boolean } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const stopReason = useRef<'' | 'timeout' | 'cancel'>('');
   const [serverError, setServerError] = useState('');
   // Whose receipt a new one is: the person's own when they have a card, else someone they pick.
   const forOthers = !expense && holders.length > 0;
@@ -205,6 +211,13 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
     setServerError('');
     setReadLine('');
     setDupLine('');
+    setRetry(null);
+    setSlow(false);
+    stopReason.current = '';
+    const ctl = new AbortController();
+    abortRef.current = ctl;
+    const slowTimer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    const stopTimer = setTimeout(() => { stopReason.current = 'timeout'; ctl.abort(); }, UPLOAD_TIMEOUT_MS);
     let url = '';
     let early: Promise<ScanAnswer> | null = null;
     try {
@@ -216,14 +229,23 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
       // Read while it uploads (readWhileUploading.ts): a lone file is read from its bytes as it is stored. With other files
       // already on the payment they are read together afterwards, so nothing starts early.
       if (!skipRead && !valuesRef.current.moreReceipts.length) early = startEarlyRead(scan, data);
-      const res = await upload(data, { hash, except: expense?.id });
+      const res = await upload(data, { hash, except: expense?.id, signal: ctl.signal });
       url = res.url;
       setDupLine(duplicatePhotoLine(res.duplicate));
       set({ receiptUrl: url });
       setLost(false);
     } catch (err) {
-      setServerError((err as Error).message || 'Could not upload the receipt. Try again.');
+      // Cancel is the person's own choice: no error, nothing kept. A timeout or a failure keeps the file for Try again.
+      const why = stopReason.current as '' | 'timeout' | 'cancel';
+      if (why !== 'cancel') {
+        setServerError(uploadFailLine(err, why === 'timeout'));
+        setRetry({ file, skipRead });
+      }
     } finally {
+      clearTimeout(slowTimer);
+      clearTimeout(stopTimer);
+      abortRef.current = null;
+      setSlow(false);
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
     }
@@ -232,6 +254,11 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
     else askForDetails(valuesRef.current, file.type !== 'application/pdf');
     return url;
   };
+
+  const cancelUpload = () => { stopReason.current = 'cancel'; abortRef.current?.abort(); };
+  const retryUpload = () => { if (retry) pickFile(retry.file, { skipRead: retry.skipRead }); };
+  // Closing the form stops an upload still going.
+  useEffect(() => () => { stopReason.current = 'cancel'; abortRef.current?.abort(); }, []);
 
   /**
    * More files for the same payment: each goes up the moment it is picked, like the first, and is warned about if another
@@ -449,6 +476,18 @@ export default function ExpenseForm({ expense, startLost = false, initialFile = 
               <BillCard {...billOf(values)} savedDate={expense?.date || ''} receiptUrl={lost ? '' : values.receiptUrl} lost={lost} uploading={uploading} reading={reading} note={reading ? '' : cardNote} noteTone={!reading && readLine ? 'check' : undefined}
                 viewingLarge={viewing} onPhoto={onPhoto} today={today} errors={submitted ? billErrorsOf(problems) : {}} set={set} fromBank={expense?.status === 'missing'} focusRequest={focusBill}
                 warnings={[lost ? '' : dupLine, lost ? '' : splitLine]}>
+                {uploading ? (
+                  <div className="ccr-up-line" role="status">
+                    <span>{slow ? 'Slow connection: still sending…' : 'Sending your photo…'}</span>
+                    <button type="button" className="ccr-btn" onClick={cancelUpload}>Cancel</button>
+                  </div>
+                ) : null}
+                {!uploading && retry && !lost ? (
+                  <div className="ccr-up-line is-fail">
+                    <span>Your photo is kept.</span>
+                    <button type="button" className="ccr-btn gold" onClick={retryUpload}>Try again</button>
+                  </div>
+                ) : null}
                 <div className="ccr-bill-links">
                   {!lost ? (
                     <>

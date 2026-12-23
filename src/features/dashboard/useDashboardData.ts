@@ -261,11 +261,20 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
     const fullRefreshWaitingRef = React.useRef(false);
     const [visitRefreshTrigger, setVisitRefreshTrigger] = useState(0);
     const refreshVisits = useCallback(() => setVisitRefreshTrigger(value => value + 1), []);
+    // Read the dashboard's lists when it is first on screen, and again only if what they are for changed (range, location,
+    // People pick, access) — not on every visit to the tab, and not at all for someone who opens Credit Card Receipts, Customers
+    // or the Route Planner and never the Dashboard (audit R-10, 2026-12-23: that page used to fire ~8 Dashboard reads on open,
+    // including the all-time follow-up list). A live change meanwhile is waited for by the effect below.
+    const loadedFor = React.useRef<{ stats: unknown; data: unknown; access: unknown } | null>(null);
     useEffect(() => {
+        if (!active) return;
+        const last = loadedFor.current;
+        if (last && last.stats === fetchDashboardStats && last.data === fetchDashboardData && last.access === dashboardAccessKey) return;
+        loadedFor.current = { stats: fetchDashboardStats, data: fetchDashboardData, access: dashboardAccessKey };
         liveChangeWaitingRef.current = false;
         fullRefreshWaitingRef.current = false;
         Promise.all([fetchDashboardStats(), fetchDashboardData()]);
-    }, [fetchDashboardStats, fetchDashboardData, dashboardAccessKey]);
+    }, [active, fetchDashboardStats, fetchDashboardData, dashboardAccessKey]);
 
     // A change somewhere else (the socket's customer / resource triggers —
     // anyone's save, at any branch): reload quietly, once per burst

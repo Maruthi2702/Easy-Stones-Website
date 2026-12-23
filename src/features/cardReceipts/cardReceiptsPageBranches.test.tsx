@@ -89,6 +89,25 @@ describe('notes above the list', () => {
     expect(text()).toContain('This list is too long to show in full');
   });
 
+  it('a failed load is an error with Try again, never "No receipts" or Add receipt (audit R-01)', async () => {
+    fake.list = [];
+    fake.fail = [/scope=all/];
+    await show();
+    expect(text()).toContain('Couldn’t load your receipts');
+    expect(text()).not.toContain('No receipts for');
+    expect(screen.queryByRole('button', { name: /^Add receipt$/ })?.closest('.ccr-empty')).toBeNull();
+    fake.fail = []; fake.list = LIST;
+    await click(screen.getAllByRole('button', { name: 'Try again' })[0]!);
+    expect(text()).not.toContain('Couldn’t load your receipts');
+    expect(text()).toContain('Shop a');
+  });
+
+  it('only the tabs are the tablist, so the month stepper beside them is not a stray child (audit R-12)', async () => {
+    await show();
+    const list = screen.getByRole('tablist');
+    expect(Array.from(list.children).every((c) => c.getAttribute('role') === 'tab')).toBe(true);
+  });
+
   it('says earlier months may be missing and tries again when asked', async () => {
     fake.fail = [/scope=todo/];
     await show();

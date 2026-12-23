@@ -28,7 +28,7 @@ import { isBatchMarker, batchNote, type BatchMarker } from '../utils/receiptBatc
 import rateLimit from 'express-rate-limit';
 import { PostgresRateLimitStore } from '../services/rateLimitStore.ts';
 import { isRealPdfDataUrl } from '../utils/receiptPdf.ts';
-import { isReceiptHash, type PhotoDuplicate } from '../utils/receiptFile.ts';
+import { isReceiptHash, thumbWidthOf, type PhotoDuplicate } from '../utils/receiptFile.ts';
 import { createHash } from 'node:crypto';
 import { isFilesCdnUrl, isCloudinaryUrl } from '../utils/fileUrls.ts';
 import { getFileStore, type FileStore } from '../services/fileStore.ts';
@@ -246,6 +246,11 @@ async function viewsOf(rows: readonly Loose[], viewer: ApprovalViewer) {
     return expenseView(e, viewer, kinds.get(String(e.userId)) ?? '', issuer, onStatement);
   });
 }
+/**
+ * A list row leaves out its activity history (audit R-07, 2026-12-23): about a third of the answer, and only the open receipt
+ * shows it, fetched through GET /expenses/:id. `historyOmitted` tells the screen to fetch it.
+ */
+export const withoutHistory = <T extends { history?: unknown }>(v: T): Omit<T, 'history'> & { history: never[]; historyOmitted: true } => ({ ...v, history: [], historyOmitted: true });
 /** One expense as the screens get it. */
 const viewOf = async (e: Loose, viewer: ApprovalViewer) => (await viewsOf([e], viewer))[0]!;
 
@@ -675,7 +680,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       }
       const rows = await db.listExpenses(filter);
       // An Admin's own receipts only reach Accounting and Admins, whatever View all / View branch say.
-      let views = (await viewsOf(rows, viewer)).filter((v) => mayViewHolderReceipts(viewer, v.holderKind, v.userId));
+      let views = (await viewsOf(rows, viewer)).filter((v) => mayViewHolderReceipts(viewer, v.holderKind, v.userId)).map(withoutHistory);
       // Waiting for me: what the rules say waits for the caller (an approval theirs to give, or a question to them).
       if (scope === 'waiting') views = views.filter((v) => v.waitingReason != null);
       res.json({ expenses: views, ...(rows.length >= EXPENSE_LIST_CAP ? { truncated: true } : {}) });
@@ -1510,12 +1515,25 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       let allowed = holding.length === 0 && file.metadata.uploader === userIdOf(req);
       for (const e of holding) { if (await mayViewReceipt(req, e)) { allowed = true; break; } }
       if (!allowed) return res.status(404).json({ message: 'Receipt not found.' });
-      const type = /^(image\/(webp|jpeg|png|gif)|application\/pdf)$/.test(file.contentType) ? file.contentType : 'application/octet-stream';
+      let type = /^(image\/(webp|jpeg|png|gif)|application\/pdf)$/.test(file.contentType) ? file.contentType : 'application/octet-stream';
+      // A list row's small picture (audit R-06, 2026-12-23): `?w=240` sends a shrunk copy instead of the 2000px photo. Made on the
+      // fly and cached by the browser like the original; if it can't be made the whole file goes out as before.
+      let body: Buffer | Uint8Array = file.body;
+      const width = thumbWidthOf((scalarQuery(req) as { w?: string }).w);
+      if (width && /^image\/(jpeg|png|webp)$/.test(type)) {
+        try {
+          const sharp = (await import('sharp')).default;
+          body = await sharp(file.body).rotate().resize({ width, withoutEnlargement: true }).jpeg({ quality: 72 }).toBuffer();
+          type = 'image/jpeg';
+        } catch (error) {
+          console.warn('[card-receipts] thumbnail not made, sending the original:', (error as Error).message);
+        }
+      }
       res.set({
         'Content-Type': type, 'Cache-Control': RECEIPT_FILE_CACHE, 'Vary': 'Cookie', 'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox", 'Content-Disposition': 'inline'
       });
-      res.send(file.body);
+      res.send(body);
     } catch (error) {
       console.error('[card-receipts] receipt file failed:', error);
       res.status(500).json({ message: 'Could not open the receipt.' });

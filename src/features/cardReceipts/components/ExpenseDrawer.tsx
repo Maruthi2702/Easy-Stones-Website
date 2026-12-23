@@ -426,7 +426,7 @@ export default function ExpenseDrawer({
         </FormSection>
       ) : null}
 
-      <FormSection>
+      {e.historyOmitted ? null : <FormSection>
         <details className="ccr-hist ccr-act-wrap" open>
           <summary className="ccr-act-h">Activity · {e.history.length + (hasAddedLine ? 0 : 1)}</summary>
           <ul className="ccr-act">
@@ -436,7 +436,7 @@ export default function ExpenseDrawer({
             {hasAddedLine ? null : <li><em aria-hidden="true" /><div><b>{e.addedByName || e.holderName} added the receipt{e.addedByName ? ` for ${e.holderName}` : ''}</b><small>{when(e.createdAt)}</small></div></li>}
           </ul>
         </details>
-      </FormSection>
+      </FormSection>}
       </>}
     </FormModal>
   );

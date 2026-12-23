@@ -55,7 +55,7 @@ export default function ReceiptPreview({ url, files, startAt = 0, onClose, varia
         {viewer || isPdfUrl(shown) ? null : <a className="ccr-preview-link" href={shown} target="_blank" rel="noreferrer">Full size</a>}
         {viewer ? null : <button type="button" className="ccr-preview-btn is-close" aria-label="Hide the receipt" onClick={onClose}><X size={16} /></button>}
       </div>
-      <div ref={box} className="ccr-preview-scroll" onDoubleClick={onDoubleClick}>
+      <div ref={box} className="ccr-preview-scroll" tabIndex={0} role="group" aria-label="Receipt picture, scroll to move around" onDoubleClick={onDoubleClick}>
         {isPdfUrl(shown)
           ? <PdfPages key={shown} url={shown} zoom={zoom} options={RECEIPT_PDF_OPTIONS} classNames={RECEIPT_PDF} />
           : <img src={shown} alt={several ? `Receipt file ${index + 1} of ${several.length}` : 'The receipt'} style={{ width: `${zoom}%` }} draggable={false} />}

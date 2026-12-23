@@ -14,12 +14,13 @@ import type { AskTarget, Card, Category, Expense, Me, Person, RemindBody, Addabl
  * Each resolves the JSON body or throws an Error whose message can be shown
  * as is; `status`, `problems` (field → message) and `repeat` ride along on it.
  */
-async function call<T>(path: string, { method = 'GET', body, query, rawBody }: { method?: string; body?: unknown; query?: Query; rawBody?: string } = {}): Promise<T> {
+async function call<T>(path: string, { method = 'GET', body, query, rawBody, signal }: { method?: string; body?: unknown; query?: Query; rawBody?: string; signal?: AbortSignal } = {}): Promise<T> {
   const qs = query ? `?${new URLSearchParams(queryEntries(query))}` : '';
   let res: Response;
   try {
     res = await authFetch(`${API_URL}/api/card-receipts${path}${qs}`, {
       method,
+      ...(signal ? { signal } : {}),
       ...(rawBody !== undefined ? { body: rawBody } : body !== undefined && { body: JSON.stringify(body) })
     });
   } catch {
@@ -122,11 +123,11 @@ export const remindExpenses = (body: RemindBody) => call<RemindResult>('/expense
  * Stores a photo / PDF. `hash` is its fingerprint (receiptFingerprint.ts) and `except` the receipt being edited: the answer's
  * `duplicate` is a receipt that already has this file (src/utils/receiptFile.ts), a warning only.
  */
-export type UploadOptions = { hash?: string; except?: string };
+export type UploadOptions = { hash?: string; except?: string; /** Stops the upload (Cancel, or the form's time limit). */ signal?: AbortSignal };
 export type UploadResult = { url: string; duplicate?: PhotoDuplicate | null };
 export const uploadReceipt = async (data: string, opts: UploadOptions = {}) =>
   // A big PDF goes to S3 first and the body names it (src/api/stagedUpload.ts); anything else is the data URL as before.
-  call<UploadResult>('/attachments', { method: 'POST', rawBody: await dataUrlBody(data, 'receipt', { ...(opts.hash ? { hash: opts.hash } : {}), ...(opts.except ? { except: opts.except } : {}) }) });
+  call<UploadResult>('/attachments', { method: 'POST', ...(opts.signal ? { signal: opts.signal } : {}), rawBody: await dataUrlBody(data, 'receipt', { ...(opts.hash ? { hash: opts.hash } : {}), ...(opts.except ? { except: opts.except } : {}) }) });
 /** What Claude read off an uploaded receipt (src/routes/cardReceiptScan.ts). Throws (status 503) when reading isn't set up. */
 /** One file, or several of one payment read together (the answer is for the whole payment). */
 /** `{ data }`: the photo itself, sent while it uploads so the reading doesn't wait for the upload (canReadFromPhone). */

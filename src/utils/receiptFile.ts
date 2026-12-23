@@ -55,3 +55,18 @@ export function duplicatePhotoLine(d: PhotoDuplicate | null | undefined): string
   const whose = d.own ? 'your receipt' : `${d.holderName.split(' ')[0] || 'another person'}’s receipt`;
   return `This photo is already on ${whose} (${what}, ${STATUS_WORDS[d.status] || d.status}). Check it’s not the same receipt twice.`;
 }
+
+// ── A list row's small picture (audit R-06, 2026-12-23) ─────────────────────
+
+/** The one width a list row's picture is asked at (twice the 56px box, for sharp screens). */
+export const THUMB_WIDTH = 240;
+
+/** `?w=` from the address: a whole number of pixels 64–600, else 0 (send the file whole). Never trusts what it gets. */
+export const thumbWidthOf = (value: unknown): number => {
+  const n = typeof value === 'string' && /^\d{2,3}$/.test(value) ? Number(value) : 0;
+  return n >= 64 && n <= 600 ? n : 0;
+};
+
+/** The address of a stored receipt's small picture: only our own private receipt files have one, anything else is left alone. */
+export const thumbUrl = (url: string): string =>
+  /\/api\/card-receipts\/files\/(?:img)_[^/?#]+$/.test(url) ? `${url}?w=${THUMB_WIDTH}` : url;

@@ -52,7 +52,7 @@ describe('choosing the file', () => {
     await pick(inputs()[0]!, [photo()]);
     expect(alertText()).toContain('Storage is full');
     await pick(inputs()[0]!, [photo('b.jpg')]);
-    expect(alertText()).toContain('Could not upload the receipt. Try again.');
+    expect(alertText()).toContain('The upload didn’t finish. Your photo is kept');
     // The reading started with the upload (from the photo's bytes) is dropped: nothing is filled without a stored file.
     expect(m.scan.mock.calls.every(([w]) => typeof w === 'object' && w !== null && 'data' in w)).toBe(true);
     expect(m.scan).not.toHaveBeenCalledWith(fileUrl(1));
