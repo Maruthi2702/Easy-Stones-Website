@@ -35,6 +35,25 @@ in the answer.
 - Under 1024px the range is its own row under title / Filters / ⋯. On a phone the Calendar tab has no
   range (it has Day / Week / Month). Calendar's ⋯ holds Sync calendar.
 - Layout CSS is the end of `DashboardFocus.css`. Tiles are 4 across on a tablet.
+- **One keyboard focus ring** for every control on the Dashboard (the `:focus-visible` rule near the end of
+  `DashboardFocus.css`, 2px gold): a new control gets it by being a button, link, tab or `role="button"`.
+- **Every list's pager brings the list back into view** with `scrollListTop` (`scrollListTop.ts`, tested): it
+  scrolls the box the Dashboard scrolls in (`.sales-dashboard-v2`), never the window.
+
+**How the Dashboard reads (2026-12-23, phase 2 of the audit, `docs/dashboard-audit/`)**
+- A new range, People or branch pick **waits 150 ms** (`RANGE_CHANGE_DELAY_MS`) so a run of clicks reads
+  once; the first load and live refreshes don't wait. Every read has its own `AbortController`: a newer read
+  of the same part cancels the older one, and a cancelled read never shows an error.
+- **The follow-up read sends only visits that carry a follow-up** (a note, a due day or a done stamp —
+  `followUpOnly` in `dashboard.postgres.ts`, the same `$match` in `dashboard.mongo.ts`); every rule in
+  `followUpList.ts` / `followUpPanel.ts` still decides on what comes back. Tested on Postgres
+  (`dashboardFollowUps.postgres.test.ts`): every range, count, "done this week" and the panel equal what
+  they were over every visit. The server shares one follow-up read between the tile, the panel and the
+  Follow-ups tab while it runs (`followUpReadsInFlight`, nothing kept after it answers), and its history is
+  read with one array parameter.
+- **The all-time follow-up list is read only while By rep is open** (`fetchFollowUpList`): By rep shows its
+  loading line until it comes, never zeros. List view never downloads it.
+- One date-window helper for every `/api/dashboard/*` route (`dashboardWindowOf` in `server.ts`).
 
 **One time range for the whole dashboard** (`RANGES`, `rangeQuery` in `dashboardFocus.ts`;
 `dashboardRangeDates` in `src/utils/dashboardMatch.ts`, tested, for the server's routes)
@@ -100,7 +119,8 @@ in the answer.
   icons top right on a computer or tablet and a labelled row at the bottom on a phone; **Edit only when
   `canModify`, ⋯ (Delete, which asks first) only when `canDelete`**; no empty ⋯.
 - **List | By rep** (`RepBreakdownTable.tsx`, `repBreakdown.ts`, tested): visits, resources, follow-ups and
-  late per person, counted from the lists already loaded so the Total row matches the tiles; every active
+  late per person, counted from the lists already loaded so the Total row matches the tiles (its follow-up
+  list is read when By rep opens, see "How the Dashboard reads"); every active
   rep in view gets a row, zeros included; opening it on Me widens to My team; a rep's row shows their work
   in the list. Further columns: **Due visits** and **On site** ("13 of 16", `onSiteTally`: only in-person
   visits with a pin count; only for viewers with Where logged).

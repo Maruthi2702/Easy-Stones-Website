@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Pagination from '../../../components/shared/Pagination';
 import { canModifyVisit, canDeleteVisit } from '../../../utils/visitAccess';
 import { canViewGoals } from '../../../utils/salesGoals';
@@ -12,6 +12,8 @@ import VisitsFocusList from '../components/VisitsFocusList';
 import RepBreakdownTable from '../components/RepBreakdownTable';
 import type { RepRow } from '../repBreakdown';
 import type { Loose } from '../../../types/records';
+import { useVisitTypes } from '../../../api/typeLists';
+import { scrollListTop } from '../scrollListTop';
 
 export type VisitsPanelProps = {
     /** This page of the filtered visits. */
@@ -39,7 +41,7 @@ export type VisitsPanelProps = {
     /** More than the viewer is in view (the People filter): rows say who logged them. */
     showWhoLogged: boolean;
     /** "List | By rep": null hides the switch (they only see their own). */
-    byRep: { view: 'list' | 'byRep'; onViewChange: (v: 'list' | 'byRep') => void; rows: RepRow[]; showToday?: boolean; showOnSite?: boolean; onPick: (id: string) => void } | null;
+    byRep: { view: 'list' | 'byRep'; onViewChange: (v: 'list' | 'byRep') => void; rows: RepRow[]; loading?: boolean; showToday?: boolean; showOnSite?: boolean; onPick: (id: string) => void } | null;
     onOpenTab: (tab: 'planner' | 'followups') => void;
     /** The People filter's ids ([] = My team): whose customers the Visits due panel lists. */
     people: string[];
@@ -65,6 +67,11 @@ export default function VisitsPanel({
     onOpenGallery, onOpenCustomer
 }: VisitsPanelProps) {
     const team = useMyTeam(currentUser, currentUserId);
+    // Rows show the label managers set (Admin → Visit Types), not the stored name (ISS-UX-05).
+    const visitTypes = useVisitTypes();
+    const typeLabel = (name: string) => visitTypes.byName(name)?.label || name;
+    // The pager brings the list's top back into view inside the dashboard's own scroll box (ISS-UX-02).
+    const sectionRef = useRef<HTMLDivElement>(null);
     const showingByRep = byRep?.view === 'byRep';
     // Visits | Goals (2026-11-25): for anyone with View goals (their own), Team goals or Set goals. Opens on Visits, as before.
     const goalsEnabled = canViewGoals(currentUser);
@@ -78,7 +85,7 @@ export default function VisitsPanel({
     const dueByPerson = dueVisits.data ? new Map(dueVisits.data.people.map((w) => [w.id, { done: w.summary.done, target: w.summary.target, overdue: w.summary.overdue, onLeave: w.onLeave }])) : undefined;
     return (
         <div className={`dfx-board${showingGoals ? ' dfx-board--goals' : ''}`}>
-        <div className="visits-table-section">
+        <div className="visits-table-section" ref={sectionRef}>
             {/* Title on the left, the dashboard's search box on the right (every tab). */}
             <div className="section-header dfx-tab-head">
                 <div className="dfx-tab-title">
@@ -105,7 +112,7 @@ export default function VisitsPanel({
             {showingGoals ? (
                 <GoalsView toolsSlot={goalsTools} />
             ) : showingByRep && byRep ? (
-                <RepBreakdownTable rows={byRep.rows} loading={tableLoading} showToday={byRep.showToday} showOnSite={byRep.showOnSite} onPick={byRep.onPick} dueVisits={dueByPerson} />
+                <RepBreakdownTable rows={byRep.rows} loading={tableLoading || Boolean(byRep.loading)} showToday={byRep.showToday} showOnSite={byRep.showOnSite} onPick={byRep.onPick} dueVisits={dueByPerson} />
             ) : (
             <>
 
@@ -121,13 +128,20 @@ export default function VisitsPanel({
                 onEdit={onEditVisit}
                 onDelete={(visit) => onDeleteVisit(visit._id, visit.customerId)}
                 onOpenGallery={onOpenGallery}
+                typeLabel={typeLabel}
+                emptyMessage={searchTerm ? (
+                    <span className="dfx-empty-search">
+                        No visits match “{searchTerm}”.{' '}
+                        <button type="button" className="dfx-link" onClick={() => onSearchChange('')}>Clear search</button>
+                    </span>
+                ) : undefined}
             />
 
             {/* Pagination Controls */}
             <Pagination
                  currentPage={page}
                  totalPages={Math.ceil(totalCount / rowsPerPage)}
-                 onPageChange={(p) => { onPageChange(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                 onPageChange={(p) => { onPageChange(p); scrollListTop(sectionRef.current); }}
                  rowsPerPage={rowsPerPage}
                  onRowsPerPageChange={onRowsPerPageChange}
                  totalCount={totalCount}

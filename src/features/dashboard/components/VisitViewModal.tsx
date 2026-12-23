@@ -41,9 +41,11 @@ export type VisitViewModalProps = {
     busy?: boolean;
     /** Where it was logged, when the viewer may see it (src/api/visitLocations.ts). */
     location?: LoggedFrom | null;
+    /** The label managers set for the stored type name (Admin → Visit Types). */
+    typeLabel?: (name: string) => string;
 };
 
-const VisitViewModal = ({ visit, details, onClose, onOpenCustomer, onEdit, onDelete, onOpenGallery, busy = false, location = null }: VisitViewModalProps) => {
+const VisitViewModal = ({ visit, details, onClose, onOpenCustomer, onEdit, onDelete, onOpenGallery, busy = false, location = null, typeLabel = (name: string) => name }: VisitViewModalProps) => {
     const ref = useRef<HTMLElement>(null);
     const { company, contact } = splitCustomer(visit);
 
@@ -93,7 +95,7 @@ const VisitViewModal = ({ visit, details, onClose, onOpenCustomer, onEdit, onDel
                         {Boolean(visit.purpose) && (
                             <div className={`post-purpose-badge ${kind}`}>
                                 {isMeeting ? <Handshake size={14} className="badge-icon" /> : (isQuickNote ? <StickyNote size={14} className="badge-icon" /> : <Calendar size={14} className="badge-icon" />)}
-                                <span>{visit.purpose as string}</span>
+                                <span>{typeLabel(String(visit.purpose))}</span>
                             </div>
                         )}
                         <span className="dfx-visit-date">{formatDate(visit.date as string, { month: 'short', day: 'numeric', year: 'numeric' })}</span>

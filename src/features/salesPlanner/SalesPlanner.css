@@ -523,7 +523,8 @@ body.light-theme-active .pl-visit-flag--done {
 }
 
 body.light-theme-active .pl-visit-flag--missed {
-  color: var(--pl-danger);
+  /* #b42318 on the pale red reads at 4.5:1 or better; the brighter --pl-danger didn't (ISS-A11Y-02). */
+  color: #b42318;
 }
 
 /* Month view: no room for a text badge, so just a small icon after the name. */

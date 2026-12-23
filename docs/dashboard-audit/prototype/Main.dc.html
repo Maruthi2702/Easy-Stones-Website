@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dashboard · proposed</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f8fafc}
+a{color:#7a5c0b}a:hover{color:#5c4508}
+.dx button,.dx a,.dx input,.dx select,.dx textarea{font:inherit}
+.dx button:focus-visible,.dx a:focus-visible,.dx input:focus-visible,.dx select:focus-visible,.dx textarea:focus-visible{outline:2px solid #b8921d;outline-offset:2px}
+.dx .sk{background:linear-gradient(90deg,#eef2f6,#e2e8f0,#eef2f6);border-radius:8px}
+@container app (max-width: 700px){.dx .wide{display:none !important}.dx .board{grid-template-columns:minmax(0,1fr) !important}.dx .sumrow{display:none !important}.dx .tabbar{overflow-x:auto}.dx .headtools{gap:8px !important}.dx .searchrow{flex-direction:column;align-items:stretch !important}.dx .pad{padding:16px !important}.dx .sheet{inset:12px 8px auto 8px !important;width:auto !important;max-height:none !important}.dx .rangebar{display:none !important}.dx .rangephone{display:flex !important}.dx .vrow-note{display:none}}
+@container app (min-width: 701px){.dx .narrow{display:none !important}}
+@media (prefers-reduced-motion: reduce){.dx *{transition:none !important;animation:none !important}}
+</style>
+</helmet>
+<div class="dx" style="container-type: inline-size; container-name: app; font-family: Inter, system-ui, sans-serif; color: #0f172a; background: #f8fafc; min-height: 1100px; position: relative">
+<div class="pad" style="max-width: 1360px; margin: 0 auto; padding: 28px 40px 120px; display: flex; flex-direction: column; gap: 20px">
+
+<!-- Header -->
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 32px; line-height: 1.1; font-weight: 700">Dashboard</h1>
+<div style="font-size: 14px; color: #475569">Tuesday, Dec 22 · Showing {{peopleLabel}}</div>
+</div>
+<div class="headtools" style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+<sc-if value="{{showRange}}" hint-placeholder-val="{{ true }}">
+<div class="rangebar" role="group" aria-label="Time range" style="display: flex; background: #eef2f6; border: 1px solid #e2e8f0; border-radius: 12px; padding: 4px; gap: 2px">
+<sc-for list="{{ranges}}" as="r" hint-placeholder-count="5">
+<button type="button" aria-pressed="{{r.on}}" onClick="{{r.pick}}" style="{{r.style}}">{{r.label}}</button>
+</sc-for>
+</div>
+<button type="button" class="rangephone" onClick="{{openRange}}" style="display: none; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid #e2e8f0; background: #fff; color: #0f172a">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>{{rangeLabel}}</button>
+</sc-if>
+<button type="button" aria-label="Find a customer (Ctrl K)" onClick="{{openFind}}" style="width: 44px; height: 44px; border-radius: 22px; border: 1px solid #e2e8f0; background: #fff; display: grid; place-items: center; color: #0f172a">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+<button type="button" aria-label="Filters" onClick="{{openFilters}}" style="width: 44px; height: 44px; border-radius: 22px; border: 1px solid #e2e8f0; background: #fff; display: grid; place-items: center; color: #0f172a">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg></button>
+</div>
+</div>
+
+<!-- Summary row (desktop): numbers only, not navigation -->
+<div class="sumrow" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{summary}}" as="s" hint-placeholder-count="4">
+<div style="background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px 18px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 13px; color: #475569">{{s.label}}</span>
+<sc-if value="{{s.ok}}" hint-placeholder-val="{{ true }}"><strong style="font-size: 28px; line-height: 1.1">{{s.value}}</strong></sc-if>
+<sc-if value="{{s.loading}}" hint-placeholder-val="{{ false }}"><span class="sk" aria-busy="true" style="display: block; width: 56px; height: 30px"></span></sc-if>
+<sc-if value="{{s.failed}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{retry}}" style="border: 0; background: none; padding: 0; color: #b91c1c; font-size: 14px; text-align: left">— Couldn’t load · Retry</button></sc-if>
+</div>
+<span style="font-size: 13px; color: #475569">{{s.foot}}</span>
+</div>
+</sc-for>
+</div>
+
+<!-- Tab bar: the navigation, with counts -->
+<div class="tabbar" role="tablist" aria-label="Dashboard sections" style="display: flex; gap: 4px; border-bottom: 1px solid #e2e8f0">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
+<button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}<span style="{{t.badgeStyle}}">{{t.count}}</span></button>
+</sc-for>
+</div>
+
+<div class="board" style="display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start">
+<!-- Main card -->
+<section role="tabpanel" aria-label="{{tabTitle}}" style="background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0">
+
+<sc-if value="{{isVisits}}" hint-placeholder-val="{{ true }}">
+<div class="searchrow" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<div role="group" aria-label="Show" style="display: flex; background: #eef2f6; border-radius: 12px; padding: 4px">
+<button type="button" aria-pressed="{{ true }}" style="height: 36px; padding: 0 14px; border: 0; border-radius: 9px; background: #fff; font-weight: 600; color: #0f172a">Visits</button>
+<button type="button" aria-pressed="{{ false }}" style="height: 36px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent; color: #334155">Goals</button>
+</div>
+<div role="group" aria-label="Show visits as" style="display: flex; background: #eef2f6; border-radius: 12px; padding: 4px">
+<button type="button" aria-pressed="{{isList}}" onClick="{{showList}}" style="{{listBtn}}">List</button>
+<button type="button" aria-pressed="{{isByRep}}" onClick="{{showByRep}}" style="{{repBtn}}">By rep</button>
+</div>
+</div>
+<sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+<label style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 12px; min-width: 0; flex: 0 1 320px; background: #fff">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#475569" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+<span style="position: absolute; left: -9999px">Search visits</span>
+<input value="{{search}}" onChange="{{setSearch}}" placeholder="Search visits" style="border: 0; outline-offset: 4px; font-size: 16px; flex: 1; min-width: 0; background: transparent; color: #0f172a">
+<span style="font-size: 13px; color: #475569">{{searchCount}}</span>
+</label>
+</sc-if>
+</div>
+
+<sc-if value="{{showSkeleton}}" hint-placeholder-val="{{ false }}">
+<div aria-busy="true" aria-label="Loading visits" style="display: flex; flex-direction: column; gap: 12px">
+<div class="sk" style="height: 64px"></div><div class="sk" style="height: 64px"></div><div class="sk" style="height: 64px"></div><div class="sk" style="height: 64px"></div>
+</div>
+</sc-if>
+
+<sc-if value="{{showEmpty}}" hint-placeholder-val="{{ false }}">
+<div style="text-align: center; padding: 40px 16px; display: flex; flex-direction: column; align-items: center; gap: 10px">
+<strong style="font-size: 18px">{{emptyTitle}}</strong>
+<span style="color: #475569; font-size: 15px">{{emptyText}}</span>
+<button type="button" onClick="{{emptyAction}}" style="height: 44px; padding: 0 18px; border-radius: 12px; border: 1px solid #b8921d; background: #fbf3dc; color: #5c4508; font-weight: 600">{{emptyButton}}</button>
+</div>
+</sc-if>
+
+<sc-if value="{{showRows}}" hint-placeholder-val="{{ true }}">
+<ul aria-label="Sales visits" style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{rows}}" as="v" hint-placeholder-count="5">
+<li style="{{v.boxStyle}}">
+<button type="button" aria-expanded="{{v.open}}" onClick="{{v.toggle}}" style="width: 100%; min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 0; background: transparent; text-align: left; color: #0f172a">
+<span style="width: 48px; flex: none; text-align: center; font-size: 12px; color: #475569; line-height: 1.2"><b style="display: block; font-size: 18px; color: #0f172a">{{v.time}}</b>{{v.period}}</span>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{v.company}}</span>
+<span style="font-size: 14px; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{v.typeLabel}} · {{v.rep}}<span class="vrow-note"> · {{v.preview}}</span></span>
+</span>
+<sc-if value="{{v.hasFollow}}" hint-placeholder-val="{{ false }}"><span class="wide" style="font-size: 13px; padding: 4px 10px; border-radius: 999px; background: #fdecd3; color: #8a4a0b">Follow up {{v.follow}}</span></sc-if>
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#475569" stroke-width="2" aria-hidden="true"><path d="{{v.chevron}}"/></svg>
+</button>
+<sc-if value="{{v.open}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 0 14px 14px 76px; display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 15px; line-height: 1.5"><b style="font-size: 13px; color: #475569; display: block">Note</b>{{v.notes}}</div>
+<div style="font-size: 15px"><b style="font-size: 13px; color: #475569; display: block">Outcome</b>{{v.outcome}}</div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button type="button" style="height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a">View</button>
+<button type="button" style="height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a">Edit</button>
+<button type="button" aria-label="More actions for this visit" style="height: 40px; width: 40px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a">⋯</button>
+</div>
+</div>
+</sc-if>
+</li>
+</sc-for>
+</ul>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 14px; color: #475569; border-top: 1px solid #e2e8f0; padding-top: 12px">
+<span>Showing {{rangeText}}</span>
+<span>Page 1 · Rows 50</span>
+</div>
+</sc-if>
+
+<sc-if value="{{showByRep}}" hint-placeholder-val="{{ false }}">
+<div style="overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; font-size: 15px; min-width: 520px">
+<thead><tr style="text-align: left; color: #475569; font-size: 13px"><th style="padding: 10px">Rep</th><th style="padding: 10px; text-align: right">Visits</th><th style="padding: 10px; text-align: right">Follow-ups</th><th style="padding: 10px; text-align: right">Late</th><th style="padding: 10px; text-align: right">Due visits</th></tr></thead>
+<tbody>
+<sc-for list="{{reps}}" as="r" hint-placeholder-count="4">
+<tr style="border-top: 1px solid #e2e8f0"><td style="padding: 12px 10px"><button type="button" onClick="{{r.pick}}" style="border: 0; background: none; padding: 0; color: #7a5c0b; font-weight: 600; min-height: 32px">{{r.name}}</button><div style="font-size: 13px; color: #475569">{{r.branch}}</div></td><td style="padding: 10px; text-align: right">{{r.visits}}</td><td style="padding: 10px; text-align: right">{{r.fu}}</td><td style="padding: 10px; text-align: right">{{r.late}}</td><td style="padding: 10px; text-align: right">{{r.due}}</td></tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</sc-if>
+</sc-if>
+
+<sc-if value="{{isFollow}}" hint-placeholder-val="{{ false }}">
+<h2 style="margin: 0; font-size: 20px">Follow-ups</h2>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{follows}}" as="f" hint-placeholder-count="4">
+<li style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 14px; min-height: 64px">
+<button type="button" aria-pressed="{{f.done}}" aria-label="{{f.tickLabel}}" onClick="{{f.tick}}" style="{{f.tickStyle}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><b style="{{f.titleStyle}}">{{f.company}}</b><span style="font-size: 14px; color: #475569">{{f.note}} · {{f.rep}}</span></span>
+<span style="{{f.pillStyle}}">{{f.due}}</span>
+</li>
+</sc-for>
+</ul>
+</sc-if>
+
+<sc-if value="{{isRes}}" hint-placeholder-val="{{ false }}">
+<h2 style="margin: 0; font-size: 20px">Resources placed</h2>
+<div style="overflow-x: auto"><table style="width: 100%; border-collapse: collapse; font-size: 15px; min-width: 480px">
+<thead><tr style="text-align: left; color: #475569; font-size: 13px"><th style="padding: 10px">Date</th><th style="padding: 10px">Customer</th><th style="padding: 10px">Type</th><th style="padding: 10px; text-align: right">Qty</th><th class="wide" style="padding: 10px">Logged by</th></tr></thead>
+<tbody><sc-for list="{{resources}}" as="r" hint-placeholder-count="4"><tr style="border-top: 1px solid #e2e8f0"><td style="padding: 12px 10px; white-space: nowrap">{{r.date}}</td><td style="padding: 10px">{{r.company}}</td><td style="padding: 10px">{{r.type}}</td><td style="padding: 10px; text-align: right">{{r.qty}}</td><td class="wide" style="padding: 10px">{{r.rep}}</td></tr></sc-for></tbody>
+</table></div>
+</sc-if>
+
+<sc-if value="{{isCal}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
+<h2 style="margin: 0; font-size: 20px">Tue, Dec 22</h2>
+<div role="group" aria-label="Calendar view" style="display: flex; background: #eef2f6; border-radius: 12px; padding: 4px"><button type="button" aria-pressed="{{ true }}" style="height: 36px; padding: 0 14px; border: 0; border-radius: 9px; background: #fff; font-weight: 600; color: #0f172a">Day</button><button type="button" class="wide" style="height: 36px; padding: 0 14px; border: 0; background: transparent; color: #334155">Week</button><button type="button" style="height: 36px; padding: 0 14px; border: 0; background: transparent; color: #334155">Month</button></div>
+</div>
+<p style="margin: 0; font-size: 14px; color: #475569">The dashboard’s time range is hidden here; the calendar has its own Day / Week / Month (ISS-UX-04).</p>
+<ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{stops}}" as="s" hint-placeholder-count="5"><li style="display: flex; gap: 14px; align-items: center; min-height: 56px; padding: 8px 12px; border: 1px solid #e2e8f0; border-radius: 12px"><b style="width: 72px; flex: none; font-size: 15px">{{s.time}}</b><span style="flex: 1; min-width: 0"><span style="display: block; font-weight: 600">{{s.company}}</span><span style="font-size: 14px; color: #475569">{{s.type}}</span></span><button type="button" aria-label="Actions for this stop" style="width: 44px; height: 44px; border-radius: 22px; border: 1px solid #e2e8f0; background: #fff; color: #0f172a">⋯</button></li></sc-for>
+</ol>
+</sc-if>
+</section>
+
+<!-- Aside -->
+<aside aria-label="Needs attention" style="display: flex; flex-direction: column; gap: 16px; min-width: 0">
+<section aria-label="Today" style="background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 18px">Today</h2><span style="font-size: 13px; color: #475569">5 stops</span></div>
+<sc-if value="{{todayFailed}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; background: #fef2f2; color: #7f1d1d; font-size: 14px">Couldn’t load the calendar.<button type="button" onClick="{{retry}}" style="height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #b91c1c; background: #fff; color: #b91c1c; font-weight: 600">Retry</button></div>
+</sc-if>
+<sc-if value="{{todayOk}}" hint-placeholder-val="{{ true }}">
+<ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px">
+<sc-for list="{{stops}}" as="s" hint-placeholder-count="5"><li style="display: flex; gap: 10px; align-items: center; min-height: 44px"><span style="width: 64px; flex: none; font-size: 14px; color: #334155">{{s.time}}</span><span style="flex: 1; min-width: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{s.ink}}">{{s.company}}</span></li></sc-for>
+<li aria-hidden="true" style="height: 2px; background: #dc2626; border-radius: 2px; margin: 4px 0"></li>
+</ol>
+</sc-if>
+</section>
+<section aria-label="Visits due" style="background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 18px">Visits due</h2><span style="font-size: 13px; padding: 2px 8px; border-radius: 999px; background: #fdecd3; color: #8a4a0b">6 to go</span></div>
+<span style="font-size: 14px; color: #334155">2 overdue, 1 planned this week.</span>
+<button type="button" style="height: 44px; border-radius: 12px; border: 1px solid #b8921d; background: #fbf3dc; color: #5c4508; font-weight: 600">Plan a visit</button>
+</section>
+</aside>
+</div>
+</div>
+
+<!-- The + and its menu -->
+<div style="position: absolute; right: 24px; bottom: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 10px">
+<sc-if value="{{fabOpen}}" hint-placeholder-val="{{ false }}">
+<button type="button" onClick="{{openAdd}}" style="height: 44px; padding: 0 16px; border-radius: 22px; border: 0; background: #0f172a; color: #fff; font-weight: 600">Add visit</button>
+<button type="button" style="height: 44px; padding: 0 16px; border-radius: 22px; border: 0; background: #0f172a; color: #fff; font-weight: 600">Add resource</button>
+<button type="button" onClick="{{goCal}}" style="height: 44px; padding: 0 16px; border-radius: 22px; border: 0; background: #0f172a; color: #fff; font-weight: 600">Schedule activity</button>
+</sc-if>
+<button type="button" aria-label="{{fabLabel}}" aria-expanded="{{fabOpen}}" onClick="{{toggleFab}}" style="width: 60px; height: 60px; border-radius: 30px; border: 0; background: #c9a227; color: #0f172a; display: grid; place-items: center; box-shadow: 0 8px 24px rgba(15,23,42,.18)">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="{{fabIcon}}"/></svg></button>
+</div>
+
+<!-- Toast -->
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 14px; background: #0f172a; color: #fff; font-size: 15px; max-width: 90%">{{toast}}<button type="button" onClick="{{undo}}" style="border: 0; background: none; color: #fbbf24; font-weight: 600; min-height: 32px">Undo</button></div>
+</sc-if>
+
+<!-- Sheets: Add visit / Find a customer / Filters / Range (phone) -->
+<sc-if value="{{sheetOpen}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; background: rgba(15,23,42,.45)"></div>
+<div class="sheet" role="dialog" aria-modal="true" aria-label="{{sheetTitle}}" style="position: absolute; top: 80px; right: 40px; width: 460px; max-height: 80%; overflow: auto; background: #fff; border-radius: 18px; box-shadow: 0 20px 60px rgba(15,23,42,.3); display: flex; flex-direction: column">
+<div style="display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid #e2e8f0"><h2 style="margin: 0; font-size: 20px">{{sheetTitle}}</h2><button type="button" aria-label="Close" onClick="{{closeSheet}}" style="width: 44px; height: 44px; border-radius: 22px; border: 1px solid #e2e8f0; background: #fff; color: #0f172a">✕</button></div>
+
+<sc-if value="{{isAdd}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+<sc-if value="{{hasErrors}}" hint-placeholder-val="{{ false }}"><div role="alert" style="padding: 12px; border-radius: 12px; background: #fef2f2; color: #7f1d1d; font-size: 14px">Fill in the 2 marked fields to save this visit.</div></sc-if>
+<div style="font-size: 13px; color: #334155; display: flex; gap: 8px; align-items: center"><span style="width: 8px; height: 8px; border-radius: 4px; background: #16a34a"></span>Location reading in · 0.1 mi from the customer</div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600">Customer *
+<select value="{{form.customer}}" onChange="{{setCustomer}}" aria-invalid="{{custErr}}" style="{{custStyle}}"><option value="">Choose a customer</option><sc-for list="{{customerNames}}" as="c" hint-placeholder-count="4"><option value="{{c}}">{{c}}</option></sc-for></select>
+<sc-if value="{{custErr}}" hint-placeholder-val="{{ false }}"><span style="font-weight: 400; color: #b91c1c">Choose who you visited.</span></sc-if>
+</label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600">Visit type *
+<select value="{{form.type}}" onChange="{{setType}}" aria-invalid="{{typeErr}}" style="{{typeStyle}}"><option value="">Choose a type</option><sc-for list="{{typeNames}}" as="t" hint-placeholder-count="4"><option value="{{t}}">{{t}}</option></sc-for></select>
+<sc-if value="{{typeErr}}" hint-placeholder-val="{{ false }}"><span style="font-weight: 400; color: #b91c1c">Choose the kind of visit.</span></sc-if>
+</label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600">Notes
+<textarea value="{{form.notes}}" onChange="{{setNotes}}" rows="3" style="font-size: 16px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 12px; resize: vertical; font-weight: 400"></textarea>
+</label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600">Follow-up date
+<input type="text" value="{{form.follow}}" onChange="{{setFollow}}" placeholder="Pick a day (shared calendar picker)" style="height: 44px; font-size: 16px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 12px; font-weight: 400">
+</label>
+<button type="button" onClick="{{save}}" aria-disabled="{{saving}}" style="{{saveStyle}}">{{saveLabel}}</button>
+</div>
+</sc-if>
+
+<sc-if value="{{isFind}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 10px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600">Customer name, contact or city
+<input value="{{findText}}" onChange="{{setFind}}" placeholder="Type a name" style="height: 44px; font-size: 16px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 12px; font-weight: 400"></label>
+<span style="font-size: 13px; color: #475569">{{findHint}}</span>
+<ul style="list-style: none; margin: 0; padding: 0"><sc-for list="{{found}}" as="c" hint-placeholder-count="5"><li><button type="button" onClick="{{c.pick}}" style="width: 100%; min-height: 48px; text-align: left; border: 0; border-bottom: 1px solid #f1f5f9; background: #fff; padding: 8px 4px; color: #0f172a">{{c.name}}<span style="display: block; font-size: 13px; color: #475569">{{c.city}}</span></button></li></sc-for></ul>
+</div>
+</sc-if>
+
+<sc-if value="{{isFilters}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 8px"><b style="font-size: 14px">People</b>
+<sc-for list="{{peopleOpts}}" as="p" hint-placeholder-count="3"><button type="button" aria-pressed="{{p.on}}" onClick="{{p.pick}}" style="{{p.style}}">{{p.label}}</button></sc-for></div>
+<div style="font-size: 14px; color: #334155">Where logged · Any (unchanged). “Show visits as” moved beside Visits | Goals.</div>
+<button type="button" onClick="{{closeSheet}}" style="height: 48px; border-radius: 12px; border: 0; background: #c9a227; color: #0f172a; font-weight: 700">Show results</button>
+</div>
+</sc-if>
+
+<sc-if value="{{isRangeSheet}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 12px 20px 20px; display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{ranges}}" as="r" hint-placeholder-count="5"><button type="button" aria-pressed="{{r.on}}" onClick="{{r.pickClose}}" style="{{r.sheetStyle}}">{{r.long}}</button></sc-for>
+</div>
+</sc-if>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["data","loading","empty","part-failed","form-check"],"default":"data"},"startTab":{"editor":"enum","options":["visits","resources","followups","calendar"],"default":"visits"},"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const sc = props.scenario || 'data';
+    this.state = { tab: props.startTab || 'visits', view: 'list', range: 'today', search: '', openId: null, fab: false,
+      sheet: sc === 'form-check' ? 'add' : null, form: { customer: '', type: '', notes: '', follow: '' }, tried: sc === 'form-check',
+      saving: false, toast: '', undoFn: null, findText: '', people: 'me', failedToday: sc === 'part-failed', added: [], done: {} };
+  }
+  componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); }
+  say(text, undoFn) { clearTimeout(this.t2); this.setState({ toast: text, undoFn }); this.t2 = setTimeout(() => this.setState({ toast: '' }), 5000); }
+  renderVals() {
+    const s = this.state; const sc = this.props.scenario || 'data';
+    const loading = sc === 'loading'; const empty = sc === 'empty';
+    const seg = (on) => `height: 36px; padding: 0 14px; border: 0; border-radius: 9px; background: ${on ? '#fff' : 'transparent'}; color: ${on ? '#0f172a' : '#334155'}; font-weight: ${on ? 600 : 400}`;
+    const RANGES = [['today', 'Today', 'Today'], ['7', '7 days', 'Last 7 days'], ['30', '30 days', 'Last 30 days'], ['90', '90 days', 'Last 90 days'], ['ytd', 'YTD', 'Year to date']];
+    const base = [
+      { id: 'v1', time: '9:10', period: 'AM', company: 'Puget Sound Countertops', type: 'Scheduled in-person sales meeting', rep: 'Alex Stone', notes: 'Walked the showroom; interested in Calacatta Lincoln for two kitchens.', outcome: 'Quote requested', follow: 'Dec 23' },
+      { id: 'v2', time: '10:40', period: 'AM', company: 'Cascade Kitchen + Bath Design Studio', type: 'Drop-by visit', rep: 'Priya Raman', notes: 'Dropped off 6 samples from the Luxe collection.', outcome: 'Needs pricing by Friday', follow: 'Dec 26' },
+      { id: 'v3', time: '11:30', period: 'AM', company: 'Evergreen Stoneworks', type: 'Phone call', rep: 'Alex Stone', notes: 'No answer; left a voicemail about lead times.', outcome: '—', follow: '' },
+      { id: 'v4', time: '1:15', period: 'PM', company: 'Northwest Granite & Quartz Fabrication', type: 'Follow-up notes', rep: 'Marco Delgado', notes: 'Bid sent for a 14-unit townhome project.', outcome: 'Bid out', follow: 'Dec 30' },
+      { id: 'v5', time: '2:05', period: 'PM', company: 'Harborview Builders', type: 'Resource placement', rep: 'Sam Lee', notes: 'Placed a Signature display tower at the front desk.', outcome: 'Installed', follow: '' }
+    ];
+    const all = [...s.added, ...base].filter((v) => s.people !== 'me' || v.rep === 'Alex Stone');
+    const q = s.search.trim().toLowerCase();
+    const matches = all.filter((v) => !q || [v.company, v.type, v.rep, v.notes, v.outcome].join(' ').toLowerCase().includes(q));
+    const rows = matches.map((v) => {
+      const open = s.openId === v.id;
+      return { ...v, open, typeLabel: v.type, preview: v.notes, hasFollow: Boolean(v.follow), chevron: open ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6',
+        boxStyle: `border: 1px solid ${open ? '#e5cf86' : '#e2e8f0'}; border-radius: 14px; background: ${open ? '#fdf8ea' : '#fff'}`,
+        toggle: () => this.setState({ openId: open ? null : v.id }) };
+    });
+    const FU = [{ id: 'f1', company: 'Cascade Kitchen + Bath Design Studio', note: 'Send revised quote', rep: 'Priya Raman', due: 'Overdue 2 days', kind: 'late' },
+      { id: 'f2', company: 'Puget Sound Countertops', note: 'Confirm template date', rep: 'Alex Stone', due: 'Today', kind: 'today' },
+      { id: 'f3', company: 'Rainier Remodeling', note: 'Call back about samples', rep: 'Alex Stone', due: 'Dec 28', kind: 'soon' },
+      { id: 'f4', company: 'Summit Homes', note: 'Check on the Luxe order', rep: 'Sam Lee', due: 'Jan 4', kind: 'soon' }];
+    const follows = FU.map((f) => { const done = Boolean(s.done[f.id]);
+      return { ...f, done, tickLabel: done ? `Reopen ${f.company}` : `Mark ${f.company} done`,
+        tickStyle: `width: 44px; height: 44px; flex: none; border-radius: 22px; display: grid; place-items: center; border: 2px solid ${done ? '#15803d' : '#94a3b8'}; background: ${done ? '#15803d' : '#fff'}; color: ${done ? '#fff' : '#94a3b8'}`,
+        titleStyle: `text-decoration: ${done ? 'line-through' : 'none'}; color: ${done ? '#475569' : '#0f172a'}`,
+        pillStyle: `font-size: 13px; padding: 4px 10px; border-radius: 999px; white-space: nowrap; background: ${f.kind === 'late' ? '#fee2e2' : f.kind === 'today' ? '#fdecd3' : '#f1f5f9'}; color: ${f.kind === 'late' ? '#991b1b' : f.kind === 'today' ? '#8a4a0b' : '#334155'}`,
+        tick: () => { this.setState({ done: { ...s.done, [f.id]: !done } }); if (!done) this.say(`Marked done: ${f.company}`, () => this.setState({ done: { ...this.state.done, [f.id]: false } })); } }; });
+    const pending = follows.filter((f) => !f.done).length;
+    const TABS = [['visits', 'Visits', loading ? '…' : empty ? 0 : all.length], ['resources', 'Resources', loading ? '…' : empty ? 0 : 4], ['followups', 'Follow-ups', loading ? '…' : empty ? 0 : pending], ['calendar', 'Calendar', loading ? '…' : 5]];
+    const errs = s.tried ? { customer: !s.form.customer, type: !s.form.type } : { customer: false, type: false };
+    const field = (bad) => `height: 44px; font-size: 16px; padding: 0 12px; border: ${bad ? '2px solid #b91c1c' : '1px solid #cbd5e1'}; border-radius: 12px; font-weight: 400; background: #fff; color: #0f172a`;
+    const rangeLabel = (RANGES.find((r) => r[0] === s.range) || RANGES[0])[2];
+    const CUST = [['Puget Sound Countertops', 'Seattle'], ['Cascade Kitchen + Bath Design Studio', 'Bellevue'], ['Evergreen Stoneworks', 'Tacoma'], ['Harborview Builders', 'Kent'], ['Summit Homes', 'Renton'], ['Rainier Remodeling', 'Puyallup']];
+    const fq = s.findText.trim().toLowerCase();
+    const found = CUST.filter(([n, c]) => !fq || `${n} ${c}`.toLowerCase().includes(fq)).map(([name, city]) => ({ name, city, pick: () => { this.setState({ sheet: null }); this.say(`Opening ${name}`, null); } }));
+    const sheetTitles = { add: 'Add visit', find: 'Find a customer', filters: 'Filters', range: 'Time range' };
+    return {
+      peopleLabel: s.people === 'me' ? 'Me' : 'My team (5)',
+      showRange: s.tab !== 'calendar', rangeLabel,
+      ranges: RANGES.map(([id, label, long]) => ({ label, long, on: s.range === id, style: seg(s.range === id),
+        sheetStyle: `min-height: 48px; text-align: left; padding: 0 14px; border-radius: 12px; border: 1px solid ${s.range === id ? '#b8921d' : '#e2e8f0'}; background: ${s.range === id ? '#fbf3dc' : '#fff'}; color: #0f172a; font-size: 16px`,
+        pick: () => this.setState({ range: id }), pickClose: () => this.setState({ range: id, sheet: null }) })),
+      openRange: () => this.setState({ sheet: 'range' }), openFind: () => this.setState({ sheet: 'find', findText: '' }), openFilters: () => this.setState({ sheet: 'filters' }),
+      summary: [['Visits', all.length, rangeLabel], ['Resources', 4, rangeLabel], ['Follow-ups pending', pending, rangeLabel], ['Calendar stops', 5, 'Today']].map(([label, value, foot], i) => ({
+        label, value: empty && i < 3 ? 0 : value, foot, loading, failed: !loading && i === 3 && s.failedToday, ok: !loading && !(i === 3 && s.failedToday) })),
+      retry: () => this.setState({ failedToday: false }),
+      tabs: TABS.map(([id, label, count]) => { const on = s.tab === id; return { label, count, on,
+        style: `height: 48px; padding: 0 16px; border: 0; border-bottom: 3px solid ${on ? '#c9a227' : 'transparent'}; background: transparent; color: ${on ? '#0f172a' : '#334155'}; font-weight: ${on ? 700 : 500}; font-size: 16px; display: flex; align-items: center; gap: 8px; white-space: nowrap`,
+        badgeStyle: `font-size: 13px; min-width: 24px; padding: 2px 8px; border-radius: 999px; background: ${on ? '#fbf3dc' : '#f1f5f9'}; color: ${on ? '#5c4508' : '#334155'}`,
+        pick: () => this.setState({ tab: id, fab: false }) }; }),
+      tabTitle: (TABS.find((t) => t[0] === s.tab) || TABS[0])[1],
+      isVisits: s.tab === 'visits', isFollow: s.tab === 'followups', isRes: s.tab === 'resources', isCal: s.tab === 'calendar',
+      isList: s.view === 'list', isByRep: s.view === 'byrep', listBtn: seg(s.view === 'list'), repBtn: seg(s.view === 'byrep'),
+      showList: () => this.setState({ view: 'list' }), showByRep: () => this.setState({ view: 'byrep', people: 'team' }),
+      search: s.search, setSearch: (e) => this.setState({ search: e.target.value, openId: null }),
+      searchCount: q ? `${matches.length} of ${all.length}` : '',
+      showSkeleton: s.view === 'list' && loading,
+      showEmpty: s.view === 'list' && !loading && (empty || matches.length === 0),
+      emptyTitle: empty ? 'No visits today yet' : `No visits match “${s.search}”`,
+      emptyText: empty ? 'Visits you log today show here.' : 'Search covers customer, type, rep, note and outcome.',
+      emptyButton: empty ? 'Add visit' : 'Clear search',
+      emptyAction: empty ? () => this.setState({ sheet: 'add' }) : () => this.setState({ search: '' }),
+      showRows: s.view === 'list' && !loading && !empty && matches.length > 0, rows,
+      rangeText: `1–${matches.length} of ${matches.length}`,
+      showByRep: s.view === 'byrep',
+      reps: [['Alex Stone (you)', 'Seattle', 2, 2, 0, '3 of 9'], ['Priya Raman', 'Seattle', 1, 1, 1, '2 of 6'], ['Marco Delgado', 'Seattle', 1, 1, 0, '4 of 6'], ['Sam Lee', 'Kent · Seattle', 1, 1, 0, '1 of 5']].map(([name, branch, visits, fu, late, due]) => ({
+        name, branch, visits, fu, late, due, pick: () => this.setState({ view: 'list', people: 'team', search: name.replace(' (you)', '') }) })),
+      follows,
+      resources: [['Dec 22', 'Harborview Builders', 'Display towers', 1, 'Sam Lee'], ['Dec 21', 'Cascade Kitchen + Bath', 'Sample binders', 3, 'Priya Raman'], ['Dec 19', 'Summit Homes', 'Samples', 8, 'Alex Stone'], ['Dec 18', 'Puget Sound Countertops', 'Tabletop display', 1, 'Alex Stone']].map(([date, company, type, qty, rep]) => ({ date, company, type, qty, rep })),
+      stops: [['8:00 AM', 'Bluewater Design Co.', 'Call', true], ['9:00 AM', 'Puget Sound Countertops', 'Visit · bring Luxe binder', true], ['11:00 AM', 'Evergreen Stoneworks', 'Visit', true], ['3:30 PM', 'Olympic Fabricators', 'Visit', false], ['4:30 PM', 'Summit Homes', 'Call', false]].map(([time, company, type, past]) => ({ time, company, type, ink: past ? '#475569' : '#0f172a' })),
+      todayFailed: s.failedToday && !loading, todayOk: !s.failedToday && !loading,
+      fabOpen: s.fab, fabLabel: s.fab ? 'Close add menu' : 'Add', fabIcon: s.fab ? 'M6 6l12 12M18 6 6 18' : 'M12 5v14M5 12h14',
+      toggleFab: () => this.setState({ fab: !s.fab }), openAdd: () => this.setState({ fab: false, sheet: 'add', tried: false, form: { customer: '', type: '', notes: '', follow: '' } }),
+      goCal: () => this.setState({ fab: false, tab: 'calendar' }),
+      hasToast: Boolean(s.toast), toast: s.toast, undo: () => { if (s.undoFn) s.undoFn(); this.setState({ toast: '' }); },
+      sheetOpen: Boolean(s.sheet), sheetTitle: sheetTitles[s.sheet] || '', closeSheet: () => this.setState({ sheet: null }),
+      isAdd: s.sheet === 'add', isFind: s.sheet === 'find', isFilters: s.sheet === 'filters', isRangeSheet: s.sheet === 'range',
+      form: s.form, hasErrors: errs.customer || errs.type, custErr: errs.customer, typeErr: errs.type, custStyle: field(errs.customer), typeStyle: field(errs.type),
+      customerNames: CUST.map((c) => c[0]), typeNames: ['Scheduled in-person sales meeting', 'Drop-by visit', 'Phone call', 'Follow-up notes', 'Resource placement'],
+      setCustomer: (e) => this.setState({ form: { ...this.state.form, customer: e.target.value } }), setType: (e) => this.setState({ form: { ...this.state.form, type: e.target.value } }),
+      setNotes: (e) => this.setState({ form: { ...this.state.form, notes: e.target.value } }), setFollow: (e) => this.setState({ form: { ...this.state.form, follow: e.target.value } }),
+      saving: s.saving, saveLabel: s.saving ? 'Saving…' : 'Save visit',
+      saveStyle: `height: 48px; border-radius: 12px; border: 0; background: ${s.saving ? '#e5cf86' : '#c9a227'}; color: #0f172a; font-weight: 700; font-size: 16px`,
+      save: () => { if (s.saving) return; const f = this.state.form; if (!f.customer || !f.type) { this.setState({ tried: true }); return; }
+        this.setState({ saving: true }); this.t1 = setTimeout(() => { const v = { id: `n${Date.now()}`, time: '3:05', period: 'PM', company: f.customer, type: f.type, rep: 'Alex Stone', notes: f.notes || '—', outcome: '—', follow: f.follow };
+          this.setState({ saving: false, sheet: null, tab: 'visits', view: 'list', search: '', added: [v, ...this.state.added] });
+          this.say(`Visit saved: ${f.customer}`, () => this.setState({ added: this.state.added.filter((x) => x.id !== v.id) })); }, 900); },
+      findText: s.findText, setFind: (e) => this.setState({ findText: e.target.value }), found, findHint: fq ? `${found.length} match` + (found.length === 1 ? '' : 'es') : 'Recently opened',
+      peopleOpts: [['me', 'Me'], ['team', 'My team · Seattle (5)']].map(([id, label]) => ({ label, on: s.people === id, pick: () => this.setState({ people: id }),
+        style: `min-height: 44px; text-align: left; padding: 0 14px; border-radius: 12px; border: 1px solid ${s.people === id ? '#b8921d' : '#e2e8f0'}; background: ${s.people === id ? '#fbf3dc' : '#fff'}; color: #0f172a; font-size: 16px` }))
+    };
+  }
+}
+</script>
+</body>
+</html>

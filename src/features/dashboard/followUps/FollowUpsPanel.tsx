@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { scrollListTop } from '../scrollListTop';
 import { createPortal } from 'react-dom';
 import { Download, X } from 'lucide-react';
 import LocationFilter from '../../../components/shared/LocationFilter';
@@ -74,6 +75,7 @@ const UNDO_MS = 8000;
  */
 export default function FollowUpsPanel(p: FollowUpsPanelProps) {
     const viewerName = String(p.currentUser?.displayName || p.currentUser?.username || 'You');
+    const panelRef = useRef<HTMLDivElement>(null);
     const fu = useFollowUps({ scope: p.scope, range: p.range, filters: p.filters, onFiltersChange: p.onFiltersChange, refreshKey: p.refreshKey, onPageChange: p.onPageChange, onChanged: p.onChanged, viewerName });
     const { filters, today, summary } = fu;
     const team = useMyTeam(p.currentUser, p.currentUserId);
@@ -164,7 +166,7 @@ export default function FollowUpsPanel(p: FollowUpsPanelProps) {
     })();
 
     return (
-        <div className="visits-table-section fu-panel">
+        <div className="visits-table-section fu-panel" ref={panelRef}>
             {/* Title on the left, the dashboard's search box on the right (every tab). */}
             <div className="section-header fu-head dfx-tab-head">
                 <h2>Follow-ups</h2>
@@ -236,7 +238,7 @@ export default function FollowUpsPanel(p: FollowUpsPanelProps) {
             <Pagination
                 currentPage={p.page}
                 totalPages={Math.ceil(fu.visible.length / p.rowsPerPage)}
-                onPageChange={(n) => { p.onPageChange(n); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                onPageChange={(n) => { p.onPageChange(n); scrollListTop(panelRef.current); }}
                 rowsPerPage={p.rowsPerPage}
                 onRowsPerPageChange={p.onRowsPerPageChange}
                 totalCount={fu.visible.length}

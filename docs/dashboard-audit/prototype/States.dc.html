@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dashboard states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>body{margin:0;background:#eef2f6}</style>
+</helmet>
+<div style="width: 1910px; height: 1000px; box-sizing: border-box; padding: 30px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 30px; background: #eef2f6; font-family: Inter, system-ui, sans-serif; color: #0f172a">
+<div style="display: flex; flex-direction: column; gap: 12px; min-width: 0">
+<h2 style="margin: 0; font-size: 20px">Loading: skeletons per part</h2>
+<div style="height: 880px; overflow: hidden; border-radius: 18px; border: 1px solid #cbd5e1"><dc-import name="Main" scenario="loading" start-tab="visits" hint-size="100%,880px"></dc-import></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px; min-width: 0">
+<h2 style="margin: 0; font-size: 20px">Empty: says what to do next</h2>
+<div style="height: 880px; overflow: hidden; border-radius: 18px; border: 1px solid #cbd5e1"><dc-import name="Main" scenario="empty" start-tab="visits" hint-size="100%,880px"></dc-import></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px; min-width: 0">
+<h2 style="margin: 0; font-size: 20px">One part failed: the rest still works</h2>
+<div style="height: 880px; overflow: hidden; border-radius: 18px; border: 1px solid #cbd5e1"><dc-import name="Main" scenario="part-failed" start-tab="visits" hint-size="100%,880px"></dc-import></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px; min-width: 0">
+<h2 style="margin: 0; font-size: 20px">Form check on Save</h2>
+<div style="height: 880px; overflow: hidden; border-radius: 18px; border: 1px solid #cbd5e1"><dc-import name="Main" scenario="form-check" start-tab="visits" hint-size="100%,880px"></dc-import></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1910,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

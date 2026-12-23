@@ -19,6 +19,8 @@ export type DeleteRequest = {
     id: string | null;
     customerId?: string | null;
     message: string;
+    /** Why the last Delete didn't go through, shown in the check itself (no browser alert). */
+    error?: string;
 };
 
 const CLOSED: DeleteRequest = { isOpen: false, isDeleting: false, type: '', id: null, customerId: null, message: '' };
@@ -60,13 +62,14 @@ export const makeConfirmDelete = ({
     // Use the customerId from state, or fallback to selectedCustomerId for legacy calls
     const targetCustomerId = customerId || selectedCustomerId;
 
-    setDeleteConfirmation(prev => ({ ...prev, isDeleting: true }));
-
     if (!targetCustomerId) {
         console.error('No customer ID provided for deletion');
-        alert(`Failed to delete ${type}: Missing customer information`);
+        // Never left on "Deleting…": the check stays open and says why.
+        setDeleteConfirmation(prev => ({ ...prev, isDeleting: false, error: `Couldn't delete this ${type}: its customer is missing. Close this and open the ${type} from its customer.` }));
         return;
     }
+
+    setDeleteConfirmation(prev => ({ ...prev, isDeleting: true, error: '' }));
 
     try {
         let response: Response | undefined;
@@ -86,13 +89,11 @@ export const makeConfirmDelete = ({
                 fetchSingleCustomer(targetCustomerId!);
             }
         } else {
-            setDeleteConfirmation(prev => ({ ...prev, isDeleting: false }));
             const reason = response ? (await response.json().catch(() => ({}))).message : '';
-            alert(reason || `Failed to delete ${type}`);
+            setDeleteConfirmation(prev => ({ ...prev, isDeleting: false, error: reason || `Couldn't delete this ${type}. Try again.` }));
         }
     } catch (error) {
         console.error(`Error deleting ${type}:`, error);
-        setDeleteConfirmation(prev => ({ ...prev, isDeleting: false }));
-        alert(`Failed to delete ${type}`);
+        setDeleteConfirmation(prev => ({ ...prev, isDeleting: false, error: `Couldn't delete this ${type}: the connection failed. Try again.` }));
     }
 };
