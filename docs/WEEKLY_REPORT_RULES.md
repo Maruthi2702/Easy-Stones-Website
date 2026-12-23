@@ -9,7 +9,7 @@ drafted by Claude under Sree's five headings, edited by the rep, then **emailed 
 heading you are touching, and check each "never / always / only" line against the diff. If the diff makes a line false, fix the line in
 the same commit. If this file and `CLAUDE.md` disagree, `CLAUDE.md` wins and this file is fixed.
 
-Standing rules that apply here too: push to `main` only when told; **the migration (`0062_weekly_report`) must be applied right after the
+Standing rules that apply here too: push to `main` only when told; **the migration (`0063_weekly_report`) must be applied right after the
 merge** and the Lambdas redeployed; **no reminder push or email until the owner says** (built, OFF); ≥ 90 % coverage per pushed source file;
 nothing here has been opened in a real browser, on a phone, with real logins or with a real Claude key.
 

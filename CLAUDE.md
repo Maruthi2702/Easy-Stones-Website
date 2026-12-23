@@ -256,7 +256,7 @@ not backfilled.
 ## Sales Planner on a phone (2026-10-29)
 
 Under 640px (where the phone tab bar is) the planner is laid out by the last
-block of its rules in `src/pages/SalesPage.css` ("Sales Planner on a phone");
+block of its rules in `src/features/salesPlanner/SalesPlanner.css` ("Sales Planner on a phone"; moved out of SalesPage.css 2026-12-22, imported right after it);
 tablet and desktop keep the rules above it. Design: claude.ai artifact **Sales
 Planner mobile redesign** (https://claude.ai/artifact/GumfdseBzFVABVrq5jAwMn).
 One header row ‹ date ›, the Day / Week / Month switch under it, a "Today"
@@ -1262,6 +1262,14 @@ the form closes and the visit shows on the customer at once (`handleSaveVisit`);
 the request goes behind it, a failure takes the visit back off and reopens the
 form with what was typed, and closing the tab mid-send asks first
 (`beforeunload`). A photo uploaded and then never saved stays in Cloudinary.
+**Moving a visit to another customer (2026-12-22)**: Edit visit's Customer field is live (a rep picked the wrong customer). The form
+PUTs to the customer the visit is on and names the new one as `moveToCustomerId`, so the move and the edits are one transaction
+(`editVisit`'s `moveTo`, Postgres only — MongoDB answers 400). The visit keeps its id, so its comments, photos, follow-up history and
+the rep's calendar entry (`schedules.customer_id`) go with it; it lands last on the new customer, whose contact name it takes. Who may is
+the edit rule (by the rep who logged it, never the customer). **A resource's placement visit can't move** (409): it is the other half
+of that resource. Its "Where logged" mark isn't recomputed (written once). Both customers are told through the socket. Not opened in a
+real browser with real logins.
+
 A visit save refreshes through `refreshVisitData`
 (`src/features/visits/refreshVisitData.ts`, tested), for this browser's save and
 another's `customer_update {kind:'visit'}`: the dashboard's visit data, the
@@ -1701,7 +1709,7 @@ customers overdue on the visit schedule, month-to-date sales vs goal from the la
 sections (What I accomplished · Plan for next week · Sales activities, opportunities, customer updates · Operational issues and recommendations · Ideas).
 The rep edits (autosave, an offline copy on the phone, a conflict prompt), then **Send** emails the report (HTML + PDF, `kind: 'weekly_report'`, Reply-To the
 rep, Cc the rep) to **Reports to** and freezes it with its facts; Reopen needs a reason and the manager gets an "Updated" copy. Postgres only
-(migration `0062_weekly_report`: `weekly_reports`, `weekly_report_log`, `weekly_report_ai_usage`, `weekly_report_reminders`, `users.reports_to_id`).
+(migration `0063_weekly_report`: `weekly_reports`, `weekly_report_log`, `weekly_report_ai_usage`, `weekly_report_reminders`, `users.reports_to_id`).
 
 What must never be broken (details in the rules file):
 - **Three switches, no role names** (Users & Roles → Weekly Report: write own / see team's / see everyone's); none held until an admin ticks them; with none,
@@ -1713,10 +1721,10 @@ What must never be broken (details in the rules file):
   a sent report is frozen (409); the log is append-only.
 - **Reminders (Saturday 9 AM to the writer, Monday 9 AM summary to the manager) are built and OFF**: `WEEKLY_REPORT_REMINDERS` unset and the schedule paused. Nothing is sent until the owner says.
 
-**Go-live (nothing here has been run on real data):** merge (never without the owner's word), then apply `0062` (`npm run pg:migrate -- --apply` on Render, or
+**Go-live (nothing here has been run on real data):** merge (never without the owner's word), then apply `0063` (`npm run pg:migrate -- --apply` on Render, or
 `LAMBDA_ENV=prod node scripts/lambda-seeds.ts --migrations apply` right after the deploy), redeploy the Lambdas, run `node scripts/lambda-infra-config.ts --write
 <aws-infra>` and a CDK deploy for the two new jobs, have `ANTHROPIC_API_KEY` in the Lambda secret (`WEEKLY_REPORT_MODEL` optional), then tick the switches on a pilot role and set
-Reports to. **Migration number:** `0062`, numbered after the Email log's `0061_email_log_message_id` (it was `0061` until a rebase onto main on 2026-12-22 — if anything else lands first, renumber with `drizzle-kit generate`, never by hand, and keep its journal `when` newer than the one before or drizzle skips it). `weekly_reports.user_id` has **no foreign key** on purpose, like `location_points`: the Mongo → Postgres copy empties `users` with one TRUNCATE that fails on any table pointing at it. **Not verified:** never opened in a real browser or on a
+Reports to. **Migration number:** `0063`, numbered after the Email log's `0062_email_log_backfill_message_id` (it was `0061`, then `0062`, until rebases onto main on 2026-12-22 — if anything else lands first, renumber with `drizzle-kit generate`, never by hand, and keep its journal `when` newer than the one before or drizzle skips it). `weekly_reports.user_id` has **no foreign key** on purpose, like `location_points`: the Mongo → Postgres copy empties `users` with one TRUNCATE that fails on any table pointing at it. **Not verified:** never opened in a real browser or on a
 phone; no real Claude call, email delivery or PDF opened; the "Reports to" server check (`server.ts` admin PUT) has no test; no per-user rate limit on draft calls.
 Not built: an AI roll-up for managers, voice dictation.
 
@@ -1731,7 +1739,7 @@ Cc) in `email_log`, all sharing one **`message_id`** (2026-12-22, migration `006
 to three people is one entry (first two addresses, "+1 more", everyone in the tooltip and the opened email, To and Cc on their own lines), one count in
 the tiles and the subtitle, one slot in a page; a search that matches one recipient shows the whole email. `recordEmails` is **one call = one email**
 (never hand it the rows of two emails: they would merge); a row older than 0061 has no `message_id` and is an email of its own
-(`coalesce(message_id, id)`, `MESSAGE` in `src/db/emailLog/index.ts`); `listEmails` / `getEmail` answer a `LoggedMessage` with `recipients`, and a
+(`coalesce(message_id, id)`; migration `0062` grouped the old rows that were written together — same `sent_at`, subject, feature, sender, result and kept message — and left single rows without one), `MESSAGE` in `src/db/emailLog/index.ts`); `listEmails` / `getEmail` answer a `LoggedMessage` with `recipients`, and a
 row's id opens its whole email (migration `0059`, Postgres only, `src/db/emailLog/`): time, address, role, **subject** (cut to 300), `kind`, result
 (`sent` = SES, `sent_backup` = the Gmail backup, `failed`), the failure's reason (300 chars) and `runtime` (`render` or `lambda:<module>`, read from
 `AWS_LAMBDA_FUNCTION_NAME`, so the jobs function shows as `lambda:jobs`). Never an attachment. The write is tracked
@@ -1780,6 +1788,11 @@ and, when the body has no room for its list above or below the field (a
 two-field S form), opens as the phone bottom sheet instead
 (`useMenuPlacement` in `formFocus.ts`, 2026-11-01) — the list used to be cut
 off by the body's scroll box.
+
+**A field on a form must be something the server saves (2026-12-22).** Edit visit offered a Customer the server couldn't act on, so
+every save of a changed customer failed. For the visit and resource forms, `src/routes/visits.test.ts` ("Edit visit: every field the form
+offers…") and `src/routes/customerResources.test.ts` ("Edit resource: every field…") read the form's source and list what saving each field
+does; **a field added to either form fails them until it's listed there.** Do the same when a form moves onto the template.
 
 ## Phones: pop-ups, sheets and the iPhone keyboard (2026-11-04)
 

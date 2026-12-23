@@ -62,7 +62,7 @@ first; after each change check the jobs Lambda still logs the job (`job_leases.l
 with its schedule paused is run by nobody**.
 
 Already on AWS only (`RENDER_JOBS_OFF`): `hold-expiry`, `freight-catch-up`, `location-retention`, `sps-import-sweep`,
-`customer-geocoding`, `receipt-audit-zips` (per the 2026-12-19 move) and now `follow-up-push`, `missing-receipt-reminders`, `realtime-tick` and `daily-report-auto-submit` (the owner's word, 2026-12-21: all 10 names are in the setting; it wasn't re-read from here). Still to switch off **on Render**: `visit-due-reminders` and the two permits jobs:
+`customer-geocoding`, `receipt-audit-zips` (per the 2026-12-19 move) and now `follow-up-push`, `missing-receipt-reminders`, `realtime-tick` and `daily-report-auto-submit` (the owner's word, 2026-12-21: all 10 names are in the setting; it wasn't re-read from here), and `visit-due-reminders` (the owner's word, 2026-12-22, see below). Still to switch off **on Render**: the two permits jobs:
 
 - [x] `daily-report-auto-submit` (11:59 PM at each branch). **Owner's word, 2026-12-21 (relayed by another session; not verified: Render's setting can't be read from here).** Added to `RENDER_JOBS_OFF` (the list is said to hold all 10 jobs now; Render redeployed). Seen on AWS: the jobs Lambda ran it at 06:51:59 and 06:52:59 UTC, `ok: nothing due`. **Not seen:** a real 11:59 PM auto-submit from AWS (the first one, at each branch's night, is the test; check the Daily Report log for the day), and whether Render's timer is off.
 - [x] `follow-up-push` (safe from two places: `visit_reminder_stamps`; running on AWS every 15 min). **Owner added it to Render's
@@ -72,7 +72,13 @@ Already on AWS only (`RENDER_JOBS_OFF`): `hold-expiry`, `freight-catch-up`, `loc
       really is off), or a real push from AWS: every run so far pushed 0. First morning with due follow-ups, `pushed N` in the jobs log is
       the test; if Render's log still shows a follow-up-push timer line, the name didn't take.
 - [x] `missing-receipt-reminders` (its switch is **off**: nothing sends; moving it changes nothing visible). **Owner's word, 2026-12-21 (relayed by another session; not verified: Render's setting can't be read from here).** Seen on AWS: hourly at :44:51, last `ok: switch is off` at 06:44:51 UTC, no gap.
-- [ ] `visit-due-reminders` (**no reminder email or push is sent until the owner says**: keep that true after the move; AWS shows all zeros).
+- [x] `visit-due-reminders` (**no reminder email or push is sent until the owner says**: keep that true after the move). **Owner's word, 2026-12-22: the name is in Render's `RENDER_JOBS_OFF` (not verified: Render's setting can't be read from here).**
+      Why it was moved: the Monday 2026-12-21 "147 customers to visit this week" email (8:42 AM Pacific, before the Email log existed) most likely came from
+      Render's copy — SES counted 3 sends in the 16:00 UTC hour, the jobs Lambda logged no send, and its 16:44 run found every rep already claimed
+      (`reps 0`); the claim in `visit_reminder_stamps` is what makes two copies safe, so nothing was sent twice. Seen on AWS since: hourly at :44:59, in
+      the window 16:44–20:44 UTC on Tuesday 12/22 `branches 1, reps 0, emails 0` — expected, reps are only reminded on the branch's reminder days
+      (`reminderToday`). **Not seen:** a reminder from AWS. The test is the next reminder day (probably Monday 12/28), after the 16:44 UTC run: the
+      reminders show in Admin → Email Log with `AWS · jobs` as the sender and none with `Render`; a `Render` row means the name didn't take.
 - [x] `realtime-tick`: needs `REALTIME_MODE=websocket` on Render (the Lambda secret already has it) — see 1c. **Owner's word, 2026-12-21 (relayed by another session; not verified: Render's setting can't be read from here).** Seen on AWS: every minute, `ok: 1 online`, last 06:53:06 UTC.
 - [ ] `permits-tick` + `permit-checks`: the AWS schedules are enabled, but the move was **tried 2026-12-19 and rolled back** (Seattle's
       portal blocked Lambda). Seattle is **not** a reason to keep Render: its portal blocks every script, Render included, since 2026-12-19,

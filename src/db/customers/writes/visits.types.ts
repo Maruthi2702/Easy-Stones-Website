@@ -55,6 +55,8 @@ export interface EditVisitInput {
   /** The visit as it was (the route's read before the permission check). */
   before: Loose;
   set: VisitEdit;
+  /** Move the visit to this other customer in the same save (Postgres only; the route checks the rest). */
+  moveTo?: string;
   /** Whose calendar a moved visit's entry is on, its type, and the new drop-in's id. */
   calendar: { userId: unknown; purpose: unknown; dropInId: string };
   log: VisitLogLine;

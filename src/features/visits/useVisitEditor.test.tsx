@@ -94,6 +94,32 @@ describe('useVisitEditor', () => {
     expect(d.showSaveToast.mock.calls[0][1]).toBe('error');
   });
 
+  it('picking another customer on an edit moves the visit: PUT to the customer it is on, naming the new one; the lists follow', async () => {
+    const d = deps();
+    authFetch.mockImplementation((url: string) => url.endsWith('/visits/v1') && !authFetch.mock.calls.some(c => c[1]?.method === 'PUT')
+      ? reply(200, { visit: { _id: 'v1', customerId: 'old', date: '2026-10-20', purpose: filled.purpose } })
+      : reply(200, { visit: { _id: 'v1', notes: 'Met Vlad' } }));
+    const { result } = renderHook(() => useVisitEditor(d));
+    await act(async () => { await result.current.handleEditVisit({ _id: 'v1', customerId: 'old', date: '2026-10-20', purpose: filled.purpose }); });
+    await act(async () => { await result.current.handleSaveVisit({ ...filled, _id: 'v1', customerId: 'c1' }); });
+    const put = authFetch.mock.calls.find(c => c[1]?.method === 'PUT')!;
+    expect(put[0]).toMatch(/\/api\/customers\/old\/visits\/v1$/);
+    expect(JSON.parse(put[1].body).moveToCustomerId).toBe('c1');
+    expect(d.removeOpenCustomerVisit).toHaveBeenCalledWith('old', 'v1');
+    expect(d.patchOpenCustomerVisits).toHaveBeenCalledWith('c1', expect.objectContaining({ _id: 'v1' }));
+  });
+
+  it('an edit that keeps its customer sends no move', async () => {
+    const d = deps();
+    authFetch.mockImplementation(() => reply(200, { visit: { _id: 'v1', customerId: 'c1', date: '2026-10-20', purpose: filled.purpose } }));
+    const { result } = renderHook(() => useVisitEditor(d));
+    await act(async () => { await result.current.handleEditVisit({ _id: 'v1', customerId: 'c1', date: '2026-10-20', purpose: filled.purpose }); });
+    await act(async () => { await result.current.handleSaveVisit({ ...filled, _id: 'v1', customerId: 'c1' }); });
+    const put = authFetch.mock.calls.find(c => c[1]?.method === 'PUT')!;
+    expect(JSON.parse(put[1].body).moveToCustomerId).toBeUndefined();
+    expect(d.removeOpenCustomerVisit).not.toHaveBeenCalled();
+  });
+
   it('asks before deleting, for the open customer by default', async () => {
     const d = { ...deps(), selectedCustomerId: 'c9' };
     const { result } = renderHook(() => useVisitEditor(d));

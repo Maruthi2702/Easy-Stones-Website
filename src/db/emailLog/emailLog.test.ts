@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { sql } from 'drizzle-orm';
+import { readFileSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../schema/index.ts';
 import { migrateDb } from '../client.ts';
@@ -100,6 +101,29 @@ describe('email log data layer', () => {
     const list = await listEmails(day, db);
     expect(list.total).toBe(3);
     expect(list.rows.map(r => r.recipients.length).sort()).toEqual([1, 1, 2]);
+    await db.execute(sql`delete from email_log where sent_at >= ${at}`);
+  });
+
+  it('backfills rows written before 0061 into the emails they were (migration 0062), and leaves single rows alone', async () => {
+    const at = new Date('2026-12-26T08:00:00Z'); const later = new Date('2026-12-26T09:00:00Z');
+    const day = { from: new Date('2026-12-26T00:00:00Z'), to: new Date('2026-12-27T00:00:00Z') };
+    const ins = (id: string, to: string, over: { at?: Date; subject?: string; result?: string; body?: string | null } = {}) =>
+      db.execute(sql`insert into email_log (id, sent_at, to_address, role, subject, kind, result, error, runtime, body_id)
+        values (${id}, ${over.at ?? at}, ${to}, 'to', ${over.subject ?? 'Daily Work Report'}, 'daily_report', ${over.result ?? 'sent'}, '', 'lambda:jobs', ${over.body ?? null})`);
+    await ins('bbbbbbbbbbbbbbbbbbbbbbb1', 'a@example.com'); await ins('bbbbbbbbbbbbbbbbbbbbbbb2', 'b@example.com'); await ins('bbbbbbbbbbbbbbbbbbbbbbb3', 'c@example.com'); // one email, three people
+    await ins('bbbbbbbbbbbbbbbbbbbbbbb4', 'd@example.com', { at: later }); // alone
+    await ins('bbbbbbbbbbbbbbbbbbbbbbb5', 'e@example.com', { subject: 'Another subject' }); // same second, other subject: another email
+    await ins('bbbbbbbbbbbbbbbbbbbbbbb6', 'f@example.com', { body: 'bodyone' }); await ins('bbbbbbbbbbbbbbbbbbbbbbb7', 'g@example.com', { body: 'bodytwo' }); // other messages: other emails
+    expect((await listEmails(day, db)).total).toBe(7);
+    await db.execute(sql.raw(readFileSync(new URL('../../../drizzle/0062_email_log_backfill_message_id.sql', import.meta.url), 'utf8')));
+    const list = await listEmails(day, db);
+    expect(list.total).toBe(5);
+    expect(list.rows.find(r => r.recipients.length === 3)!.recipients.map(r => r.address)).toEqual(['a@example.com', 'b@example.com', 'c@example.com']);
+    expect(list.rows.filter(r => r.recipients.length === 1)).toHaveLength(4);
+    const ids = await db.execute(sql`select message_id from email_log where id in ('bbbbbbbbbbbbbbbbbbbbbbb4','bbbbbbbbbbbbbbbbbbbbbbb5')`);
+    expect((ids as unknown as { rows: { message_id: string | null }[] }).rows.every(r => r.message_id === null)).toBe(true); // singles keep none
+    await db.execute(sql.raw(readFileSync(new URL('../../../drizzle/0062_email_log_backfill_message_id.sql', import.meta.url), 'utf8'))); // safe to repeat
+    expect((await listEmails(day, db)).total).toBe(5);
     await db.execute(sql`delete from email_log where sent_at >= ${at}`);
   });
 

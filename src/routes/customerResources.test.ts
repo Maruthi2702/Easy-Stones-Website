@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { FileNotStoredError } from '../services/fileStore.ts';
 import { beforeAll, afterAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import express from 'express';
@@ -206,5 +207,44 @@ describe('a photo that cannot be stored', () => {
     const after = await doc();
     expect(after.resources?.length ?? 0).toBe(before);
     expect(JSON.stringify(after)).not.toContain('data:image');
+  });
+});
+
+// Form ↔ server contract (2026-12-22, after Edit visit offered a Customer it could not save): every field the Add / Edit resource form
+// offers, and what saving a change to it does. The form's source is read, so a field added to it fails here until it is listed.
+describe('Edit resource: every field the form offers is saved', () => {
+  const formSource = readFileSync(new URL('../features/resources/form/ResourceForm.tsx', import.meta.url), 'utf8');
+  const offered = [...new Set([...[...formSource.matchAll(/<FormField name="(\w+)"/g)].map((m) => m[1]), 'image'])].sort();
+  // The Customer field moves the resource: the save is addressed to the chosen customer (the server finds the resource by id).
+  const CHANGES: Record<string, { to: Record<string, unknown>; stored: (r: Record<string, any>) => unknown; expected: unknown }> = {
+    customerId: { to: {}, stored: () => null, expected: null },
+    resourceType: { to: { resourceType: 'Tower' }, stored: (r) => r.resourceType, expected: 'Tower' },
+    qty: { to: { qty: 4 }, stored: (r) => r.qty, expected: 4 },
+    date: { to: { date: '2026-11-02' }, stored: (r) => r.date, expected: '2026-11-02' },
+    status: { to: { status: 'Inactive' }, stored: (r) => r.status, expected: 'Inactive' },
+    description: { to: { description: 'Walnut finish' }, stored: (r) => r.description, expected: 'Walnut finish' },
+    notes: { to: { notes: 'changed notes' }, stored: (r) => r.notes, expected: 'changed notes' },
+    image: { to: { image: ['https://cdn.example/a.webp'] }, stored: (r) => r.image, expected: ['https://cdn.example/a.webp'] }
+  };
+
+  it('has an expectation for every field on the form (add the new field to CHANGES)', () => {
+    expect(offered.length).toBeGreaterThanOrEqual(8);
+    expect(offered.filter((f) => !(f in CHANGES))).toEqual([]);
+  });
+
+  it.each(Object.keys(CHANGES))('%s: saving a change to it works', async (field) => {
+    const created = (await add('start').expect(201)).body;
+    const id = created.resource._id;
+    if (field === 'customerId') {
+      await request(app).put(`/api/customers/${destination}/resources/${id}`).send({ notes: 'start' }).expect(200);
+      expect(String((await doc(destination)).resources[0]._id)).toBe(id);
+      expect((await doc()).resources).toHaveLength(0);
+      return;
+    }
+    const change = CHANGES[field];
+    // What the form sends: the whole form, with this field changed.
+    const body = { resourceType: 'Same type', qty: 1, date: '2026-10-31', status: 'Active', description: '', notes: 'start', ...change.to };
+    await request(app).put(`/api/customers/${source}/resources/${id}`).send(body).expect(200);
+    expect(change.stored((await doc()).resources[0])).toEqual(change.expected);
   });
 });

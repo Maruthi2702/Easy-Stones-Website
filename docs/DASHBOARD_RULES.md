@@ -224,7 +224,7 @@ The Sales Planner. Tests: `e2e/planner.mobile.spec.ts`.
   view is a timeline**: time left of a rail, a dot per stop and a card beside it; today's list gets a red
   **NOW** line (`nowLineIndex`) and stops that have ended fade (`isPastStop`). Adding is the dashboard's
   round +; the stop's ⋯ opens a bottom sheet (`PlannerActionsSheet`). Rules live at the end of
-  `src/pages/SalesPage.css` ("Sales Planner on a phone") and `SalesPlannerMobile.css` /
+  `src/features/salesPlanner/SalesPlanner.css` ("Sales Planner on a phone") and `SalesPlannerMobile.css` /
   `SalesPlannerWeek.css`; the extra parts (`.pl-time`, `.pl-kebab`, `.pl-drawer`, `.pl-sub`) are in the
   markup at every size and hidden above 640px. `.pl-more` is the Month view's "+N more", not the ⋯.
 - **The Visits tab's Today panel** (`DashboardAside`) is the same timeline in small, with the planner's stop
