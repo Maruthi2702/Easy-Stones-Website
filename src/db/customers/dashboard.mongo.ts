@@ -18,8 +18,7 @@ export async function dashboardVisits({ people, startDate, endDate, filterType }
       : getAggregationRangeMatch(startDate, endDate, "visits");
 
     // Filter and slim customers before $unwind (src/utils/dashboardMatch.ts).
-    // Follow-ups have no early filter: getFollowUpRangeMatch also counts an
-    // entry whose follow-up fields are missing, so nearly every visit passes.
+    // Follow-ups have no early filter here: the follow-up $match after $unwind narrows them.
     const visitPrefilter = filterType === 'followup' ? null : rangePrefilter(startDate, endDate, 'visits');
     const visits = await Customer.aggregate(([
       ...(visitsOfPeople ? [peoplePrefilter(people, 'visits', idVariants)] : []),
@@ -28,6 +27,10 @@ export async function dashboardVisits({ people, startDate, endDate, filterType }
       ...slimForUnwind('visits', filterType === 'followup' ? ['phone', 'address.city'] : []),
       { $unwind: "$visits" },
       { $match: dateMatch },
+      // Only visits that carry a follow-up (note, due day or done stamp) — the same rule as the
+      // Postgres read (dashboard.postgres.ts, followUpOnly); followUpList.ts still decides the rest.
+      ...(filterType === 'followup' ? [{ $match: { $or: ['followUp', 'nextAction', 'followUpDate', 'followUpDoneAt']
+        .map((field) => ({ [`visits.${field}`]: { $nin: ['', null] } })) } }] : []),
       ...(visitsOfPeople ? [visitsOfPeople] : []),
       {
         $project: {

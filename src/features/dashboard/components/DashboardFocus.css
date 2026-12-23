@@ -136,7 +136,9 @@ body:not(.light-theme-active) .dfx-btn--dark { background: #f1f5f9; border-color
 .dfx-stop-time b { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .dfx-stop-time small { font-size: 11px; font-weight: 600; color: var(--text-secondary); }
 .dfx-stop-dot { position: relative; flex-shrink: 0; width: 12px; height: 12px; border-radius: 50%; background: #94a3b8; }
-.dfx-stops li.is-past { opacity: 0.6; }
+/* An ended stop fades its dot and time only; the words keep full contrast (ISS-A11Y-02). */
+.dfx-stops li.is-past .dfx-stop-dot { opacity: 0.45; }
+.dfx-stops li.is-past .dfx-stop-time { color: var(--text-secondary); }
 .dfx-stops li.dfx-now { padding: 0; height: 14px; color: #dc2626; }
 .light-theme-active .dfx-stops li.dfx-now { color: #b42318; }
 .dfx-now-time { flex-shrink: 0; width: 42px; text-align: right; font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -356,3 +358,18 @@ body:not(.light-theme-active) .dfx-btn--dark { background: #f1f5f9; border-color
   }
   .dfx-head-tools { justify-self: end; }
 }
+
+/* One visible keyboard focus ring for every control on the Dashboard (ISS-A11Y-01). The app's base
+   `button { outline: none }` hid it; this is more specific than that and than the per-control
+   `:focus-visible { outline: none }` rules, which drew no ring of their own. Mouse clicks draw nothing. */
+.sales-dashboard-v2 :is(button, a[href], [role="tab"], [role="button"], summary, select):focus-visible {
+    outline: 2px solid var(--dfx-gold-text);
+    outline-offset: 2px;
+}
+
+/* Phones: the search box takes its own full-width row under the title or Visits | Goals switch, so neither is cut (ISS-M-01). */
+@media (max-width: 640px) {
+    .sales-dashboard-v2 .visits-table-section > .section-header.dfx-tab-head { flex-wrap: wrap; row-gap: 10px; }
+    .sales-dashboard-v2 .dfx-tab-head .dsx { flex: 1 1 100%; width: 100%; max-width: none; }
+}
+.dfx-empty-search { display: inline-flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px; }

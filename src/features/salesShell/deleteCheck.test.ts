@@ -52,13 +52,29 @@ describe('confirm delete', () => {
     authFetch.mockResolvedValue(new Response(JSON.stringify({ message: 'Not yours' }), { status: 403 }));
     const { d, state } = deps(ask());
     await makeConfirmDelete(d)();
-    expect(state()).toMatchObject({ isOpen: true, isDeleting: false });
-    expect(alert).toHaveBeenCalledWith('Not yours');
+    expect(state()).toMatchObject({ isOpen: true, isDeleting: false, error: 'Not yours' });
+    expect(alert).not.toHaveBeenCalled();
   });
   it('refuses without a customer (except Team Files)', async () => {
-    const { d } = deps(ask({ customerId: null }));
+    const { d, state } = deps(ask({ customerId: null }));
     await makeConfirmDelete(d)();
     expect(authFetch).not.toHaveBeenCalled();
-    expect(alert).toHaveBeenCalledWith('Failed to delete visit: Missing customer information');
+    // Not stuck on "Deleting…" (ISS-REL-02): the check stays open and says why.
+    expect(state()).toMatchObject({ isOpen: true, isDeleting: false });
+    expect(state().error).toMatch(/customer is missing/);
+    expect(alert).not.toHaveBeenCalled();
+  });
+  it('a dropped connection keeps the check open with a reason', async () => {
+    authFetch.mockRejectedValue(new Error('offline'));
+    const { d, state } = deps(ask());
+    await makeConfirmDelete(d)();
+    expect(state()).toMatchObject({ isOpen: true, isDeleting: false });
+    expect(state().error).toMatch(/connection failed/);
+  });
+  it('a refusal with no reason still says what failed', async () => {
+    authFetch.mockResolvedValue(new Response('not json', { status: 500 }));
+    const { d, state } = deps(ask({ type: 'resource' }));
+    await makeConfirmDelete(d)();
+    expect(state().error).toBe("Couldn't delete this resource. Try again.");
   });
 });

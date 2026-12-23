@@ -1,7 +1,7 @@
 import { Loader, Trash2 } from 'lucide-react';
 
 export type DeleteConfirmModalProps = {
-    request: { message: string; isDeleting?: boolean };
+    request: { message: string; isDeleting?: boolean; error?: string };
     onConfirm: () => void;
     onCancel: () => void;
 };
@@ -16,6 +16,7 @@ export default function DeleteConfirmModal({ request, onConfirm, onCancel }: Del
                 </div>
                 <h3>Confirm Deletion</h3>
                 <p>{request.message}</p>
+                {request.error ? <p className="delete-modal-error" role="alert" style={{ color: '#b42318', fontWeight: 600 }}>{request.error}</p> : null}
                 <div className="delete-modal-actions">
                     <button
                         className="btn-cancel"

@@ -36,9 +36,9 @@ export type DashboardAsideProps = {
     visitsDue?: ReactNode;
 };
 
-/** The NOW marker on the Today timeline. */
+/** The NOW marker on the Today timeline: a plain list item ("3:00 NOW"), since a list may hold only items (ISS-A11Y-03). */
 const NowRow = ({ now }: { now: Date }) => (
-    <li className="dfx-now" role="separator" aria-label="Now">
+    <li className="dfx-now">
         <span className="dfx-now-time">{now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/, '')}</span>
         <span className="dfx-now-dot" aria-hidden="true" />
         <i aria-hidden="true" />

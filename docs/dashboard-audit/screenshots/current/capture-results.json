@@ -1,0 +1,1827 @@
+[
+  {
+    "file": "visits-data-320.png",
+    "width": 320,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 1123,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 320,
+      "vw": 320,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 112×21",
+        "Rainier Remodeling 112×21",
+        "Bellingham Custom Ca 112×21",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 6
+    },
+    "axe": null
+  },
+  {
+    "file": "resources-data-320.png",
+    "width": 320,
+    "tab": "resources",
+    "mode": "data",
+    "readyMs": 986,
+    "apiCalls": 18,
+    "apiBytes": 109910,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 320,
+      "vw": 320,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "followups-data-320.png",
+    "width": 320,
+    "tab": "followups",
+    "mode": "data",
+    "readyMs": 979,
+    "apiCalls": 17,
+    "apiBytes": 109444,
+    "dashboardCalls": [
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 207B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B",
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 207B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 320,
+      "vw": 320,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "planner-data-320.png",
+    "width": 320,
+    "tab": "planner",
+    "mode": "data",
+    "readyMs": 987,
+    "apiCalls": 16,
+    "apiBytes": 125998,
+    "dashboardCalls": [
+      "/api/schedule?start=2026-12-22T00:00:00.000&end=2026-12-22T23:59:59.999 16968B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 320,
+      "vw": 320,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "visits-data-375.png",
+    "width": 375,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 996,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 375,
+      "vw": 375,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 130×21",
+        "Rainier Remodeling 134×21",
+        "Bellingham Custom Ca 167×21",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 6
+    },
+    "axe": null
+  },
+  {
+    "file": "resources-data-375.png",
+    "width": 375,
+    "tab": "resources",
+    "mode": "data",
+    "readyMs": 980,
+    "apiCalls": 18,
+    "apiBytes": 109910,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 375,
+      "vw": 375,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "followups-data-375.png",
+    "width": 375,
+    "tab": "followups",
+    "mode": "data",
+    "readyMs": 972,
+    "apiCalls": 17,
+    "apiBytes": 109444,
+    "dashboardCalls": [
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 207B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B",
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 207B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 375,
+      "vw": 375,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "planner-data-375.png",
+    "width": 375,
+    "tab": "planner",
+    "mode": "data",
+    "readyMs": 977,
+    "apiCalls": 16,
+    "apiBytes": 125998,
+    "dashboardCalls": [
+      "/api/schedule?start=2026-12-22T00:00:00.000&end=2026-12-22T23:59:59.999 16968B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 375,
+      "vw": 375,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "visits-data-390.png",
+    "width": 390,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 995,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 390,
+      "vw": 390,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 130×21",
+        "Rainier Remodeling 134×21",
+        "Bellingham Custom Ca 182×21",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 6
+    },
+    "axe": [
+      {
+        "id": "list",
+        "impact": "serious",
+        "help": "<ul> and <ol> must only directly contain <li>, <script> or <template> elements",
+        "count": 1,
+        "sample": [
+          ".dfx-stops"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "resources-data-390.png",
+    "width": 390,
+    "tab": "resources",
+    "mode": "data",
+    "readyMs": 997,
+    "apiCalls": 18,
+    "apiBytes": 109910,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 390,
+      "vw": 390,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": []
+  },
+  {
+    "file": "followups-data-390.png",
+    "width": 390,
+    "tab": "followups",
+    "mode": "data",
+    "readyMs": 985,
+    "apiCalls": 17,
+    "apiBytes": 109444,
+    "dashboardCalls": [
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 207B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B",
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 207B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 390,
+      "vw": 390,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": []
+  },
+  {
+    "file": "planner-data-390.png",
+    "width": 390,
+    "tab": "planner",
+    "mode": "data",
+    "readyMs": 987,
+    "apiCalls": 16,
+    "apiBytes": 125998,
+    "dashboardCalls": [
+      "/api/schedule?start=2026-12-22T00:00:00.000&end=2026-12-22T23:59:59.999 16968B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 390,
+      "vw": 390,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": []
+  },
+  {
+    "file": "visits-data-768.png",
+    "width": 768,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 996,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 768,
+      "vw": 768,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 133×22",
+        "Rainier Remodeling 137×22",
+        "Bellingham Custom Ca 443×22",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 6
+    },
+    "axe": null
+  },
+  {
+    "file": "resources-data-768.png",
+    "width": 768,
+    "tab": "resources",
+    "mode": "data",
+    "readyMs": 980,
+    "apiCalls": 18,
+    "apiBytes": 109910,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 768,
+      "vw": 768,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "followups-data-768.png",
+    "width": 768,
+    "tab": "followups",
+    "mode": "data",
+    "readyMs": 997,
+    "apiCalls": 17,
+    "apiBytes": 109444,
+    "dashboardCalls": [
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 207B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B",
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 207B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 768,
+      "vw": 768,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "planner-data-768.png",
+    "width": 768,
+    "tab": "planner",
+    "mode": "data",
+    "readyMs": 982,
+    "apiCalls": 16,
+    "apiBytes": 125998,
+    "dashboardCalls": [
+      "/api/schedule?start=2026-12-20T00:00:00.000&end=2026-12-26T23:59:59.999 16968B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 768,
+      "vw": 768,
+      "wide": [],
+      "smallTargets": [
+        "Evergreen Stoneworks 644×17",
+        "Bellingham Custom Ca 644×17",
+        "Olympic Fabricators 644×17",
+        "Bluewater Design Co. 644×17",
+        "Northwest Granite &  644×17",
+        "Olympic Fabricators 652×15",
+        "Bluewater Design Co. 652×15",
+        "Northwest Granite &  652×15",
+        "Evergreen Stoneworks 652×15",
+        "Bellingham Custom Ca 652×15",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 28
+    },
+    "axe": null
+  },
+  {
+    "file": "visits-data-1024.png",
+    "width": 1024,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 999,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 1024,
+      "vw": 1024,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 133×22",
+        "Rainier Remodeling 137×22",
+        "Bellingham Custom Ca 339×22",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 6
+    },
+    "axe": null
+  },
+  {
+    "file": "resources-data-1024.png",
+    "width": 1024,
+    "tab": "resources",
+    "mode": "data",
+    "readyMs": 956,
+    "apiCalls": 18,
+    "apiBytes": 109910,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 1024,
+      "vw": 1024,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "followups-data-1024.png",
+    "width": 1024,
+    "tab": "followups",
+    "mode": "data",
+    "readyMs": 999,
+    "apiCalls": 17,
+    "apiBytes": 109444,
+    "dashboardCalls": [
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 207B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B",
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 207B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 1024,
+      "vw": 1024,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "planner-data-1024.png",
+    "width": 1024,
+    "tab": "planner",
+    "mode": "data",
+    "readyMs": 1004,
+    "apiCalls": 16,
+    "apiBytes": 125998,
+    "dashboardCalls": [
+      "/api/schedule?start=2026-12-20T00:00:00.000&end=2026-12-26T23:59:59.999 16968B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 1024,
+      "vw": 1024,
+      "wide": [],
+      "smallTargets": [
+        "Evergreen Stoneworks 900×17",
+        "Bellingham Custom Ca 900×17",
+        "Olympic Fabricators 900×17",
+        "Bluewater Design Co. 900×17",
+        "Northwest Granite &  900×17",
+        "Olympic Fabricators 908×15",
+        "Bluewater Design Co. 908×15",
+        "Northwest Granite &  908×15",
+        "Evergreen Stoneworks 908×15",
+        "Bellingham Custom Ca 908×15",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 28
+    },
+    "axe": null
+  },
+  {
+    "file": "visits-data-1440.png",
+    "width": 1440,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 989,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 1440,
+      "vw": 1440,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 133×22",
+        "Rainier Remodeling 137×22",
+        "Bellingham Custom Ca 444×22",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 6
+    },
+    "axe": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "count": 7,
+        "sample": [
+          ".is-past:nth-child(1) > .dfx-stop-text > span:nth-child(2)",
+          ".is-past:nth-child(2) > .dfx-stop-text > span:nth-child(2)",
+          ".is-past:nth-child(3) > .dfx-stop-text > span:nth-child(2)"
+        ]
+      },
+      {
+        "id": "list",
+        "impact": "serious",
+        "help": "<ul> and <ol> must only directly contain <li>, <script> or <template> elements",
+        "count": 1,
+        "sample": [
+          ".dfx-stops"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "resources-data-1440.png",
+    "width": 1440,
+    "tab": "resources",
+    "mode": "data",
+    "readyMs": 961,
+    "apiCalls": 18,
+    "apiBytes": 109910,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 1440,
+      "vw": 1440,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": []
+  },
+  {
+    "file": "followups-data-1440.png",
+    "width": 1440,
+    "tab": "followups",
+    "mode": "data",
+    "readyMs": 972,
+    "apiCalls": 17,
+    "apiBytes": 109444,
+    "dashboardCalls": [
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 207B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B",
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 207B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 1440,
+      "vw": 1440,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": []
+  },
+  {
+    "file": "planner-data-1440.png",
+    "width": 1440,
+    "tab": "planner",
+    "mode": "data",
+    "readyMs": 991,
+    "apiCalls": 16,
+    "apiBytes": 125998,
+    "dashboardCalls": [
+      "/api/schedule?start=2026-12-20T00:00:00.000&end=2026-12-26T23:59:59.999 16968B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 1440,
+      "vw": 1440,
+      "wide": [],
+      "smallTargets": [
+        "Evergreen Stoneworks 127×17",
+        "Bellingham Custom Ca 127×17",
+        "Olympic Fabricators 127×17",
+        "Bluewater Design Co. 127×17",
+        "Northwest Granite &  127×17",
+        "Olympic Fabricators 66×15",
+        "Bluewater Design Co. 66×15",
+        "Northwest Granite &  66×15",
+        "Evergreen Stoneworks 66×15",
+        "Bellingham Custom Ca 66×15",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 28
+    },
+    "axe": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "count": 6,
+        "sample": [
+          "div[data-planner-card=\"000000000000000000011176\"] > .pl-meta > .pl-visit-flag.pl-visit-flag--missed",
+          "div[data-planner-card=\"000000000000000000011177\"] > .pl-meta > .pl-visit-flag.pl-visit-flag--missed",
+          "div[data-planner-card=\"000000000000000000011178\"] > .pl-meta > .pl-visit-flag.pl-visit-flag--missed"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "visits-empty-390.png",
+    "width": 390,
+    "tab": "visits",
+    "mode": "empty",
+    "readyMs": 999,
+    "apiCalls": 17,
+    "apiBytes": 6075,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 158B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 2B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 2B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 2B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 2B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 2B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 390,
+      "vw": 390,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "followups-empty-390.png",
+    "width": 390,
+    "tab": "followups",
+    "mode": "empty",
+    "readyMs": 985,
+    "apiCalls": 17,
+    "apiBytes": 6371,
+    "dashboardCalls": [
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 201B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 158B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 2B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 2B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 2B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 2B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 2B",
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 201B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 390,
+      "vw": 390,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "visits-error-390.png",
+    "width": 390,
+    "tab": "visits",
+    "mode": "error",
+    "readyMs": 970,
+    "apiCalls": 16,
+    "apiBytes": 24822,
+    "dashboardCalls": [
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 18B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 18B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 18B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 18B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 18B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 390,
+      "vw": 390,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "visits-loading-390.png",
+    "width": 390,
+    "tab": "visits",
+    "mode": "slow",
+    "readyMs": 971,
+    "apiCalls": 11,
+    "apiBytes": 24732,
+    "dashboardCalls": [
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 390,
+      "vw": 390,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "visits-open-row-390.png",
+    "width": 390,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 957,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 390,
+      "vw": 390,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 130×21",
+        "Rainier Remodeling 134×21",
+        "Bellingham Custom Ca 182×21",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 6
+    },
+    "axe": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "count": 1,
+        "sample": [
+          ".is-past:nth-child(1) > .dfx-stop-text > span:nth-child(2)"
+        ]
+      },
+      {
+        "id": "list",
+        "impact": "serious",
+        "help": "<ul> and <ol> must only directly contain <li>, <script> or <template> elements",
+        "count": 1,
+        "sample": [
+          "ol"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "visits-filters-390.png",
+    "width": 390,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 996,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 390,
+      "vw": 390,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 130×21",
+        "Rainier Remodeling 134×21",
+        "Bellingham Custom Ca 182×21",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 6
+    },
+    "axe": [
+      {
+        "id": "list",
+        "impact": "serious",
+        "help": "<ul> and <ol> must only directly contain <li>, <script> or <template> elements",
+        "count": 1,
+        "sample": [
+          ".dfx-stops"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "visits-add-menu-390.png",
+    "width": 390,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 986,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 390,
+      "vw": 390,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 130×21",
+        "Rainier Remodeling 134×21",
+        "Bellingham Custom Ca 182×21"
+      ],
+      "smallCount": 3
+    },
+    "axe": [
+      {
+        "id": "list",
+        "impact": "serious",
+        "help": "<ul> and <ol> must only directly contain <li>, <script> or <template> elements",
+        "count": 1,
+        "sample": [
+          ".dfx-stops"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "visits-empty-1440.png",
+    "width": 1440,
+    "tab": "visits",
+    "mode": "empty",
+    "readyMs": 954,
+    "apiCalls": 17,
+    "apiBytes": 6075,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 158B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 2B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 2B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 2B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 2B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 2B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 1440,
+      "vw": 1440,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "followups-empty-1440.png",
+    "width": 1440,
+    "tab": "followups",
+    "mode": "empty",
+    "readyMs": 970,
+    "apiCalls": 17,
+    "apiBytes": 6371,
+    "dashboardCalls": [
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 201B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 158B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 2B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 2B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 2B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 2B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 2B",
+      "/api/dashboard/followups?status=all&timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 201B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 1440,
+      "vw": 1440,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "visits-error-1440.png",
+    "width": 1440,
+    "tab": "visits",
+    "mode": "error",
+    "readyMs": 960,
+    "apiCalls": 16,
+    "apiBytes": 24822,
+    "dashboardCalls": [
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 18B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 18B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 18B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 18B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 18B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 1440,
+      "vw": 1440,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "visits-loading-1440.png",
+    "width": 1440,
+    "tab": "visits",
+    "mode": "slow",
+    "readyMs": 971,
+    "apiCalls": 11,
+    "apiBytes": 24732,
+    "dashboardCalls": [
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B"
+    ],
+    "unmocked": [
+      "/api/products"
+    ],
+    "overflow": {
+      "pageWidth": 1440,
+      "vw": 1440,
+      "wide": [],
+      "smallTargets": [
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 3
+    },
+    "axe": null
+  },
+  {
+    "file": "visits-open-row-1440.png",
+    "width": 1440,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 989,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 1440,
+      "vw": 1440,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 133×22",
+        "Rainier Remodeling 137×22",
+        "Bellingham Custom Ca 444×22",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 6
+    },
+    "axe": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "count": 7,
+        "sample": [
+          ".is-past:nth-child(1) > .dfx-stop-text > span:nth-child(2)",
+          ".is-past:nth-child(2) > .dfx-stop-text > span:nth-child(2)",
+          ".is-past:nth-child(3) > .dfx-stop-text > span:nth-child(2)"
+        ]
+      },
+      {
+        "id": "list",
+        "impact": "serious",
+        "help": "<ul> and <ol> must only directly contain <li>, <script> or <template> elements",
+        "count": 1,
+        "sample": [
+          "ol"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "visits-filters-1440.png",
+    "width": 1440,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 968,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 1440,
+      "vw": 1440,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 133×22",
+        "Rainier Remodeling 137×22",
+        "Bellingham Custom Ca 444×22",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 6
+    },
+    "axe": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "count": 1,
+        "sample": [
+          ".is-past:nth-child(7) > .dfx-stop-text > span:nth-child(2)"
+        ]
+      },
+      {
+        "id": "list",
+        "impact": "serious",
+        "help": "<ul> and <ol> must only directly contain <li>, <script> or <template> elements",
+        "count": 1,
+        "sample": [
+          ".dfx-stops"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "visits-add-menu-1440.png",
+    "width": 1440,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 987,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 1440,
+      "vw": 1440,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 133×22",
+        "Rainier Remodeling 137×22",
+        "Bellingham Custom Ca 444×22"
+      ],
+      "smallCount": 3
+    },
+    "axe": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "count": 7,
+        "sample": [
+          ".is-past:nth-child(1) > .dfx-stop-text > span:nth-child(2)",
+          ".is-past:nth-child(2) > .dfx-stop-text > span:nth-child(2)",
+          ".is-past:nth-child(3) > .dfx-stop-text > span:nth-child(2)"
+        ]
+      },
+      {
+        "id": "list",
+        "impact": "serious",
+        "help": "<ul> and <ol> must only directly contain <li>, <script> or <template> elements",
+        "count": 1,
+        "sample": [
+          ".dfx-stops"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "visits-byrep-1440.png",
+    "width": 1440,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 984,
+    "apiCalls": 31,
+    "apiBytes": 224045,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B",
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000&scope=team 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 1440,
+      "vw": 1440,
+      "wide": [],
+      "smallTargets": [
+        "Alex Stone (you) 114×21",
+        "Marco Delgado 105×21",
+        "Priya Raman 86×21",
+        "Sam Lee 58×21",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 7
+    },
+    "axe": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "count": 7,
+        "sample": [
+          ".is-past:nth-child(1) > .dfx-stop-text > span:nth-child(2)",
+          ".is-past:nth-child(2) > .dfx-stop-text > span:nth-child(2)",
+          ".is-past:nth-child(3) > .dfx-stop-text > span:nth-child(2)"
+        ]
+      },
+      {
+        "id": "list",
+        "impact": "serious",
+        "help": "<ul> and <ol> must only directly contain <li>, <script> or <template> elements",
+        "count": 1,
+        "sample": [
+          "ol"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "visits-range-sheet-390.png",
+    "width": 390,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 1000,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 390,
+      "vw": 390,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 130×21",
+        "Rainier Remodeling 134×21",
+        "Bellingham Custom Ca 182×21",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 6
+    },
+    "axe": [
+      {
+        "id": "list",
+        "impact": "serious",
+        "help": "<ul> and <ol> must only directly contain <li>, <script> or <template> elements",
+        "count": 1,
+        "sample": [
+          ".dfx-stops"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "visits-finder-390.png",
+    "width": 390,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 1016,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 390,
+      "vw": 390,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 130×21",
+        "Rainier Remodeling 134×21",
+        "Bellingham Custom Ca 182×21",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 6
+    },
+    "axe": [
+      {
+        "id": "list",
+        "impact": "serious",
+        "help": "<ul> and <ol> must only directly contain <li>, <script> or <template> elements",
+        "count": 1,
+        "sample": [
+          ".dfx-stops"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "visits-finder-1440.png",
+    "width": 1440,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 1009,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 1440,
+      "vw": 1440,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 133×22",
+        "Rainier Remodeling 137×22",
+        "Bellingham Custom Ca 444×22",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 6
+    },
+    "axe": [
+      {
+        "id": "aria-required-children",
+        "impact": "critical",
+        "help": "Certain ARIA roles must contain particular children",
+        "count": 1,
+        "sample": [
+          "#_r_0_"
+        ]
+      },
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "count": 8,
+        "sample": [
+          ".dcs-hint",
+          ".is-past:nth-child(1) > .dfx-stop-text > span:nth-child(2)",
+          ".is-past:nth-child(2) > .dfx-stop-text > span:nth-child(2)"
+        ]
+      },
+      {
+        "id": "list",
+        "impact": "serious",
+        "help": "<ul> and <ol> must only directly contain <li>, <script> or <template> elements",
+        "count": 1,
+        "sample": [
+          ".dfx-stops"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "visits-search-page3-1440.png",
+    "width": 1440,
+    "tab": "visits",
+    "mode": "data",
+    "readyMs": 1003,
+    "apiCalls": 20,
+    "apiBytes": 112962,
+    "dashboardCalls": [
+      "/api/dashboard/stats?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 162B",
+      "/api/dashboard/followups/panel?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 3884B",
+      "/api/dashboard/resources?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 459B",
+      "/api/schedule?start=2026-11-22T15:00:00.000&end=2027-01-22T15:00:00.000 16968B",
+      "/api/dashboard/visits?timeRange=1day&localDate=2026-12-22&reps=000000000000000000000001 1915B",
+      "/api/dashboard/visits?timeRange=all&localDate=2026-12-22&filterType=followup&reps=000000000000000000000001 79841B"
+    ],
+    "unmocked": [
+      "/api/products",
+      "/api/customers/000000000000000000000071/visits/000000000000000000002710/comments"
+    ],
+    "overflow": {
+      "pageWidth": 1440,
+      "vw": 1440,
+      "wide": [],
+      "smallTargets": [
+        "Pinecrest Kitchens 133×22",
+        "Add visit 43×13",
+        "Add resource 53×13",
+        "Schedule activity 60×13"
+      ],
+      "smallCount": 4
+    },
+    "axe": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "count": 7,
+        "sample": [
+          ".is-past:nth-child(1) > .dfx-stop-text > span:nth-child(2)",
+          ".is-past:nth-child(2) > .dfx-stop-text > span:nth-child(2)",
+          ".is-past:nth-child(3) > .dfx-stop-text > span:nth-child(2)"
+        ]
+      },
+      {
+        "id": "list",
+        "impact": "serious",
+        "help": "<ul> and <ol> must only directly contain <li>, <script> or <template> elements",
+        "count": 1,
+        "sample": [
+          ".dfx-stops"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "keyboard-1440",
+    "keyboard": [
+      {
+        "label": "Home",
+        "ring": true
+      },
+      {
+        "label": "Sales",
+        "ring": true
+      },
+      {
+        "label": "Account menu",
+        "ring": true
+      },
+      {
+        "label": "Today",
+        "ring": true
+      },
+      {
+        "label": "7 days",
+        "ring": false
+      },
+      {
+        "label": "30 days",
+        "ring": false
+      },
+      {
+        "label": "90 days",
+        "ring": false
+      },
+      {
+        "label": "YTD",
+        "ring": false
+      },
+      {
+        "label": "Find a customer",
+        "ring": true
+      },
+      {
+        "label": "Filters",
+        "ring": false
+      },
+      {
+        "label": "More",
+        "ring": false
+      },
+      {
+        "label": "SALES VISITS3Today",
+        "ring": false
+      },
+      {
+        "label": "RESOURCES185Today",
+        "ring": false
+      },
+      {
+        "label": "FOLLOW-UP48Today",
+        "ring": false
+      },
+      {
+        "label": "CALENDAR7Today",
+        "ring": false
+      },
+      {
+        "label": "Visits",
+        "ring": true
+      },
+      {
+        "label": "Goals",
+        "ring": false
+      },
+      {
+        "label": "Search visits",
+        "ring": false
+      },
+      {
+        "label": "Pinecrest Kitchens",
+        "ring": false
+      },
+      {
+        "label": "Hide visit details",
+        "ring": false
+      },
+      {
+        "label": "View visit",
+        "ring": false
+      },
+      {
+        "label": "Edit visit",
+        "ring": false
+      },
+      {
+        "label": "More",
+        "ring": false
+      },
+      {
+        "label": "Rainier Remodeling",
+        "ring": false
+      },
+      {
+        "label": "Show visit details",
+        "ring": false
+      }
+    ]
+  }
+]

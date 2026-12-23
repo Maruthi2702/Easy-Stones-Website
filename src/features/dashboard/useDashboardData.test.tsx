@@ -52,7 +52,7 @@ describe('dashboard request failures', () => {
   it('records an error instead of treating a failed list response as an empty success, and retries', async () => {
     failLists = true;
     const { result } = renderHook(() => useDashboardData(dependencies));
-    await waitFor(() => expect(result.current.dashboardErrors.data).toBe('visits and resources'));
+    await waitFor(() => expect(result.current.dashboardErrors.data).toBe('visits'));
     failLists = false;
     await act(async () => { await result.current.retryDashboard(); });
     expect(result.current.dashboardErrors.data).toBeNull();

@@ -2652,30 +2652,34 @@ app.use('/api/customers', createCustomerMapRouter({
   cache: { read: (build: () => Promise<Loose[]>) => cachedList('customerMap', build) }
 }));
 
+/**
+ * The dashboard's time window for a request, one copy for every /api/dashboard read (ISS-CODE-03):
+ * "today" is the browser's ?localDate (else today in Pacific), the range is ?timeRange (or the
+ * route's forced one, else `defaultRange`), with ?from / ?to for a custom range — dashboardMatch.ts.
+ */
+const dashboardWindowOf = (req: Request, { forcedRange, defaultRange = 'all' }: { forcedRange?: string; defaultRange?: string } = {}) => {
+  const { timeRange: askedRange = defaultRange, localDate } = scalarQuery(req);
+  const timeRange = forcedRange || askedRange;
+  const now = new Date();
+  let todayStr = localDate;
+  if (!todayStr) {
+    const pstDate = new Date(now.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }));
+    todayStr = `${pstDate.getFullYear()}-${String(pstDate.getMonth() + 1).padStart(2, '0')}-${String(pstDate.getDate()).padStart(2, '0')}`;
+  }
+  const [year, month, day] = todayStr.split('-').map(Number);
+  // Face-value day boundaries for "Today".
+  const startOfTargetDay = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
+  const endOfTargetDay = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999));
+  const { startDate, endDate } = dashboardRangeDates(timeRange, { now, startOfTargetDay, endOfTargetDay, from: req.query.from, to: req.query.to });
+  return { startDate, endDate, todayStr };
+};
+/** Follow-up reads running now, by scope and window (loadDashboardVisits). */
+const followUpReadsInFlight = new Map<string, Promise<Loose[]>>();
+
 // Get dashboard statistics (optimized aggregation)
 app.get('/api/dashboard/stats', authenticate, requirePermission('view_dashboard'), validateScalarRequest, async (req: Request, res: Response) => {
-  const requestQuery = scalarQuery(req);
   try {
-    const { timeRange = '7days', localDate } = requestQuery;
-    const now = new Date();
-
-    // Determine "Today" based on localDate from client or server now
-    let targetDateStr = localDate;
-    if (!targetDateStr) {
-      const pstDate = new Date(now.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }));
-      targetDateStr = `${pstDate.getFullYear()}-${String(pstDate.getMonth() + 1).padStart(2, '0')}-${String(pstDate.getDate()).padStart(2, '0')}`;
-    }
-
-    const [year, month, day] = targetDateStr.split('-').map(Number);
-    // Use Face Value comparison for "Today" boundaries
-    const todayStr = targetDateStr;
-    const startOfTargetDay = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
-    const endOfTargetDay = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999));
-
-    let startDate: Date | null = null;
-    let endDate: Date | null = null;
-
-    ({ startDate, endDate } = dashboardRangeDates(timeRange, { now, startOfTargetDay, endOfTargetDay, from: req.query.from, to: req.query.to }));
+    const { startDate, endDate, todayStr } = dashboardWindowOf(req, { defaultRange: '7days' });
 
     const userId = req.authType === 'admin' ? req.userId : req.customerId;
     // Whose entries count, by the REP's branch (src/utils/teamScope.ts): View
@@ -2713,33 +2717,25 @@ app.get('/api/dashboard/stats', authenticate, requirePermission('view_dashboard'
 // The dashboard's visit rows for the caller's scope, range and location; filterType 'followup'
 // swaps the date rule for the follow-up one. Shared by the list and the Follow-ups panel.
 const loadDashboardVisits = async (req: Request, filterType: string | undefined, { timeRange: forcedRange }: { timeRange?: string } = {}) => {
-  const requestQuery = scalarQuery(req);
-    const { timeRange: askedRange = 'all', localDate } = requestQuery;
-    const timeRange = forcedRange || askedRange;
-    const now = new Date();
-
-    // Determine "Today" based on localDate from client or server now
-    let targetDateStr = localDate;
-    if (!targetDateStr) {
-      const pstDate = new Date(now.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }));
-      targetDateStr = `${pstDate.getFullYear()}-${String(pstDate.getMonth() + 1).padStart(2, '0')}-${String(pstDate.getDate()).padStart(2, '0')}`;
-    }
-
-    const [year, month, day] = targetDateStr.split('-').map(Number);
-    const startOfTargetDay = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
-    const endOfTargetDay = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999));
-
-    let startDate: Date | null = null;
-    let endDate: Date | null = null;
-
-    ({ startDate, endDate } = dashboardRangeDates(timeRange, { now, startOfTargetDay, endOfTargetDay, from: req.query.from, to: req.query.to }));
+    const { startDate, endDate } = dashboardWindowOf(req, { forcedRange });
 
     // Whose visits, by the REP's branch (src/utils/teamScope.ts): View all →
     // everyone's; View branch → everyone working at their locations'; neither
     // → what they logged. ?reps= (the People filter) and ?location= can only
     // narrow.
     const people = await dashboardPeopleOf(req);
-    return customerData.dashboardVisits({ people, startDate, endDate, filterType });
+    if (filterType !== 'followup') return customerData.dashboardVisits({ people, startDate, endDate, filterType });
+    // The tile (/stats), the Visits tab's panel and the Follow-ups tab ask for the same follow-ups
+    // at the same moment: while one read for that scope and window is running, the others wait
+    // for it rather than reading again (ISS-P-01). Nothing is kept once it answers, so a save
+    // is never hidden by an older copy. Callers only filter and map the rows, never change them.
+    const key = JSON.stringify([people === '*' ? '*' : [...people].map(String).sort(), startDate?.toISOString() ?? '', endDate?.toISOString() ?? '']);
+    const running = followUpReadsInFlight.get(key);
+    if (running) return running;
+    const read = customerData.dashboardVisits({ people, startDate, endDate, filterType })
+      .finally(() => followUpReadsInFlight.delete(key));
+    followUpReadsInFlight.set(key, read);
+    return read;
 };
 
 app.get('/api/dashboard/visits', authenticate, requirePermission('view_dashboard'), validateScalarRequest, async (req: Request, res: Response) => {
@@ -2805,26 +2801,8 @@ app.get('/api/dashboard/followups', authenticate, requirePermission('view_dashbo
 
 // Get dashboard resources (returns a flat list for all customers in range)
 app.get('/api/dashboard/resources', authenticate, requirePermission('view_dashboard'), validateScalarRequest, async (req: Request, res: Response) => {
-  const requestQuery = scalarQuery(req);
   try {
-    const { timeRange = 'all', localDate } = requestQuery;
-    const now = new Date();
-
-    // Determine "Today" based on localDate from client or server now
-    let targetDateStr = localDate;
-    if (!targetDateStr) {
-      const pstDate = new Date(now.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }));
-      targetDateStr = `${pstDate.getFullYear()}-${String(pstDate.getMonth() + 1).padStart(2, '0')}-${String(pstDate.getDate()).padStart(2, '0')}`;
-    }
-
-    const [year, month, day] = targetDateStr.split('-').map(Number);
-    const startOfTargetDay = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
-    const endOfTargetDay = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999));
-
-    let startDate: Date | null = null;
-    let endDate: Date | null = null;
-
-    ({ startDate, endDate } = dashboardRangeDates(timeRange, { now, startOfTargetDay, endOfTargetDay, from: req.query.from, to: req.query.to }));
+    const { startDate, endDate } = dashboardWindowOf(req);
 
     // The same people as the visits list (src/utils/teamScope.ts), by
     // whoever uploaded each resource; ?reps= and ?location= can only narrow.

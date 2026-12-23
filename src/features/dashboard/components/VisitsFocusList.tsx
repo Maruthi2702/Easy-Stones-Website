@@ -41,6 +41,10 @@ export type VisitsFocusListProps = {
     onEdit?: (visit: Loose) => void;
     onDelete?: (visit: Loose) => void;
     onOpenGallery?: (images: string[], index: number) => void;
+    /** The label managers set for a stored type name (Admin → Visit Types); the stored name when it isn't in the list. */
+    typeLabel?: (name: string) => string;
+    /** What an empty list says instead of "No visits for this period." (a search with no match). */
+    emptyMessage?: React.ReactNode;
 };
 
 const EMPTY_VISITS: Loose[] = [];
@@ -73,7 +77,9 @@ const storySteps = (visit: Loose): Step[] => {
     return steps;
 };
 
-const VisitsFocusList = ({ visits = EMPTY_VISITS, loading = false, busyVisitId = null, canModify, canDelete, canOpenCustomer = true, showWhoLogged = false, onOpenCustomer, onEdit, onDelete, onOpenGallery }: VisitsFocusListProps) => {
+const sameName = (name: string) => name;
+
+const VisitsFocusList = ({ visits = EMPTY_VISITS, loading = false, busyVisitId = null, canModify, canDelete, canOpenCustomer = true, showWhoLogged = false, onOpenCustomer, onEdit, onDelete, onOpenGallery, typeLabel = sameName, emptyMessage }: VisitsFocusListProps) => {
     const [openId, setOpenId] = useState<string | null>(visits[0]?._id ?? null);
     // Where each visit was logged, for the viewers who may see it (their own, or their team's with the switch).
     const locations = useVisitLocations(visits.filter((v) => !v._saving).map((v) => String(v._id)));
@@ -117,7 +123,7 @@ const VisitsFocusList = ({ visits = EMPTY_VISITS, loading = false, busyVisitId =
     if (visits.length === 0) {
         return (
             <div className="dfx-empty">
-                {loading ? <span><Loader size={16} className="animate-spin" /> Loading…</span> : <span>No visits for this period.</span>}
+                {loading ? <span><Loader size={16} className="animate-spin" /> Loading…</span> : (emptyMessage ?? <span>No visits for this period.</span>)}
             </div>
         );
     }
@@ -176,7 +182,7 @@ const VisitsFocusList = ({ visits = EMPTY_VISITS, loading = false, busyVisitId =
                                                 <div className="dfx-open-head">
                                                     <span className="dfx-open-tile" aria-hidden="true"><TypeIcon size={16} /></span>
                                                     <span className="dfx-open-title">
-                                                        <strong>{(visit.purpose as string) || 'Visit'}</strong>
+                                                        <strong>{visit.purpose ? typeLabel(String(visit.purpose)) : 'Visit'}</strong>
                                                         <small>Logged by {(visit.createdByName as string) || '—'}</small>
                                                     </span>
                                                 </div>
@@ -214,6 +220,7 @@ const VisitsFocusList = ({ visits = EMPTY_VISITS, loading = false, busyVisitId =
             {viewing && (
                 <VisitViewModal
                     visit={viewing}
+                    typeLabel={typeLabel}
                     location={locations[String(viewing._id)]}
                     details={details}
                     busy={busyVisitId === viewing._id}
