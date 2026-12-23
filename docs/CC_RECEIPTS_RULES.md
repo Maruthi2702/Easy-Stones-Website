@@ -596,6 +596,13 @@ like a repeat waits for its own Save anyway; a save carries `batch: {n, of}`.
 - **List thumbnails are small copies.** `GET /files/:name?w=<64–600>` answers a JPEG resized by `sharp` (the screens ask for
   `THUMB_WIDTH` = 240 through `thumbUrl`, which only touches our own `/api/card-receipts/files/img_…` links); access checks
   are the same as the full file, and if the resize fails the original is sent. Full-size views still use the plain link.
+  **The 240 px copy is made once and kept (speed plan phase 4, 2026-12-23)**: at upload (`POST /attachments`, in the background,
+  tracked) and, for a receipt from before that, the first time it is shown. It lives at `private/CardReceiptThumbs/240/<name>`
+  (`src/services/receiptThumbs.ts`) — **never inside `private/CardReceipts/`**, so the audit's listing, the 5-year archive and the
+  scripts never see a derived file; it is regenerable and not archived. It carries the original's `uploader`, so the same access
+  checks give the same answers for either file. **Best-effort everywhere**: no store write, a failed resize or a PDF just means no
+  stored copy, and the route shrinks the original live (or sends it whole) as before; nothing here can fail a save. Other widths are
+  still made live and not kept. The app never deletes receipt files, so there is no delete path for the copies either.
 - **An upload can be stopped and retried.** `uploadGuard.ts`: "Slow connection" line after 12 s, the request is stopped after
   45 s, **Cancel** any time, and a failure keeps the picked photo with **Try again** (it does not clear the file). `fetch`
   has no upload progress, so there is no percentage.
@@ -641,7 +648,7 @@ like a repeat waits for its own Save anyway; a save carries `batch: {n, of}`.
   the whole list**: switching it over touches Select all, "Export this view", reminders, bulk void / delete, the arrows in an
   opened receipt, the People options, the To-do dedupe and `place()`'s in-place updates, each of which reads the whole filtered list
   today — decide that with real numbers (SPEED_PLAN.md) before doing it.
-- **Not built (open, and why in SPEED_PLAN.md):** the page reading that route, thumbnails made at upload,
+- **Not built (open, and why in SPEED_PLAN.md):** the page reading that route,
   upload straight to storage with byte progress, ETag / refetch changes. Each waits for real numbers from the Server-Timing and
   CloudWatch lines the app already writes (queries in SPEED_PLAN.md → Measuring).
 

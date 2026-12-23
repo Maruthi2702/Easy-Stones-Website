@@ -551,6 +551,12 @@ export const matchedChangeProblem = (before: { date: string; cents: number }, af
  */
 export const PRIVATE_RECEIPT_ROUTE = '/api/card-receipts/files/';
 export const PRIVATE_RECEIPT_KEY_PREFIX = 'private/CardReceipts/';
+/**
+ * A list row's small picture, made once and kept next to (never inside) the receipt folder: `private/CardReceiptThumbs/<width>/<name>`.
+ * A different prefix on purpose: the audit's listing, the archive and every script read `private/CardReceipts/` and must never see a
+ * derived file. Regenerable, so it is not archived.
+ */
+export const PRIVATE_RECEIPT_THUMB_PREFIX = 'private/CardReceiptThumbs/';
 const PRIVATE_NAME = /^(?:img|pdf)_\d{10,14}_[0-9a-f]{24}\.[a-z0-9]{3,4}$/;
 export const isPrivateReceiptName = (name: unknown): name is string => typeof name === 'string' && PRIVATE_NAME.test(name);
 /** The file name inside a private receipt address, or '' when it isn't one. */

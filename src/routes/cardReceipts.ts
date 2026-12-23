@@ -29,7 +29,8 @@ import { isBatchMarker, batchNote, type BatchMarker } from '../utils/receiptBatc
 import rateLimit from 'express-rate-limit';
 import { PostgresRateLimitStore } from '../services/rateLimitStore.ts';
 import { isRealPdfDataUrl } from '../utils/receiptPdf.ts';
-import { isReceiptHash, thumbWidthOf, type PhotoDuplicate } from '../utils/receiptFile.ts';
+import { isReceiptHash, thumbWidthOf, THUMB_WIDTH, type PhotoDuplicate } from '../utils/receiptFile.ts';
+import { canHaveThumb, readThumb, saveThumb, shrink } from '../services/receiptThumbs.ts';
 import { createHash } from 'node:crypto';
 import { isFilesCdnUrl, isCloudinaryUrl } from '../utils/fileUrls.ts';
 import { getFileStore, type FileStore } from '../services/fileStore.ts';
@@ -627,7 +628,13 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       const url = await processBase64Image(data, 'CardReceipts', 2000, { private: true, format: 'jpeg', metadata: { uploader: userIdOf(req), sha256 } });
       // processBase64Image hands the data back when the upload fails.
       if (typeof url !== 'string' || url.startsWith('data:')) return res.status(502).json({ message: 'Could not store the receipt. Try again.' });
-      res.json({ url: savedAddressOf(url), duplicate: await duplicateOf(req, [sha256, bytesHashOf(data)], String(req.body?.except ?? '')) });
+      const address = savedAddressOf(url);
+      // The list's small picture is made now, once (speed plan phase 4), not on every request. Best-effort and not waited for: if it
+      // isn't made, the file route makes it live as before. Tracked so a Lambda finishes it before it is frozen.
+      const name = privateReceiptNameOf(address);
+      const store = fileStore();
+      if (name && store) track(store.get(`${PRIVATE_RECEIPT_KEY_PREFIX}${name}`).then((original) => (original ? saveThumb(store, name, original) : false)).catch(() => false));
+      res.json({ url: address, duplicate: await duplicateOf(req, [sha256, bytesHashOf(data)], String(req.body?.except ?? '')) });
     } catch (error) {
       console.error('[card-receipts] attachment failed:', error);
       res.status(502).json({ message: 'Could not store the receipt. Try again.' });
@@ -1594,10 +1601,16 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       // access check has passed, so asking for both at once reveals nothing.
       // Every receipt that holds this file (review 2026-11-30: only the newest used to be asked, so a file reused later locked out
       // the first holder). Opens for whoever may see any one of them.
-      const [file, holding] = await Promise.all([
-        store.get(`${PRIVATE_RECEIPT_KEY_PREFIX}${name}`),
+      // A list row's small picture (speed plan phase 4): the stored one is read instead of the whole photo. Same access check below,
+      // against the uploader the small file keeps from the original. None stored yet (older receipts) → the original, as before.
+      const width = thumbWidthOf((scalarQuery(req) as { w?: string }).w);
+      const wantsStored = width === THUMB_WIDTH && canHaveThumb(name, 'image/jpeg');
+      const [stored, holding] = await Promise.all([
+        wantsStored ? readThumb(store, name, width) : Promise.resolve(null),
         db.expensesByReceipt(`${PRIVATE_RECEIPT_ROUTE}${name}`)
       ]);
+      const original = stored ? null : await store.get(`${PRIVATE_RECEIPT_KEY_PREFIX}${name}`);
+      const file = stored ?? original;
       if (!file) return res.status(404).json({ message: 'Receipt not found.' });
       // Not on an expense yet: only the person who uploaded it (the form is still open).
       let allowed = holding.length === 0 && file.metadata.uploader === userIdOf(req);
@@ -1607,14 +1620,13 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       // A list row's small picture (audit R-06, 2026-12-23): `?w=240` sends a shrunk copy instead of the 2000px photo. Made on the
       // fly and cached by the browser like the original; if it can't be made the whole file goes out as before.
       let body: Buffer | Uint8Array = file.body;
-      const width = thumbWidthOf((scalarQuery(req) as { w?: string }).w);
-      if (width && /^image\/(jpeg|png|webp)$/.test(type)) {
-        try {
-          const sharp = (await import('sharp')).default;
-          body = await sharp(file.body).rotate().resize({ width, withoutEnlargement: true }).jpeg({ quality: 72 }).toBuffer();
+      if (!stored && width && /^image\/(jpeg|png|webp)$/.test(type)) {
+        const small = await shrink(file.body, width);
+        if (small) {
+          body = small;
           type = 'image/jpeg';
-        } catch (error) {
-          console.warn('[card-receipts] thumbnail not made, sending the original:', (error as Error).message);
+          // Kept now, so the next request (and everyone else's) reads it instead of shrinking again; a receipt from before phase 4 gets its picture the first time it is shown.
+          if (original && width === THUMB_WIDTH) track(saveThumb(store, name, original, width));
         }
       }
       res.set({

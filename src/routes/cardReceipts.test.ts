@@ -51,7 +51,18 @@ vi.mock('../db/customers/index.ts', async (orig) => ({
 // A private file store: what was put under private/CardReceipts/ and who uploaded it.
 const PRIV = 'img_1700000000000_0123456789abcdef01234567.webp';
 const files = new Map<string, { body: Buffer; contentType: string; metadata: Record<string, string> }>();
-const fakeStore = { backend: 's3', get: async (key: string) => files.get(key) ?? null } as unknown as import('../services/fileStore.ts').FileStore;
+// `put` keeps what is written (as S3 does); `puts.fail` makes every write throw, to prove a thumbnail never costs a receipt.
+const puts = { fail: false, count: 0 };
+const fakeStore = {
+  backend: 's3',
+  get: async (key: string) => files.get(key) ?? null,
+  put: async (body: Buffer, o: { key: string; metadata?: Record<string, string> }) => {
+    if (puts.fail) throw new Error('S3 refused the write');
+    puts.count += 1;
+    files.set(o.key, { body, contentType: 'image/jpeg', metadata: o.metadata ?? {} });
+    return { url: `https://cdn.test/${o.key}`, id: `s3:${o.key}` };
+  }
+} as unknown as import('../services/fileStore.ts').FileStore;
 
 const { default: createCardReceiptsRouter } = await import('./cardReceipts.ts');
 const { CompanyCard, ReceiptCategory, CardExpense } = await import('../models/CardReceipts.ts');
@@ -1075,6 +1086,49 @@ describe('the same photo twice (2026-11-24)', () => {
   });
 });
 
+describe('an uploaded photo gets its small picture at once (speed plan, phase 4)', () => {
+  let up!: import('express').Express;
+  let n = 0;
+  beforeAll(() => {
+    up = express();
+    up.use(express.json({ limit: '2mb' }));
+    up.use('/api/card-receipts', createCardReceiptsRouter({
+      authenticate: (req: Loose, _res: Loose, next: () => void) => { req.user = JSON.parse(req.headers['x-test-user'] || '{}'); next(); },
+      processBase64Image: async (_d: string, _f?: string, _m?: number, opts?: { metadata?: Record<string, string> }) => {
+        const name = `img_1700000000${String(++n).padStart(3, '0')}_0123456789abcdef01234567.jpg`;
+        const png = await (await import('sharp')).default({ create: { width: 1000, height: 700, channels: 3, background: '#bbbbbb' } }).jpeg().toBuffer();
+        files.set(`private/CardReceipts/${name}`, { body: png, contentType: 'image/jpeg', metadata: opts?.metadata ?? {} });
+        return `https://cdn.test/private/CardReceipts/${name}`;
+      },
+      fileStore: () => fakeStore
+    }));
+  });
+  beforeEach(() => { files.clear(); puts.fail = false; puts.count = 0; });
+  const upload = (user: Loose) => request(up).post('/api/card-receipts/attachments').set('x-test-user', JSON.stringify(user)).send({ data: 'data:image/jpeg;base64,AAAA' });
+
+  it('makes the 240px picture with the uploader, without holding up the answer', async () => {
+    const { settlePending } = await import('../services/pendingWork.ts');
+    const res = await upload(REP).expect(200);
+    const name = String(res.body.url).split('/').pop()!;
+    await settlePending();
+    const thumb = files.get(`private/CardReceiptThumbs/240/${name}`);
+    expect(thumb?.metadata.uploader).toBe(ids.rep);
+    expect((await (await import('sharp')).default(thumb!.body).metadata()).width).toBe(240);
+    // The original is untouched, and no derived file sits inside the receipt folder.
+    expect([...files.keys()].filter((k) => k.startsWith('private/CardReceipts/'))).toEqual([`private/CardReceipts/${name}`]);
+  });
+
+  it('a store that refuses the write still saves the receipt', async () => {
+    const { settlePending } = await import('../services/pendingWork.ts');
+    puts.fail = true;
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await upload(REP).expect(200);
+    expect(res.body.url).toMatch(/^\/api\/card-receipts\/files\/img_/);
+    await settlePending();
+    expect([...files.keys()].some((k) => k.startsWith('private/CardReceiptThumbs/'))).toBe(false);
+  });
+});
+
 describe('private receipt files', () => {
   const ref = `/api/card-receipts/files/${PRIV}`;
   const put = (uploader: string) => files.set(`private/CardReceipts/${PRIV}`, { body: Buffer.from('IMG'), contentType: 'image/webp', metadata: { uploader } });
@@ -1109,6 +1163,72 @@ describe('private receipt files', () => {
     expect(same.body.toString()).toBe('IMG');
     // Someone who may not see it still gets nothing, thumbnail or not.
     await as(MANAGER).get(`/files/${PRIV}?w=240`).expect(404);
+  });
+
+  describe('the small picture is made once and kept (speed plan, phase 4)', () => {
+    const THUMB_KEY = `private/CardReceiptThumbs/240/${PRIV}`;
+    const photo = async () => (await import('sharp')).default({ create: { width: 1200, height: 900, channels: 3, background: '#cccccc' } }).png().toBuffer();
+    beforeEach(() => { puts.fail = false; puts.count = 0; });
+
+    it('sends the stored small file without reading the whole photo, for who may see it and nobody else', async () => {
+      // The original is deliberately absent: if the route went to it, this would be a 404.
+      const small = Buffer.from('SMALL-JPEG');
+      files.set(THUMB_KEY, { body: small, contentType: 'image/jpeg', metadata: { uploader: ids.rep } });
+      const res = await as(REP).get(`/files/${PRIV}?w=240`).expect(200);
+      expect(res.headers['content-type']).toMatch(/image\/jpeg/);
+      expect(res.headers['cache-control']).toBe('private, max-age=3600');
+      expect(res.body.toString()).toBe('SMALL-JPEG');
+      await as(MANAGER).get(`/files/${PRIV}?w=240`).expect(404);   // not the uploader, not on an expense
+      await as(NOBODY).get(`/files/${PRIV}?w=240`).expect(403);
+      // Saved on the uploader's receipt, the same people may open it as the original: the picture follows the expense's rules.
+      put(ids.rep);
+      await as(REP).post('/expenses', receipt({ receiptUrl: `/api/card-receipts/files/${PRIV}` })).expect(201);
+      await as(DIRECTOR).get(`/files/${PRIV}?w=240`).expect(200);
+      await as({ ...DIRECTOR, permissions: [USE] }).get(`/files/${PRIV}?w=240`).expect(404);
+      await as(MANAGER).get(`/files/${PRIV}?w=240`).expect(404);
+      // The whole photo (no ?w=) is never replaced by the small one.
+      expect((await as(REP).get(`/files/${PRIV}`).expect(200)).body.toString()).toBe('IMG');
+    });
+
+    it('a receipt with no small file yet gets it the first time it is shown, and then reads it', async () => {
+      const { settlePending } = await import('../services/pendingWork.ts');
+      const sharp = (await import('sharp')).default;
+      const big = await photo();
+      files.set(`private/CardReceipts/${PRIV}`, { body: big, contentType: 'image/png', metadata: { uploader: ids.rep } });
+      const first = await as(REP).get(`/files/${PRIV}?w=240`).expect(200);
+      expect((await sharp(first.body).metadata()).width).toBe(240);
+      await settlePending();
+      const kept = files.get(THUMB_KEY);
+      expect(kept && (await sharp(kept.body).metadata()).width).toBe(240);
+      expect(kept?.metadata.uploader).toBe(ids.rep);   // so an unsaved receipt still opens for its uploader only
+      // The next request is the stored file: take the original away and it still answers.
+      files.delete(`private/CardReceipts/${PRIV}`);
+      const second = await as(REP).get(`/files/${PRIV}?w=240`).expect(200);
+      expect(second.body.equals(kept!.body)).toBe(true);
+      await as(MANAGER).get(`/files/${PRIV}?w=240`).expect(404);
+      expect(puts.count).toBe(1);
+    });
+
+    it('a write that fails changes nothing the person sees', async () => {
+      const { settlePending } = await import('../services/pendingWork.ts');
+      files.set(`private/CardReceipts/${PRIV}`, { body: await photo(), contentType: 'image/png', metadata: { uploader: ids.rep } });
+      puts.fail = true;
+      const res = await as(REP).get(`/files/${PRIV}?w=240`).expect(200);
+      expect(res.headers['content-type']).toMatch(/image\/jpeg/);
+      await settlePending();
+      expect(files.has(THUMB_KEY)).toBe(false);
+      // Other widths are still made live and never kept.
+      await as(REP).get(`/files/${PRIV}?w=120`).expect(200);
+      expect(files.has(`private/CardReceiptThumbs/120/${PRIV}`)).toBe(false);
+    });
+
+    it('a PDF is never given one', async () => {
+      const PDF = 'pdf_1700000000000_0123456789abcdef01234567.pdf';
+      files.set(`private/CardReceipts/${PDF}`, { body: Buffer.from('%PDF-1.7'), contentType: 'application/pdf', metadata: { uploader: ids.rep } });
+      const res = await as(REP).get(`/files/${PDF}?w=240`).expect(200);
+      expect(res.headers['content-type']).toBe('application/pdf');
+      expect([...files.keys()].some((k) => k.startsWith('private/CardReceiptThumbs/'))).toBe(false);
+    });
   });
 
   it('saves only a file the person uploaded, and then opens it for who may see the expense', async () => {
