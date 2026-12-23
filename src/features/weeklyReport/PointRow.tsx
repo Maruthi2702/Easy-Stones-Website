@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Info, Trash2 } from 'lucide-react';
 import type { Facts, Point } from '../../utils/weeklyReport';
-import { originBadge, sourcesOf } from './weeklyReportView';
+import { basedOn, originBadge, sourcesOf } from './weeklyReportView';
 
 /** One bullet: words the rep can change in place, a badge for where they came from, "Why is this here?", and a bin. */
 export default function PointRow({ point, facts, customerName, readOnly, placeholder, onChange, onRemove, idea, onKeep }: {
@@ -19,7 +19,10 @@ export default function PointRow({ point, facts, customerName, readOnly, placeho
   return (
     <li className={`wr-point${idea ? ' is-idea' : ''}${idea && !point.kept ? ' is-off' : ''}`}>
       {idea && onKeep && !readOnly && (
-        <label className="wr-keep"><input type="checkbox" checked={Boolean(point.kept)} onChange={(e) => onKeep(e.target.checked)} /> Keep</label>
+        <label className="wr-keep" title={point.kept ? 'Sent with the report' : 'Not sent'}>
+          <input type="checkbox" role="switch" aria-label="Keep" checked={Boolean(point.kept)} onChange={(e) => onKeep(e.target.checked)} />
+          <span className="wr-sw" aria-hidden="true" />
+        </label>
       )}
       <div className="wr-point-body">
         {customerName && <span className="wr-chip">{customerName}</span>}
@@ -29,8 +32,9 @@ export default function PointRow({ point, facts, customerName, readOnly, placeho
         <div className="wr-point-foot">
           {badge && <span className={`wr-badge is-${badge.tone}`}>{badge.label}</span>}
           {point.refs.length > 0 && (
-            <button type="button" className="wr-why" onClick={() => setWhy((v) => !v)} aria-expanded={why}><Info size={13} aria-hidden="true" /> Why is this here?</button>
+            <button type="button" className="wr-why" onClick={() => setWhy((v) => !v)} aria-expanded={why} aria-label={`Why is this here? ${basedOn(point.refs)}`.trim()}><Info size={13} aria-hidden="true" /> {basedOn(point.refs) || 'Why is this here?'}</button>
           )}
+          {idea && <span className="wr-sent">{point.kept ? 'Sent' : 'Not sent'}</span>}
         </div>
         {why && (
           <ul className="wr-sources" aria-label="Where this comes from">

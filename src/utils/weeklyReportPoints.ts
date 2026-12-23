@@ -25,7 +25,7 @@ export const dayName = (iso: string): string => {
   return `${WEEKDAY[d.getUTCDay()]} ${MONTH_SHORT[d.getUTCMonth()]} ${d.getUTCDate()}`;
 };
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
-const money = (cents: number) => `$${Math.round(cents / 100).toLocaleString('en-US')}`;
+export const money = (cents: number) => `$${Math.round(cents / 100).toLocaleString('en-US')}`;
 
 /**
  * The line under "What I accomplished", written by code from the counts (never by Claude):

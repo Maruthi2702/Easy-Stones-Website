@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, RefreshCw, Send, Undo2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RefreshCw, Send, SlidersHorizontal, Undo2 } from 'lucide-react';
+import FormModal from '../../components/shared/form/FormModal';
 import { DatePicker } from '../../components/shared/calendar/Calendar';
 import { canSeeAllReports, canSeeTeamReports, canWriteWeeklyReport, weekOf } from '../../utils/weeklyReport';
 import { loadTeam } from './weeklyReportApi';
@@ -27,6 +28,7 @@ export default function WeeklyReportPage({ currentUser = null, sidebarToggle = n
   const [week, setWeek] = useState<string | undefined>(undefined);
   const [opened, setOpened] = useState<string>(''); // a teammate's sent report, by user id
   const [dialog, setDialog] = useState<'' | 'send' | 'reopen'>('');
+  const [weekSheet, setWeekSheet] = useState(false);
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setClock(Date.now()), 15_000); return () => clearInterval(t); }, []);
 
@@ -57,7 +59,7 @@ export default function WeeklyReportPage({ currentUser = null, sidebarToggle = n
           {sidebarToggle}
           <div className="wr-ttl">
             <h1>Weekly Report</h1>
-            <span>{shownWeek ? weekHeading(shownWeek) : 'Loading…'}{report && mode === 'mine' && report.status === 'draft' && answer ? ` · ${dueLine(report.dueAt, answer.now, report.status)}` : ''}</span>
+            <span>{shownWeek ? weekHeading(shownWeek) : 'Loading…'}{report && mode === 'mine' && report.status === 'draft' && answer ? ` · Draft · ${dueLine(report.dueAt, answer.now, report.status)}` : ''}</span>
           </div>
           <div className="wr-tools">
             {writes && reads && (
@@ -71,6 +73,7 @@ export default function WeeklyReportPage({ currentUser = null, sidebarToggle = n
               <DatePicker value={shownWeek?.start ?? ''} highlightWeek ariaLabel="Pick a week" sheetTitle="Week" formatText={() => (shownWeek ? weekHeading(shownWeek) : '')} onChange={(d) => { const w = d ? weekOf(d) : null; if (w) setWeek(w.start); }} />
               <button type="button" className="wr-round" onClick={() => step(1)} aria-label="Next week" disabled={isFuture}><ChevronRight size={16} aria-hidden="true" /></button>
             </div>
+            <button type="button" className={`wr-filter${week ? ' is-on' : ''}`} onClick={() => setWeekSheet(true)} aria-label="Choose the week" title="Choose the week"><SlidersHorizontal size={18} aria-hidden="true" /></button>
           </div>
         </div>
 
@@ -104,7 +107,10 @@ export default function WeeklyReportPage({ currentUser = null, sidebarToggle = n
 
             {answer.mine && report.status === 'draft' && (
               <div className="wr-bar">
-                <span className={`wr-save is-${r.saveState}`} role="status">{saveLabel(r.saveState, r.savedAt, clock)}</span>
+                <span className="wr-savebox">
+                  <span className={`wr-save is-${r.saveState}`} role="status">{saveLabel(r.saveState, r.savedAt, clock)}</span>
+                  {answer.reportsTo && <span className="wr-goesto">Goes to {answer.reportsTo.name} when you send</span>}
+                </span>
                 <button type="button" className="wr-btn" disabled={r.drafting || r.busy === 'draft'} onClick={() => void r.startDraft('refresh')}><RefreshCw size={14} aria-hidden="true" /> Refresh from my log</button>
                 <button type="button" className="wr-btn is-primary" disabled={!check.canSend || r.busy === 'send'} title={check.reason} onClick={() => setDialog('send')}><Send size={14} aria-hidden="true" /> Send</button>
               </div>
@@ -115,6 +121,19 @@ export default function WeeklyReportPage({ currentUser = null, sidebarToggle = n
           </>
         )}
 
+        {weekSheet && (
+          <FormModal title="Week" size="s" hideFooter onClose={() => setWeekSheet(false)}>
+            <div className="wr-pop"><div className="wr-weeksheet">
+              <button type="button" className="wr-round" onClick={() => step(-1)} aria-label="Previous week"><ChevronLeft size={18} aria-hidden="true" /></button>
+              <b>{shownWeek ? weekHeading(shownWeek) : ''}</b>
+              <button type="button" className="wr-round" onClick={() => step(1)} aria-label="Next week" disabled={isFuture}><ChevronRight size={18} aria-hidden="true" /></button>
+            </div>
+            <div className="wr-choose">
+              <button type="button" className="wr-btn" onClick={() => { setWeek(undefined); setWeekSheet(false); }}>This week</button>
+              <button type="button" className="wr-btn is-primary" onClick={() => setWeekSheet(false)}>Done</button>
+            </div></div>
+          </FormModal>
+        )}
         {r.conflict && <ConflictDialog onChoose={(keep) => void r.resolveConflict(keep)} />}
         {dialog === 'send' && answer && r.sections && (
           <SendDialog answer={answer} sections={r.sections} late={late} saving={r.busy === 'send'} error={r.actionError} onClose={() => { setDialog(''); r.clearActionError(); }}

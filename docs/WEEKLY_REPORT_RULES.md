@@ -57,8 +57,17 @@ nothing here has been opened in a real browser, on a phone, with real logins or 
 - **My report**: due line, banners (last week unsent; no Reports to; changed since the draft → *Refresh from my log*; draft failed → try
   again; offline / conflict), the numbers strip, the five sections, "Not mentioned yet: <customers>" chips that add a point in one tap,
   each point badged *AI draft* / *From your log* / *Edited by you*, with **Why is this here?** listing the log lines it cites, a bin with
-  Undo, Ideas in a dashed box sent only if ticked **Keep**. A bar with the save state, Refresh and Send stays in reach (above the tab bar on
+  Undo, Ideas in a dashed box (each one a point the rep can write, **Add an idea**, with a switch: only the ones switched on are sent, and
+  the card says "Sent / Not sent"). A bar with the save state, who it goes to, Refresh and Send stays in reach (above the tab bar on
   a phone). Send opens a window that names who it goes to, the subject, any empty sections and a late note.
+- **Look (2026-12-23, owner's comments on the claude.ai artifact "Weekly Report: refined (same layout)")**: the layout above is unchanged; each
+  section shows its point count, points are split by thin lines, and **Why is this here?** reads what the point rests on (`basedOn`: "Based on
+  2 visits") and still opens the lines. The numbers strip is six even tiles (3 by 2 on a phone) with the month's sales as a progress bar.
+  **Customers visited** sits under section 1 and **Customers to visit next week** (booked, then overdue) under section 2
+  (`visitedCustomers` / `nextWeekCustomers` in `weeklyReportView.ts`, tested; `CustomerChips.tsx`): a gold dot when a point speaks of the
+  customer, grey when not, red for overdue; more than 8 fold into "+N more". **On a phone the week control is a filter button** beside the
+  title that opens a small sheet (previous / next / This week); the title line always names the week. Content shown in a `FormModal` is
+  wrapped in `.wr-pop`, which carries the page's colours (a modal is outside `.wr`). Not changed: the Send window and the Team view.
 - **Team**: tiles (Everyone, Sent, Sent late, Not sent, Not due yet, On leave) that also filter, search, a table (cards on a phone), the
   shared `Pagination`. A sent report opens read-only; a manager can't reopen someone else's.
 - Text boxes are 16px; forms are `FormModal`; the week picker is the shared calendar.

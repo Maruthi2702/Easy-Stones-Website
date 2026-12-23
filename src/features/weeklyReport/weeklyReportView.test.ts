@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addPoint, clearLocalCopy, dueLine, editPoint, emptySectionTitles, filterTeam, keepIdea, keptIdeas, localKey, originBadge, readLocalCopy, removePoint, restorePoint,
+  addPoint, basedOn, nextWeekCustomers, visitedCustomers, clearLocalCopy, dueLine, editPoint, emptySectionTitles, filterTeam, keepIdea, keptIdeas, localKey, originBadge, readLocalCopy, removePoint, restorePoint,
   saveLabel, sectionsEqual, sendCheck, sentLine, sourcesOf, standingTone, stepWeek, tilesFor, weekHeading, withoutBlanks, writeLocalCopy
 } from './weeklyReportView';
 import type { Store } from './weeklyReportView';
@@ -175,5 +175,43 @@ describe('the team', () => {
   });
   it('colours a standing', () => {
     expect(['sent', 'late', 'overdue', 'draft', 'leave'].map((s) => standingTone(s as never))).toEqual(['ok', 'warn', 'bad', 'muted', 'muted']);
+  });
+});
+
+describe('basedOn', () => {
+  it('counts what a point rests on, two kinds at most, and says nothing for a point of the rep\'s own', () => {
+    expect(basedOn([])).toBe('');
+    expect(basedOn(['v:1', 'v:2'])).toBe('Based on 2 visits');
+    expect(basedOn(['v:1'])).toBe('Based on 1 visit');
+    expect(basedOn(['v:1', 'r:1', 'l:1'])).toBe('Based on 1 visit · 1 placement');
+    expect(basedOn(['x:1'])).toBe('');
+  });
+});
+
+describe('the customer lists', () => {
+  const f = sampleFacts();
+  it('lists who was visited, most visits first, marking who the report mentions', () => {
+    const said = { ...emptySections(), activities: [point('a', 'Acme', { customerId: hex(1) })], accomplished: [point('b', 'Placed a tower', { refs: [`r:${hex(21)}`] })] };
+    const list = visitedCustomers(f, said);
+    expect(list.map((c) => c.name)).toEqual(['Acme Stone', 'Cedar Kitchens', 'Bayside Builders']);
+    expect(list.map((c) => c.note)).toEqual(['2 visits', '2 visits', '1 visit']);
+    expect(list.map((c) => c.mentioned)).toEqual([true, false, true]);
+  });
+  it('lists next week: booked first in date order, then overdue, each customer once', () => {
+    const g = sampleFacts();
+    g.next.calendar.push({ ref: `s:${hex(62)}`, id: hex(62), customerId: hex(1), day: '2026-12-20', time: '', type: 'Call', notes: '' });
+    g.next.overdueCustomers.push({ ref: `c:${hex(2)}`, customerId: hex(2), dueOn: '2026-12-10', daysOverdue: 1, level: '' }, { ref: `c:${hex(1)}`, customerId: hex(1), dueOn: '2026-12-10', daysOverdue: 0, level: '' });
+    const list = nextWeekCustomers(g, emptySections());
+    expect(list.map((c) => [c.name, c.note, c.overdue])).toEqual([
+      ['Acme Stone', 'Sun Dec 20', false], ['Bayside Builders', 'Mon Dec 21 9:00 AM', false], ['Cedar Kitchens', '9 days overdue', true]
+    ]);
+    expect(nextWeekCustomers(f, { ...emptySections(), plan: [point('p', 'x', { refs: [`s:${hex(61)}`] })] }).find((c) => c.name === 'Bayside Builders')!.mentioned).toBe(true);
+  });
+  it('names a customer it has no record of, and says Due for one due today', () => {
+    const g = sampleFacts();
+    g.visits.push({ ...g.visits[0]!, id: hex(99), ref: `v:${hex(99)}`, customerId: hex(77) });
+    g.next.overdueCustomers = [{ ref: `c:${hex(77)}`, customerId: hex(77), dueOn: '2026-12-19', daysOverdue: 0, level: '' }];
+    expect(visitedCustomers(g, emptySections()).some((c) => c.name === 'A customer')).toBe(true);
+    expect(nextWeekCustomers(g, emptySections()).find((c) => c.customerId === hex(77))!.note).toBe('Due');
   });
 });

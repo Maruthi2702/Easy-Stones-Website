@@ -1,7 +1,7 @@
 import { formatRangeText, shiftDay } from '../../components/shared/calendar/calendarDates';
 import { SECTIONS } from '../../utils/weeklyReport';
 import type { Facts, Point, SectionId, Sections, Standing, Week } from '../../utils/weeklyReport';
-import { dayName, newPointId } from '../../utils/weeklyReportPoints';
+import { customersOfRefs, dayName, newPointId } from '../../utils/weeklyReportPoints';
 import type { OpenAnswer, ReportView, TeamRow } from './weeklyReportApi';
 import type { TeamCounts } from '../../utils/weeklyReport';
 
@@ -108,6 +108,63 @@ export function sourcesOf(facts: Facts | null, refs: readonly string[]): SourceL
 /** The badge beside a point: where its words came from, and that the rep has made them their own. */
 export const originBadge = (p: Point): { label: string; tone: 'ai' | 'log' | 'you' } | null =>
   p.origin === 'rep' ? null : p.edited ? { label: 'Edited by you', tone: 'you' } : p.origin === 'ai' ? { label: 'AI draft', tone: 'ai' } : { label: 'From your log', tone: 'log' };
+
+/** "Based on 2 visits · 1 placement": what a point rests on, in a few words (the full lines open under "Why is this here?"). */
+const BASED_WORD: Record<string, [string, string]> = {
+  v: ['visit', 'visits'], r: ['placement', 'placements'], f: ['closed follow-up', 'closed follow-ups'], p: ['lead', 'leads'],
+  l: ['lost sale', 'lost sales'], s: ['calendar entry', 'calendar entries'], d: ['follow-up due', 'follow-ups due'], c: ['overdue customer', 'overdue customers']
+};
+export function basedOn(refs: readonly string[]): string {
+  const counts = new Map<string, number>();
+  for (const r of refs) { const k = r[0] ?? ''; if (BASED_WORD[k]) counts.set(k, (counts.get(k) ?? 0) + 1); }
+  const parts = [...counts].slice(0, 2).map(([k, n]) => `${n} ${BASED_WORD[k]![n === 1 ? 0 : 1]}`);
+  return parts.length ? `Based on ${parts.join(' · ')}` : '';
+}
+
+// ── The customer lists under sections 1 and 2 ────────────────────────────
+
+export type CustomerChip = { customerId: string; name: string; note: string; mentioned: boolean; overdue: boolean };
+
+/** Every customer a point speaks of: named outright, or through a log line it cites. */
+function mentionedIds(sections: Sections, facts: Facts): Set<string> {
+  const ids = new Set<string>();
+  for (const list of Object.values(sections) as Point[][]) {
+    for (const p of list) {
+      if (p.customerId) ids.add(p.customerId);
+      for (const id of customersOfRefs(facts, p.refs)) ids.add(id);
+    }
+  }
+  return ids;
+}
+
+/** "Customers visited": who the week's visits were with, most visits first, and whether the report says anything about them. */
+export function visitedCustomers(facts: Facts, sections: Sections): CustomerChip[] {
+  const counts = new Map<string, number>();
+  for (const v of facts.visits) counts.set(v.customerId, (counts.get(v.customerId) ?? 0) + 1);
+  const said = mentionedIds(sections, facts);
+  return [...counts]
+    .map(([customerId, n]) => ({ customerId, name: facts.customers[customerId]?.name ?? 'A customer', note: `${n} visit${n === 1 ? '' : 's'}`, mentioned: said.has(customerId), overdue: false }))
+    .sort((a, b) => Number.parseInt(b.note, 10) - Number.parseInt(a.note, 10) || a.name.localeCompare(b.name));
+}
+
+/** "Customers to visit next week": the ones booked on the calendar (in date order), then the ones overdue on the visit schedule. */
+export function nextWeekCustomers(facts: Facts, sections: Sections): CustomerChip[] {
+  const said = mentionedIds(sections, facts);
+  const seen = new Set<string>();
+  const out: CustomerChip[] = [];
+  const booked = [...facts.next.calendar].sort((a, b) => `${a.day} ${a.time}`.localeCompare(`${b.day} ${b.time}`));
+  for (const c of booked) {
+    if (!c.customerId || seen.has(c.customerId)) continue;
+    seen.add(c.customerId);
+    out.push({ customerId: c.customerId, name: facts.customers[c.customerId]?.name ?? 'A customer', note: `${dayName(c.day)}${c.time ? ` ${c.time}` : ''}`, mentioned: said.has(c.customerId), overdue: false });
+  }
+  for (const o of facts.next.overdueCustomers) {
+    if (!o.customerId || seen.has(o.customerId)) continue;
+    seen.add(o.customerId);
+    out.push({ customerId: o.customerId, name: facts.customers[o.customerId]?.name ?? 'A customer', note: o.daysOverdue > 0 ? `${o.daysOverdue} day${o.daysOverdue === 1 ? '' : 's'} overdue` : 'Due', mentioned: said.has(o.customerId), overdue: true });
+  }
+  return out;
+}
 
 // ── Sending ──────────────────────────────────────────────────────────────
 

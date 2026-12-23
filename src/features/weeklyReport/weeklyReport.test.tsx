@@ -3,7 +3,7 @@
 // the conflict prompt, Send (disabled without a manager, the dialog, a late note, a double tap), Reopen with a reason, the team
 // table and opening a sent report. The API is a fake keyed on method + path.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import { WEEK, hex, sampleFacts } from '../../utils/weeklyReportFixtures';
 import { emptySections } from '../../utils/weeklyReport';
 import type { Point, Sections } from '../../utils/weeklyReport';
@@ -165,6 +165,63 @@ describe('Weekly Report — my report', () => {
     fireEvent.click(screen.getByLabelText('Keep'));
     await act(async () => { await vi.advanceTimersByTimeAsync(700); });
     expect((puts()[0]!.body as { sections: Sections }).sections.ideas[0]!.kept).toBe(true);
+  });
+
+  it('lists the customers visited and the customers to visit next week, marking who the report mentions', async () => {
+    await show();
+    expect(text()).toContain('Customers visited · 3');
+    expect(text()).toContain('Customers to visit next week · 2');
+    const visited = document.querySelector('[aria-label="Customers visited"]')!;
+    expect(visited.textContent).toContain('Acme Stone');
+    expect(visited.querySelectorAll('.wr-dot.is-off').length).toBeGreaterThan(0);
+    expect(document.querySelector('[aria-label="Customers to visit next week"]')!.textContent).toContain('9 days overdue');
+  });
+
+  it('folds a long customer list into "+N more" and opens it on a tap', async () => {
+    const f = sampleFacts();
+    for (let i = 0; i < 9; i++) {
+      f.customers[hex(200 + i)] = { name: `Extra ${i}`, city: '' };
+      f.visits.push({ ...f.visits[0]!, id: hex(300 + i), ref: `v:${hex(300 + i)}`, customerId: hex(200 + i) });
+    }
+    on('GET /api/weekly-reports', () => ({ body: { ...opened(), facts: f } }));
+    await show();
+    const visited = () => document.querySelector('[aria-label="Customers visited"]')!;
+    const more = within(visited() as HTMLElement).getByRole('button', { name: /\+4 more/ });
+    expect(visited().textContent).not.toContain('Extra 8');
+    fireEvent.click(more);
+    expect(visited().textContent).toContain('Extra 8');
+  });
+
+  it('shows a point count on each section, "Based on" under a point, and "Add an idea" for ideas', async () => {
+    await show();
+    expect(text()).toContain('1 point');
+    expect(text()).toContain('Based on 1 visit');
+    expect(text()).toContain('0 of 1 sent');
+    expect(screen.getByRole('button', { name: /Add an idea/ })).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Keep'));
+    expect(text()).toContain('1 of 1 sent');
+  });
+
+  it('draws the sales goal as a bar and says who the report goes to on the bar', async () => {
+    await show();
+    const bar = screen.getByRole('progressbar');
+    expect(bar.getAttribute('aria-valuenow')).toBe('70');
+    expect(text()).toContain('December sales $84,200 of $120,000 goal');
+    expect(text()).toContain('Goes to Sree Boss when you send');
+  });
+
+  it('keeps the week behind a filter button for a phone: the sheet steps weeks and goes back to this week', async () => {
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose the week' }));
+    const stepper = within(document.querySelector('.wr-weeksheet')!);
+    fireEvent.click(stepper.getByRole('button', { name: 'Previous week' }));
+    await settle();
+    expect(fake.calls.some((c) => c.query.includes('week=2026-12-06'))).toBe(true);
+    expect(screen.getByRole('button', { name: 'Choose the week' }).className).toContain('is-on');
+    fireEvent.click(screen.getByRole('button', { name: 'This week' }));
+    await settle();
+    expect(document.querySelector('.wr-weeksheet')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Choose the week' }).className).not.toContain('is-on');
   });
 
   it('offers the customers not mentioned yet as one-tap points', async () => {

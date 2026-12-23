@@ -15,6 +15,7 @@ export function SendDialog({ answer, sections, late, saving, error, onSend, onCl
   const ideas = keptIdeas(sections);
   return (
     <FormModal title="Send your weekly report" size="s" onClose={onClose} onSubmit={(e) => { e.preventDefault(); onSend(); }} submitLabel="Send report" savingLabel="Sending…" saving={saving} errors={error ? { send: error } : {}} showErrors={Boolean(error)}>
+      <div className="wr-pop">
       <dl className="wr-send">
         <dt>Week</dt><dd>{weekHeading(answer.week)}</dd>
         <dt>To</dt><dd>{to ? `${to.name} <${to.email}>` : '—'}</dd>
@@ -25,6 +26,7 @@ export function SendDialog({ answer, sections, late, saving, error, onSend, onCl
       {late && <p className="wr-warn">This is past the Saturday 11:59 PM deadline, so it will be marked <b>Sent late</b>.</p>}
       {empty.length > 0 && <p className="wr-warn">Nothing yet in: {empty.join('; ')}. You can still send it.</p>}
       <p className="wr-muted">Once sent it is locked. You can reopen it later with a reason, and your manager is sent the updated copy.</p>
+      </div>
     </FormModal>
   );
 }
@@ -39,11 +41,11 @@ export function ReopenDialog({ saving, error, onReopen, onClose }: { saving: boo
     <FormModal title="Reopen this report" size="s" onClose={onClose} onSubmit={(e) => { e.preventDefault(); setShown(true); if (!problem) onReopen(reason); }}
       submitLabel="Reopen" savingLabel="Reopening…" saving={saving} dirtyCount={text ? 1 : 0}
       errors={{ reason: shown && problem, ...(error ? { server: error } : {}) }} showErrors={shown || Boolean(error)} fieldLabels={{ reason: 'Reason', server: 'Reopen' }}>
-      <div className="fm-field">
+      <div className="wr-pop"><div className="fm-field">
         <label className="fm-label" htmlFor="wr-reason">Why are you reopening it? *</label>
         <textarea id="wr-reason" className="fm-input" rows={3} maxLength={200} value={text} onChange={(e) => setText(e.target.value)} aria-invalid={shown && Boolean(problem)} placeholder={`At least ${REOPEN_REASON_MIN} characters`} />
       </div>
-      <p className="wr-muted">When you send it again, your manager gets an “Updated” copy with this reason.</p>
+      <p className="wr-muted">When you send it again, your manager gets an “Updated” copy with this reason.</p></div>
     </FormModal>
   );
 }
@@ -52,11 +54,11 @@ export function ReopenDialog({ saving, error, onReopen, onClose }: { saving: boo
 export function ConflictDialog({ onChoose }: { onChoose: (keep: 'mine' | 'theirs') => void }) {
   return (
     <FormModal title="This report changed" size="s" hideFooter>
-      <p>Your edits and the saved copy don’t match — it was changed on another screen or device.</p>
+      <div className="wr-pop"><p>Your edits and the saved copy don’t match — it was changed on another screen or device.</p>
       <div className="wr-choose">
         <button type="button" className="wr-btn is-primary" onClick={() => onChoose('mine')}>Keep what’s on this screen</button>
         <button type="button" className="wr-btn" onClick={() => onChoose('theirs')}>Use the latest saved copy</button>
-      </div>
+      </div></div>
     </FormModal>
   );
 }
