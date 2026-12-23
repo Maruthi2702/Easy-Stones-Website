@@ -69,26 +69,76 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   const pendingAdd = useRef<{ fingerprint: string; id: string } | null>(null);
   const asked = useRef('');
 
+  // Opening (2026-12-23, speed plan phase 1): ONE call brings the login, the period's list, Waiting for me, To do and the people
+  // lists, from the period and statement kept on this device (read before the login is known, so nothing waits for it). A server
+  // without that route, or an answer that isn't one, goes back to the separate reads below — what the page did until then.
+  const uid = String(user?.id || user?._id || '');
+  /** The key of the list the opening call already brought: `load` takes it once instead of asking again. */
+  const seeded = useRef('');
+  /** Waiting / To do / the people lists came with the opening call: the first read of them is skipped. */
+  const bootSeed = useRef(false);
   useEffect(() => {
     let live = true;
-    api.loadMe()
-      .then((res) => {
-        if (!live) return;
-        // The period kept from last time (savedFilters.ts), else this month.
-        let raw: string | null = null;
-        try { raw = res.user?.id ? localStorage.getItem(savedPeriodKey(String(res.user.id))) : null; } catch { /* private mode */ }
-        const kept = parseSavedPeriod(raw, res.today);
-        setMe(res); setMonthOnly(kept.month); setRangeOnly(kept.range);
-        // The statement picked earlier in this session (not kept longer: a statement is something being closed right now).
-        try {
-          const s = res.user?.id ? JSON.parse(sessionStorage.getItem(statementKey(String(res.user.id))) || 'null') : null;
-          // Both banks (2026-12-18): a pick saved with one bank before then is read as the month alone; the Card filter narrows.
-          if (s && (s.month === NOT_ON_STATEMENT || isStatementMonth(s.month))) setStatementOnly({ issuer: '', month: s.month });
-        } catch { /* private mode / junk: no statement */ }
-      })
-      .catch((e: Error) => { if (live) { setError(e.message); setLoading(false); } });
+    const apply = (res: Me) => {
+      // The period kept from last time (savedFilters.ts), else this month.
+      let raw: string | null = null;
+      try { raw = res.user?.id ? localStorage.getItem(savedPeriodKey(String(res.user.id))) : null; } catch { /* private mode */ }
+      const kept = parseSavedPeriod(raw, res.today);
+      setMe(res); setMonthOnly(kept.month); setRangeOnly(kept.range);
+      // The statement picked earlier in this session (not kept longer: a statement is something being closed right now).
+      let picked: StatementScope | null = null;
+      try {
+        const s = res.user?.id ? JSON.parse(sessionStorage.getItem(statementKey(String(res.user.id))) || 'null') : null;
+        // Both banks (2026-12-18): a pick saved with one bank before then is read as the month alone; the Card filter narrows.
+        if (s && (s.month === NOT_ON_STATEMENT || isStatementMonth(s.month))) { picked = { issuer: '', month: s.month }; setStatementOnly(picked); }
+      } catch { /* private mode / junk: no statement */ }
+      return { kept, picked: canStatements ? picked : null };
+    };
+    const separately = () => {
+      api.loadMe()
+        .then((res) => { if (live) apply(res); })
+        .catch((e: Error) => { if (live) { setError(e.message); setLoading(false); } });
+    };
+    if (!uid) { separately(); return () => { live = false; }; }
+
+    // What the first read asks for: the kept period and statement, checked against today on the branch's clock.
+    let raw: string | null = null;
+    let rawStatement: string | null = null;
+    try { raw = localStorage.getItem(savedPeriodKey(uid)); rawStatement = sessionStorage.getItem(statementKey(uid)); } catch { /* private mode */ }
+    const askedFor = parseSavedPeriod(raw, new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }));
+    let askedStatement: StatementScope | null = null;
+    try {
+      const s = JSON.parse(rawStatement || 'null');
+      if (canStatements && s && (s.month === NOT_ON_STATEMENT || isStatementMonth(s.month))) askedStatement = { issuer: '', month: s.month };
+    } catch { /* junk: no statement */ }
+    const keyOf = (period: { month: string; range: { from: string; to: string } | null }, st: StatementScope | null) =>
+      `${viewAll ? 'all' : 'mine'}|${scopeKey(st) || (period.range ? `${period.range.from}..${period.range.to}` : period.month)}`;
+    const askedKey = keyOf(askedFor, askedStatement);
+
+    api.loadBootstrap({
+      ...(askedFor.range ? { from: askedFor.range.from, to: askedFor.range.to } : { month: askedFor.month }),
+      ...(askedStatement ? { statementMonth: askedStatement.month } : {})
+    }).then((boot) => {
+      if (!live) return;
+      if (!boot || !boot.me || !boot.me.user || !boot.list || !boot.waiting) { separately(); return; }
+      const { kept, picked } = apply(boot.me);
+      // The list came for the period asked; if the login's own clock moved it, `load` reads it again.
+      if (keyOf(kept, picked) === askedKey) {
+        seeded.current = askedKey;
+        asked.current = askedKey;
+        if (boot.list.ok) { setExpenses(boot.list.data.expenses || []); setTruncated(Boolean(boot.list.data.truncated)); } else setError(boot.list.message);
+        setLoading(false);
+      }
+      waitingSeq.current += 1; todoSeq.current += 1;
+      if (boot.waiting.ok) setWaiting(boot.waiting.data.expenses || []); else if (approver) setWaitingError(boot.waiting.message || 'Couldn’t load the receipts waiting for you.');
+      if (boot.todo) { if (boot.todo.ok) setTodo(boot.todo.data.expenses || []); else setTodoError(boot.todo.message || 'Couldn’t load the receipts you still have to finish.'); }
+      if (boot.cardholders?.ok) setHolders(boot.cardholders.data.holders || []);
+      if (boot.addForHolders?.ok) setAddHolders(boot.addForHolders.data.holders || []);
+      bootSeed.current = true;
+    }).catch(() => { if (live) separately(); });
     return () => { live = false; };
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per person: the rest is what that person's permissions say when it opens
+  }, [uid]);
 
   // Whatever period is on screen is kept for next time, per person (a refresh opens on it).
   const periodKey = savedPeriodKey(String(me?.user?.id || ''));
@@ -110,6 +160,8 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   const load = useCallback(async () => {
     if (!month) return;
     const key = `${scope}|${pickedKey || (range ? `${range.from}..${range.to}` : month)}`;
+    // The opening call already brought this list: take it once, and every later change reads as before.
+    if (seeded.current === key) { seeded.current = ''; return; }
     asked.current = key;
     setLoading(true);
     setError('');
@@ -164,6 +216,8 @@ export function useCardReceipts(user: ReceiptsUser | null) {
   useEffect(() => { if (month && !loading) setFirstListIn(true); }, [month, loading]);
   useEffect(() => {
     if (!firstListIn) return undefined;
+    // They came with the opening call: skip the first read only (a later change of what they are for reads them again).
+    if (bootSeed.current) { bootSeed.current = false; return undefined; }
     let live = true;
     (async () => {
       await loadWaiting();

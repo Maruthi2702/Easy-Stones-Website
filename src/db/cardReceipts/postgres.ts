@@ -19,6 +19,7 @@ import { cardDoc, categoryDoc, expenseDoc } from './cardDocs.ts';
 import type { Loose } from '../../types/records.ts';
 import { StaleExpenseError, MatchedExpenseError, RepeatExpenseError, EXPENSE_LIST_CAP, TODO_STATUSES, isChargePlaceholder } from './types.ts';
 import type { ExpenseFilter, ExpenseHistoryEntry } from './types.ts';
+import type { WaitingScope } from '../../utils/receiptApproval.ts';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Conn = Db | Tx;
@@ -204,9 +205,22 @@ const onStatement = (s: StatementScope) => {
 };
 
 /** The rows a filter picks (what listExpenses and countExpenses share). */
+/** The rows a Waiting for me read can skip for this viewer (receiptApproval.ts's waitingScopeOf): only ever rows they could not be asked about. */
+const waitingScopeWhere = (scope: WaitingScope | undefined) =>
+  !scope || scope.kind === 'all' ? undefined
+    : scope.kind === 'none' ? sql`false`
+      : or(
+        sql`${cardExpenses.ask}->>'to' = ${scope.askedTo}`,
+        // The receipt's branch as the list reads it (selectExpenses: its own location, else its card's), as a sub-select so it holds
+        // whichever joins the read has.
+        scope.branches.length
+          ? sql`lower(btrim(coalesce((select ${locations.name} from ${locations} where ${locations.id} = ${cardExpenses.locationId}), nullif((select ${companyCards.location} from ${companyCards} where ${companyCards.id} = ${cardExpenses.cardId}), ''), ''))) in (${sql.join(scope.branches.map((b) => sql`${b}`), sql`, `)})`
+          : undefined
+      );
+
 function whereOf(filter: ExpenseFilter) {
   return filter.kind === 'waiting'
-    ? and(eq(cardExpenses.status, 'waiting'), isNull(cardExpenses.voidedAt), filter.statement ? onStatement(filter.statement) : undefined)
+    ? and(eq(cardExpenses.status, 'waiting'), isNull(cardExpenses.voidedAt), waitingScopeWhere(filter.scope), filter.statement ? onStatement(filter.statement) : undefined)
     : filter.kind === 'todo'
       ? and(eq(cardExpenses.userId, lower(filter.userId)), isNull(cardExpenses.voidedAt),
         // A receipt whose charge changed in a later upload waits for its holder's decision whatever its status (2026-12-17).

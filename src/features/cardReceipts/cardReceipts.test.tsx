@@ -57,13 +57,16 @@ const fake = {
   near: { charge: null, receipts: [] } as Record<string, unknown>,
   /** Every list URL asked for. */
   asked: [] as string[],
+  /** Serve GET /bootstrap (the opening call) from the other answers; off = an older server that has no such route. */
+  boot: false as boolean,
   /** What POST /attachments says the photo is already on (null = nothing). */
   duplicate: null as Record<string, unknown> | null
 };
 const ok = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
-const answer = (url: string, init?: RequestInit) => {
+const answer = (url: string, init?: RequestInit): Promise<Response> => {
   const u = String(url);
   if (!init?.method || init.method === 'GET') fake.asked.push(u);
+  if (fake.boot && /\/bootstrap(\?|$)/.test(u)) return opening(u);
   if (init?.method === 'POST' || init?.method === 'PUT') {
     const body = JSON.parse(String(init.body || '{}'));
     fake.posted.push({ url: u, body });
@@ -96,6 +99,17 @@ const answer = (url: string, init?: RequestInit) => {
   if (/customers\/dropdown/.test(u)) return ok([]);
   return ok({});
 };
+/** What GET /bootstrap says, built from the same fake the separate routes answer from (not counted as reads of their own). */
+const opening = async (u: string) => {
+  const kept = fake.asked.length;
+  const json = async (path: string) => (await answer(`/api/card-receipts${path}`)).json();
+  const part = async (path: string) => ({ ok: true, data: await json(path) });
+  const month = new URL(u, 'http://x').searchParams.get('month') || '2026-10';
+  const all = /view_all/.test(String((globalThis as { __perms?: string }).__perms));
+  const body = { me: await json('/me'), list: await part(`/expenses?scope=${all ? 'all' : 'mine'}&month=${month}`), waiting: await part('/expenses?scope=waiting'), todo: await part('/expenses?scope=todo'), cardholders: null, addForHolders: null };
+  fake.asked.length = kept;
+  return ok(body);
+};
 vi.mock('../../api/authFetch', () => ({ authFetch: (u: string, init?: RequestInit) => answer(u, init), resetSessionExpiredGuard() {} }));
 
 const { default: CardReceiptsPage } = await import('./CardReceiptsPage');
@@ -105,7 +119,7 @@ const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => {
 const show = async (permissions: string[]) => { render(<CardReceiptsPage currentUser={{ _id: 'u1', displayName: 'Maruthi Ponugupati', permissions }} />); await settle(); };
 const text = () => document.body.textContent || '';
 
-beforeEach(() => { clearStatementsCache(); clearCardsCache(); fake.card = true; fake.posted = []; fake.asked = []; fake.waiting = [WAITING_LOST]; fake.conflict = false; fake.todo = null; fake.duplicate = null; fake.near = { charge: null, receipts: [] }; Element.prototype.scrollIntoView = () => {}; localStorage.clear(); sessionStorage.clear(); });
+beforeEach(() => { clearStatementsCache(); clearCardsCache(); fake.card = true; fake.boot = false; fake.posted = []; fake.asked = []; fake.waiting = [WAITING_LOST]; fake.conflict = false; fake.todo = null; fake.duplicate = null; fake.near = { charge: null, receipts: [] }; Element.prototype.scrollIntoView = () => {}; localStorage.clear(); sessionStorage.clear(); });
 afterEach(cleanup);
 
 /** The one round Filters button (every screen size): opens the panel Queue, Card, Status, Statement, Category and People live in. */
@@ -910,5 +924,35 @@ describe('on a phone (owner’s design, 2026-11-26)', () => {
     expect(document.querySelector('.ccr-psearch')).toBeNull();
     expect(document.querySelector('.ccr-fbar')).toBeNull();
     expect(document.querySelector('.ccr-tools')).toBeTruthy();
+  });
+});
+
+describe('opening in one call (speed plan phase 1)', () => {
+  it('reads the login, the month, Waiting for me and To do from ONE request, and shows the same page', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-20T19:00:00Z'));
+    try {
+      fake.boot = true;
+      (globalThis as { __perms?: string }).__perms = 'view_all';
+      await show(['view_all_card_receipts', 'approve_card_receipts']);
+      expect(fake.asked.filter((u) => /\/bootstrap/.test(u))).toHaveLength(1);
+      // Nothing else is read to open it: no separate login, month, waiting or to-do reads.
+      expect(fake.asked.filter((u) => /\/me$|scope=/.test(u))).toEqual([]);
+      expect(text()).toContain('October 2026 · All cardholders');
+      expect(screen.getByText('Staples')).toBeTruthy();
+      expect(text()).toContain('1');
+    } finally { vi.useRealTimers(); delete (globalThis as { __perms?: string }).__perms; }
+  });
+
+  it('is the same page from the separate reads when the server has no such route', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-20T19:00:00Z'));
+    try {
+      fake.boot = false;
+      await show(['view_all_card_receipts', 'approve_card_receipts']);
+      expect(fake.asked.filter((u) => /\/me$/.test(u))).toHaveLength(1);
+      expect(text()).toContain('October 2026 · All cardholders');
+      expect(screen.getByText('Staples')).toBeTruthy();
+    } finally { vi.useRealTimers(); }
   });
 });

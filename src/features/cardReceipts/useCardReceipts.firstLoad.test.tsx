@@ -20,6 +20,7 @@ vi.mock('./cardReceiptsApi', async (importOriginal) => {
   const real = await importOriginal<typeof import('./cardReceiptsApi')>();
   return {
     ...real,
+    loadBootstrap: () => Promise.reject(new Error('no such route')),
     loadMe: answer('me', { user: { id: 'u1', name: 'A', location: '' }, card: null, categories: [], role: 'admin', today: '2026-12-10' }),
     listExpenses: (scope: string) => answer(`list-${scope}`, { expenses: [] })(),
     listCardholders: answer('cardholders', { holders: [{ id: 'u1', name: 'A', active: true }] }),

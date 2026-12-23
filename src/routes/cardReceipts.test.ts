@@ -1695,3 +1695,72 @@ describe('one receipt by id — what a push or an email link opens (2026-12-17)'
     expect(res.body.expenses).toHaveLength(1);
   });
 });
+
+describe('opening the page in one call (speed plan, phase 1)', () => {
+  const MONTH = '2026-10';
+  // The page used to make these reads one by one; the one call must hand back exactly what each read says, for every kind of login.
+  const separately = async (u: Loose, viewsAll: boolean, query = `month=${MONTH}`) => ({
+    me: (await as(u).get('/me').expect(200)).body,
+    list: (await as(u).get(`/expenses?scope=${viewsAll ? 'all' : 'mine'}&${query}`).expect(200)).body,
+    waiting: (await as(u).get('/expenses?scope=waiting').expect(200)).body
+  });
+
+  it('answers what the separate reads answer, for a cardholder, a manager and accounting', async () => {
+    await as(REP).post('/expenses', receipt()).expect(201);
+    await as(REP).post('/expenses', receipt({ merchant: 'Home Depot', total: '412.00', category: 'office_supplies' })).expect(201);
+    for (const [user, viewsAll] of [[REP, false], [ACCOUNTING, true], [{ ...DIRECTOR, permissions: [...DIRECTOR.permissions, 'view_all_card_receipts'] }, true]] as [Loose, boolean][]) {
+      const one = (await as(user).get(`/bootstrap?month=${MONTH}`).expect(200)).body;
+      const many = await separately(user, viewsAll);
+      expect(one.me).toEqual(many.me);
+      expect(one.list).toEqual({ ok: true, data: many.list });
+      expect(one.waiting).toEqual({ ok: true, data: many.waiting });
+    }
+  });
+
+  it('reads only what the login may: no To do without Use, no cardholders without View all / View branch, no add-for-holders without the switch', async () => {
+    const noUse = { ...ACCOUNTING, permissions: (ACCOUNTING.permissions as string[]).filter((p) => p !== USE) };
+    const acct = (await as(noUse).get(`/bootstrap?month=${MONTH}`).expect(200)).body;
+    expect(acct.todo).toBeNull();
+    expect(acct.cardholders.ok).toBe(true);
+    expect(acct.addForHolders === null || acct.addForHolders.ok === true).toBe(true);
+    const rep = (await as(REP).get(`/bootstrap?month=${MONTH}`).expect(200)).body;
+    expect(rep.todo.ok).toBe(true);
+    expect(rep.cardholders).toBeNull();
+    expect(rep.addForHolders).toBeNull();
+  });
+
+  it('a part that fails says so on its own and leaves the others: a bad month fails the list, not Waiting or the login', async () => {
+    const one = (await as(REP).get('/bootstrap?month=nope').expect(200)).body;
+    expect(one.list).toMatchObject({ ok: false, status: 400 });
+    expect(one.waiting.ok).toBe(true);
+    expect(one.me.user.id).toBe(ids.rep);
+  });
+
+  it('keeps the same walls as the list: a custom range, and a statement refused to a login without the Amex check', async () => {
+    const range = (await as(REP).get('/bootstrap?from=2026-10-01&to=2026-10-31').expect(200)).body;
+    expect(range.list.ok).toBe(true);
+    const refused = (await as(REP).get('/bootstrap?statementMonth=2026-10').expect(200)).body;
+    expect(refused.list).toMatchObject({ ok: false, status: 403 });
+    expect(refused.waiting).toMatchObject({ ok: false, status: 403 });
+    expect(refused.me.user.id).toBe(ids.rep);
+  });
+
+  it('opens with this month when none is sent, and a login with no page permission gets nothing', async () => {
+    const none = (await as(REP).get('/bootstrap').expect(200)).body;
+    expect(none.list.ok).toBe(true);
+    await as({ id: newId(), displayName: 'Nobody', role: 'sales_rep', permissions: [] }).get('/bootstrap').expect(403);
+  });
+});
+
+describe('Waiting for me reads only what the caller could ever be asked about (speed plan, phase 2)', () => {
+  it('a login with no Approve gets an empty list without reading, and Accounting still sees what waits', async () => {
+    await as(REP).post('/expenses', receipt()).expect(201);
+    expect((await as(REP).get('/expenses?scope=waiting').expect(200)).body.expenses).toEqual([]);
+    const seen = (await as(ACCOUNTING).get('/expenses?scope=waiting').expect(200)).body.expenses;
+    expect(seen.map((e: Loose) => e.merchant)).toContain("McDonald's, Kent");
+  });
+
+  it('a statement asked for without the Amex check is still refused, even where the list would be empty', async () => {
+    await as(REP).get('/expenses?scope=waiting&statementMonth=2026-10').expect(403);
+  });
+});

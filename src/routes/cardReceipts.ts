@@ -12,7 +12,7 @@ import { mayUseStatements } from '../utils/receiptTabs.ts';
 import { StaleExpenseError, RepeatExpenseError, EXPENSE_LIST_CAP, EXPENSE_EXPORT_CAP, isChargePlaceholder } from '../db/cardReceipts/types.ts';
 import {
   type ApprovalState, type ApprovalViewer, type HolderKind, type Slot, askOpen, slotFor, approverAs, fullyApproved, canSendBack, canAsk, canWithdrawAsk, sendBackText,
-  canAnswer, canReopen, canFillDetails, canMarkNoReceipt, mayBeAsked, slotForAnswer, waitingReason, approvalChips, secondNeeded, approveProblem, CATEGORY_BEFORE_APPROVING,
+  canAnswer, canReopen, canFillDetails, canMarkNoReceipt, mayBeAsked, slotForAnswer, waitingReason, waitingScopeOf, approvalChips, secondNeeded, approveProblem, CATEGORY_BEFORE_APPROVING,
   givesAccountingApproval, givesAnySecondApproval, givesBranchSecondApproval, isBranchManagerOf, holderKindOf, mayViewHolderReceipts
 } from '../utils/receiptApproval.ts';
 import { permissionsByRole, withPermissions } from '../services/rolePermissions.ts';
@@ -287,7 +287,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
   const actor = (req: Request) => nameOf(userOf(req));
   const actorOf = (req: Request) => ({ id: userIdOf(req), name: actor(req) });
 
-  router.get('/me', opener, async (req: Request, res: Response) => {
+  const meHandler = async (req: Request, res: Response) => {
     try {
       const me = userIdOf(req);
       const [cards, categories] = await Promise.all([db.activeCardsOf(me), categoriesList()]);
@@ -305,7 +305,8 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       console.error('[card-receipts] me failed:', error);
       res.status(500).json({ message: 'Could not load Credit Card Receipts.' });
     }
-  });
+  };
+  router.get('/me', opener, meHandler);
 
   // ── Categories ────────────────────────────────────────────────────────────
 
@@ -462,7 +463,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
   });
 
   // Who a receipt can be added for (the switch "Add receipts for others"): active people with an active card, and those cards.
-  router.get('/add-for-holders', authenticate, anyOf(CARD_RECEIPTS.ADD_FOR_OTHERS), async (_req: Request, res: Response) => {
+  const addForHoldersHandler = async (_req: Request, res: Response) => {
     try {
       const [cards, people] = await Promise.all([
         db.listCards(),
@@ -484,11 +485,12 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       console.error('[card-receipts] add-for-holders failed:', error);
       res.status(500).json({ message: 'Could not load the cardholders.' });
     }
-  });
+  };
+  router.get('/add-for-holders', authenticate, anyOf(CARD_RECEIPTS.ADD_FOR_OTHERS), addForHoldersHandler);
 
   // Everyone with a company card (active or not, a holder set), for the Cardholder filter — even with no expense this
   // month. Limited like the expenses list: View all → everyone, View branch → the caller's team (by where the person works).
-  router.get('/cardholders', opener, async (req: Request, res: Response) => {
+  const cardholdersHandler = async (req: Request, res: Response) => {
     try {
       let team: typeof ALL_PEOPLE | Set<string> = ALL_PEOPLE;
       if (!has(req, CARD_RECEIPTS.VIEW_ALL)) {
@@ -512,7 +514,8 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       console.error('[card-receipts] cardholders failed:', error);
       res.status(500).json({ message: 'Could not load the cardholders.' });
     }
-  });
+  };
+  router.get('/cardholders', opener, cardholdersHandler);
 
   const saveCard = async (req: Request, res: Response, card: Loose | null) => {
     // A card set up from the Amex check with no holder yet may be saved without one (deactivated, renamed); a new card needs its holder.
@@ -630,7 +633,7 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     }
   });
 
-  router.get('/expenses', opener, validateScalarRequest, async (req: Request, res: Response) => {
+  const listHandler = async (req: Request, res: Response) => {
     const { scope = '', month = '', from = '', to = '', statementMonth = '', bank = '' } = scalarQuery(req) as { scope?: string; month?: string; from?: string; to?: string; statementMonth?: string; bank?: string };
     const me = userIdOf(req);
     try {
@@ -646,7 +649,11 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       }
       let filter: db.ExpenseFilter;
       if (scope === 'waiting') {
-        filter = { kind: 'waiting', ...(statement ? { statement } : {}) };
+        // A login with no Approve can never have anything waiting (every way in needs it): nothing to read. Others read only the
+        // rows their switches could ever make theirs (waitingScopeOf); the check below stays the one that decides.
+        const scopeOfViewer = waitingScopeOf(viewer);
+        if (scopeOfViewer.kind === 'none') return res.json({ expenses: [] });
+        filter = { kind: 'waiting', scope: scopeOfViewer, ...(statement ? { statement } : {}) };
       } else if (scope === 'todo') {
         // Review B1 (2026-11-24): the caller's own receipts still to finish, from any month — a charge from
         // last month found by this month's statement must not hide behind the month stepper.
@@ -687,6 +694,49 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
     } catch (error) {
       console.error('[card-receipts] list failed:', error);
       res.status(500).json({ message: 'Could not load the expenses.' });
+    }
+  };
+  router.get('/expenses', opener, validateScalarRequest, listHandler);
+
+  /**
+   * Opening the page in ONE call (2026-12-23, docs/card-receipts-audit/SPEED_PLAN.md phase 1): who's signed in, the month's list,
+   * Waiting for me, To do, the Cardholder filter's people and who a receipt can be added for. Each part is exactly what its own
+   * route answers (the same handler, the same permission checks), run on this one instance: the page used to read them one at a
+   * time, six round trips and, when the server had to start another instance, a cold start for each. A part that fails says so
+   * on its own and never fails the others; the old routes stay for every other caller. Nothing is stored or logged from it.
+   * Query: month | from + to (the period on screen; none = this month), statementMonth + bank (a statement picked).
+   */
+  type Part = { ok: true; data: unknown } | { ok: false; status: number; message: string };
+  const partOf = (handler: (req: Request, res: Response) => unknown, req: Request, query: Record<string, string>): Promise<Part> => new Promise<Part>((resolve) => {
+    let status = 200;
+    const res: Record<string, unknown> = {
+      status(code: number) { status = code; return res; },
+      json(body: { message?: unknown }) { resolve(status < 400 ? { ok: true, data: body } : { ok: false, status, message: String(body?.message || 'Something went wrong.') }); return res; },
+      setHeader() { return res; }, set() { return res; }
+    };
+    // The handler reads its own query: give it this part's, and everything else (the login, the permissions) as the request has it.
+    const scoped = Object.create(req, { query: { value: query, enumerable: true } }) as Request;
+    Promise.resolve(handler(scoped, res as unknown as Response)).then(() => resolve({ ok: false, status: 500, message: 'No answer.' }), () => resolve({ ok: false, status: 500, message: 'Something went wrong.' }));
+  });
+  router.get('/bootstrap', opener, validateScalarRequest, async (req: Request, res: Response) => {
+    try {
+      const q = scalarQuery(req) as { month?: string; from?: string; to?: string; statementMonth?: string; bank?: string };
+      const period: Record<string, string> = q.from || q.to ? { from: String(q.from || ''), to: String(q.to || '') } : { month: q.month || monthOf(todayOf()) };
+      const statement: Record<string, string> = q.statementMonth ? { statementMonth: String(q.statementMonth), ...(q.bank ? { bank: String(q.bank) } : {}) } : {};
+      const viewsAll = has(req, CARD_RECEIPTS.VIEW_ALL) || has(req, CARD_RECEIPTS.VIEW_BRANCH);
+      const [me, list, waiting, todo, cardholders, addForHolders] = await Promise.all([
+        partOf(meHandler, req, {}),
+        partOf(listHandler, req, { scope: viewsAll ? 'all' : 'mine', ...(q.statementMonth ? statement : period) }),
+        partOf(listHandler, req, { scope: 'waiting', ...statement }),
+        has(req, CARD_RECEIPTS.USE) ? partOf(listHandler, req, { scope: 'todo' }) : null,
+        viewsAll ? partOf(cardholdersHandler, req, {}) : null,
+        has(req, CARD_RECEIPTS.ADD_FOR_OTHERS) ? partOf(addForHoldersHandler, req, {}) : null
+      ]);
+      if (!me.ok) return res.status(me.status).json({ message: me.message });
+      res.json({ me: me.data, list, waiting, todo, cardholders, addForHolders });
+    } catch (error) {
+      console.error('[card-receipts] bootstrap failed:', error);
+      res.status(500).json({ message: 'Could not load Credit Card Receipts.' });
     }
   });
 
