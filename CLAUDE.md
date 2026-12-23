@@ -1261,6 +1261,14 @@ the form closes and the visit shows on the customer at once (`handleSaveVisit`);
 the request goes behind it, a failure takes the visit back off and reopens the
 form with what was typed, and closing the tab mid-send asks first
 (`beforeunload`). A photo uploaded and then never saved stays in Cloudinary.
+**Moving a visit to another customer (2026-12-22)**: Edit visit's Customer field is live (a rep picked the wrong customer). The form
+PUTs to the customer the visit is on and names the new one as `moveToCustomerId`, so the move and the edits are one transaction
+(`editVisit`'s `moveTo`, Postgres only — MongoDB answers 400). The visit keeps its id, so its comments, photos, follow-up history and
+the rep's calendar entry (`schedules.customer_id`) go with it; it lands last on the new customer, whose contact name it takes. Who may is
+the edit rule (by the rep who logged it, never the customer). **A resource's placement visit can't move** (409): it is the other half
+of that resource. Its "Where logged" mark isn't recomputed (written once). Both customers are told through the socket. Not opened in a
+real browser with real logins.
+
 A visit save refreshes through `refreshVisitData`
 (`src/features/visits/refreshVisitData.ts`, tested), for this browser's save and
 another's `customer_update {kind:'visit'}`: the dashboard's visit data, the
@@ -1751,6 +1759,11 @@ and, when the body has no room for its list above or below the field (a
 two-field S form), opens as the phone bottom sheet instead
 (`useMenuPlacement` in `formFocus.ts`, 2026-11-01) — the list used to be cut
 off by the body's scroll box.
+
+**A field on a form must be something the server saves (2026-12-22).** Edit visit offered a Customer the server couldn't act on, so
+every save of a changed customer failed. For the visit and resource forms, `src/routes/visits.test.ts` ("Edit visit: every field the form
+offers…") and `src/routes/customerResources.test.ts` ("Edit resource: every field…") read the form's source and list what saving each field
+does; **a field added to either form fails them until it's listed there.** Do the same when a form moves onto the template.
 
 ## Phones: pop-ups, sheets and the iPhone keyboard (2026-11-04)
 

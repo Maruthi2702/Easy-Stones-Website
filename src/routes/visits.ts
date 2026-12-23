@@ -229,6 +229,18 @@ export default function createVisitsRouter({
       if (!canModifyVisit({ id: req.userId, permissions: req.user?.permissions }, before, await teamOfRequest(req))) {
         return res.status(403).json({ message: "You don't have permission to edit this visit. You can edit visits you logged; anything else needs a Visits permission under Users & Roles." });
       }
+      // Moving the visit to another customer (a rep picked the wrong one) is part of the same save, so it's all or nothing.
+      // Whoever may edit the visit may move it: the rights follow the rep who logged it, never the customer.
+      let moveTo: string | undefined;
+      const wanted = req.body.moveToCustomerId;
+      if (wanted !== undefined && wanted !== null && wanted !== '' && String(wanted).toLowerCase() !== String(customerId).toLowerCase()) {
+        if (areaOn('customers') !== 'postgres') return res.status(400).json({ message: 'Moving a visit to another customer is not available on this database.' });
+        if (typeof wanted !== 'string' || !mongoose.isValidObjectId(wanted)) return res.status(400).json({ message: 'Choose a customer to move the visit to.' });
+        if (!(await customerData.visitCustomer(wanted))) return res.status(404).json({ message: 'The customer to move the visit to was not found.' });
+        // A resource's placement visit is the other half of that resource: it stays with the customer that holds the resource.
+        if (before.resourceId) return res.status(409).json({ message: 'This visit records a resource placed at the customer, so it can\'t move to another customer. Move the resource instead.' });
+        moveTo = wanted.toLowerCase();
+      }
       // A type that has since been hidden or removed stays valid on the visit that has it.
       const typeName = String(purpose ?? before.purpose ?? '');
       const visitType = await customerData.visitTypeNamed(typeName);
@@ -257,7 +269,7 @@ export default function createVisitsRouter({
       updateData.updatedAt = getNowLocalISO();
 
       const result = await customerData.editVisit({
-        customerId, visitId, before, set: updateData,
+        customerId, visitId, before, set: updateData, moveTo,
         calendar: { userId: before.createdBy, purpose: purpose ?? before.purpose, dropInId: newId() },
         log: {
           id: newId(), performedBy: updatedBy, performedByName: updatedByName, performedByRole: req.authType,
@@ -272,7 +284,8 @@ export default function createVisitsRouter({
       // The stored visit (image links and all), as POST answers — the screen
       // shows this, not a guess from what it sent.
       if (commentsOn) await saveOldBoxComments(req, String(visitId), { managerComment, headquartersComment }, before);
-      announceVisit(req, customerId, visitId);
+      announceVisit(req, moveTo ?? customerId, visitId);
+      if (moveTo) announceVisit(req, customerId, visitId);
       res.json({ success: true, message: 'Visit updated successfully', visit: withByVoice(withoutLoggedFrom(result.visit)) });
 
       // After answering: a visit moved to another day takes its calendar entry along

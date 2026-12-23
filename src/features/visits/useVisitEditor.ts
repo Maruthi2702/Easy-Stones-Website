@@ -246,8 +246,11 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
             session.newVisit = { customerId: targetCustomerId, id: newVisitId() };
         }
         const visitId = editing ? editing._id : session.newVisit!.id;
+        // An edit is addressed to the customer the visit is on now; picking another customer in the form moves it (the same save).
+        const ownerId: string = editing ? String(editing.customerId || targetCustomerId) : targetCustomerId;
+        const moving = Boolean(editing) && ownerId !== String(targetCustomerId);
         const url = editing
-            ? `${API_URL}/api/customers/${targetCustomerId}/visits/${editing._id}`
+            ? `${API_URL}/api/customers/${ownerId}/visits/${editing._id}`
             : `${API_URL}/api/customers/${targetCustomerId}/visits`;
         const payload: Loose = {
             ...form,
@@ -256,6 +259,7 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
             followUpDate: form.followUpDate || ''
         };
         if (!editing) payload._id = visitId;
+        if (moving) payload.moveToCustomerId = targetCustomerId;
 
         let shown = false;
         try {
@@ -265,10 +269,11 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
             const images = Array.isArray(form.image) ? form.image : form.image ? [form.image] : [];
             payload.image = [...new Set([...images, ...prepared])];
 
+            if (moving) removeOpenCustomerVisit(ownerId, visitId);
             patchOpenCustomerVisits(
                 targetCustomerId,
                 editing
-                    ? { ...editing, ...payload, _id: visitId }
+                    ? { ...editing, ...payload, customerId: targetCustomerId, _id: visitId }
                     : { ...payload, createdBy: currentUser?._id || currentUser?.id, createdByName: currentUser?.displayName || currentUser?.username }
             );
             // The dashboard's list needs the customer's name and branch (the form
@@ -278,7 +283,11 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
             const optionLabel = (customerOptions || []).find(o => o.value === targetCustomerId)?.label || '';
             patchDashboardVisit(
                 editing
-                    ? { ...payload, _id: visitId, _saving: true }
+                    ? {
+                        ...payload, _id: visitId, _saving: true,
+                        // Moved: the row shows the new customer at once (the refresh after the save sets the rest).
+                        ...(moving ? { customerId: targetCustomerId, company: known.company || known.contactName || optionLabel, contactName: known.company ? (known.contactName || '') : '', location: known.location || '' } : {})
+                    }
                     : {
                         ...payload,
                         customerId: targetCustomerId,
@@ -363,8 +372,9 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
             });
             // Take the visit back off the screen and give the form back.
             if (shown && editing) {
-                patchOpenCustomerVisits(targetCustomerId, editing);
-                patchDashboardVisit({ ...editing, _saving: false }, false);
+                if (moving) removeOpenCustomerVisit(targetCustomerId, visitId);
+                patchOpenCustomerVisits(ownerId, editing);
+                patchDashboardVisit({ ...editing, customerId: ownerId, _saving: false }, false);
             } else if (shown) {
                 removeOpenCustomerVisit(targetCustomerId, visitId);
                 removeDashboardVisit(visitId);
@@ -379,7 +389,7 @@ export function useVisitEditor({ currentUser, selectedCustomerId, selectedCustom
             const why = error.fromServer ? error.message : 'Check your connection and try again.';
             showSaveToast(`Couldn’t save the visit — ${why}${visitModalOpenRef.current ? '' : ' Your entries are back in the form.'}`, 'error');
             // A lost response can hide a committed visit. Reconcile it too.
-            if (!error.fromServer) refreshVisits();
+            if (!error.fromServer || moving) refreshVisits();
             return { ok: false, visitId, customerId: targetCustomerId };
         } finally {
             session.saving = false;

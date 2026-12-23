@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { FileNotStoredError } from '../services/fileStore.ts';
 import type { Loose } from '../types/records.ts';
 // Add / edit visit and visit photos (src/routes/visits.ts) against a throwaway
@@ -266,6 +267,13 @@ describe('PUT /:customerId/visits/:visitId', () => {
     expect(emit).toHaveBeenCalledWith('customer_update', expect.objectContaining({ kind: 'visit', customerId, visitId: String(v._id) }));
   });
 
+  it('a move to another customer is refused where the database cannot do it, and nothing else in the save is applied', async () => {
+    const v = await add();
+    const res = await send('put', `/api/customers/${customerId}/visits/${v._id}`, { notes: 'changed', moveToCustomerId: String(new mongoose.Types.ObjectId()) });
+    expect(res.status).toBe(400);
+    expect((await visitsNow())[0].notes).not.toBe('changed');
+  });
+
   it('refuses an unknown type but keeps a legacy one the visit already has', async () => {
     await Customer.updateOne({ _id: customerId }, { $push: { visits: { date: '2026-01-01', purpose: 'Old Type', createdBy: 'u1' } } });
     const legacy = (await visitsNow())[0];
@@ -421,5 +429,56 @@ describe('PATCH …/follow-up keeps the record', () => {
     expect(res.body.visit.followUpHistory[0]).toMatchObject({ from: '2026-10-24', to: '2026-11-02', by: 'u1', byName: 'Rita', on: '2026-10-23' });
     expect(res.body.visit.followUpHistory[3]).toMatchObject({ from: '2026-11-02', to: '2026-11-09' });
     expect(res.body.visit.followUpDate).toBe('2026-11-09');
+  });
+});
+
+// Form ↔ server contract (2026-12-22): Edit visit let the rep pick another Customer, but the save was addressed to that customer, which
+// doesn't hold the visit — "Customer or visit not found". Every field the form offers is listed here with what a save of it must do, and the
+// form's own source is read so a field added to it fails this test until someone says what the server does with it.
+describe('Edit visit: every field the form offers is saved or refused for a reason', () => {
+  const formSource = readFileSync(new URL('../components/sales/VisitForm.tsx', import.meta.url), 'utf8');
+  const offered = [...new Set([
+    ...[...formSource.matchAll(/<FormField name="(\w+)"/g)].map((m) => m[1]),
+    ...[...formSource.matchAll(/textarea\('(\w+)'/g)].map((m) => m[1]),
+    'image' // the attachments (a tile list, not a FormField)
+  ])].sort();
+
+  // What the server does with a changed value, by field. 'refused' = 400 on a database that can't move visits (the move itself is
+  // tested on Postgres in src/db/customers/writes/visits.parity.test.ts).
+  const CHANGES: Record<string, { to: Loose; stored: (v: Loose) => unknown; expected: unknown } | { to: Loose; refused: true }> = {
+    customerId: { to: { moveToCustomerId: String(new mongoose.Types.ObjectId()) }, refused: true },
+    purpose: { to: { purpose: 'Scheduled in Person Sales Meeting' }, stored: (v) => v.purpose, expected: 'Scheduled in Person Sales Meeting' },
+    date: { to: { date: '2026-10-22' }, stored: (v) => v.date, expected: '2026-10-22' },
+    notes: { to: { notes: 'changed notes' }, stored: (v) => v.notes, expected: 'changed notes' },
+    outcome: { to: { outcome: 'quoted' }, stored: (v) => v.outcome, expected: 'quoted' },
+    followUp: { to: { followUp: 'call back' }, stored: (v) => v.followUp, expected: 'call back' },
+    followUpDate: { to: { followUpDate: '2026-11-05' }, stored: (v) => v.followUpDate, expected: '2026-11-05' },
+    image: { to: { image: ['data:image/png;base64,AAAA'] }, stored: (v) => v.image, expected: ['https://cdn.example/x.webp'] }
+  };
+
+  it('has an expectation for every field on the form (add the new field to CHANGES)', () => {
+    expect(offered.length).toBeGreaterThanOrEqual(8);
+    expect(offered.filter((f) => !(f in CHANGES))).toEqual([]);
+  });
+
+  it.each(Object.keys(CHANGES))('%s: the save the form sends does what the table says', async (field) => {
+    const v = (await send('post', `/api/customers/${customerId}/visits`, base({ followUp: 'x', followUpDate: '2026-11-01' }))).body.visit;
+    const change = CHANGES[field];
+    // What useVisitEditor sends: the whole form, plus its own bookkeeping.
+    const body = { ...v, customerId, _mutationId: String(new mongoose.Types.ObjectId()), ...change.to };
+    const res = await send('put', `/api/customers/${customerId}/visits/${v._id}`, body);
+    if ('refused' in change) {
+      expect(res.status).toBe(400);
+    } else {
+      expect(res.status).toBe(200);
+      expect(change.stored(res.body.visit)).toEqual(change.expected);
+      expect(change.stored((await visitsNow())[0])).toEqual(change.expected);
+    }
+  });
+
+  it('a save that names the customer the visit is already on is a plain edit, not a move', async () => {
+    const v = (await send('post', `/api/customers/${customerId}/visits`, base())).body.visit;
+    const res = await send('put', `/api/customers/${customerId}/visits/${v._id}`, { notes: 'same customer', moveToCustomerId: customerId });
+    expect(res.status).toBe(200);
   });
 });

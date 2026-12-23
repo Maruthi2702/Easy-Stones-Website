@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import mongoose from 'mongoose';
+import { sql } from 'drizzle-orm';
 import Customer from '../../../models/Customer.ts';
 import Schedule from '../../../models/Schedule.ts';
 import VisitType from '../../../models/VisitType.ts';
@@ -362,5 +363,44 @@ describe('reactions', () => {
     await expect(t.on('mongo', () => react(id, '', String(other), 'Al', newId()))).rejects.toThrow();
     await expect(t.on('postgres', () => react(id, '', String(other), 'Al', newId()))).rejects.toThrow();
     expect(await t.differences()).toEqual([]);
+  });
+});
+
+// Moving a visit to another customer is Postgres only (MongoDB is the stale copy), so it can't be compared: it is checked on its own,
+// then MongoDB is copied over again so the tests after it start level.
+describe('move a visit to another customer (Postgres only)', () => {
+  it('the visit keeps its id and follow-up history, goes to the end of the new customer, takes its calendar entry along, and both customers are told', async () => {
+    const input = addInput();
+    await t.on('postgres', async () => { await settle(await data.addVisit(input)); });
+    const id = input.visit._id;
+    const before = (await t.on('postgres', () => data.savedVisit(acme, id)))!;
+    const dropIn = newId();
+    const moved = await t.on('postgres', async () => settle(await data.editVisit({
+      customerId: acme, visitId: id, before, moveTo: plain, set: { notes: 'Right customer', updatedBy: String(other), updatedByName: 'Al', updatedAt: NOW },
+      calendar: { userId: before.createdBy, purpose: before.purpose, dropInId: dropIn },
+      log: { id: newId(), performedBy: String(other), performedByName: 'Al', performedByRole: 'admin', details: { fields: ['notes'] } },
+      now
+    })));
+    expect(moved.visit).toMatchObject({ _id: id, notes: 'Right customer', customerContactName: 'Pat' });
+    expect(moved.events.length).toBeGreaterThan(0);
+    expect(await t.on('postgres', () => data.savedVisit(acme, id))).toBeNull();
+    expect(await t.on('postgres', () => data.savedVisit(plain, id))).toMatchObject({ _id: id, notes: 'Right customer' });
+    const entries = await t.pg.db.execute(sql`select customer_id from schedules where visit_id = ${id}`);
+    expect((entries as unknown as { rows: { customer_id: string }[] }).rows.map(r => r.customer_id)).toEqual([plain]);
+    await t.resync();
+  });
+
+  it('a customer that does not exist: nothing moves', async () => {
+    const input = addInput();
+    await t.on('postgres', async () => { await settle(await data.addVisit(input)); });
+    const id = input.visit._id;
+    const before = (await t.on('postgres', () => data.savedVisit(acme, id)))!;
+    const result = await t.on('postgres', () => data.editVisit({
+      customerId: acme, visitId: id, before, moveTo: newId(), set: { notes: 'x' }, calendar: { userId: null, purpose: '', dropInId: newId() },
+      log: { id: newId(), performedBy: 'x', performedByName: 'x' }, now
+    }));
+    expect(result).toBeNull();
+    expect(await t.on('postgres', () => data.savedVisit(acme, id))).toMatchObject({ _id: id });
+    await t.resync();
   });
 });

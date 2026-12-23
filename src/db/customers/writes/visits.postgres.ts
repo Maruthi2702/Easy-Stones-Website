@@ -294,7 +294,7 @@ export async function addVisit(db: Db, { customerId, visit, calendar, log, now }
 }
 
 /** PUT /api/customers/:customerId/visits/:visitId — null when there is no such visit. */
-export async function editVisit(db: Db, { customerId, visitId, before, set, calendar, log, now }: EditVisitInput): Promise<{ visit: Loose | null; afterAnswer: AfterAnswer } | null> {
+export async function editVisit(db: Db, { customerId, visitId, before, set, moveTo, calendar, log, now }: EditVisitInput): Promise<{ visit: Loose | null; afterAnswer: AfterAnswer } | null> {
   if (!isId(customerId) || !isId(visitId)) return null;
   visitId = visitId.toLowerCase();
   return db.transaction(async tx => {
@@ -317,11 +317,29 @@ export async function editVisit(db: Db, { customerId, visitId, before, set, cale
     if (given('updatedByName')) values.updatedByName = text(set.updatedByName, 'updatedByName');
     if (given('updatedAt')) values.updatedAt = localOf(set.updatedAt);
 
+    // Moving the visit to another customer (a rep picked the wrong one): the visit keeps its id, so its comments, photos, follow-up
+    // history and the rep's calendar entry stay with it; it goes to the end of the new customer's visits.
+    const target = moveTo && moveTo.toLowerCase() !== customerId.toLowerCase() ? moveTo.toLowerCase() : null;
+    if (target) {
+      const [to] = isId(target) ? await tx.select({ contactName: customers.contactName }).from(customers).where(eq(customers.id, target)) : [];
+      if (!to) return null;
+      const [{ n }] = await tx.select({ n: count() }).from(visits).where(eq(visits.customerId, target));
+      values.customerId = target;
+      values.position = n;
+      values.customerContactName = text(to.contactName ?? '', 'customerContactName');
+    }
     const touched = Object.keys(values).length
       ? await tx.update(visits).set(values).where(and(eq(visits.id, visitId), eq(visits.customerId, customerId))).returning({ id: visits.id })
       : await tx.select({ id: visits.id }).from(visits).where(and(eq(visits.id, visitId), eq(visits.customerId, customerId)));
     if (!touched.length) return null;
     await touchCustomer(tx, customerId);
+    if (target) {
+      await touchCustomer(tx, target);
+      const entries = await tx.update(schedules).set({ customerId: target, updatedAt: new Date() })
+        .where(eq(schedules.visitId, visitId)).returning({ id: schedules.id, userId: schedules.userId });
+      for (const e of entries) events.push({ type: 'upsert', userId: e.userId, id: e.id });
+    }
+    const nowOn = target ?? customerId;
 
     if (given('image')) {
       await tx.delete(visitAttachments).where(eq(visitAttachments.visitId, visitId));
@@ -334,13 +352,13 @@ export async function editVisit(db: Db, { customerId, visitId, before, set, cale
       const oldStart = await unlinkFromSchedule(tx, visitId, events);
       const newDate = String(set.date);
       await linkToSchedule(tx, {
-        customerId, visitId, visitDate: newDate, userId: calendar.userId, purpose: calendar.purpose,
+        customerId: nowOn, visitId, visitDate: newDate, userId: calendar.userId, purpose: calendar.purpose,
         startTime: oldStart ? `${newDate}T${oldStart.split('T')[1]}` : undefined,
         dropInId: calendar.dropInId, events
       });
     }
-    await insertActivityLog(tx as unknown as Db, logEntry(log, {
-      entityId: visitId, customerId, action: 'UPDATE', timestamp: now()
+    await insertActivityLog(tx as unknown as Db, logEntry(target ? { ...log, details: { ...log.details, movedFrom: customerId, movedTo: target } } : log, {
+      entityId: visitId, customerId: nowOn, action: 'UPDATE', timestamp: now()
     }));
     return { visit: await visitDoc(tx, visitId), afterAnswer: emitAll(events) };
   });
