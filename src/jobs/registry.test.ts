@@ -37,7 +37,7 @@ describe('the job registry', () => {
     }
   });
   it('only leaves unscheduled the jobs another job starts, the ones a request starts (checkin-alert) and the one a person asks for (startup-seeds)', () => {
-    expect(JOB_NAMES.filter((n) => JOB_SPECS[n].schedule === null)).toEqual(['sps-import-run', 'checkin-alert', 'startup-seeds', 'permit-source']);
+    expect(JOB_NAMES.filter((n) => JOB_SPECS[n].schedule === null)).toEqual(['sps-import-run', 'checkin-alert', 'weekly-report-draft', 'startup-seeds', 'permit-source']);
   });
 });
 
@@ -59,7 +59,9 @@ describe('nothing the server starts on Render is forgotten on Lambda', () => {
   });
   it('has a timer for every job the clock starts', () => {
     const covered = new Set(Object.values(SERVER_TIMERS));
-    for (const name of JOB_NAMES) if (JOB_SPECS[name].schedule && name !== 'permit-checks') expect(covered.has(name), name).toBe(true);
+    // Born on AWS, with no Render timer to replace: the permit checks and the Weekly Report's reminders.
+    const bornOnAws = ['permit-checks', 'weekly-report-reminders'];
+    for (const name of JOB_NAMES) if (JOB_SPECS[name].schedule && !bornOnAws.includes(name)) expect(covered.has(name), name).toBe(true);
   });
 });
 

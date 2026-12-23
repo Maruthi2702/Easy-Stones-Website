@@ -32,6 +32,7 @@ export const EMAIL_KINDS = [
   { id: 'receipt_question', label: 'Receipt question' },
   { id: 'statement_notice', label: 'Statement notice' },
   { id: 'daily_report', label: 'Daily Report' },
+  { id: 'weekly_report', label: 'Weekly report' },
   { id: 'selection_sheet', label: 'Selection sheet' },
   { id: 'check_in_alert', label: 'Check-in alert' },
   { id: 'transfer_arrival', label: 'Transfer arrival' },

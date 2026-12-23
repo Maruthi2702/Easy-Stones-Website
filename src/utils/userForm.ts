@@ -172,6 +172,7 @@ export const userEditFields = (values: Loose, initial: Loose = {}) => {
     // The form shows (206) 555-0142; compare and send the stored form. '' clears the number.
     const phone = normalizePhone(values.phone);
     if (phone !== normalizePhone(initial.phone)) out.phone = phone;
+    if (String(values.reportsToId || '') !== String(initial.reportsToId || '')) out.reportsToId = String(values.reportsToId || '');
     return out;
 };
 
@@ -186,6 +187,8 @@ export const userToFormValues = (user: Loose = {}) => {
         // Stored as midnight UTC of the calendar day; the date input wants YYYY-MM-DD.
         joiningDate: user.joiningDate ? String(user.joiningDate).slice(0, 10) : '',
         role: user.role || '',
+        // Who the Weekly Report goes to; '' = nobody.
+        reportsToId: user.reportsToId ? String(user.reportsToId) : '',
         assignedLocations: assigned,
         location: homeAfterChange(user.location || '', assigned),
         signInMethod: 'keep',
@@ -246,6 +249,7 @@ export const FIELD_LABELS = {
     joiningDate: 'Joining date',
     role: 'Role',
     assignedLocations: 'Locations',
+    reportsToId: 'Reports to',
     password: 'Temporary password'
 };
 

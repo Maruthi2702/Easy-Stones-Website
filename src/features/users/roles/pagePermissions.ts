@@ -9,7 +9,7 @@ import { PROJECT_LEADS } from '../../../utils/projectLeadAccess';
 import { CHECKIN_PERMISSIONS, CHECKIN_SECTIONS } from '../../../utils/checkInAccess';
 import { TEAM_FILES_PERMISSIONS as TEAM_FILES } from '../../../utils/teamFilesAccess';
 import {
-    MessageSquare, ArrowLeftRight, Boxes, CalendarDays, CheckCheck, Download, FolderOpen, Building2, HardHat, RefreshCw, ClipboardList, Clock, DollarSign, Edit2, Eraser, Eye, FileCog, LayoutDashboard, Mail as MailIcon, Map, MapPin, Lock, Palette, Pencil, Plus, Printer, QrCode, Receipt, Repeat, ShoppingCart, Timer, RotateCcw, Route, ShieldCheck, Tag, Trash2, TrendingDown, Truck, Upload, User, UserCheck, UserX, Users, Key, ArrowUpDown, ShieldAlert, Wallet, CreditCard, Camera, Ban, PackageCheck, Ship, Unlock, Factory, Bell, Target, Mic, MailCheck
+    MessageSquare, ArrowLeftRight, Boxes, CalendarCheck, CalendarDays, CheckCheck, Download, FolderOpen, Building2, HardHat, RefreshCw, ClipboardList, Clock, DollarSign, Edit2, Eraser, Eye, FileCog, LayoutDashboard, Mail as MailIcon, Map, MapPin, Lock, Palette, Pencil, Plus, Printer, QrCode, Receipt, Repeat, ShoppingCart, Timer, RotateCcw, Route, ShieldCheck, Tag, Trash2, TrendingDown, Truck, Upload, User, UserCheck, UserX, Users, Key, ArrowUpDown, ShieldAlert, Wallet, CreditCard, Camera, Ban, PackageCheck, Ship, Unlock, Factory, Bell, Target, Mic, MailCheck
 } from 'lucide-react';
 import { CUSTOMER_PERMISSIONS, CUSTOMER_SECTIONS } from '../../../utils/customerAccess';
 import { TEAM_PERMISSION } from '../../../utils/teamAccess';
@@ -18,6 +18,7 @@ import { TRACKING } from '../../../utils/locationTracking';
 import { LOCATE } from '../../../utils/locationRequests';
 import { SEND_NOTIFICATIONS } from '../../../utils/pushSend';
 import { VIEW_EMAIL_LOG } from '../../../utils/emailLog';
+import { WEEKLY_REPORT } from '../../../utils/weeklyReport';
 import { USE_VOICE_ASSISTANT, MANAGE_VOICE_WORDS } from '../../../utils/assistantContract';
 import { CARD_RECEIPTS } from '../../../utils/cardReceipts';
 import { SALES_REP } from '../../../utils/salesReps';
@@ -201,6 +202,20 @@ export const PAGE_PERMISSIONS: PageDef[] = [
         color: '#f59e0b',
         actions: [
             { key: SEND_NOTIFICATIONS, label: 'Send notifications', icon: Bell, desc: "Send a message of up to 120 characters to the phones of people on the user's team (everyone working at the user's assigned locations). Only people signed in to the iOS app with notifications allowed receive it." }
+        ]
+    },
+    {
+        // The Weekly Report (src/utils/weeklyReport.ts, docs/WEEKLY_REPORT_RULES.md). Nobody holds any of the three until an admin ticks it,
+        // and no role's name is read: a role is made to write reports, to read a team's, or both.
+        id: 'weekly_report',
+        page: 'Weekly Report',
+        icon: CalendarCheck,
+        description: "Write your own week's report for your manager, or read the reports of the people who report to you",
+        color: '#d4a017',
+        actions: [
+            { key: WEEKLY_REPORT.WRITE, label: 'Write my own', icon: Edit2, desc: "Open the Weekly Report page, draft the week from the user's own log with the AI, edit it and email it to the person set under Reports to on their account." },
+            { key: WEEKLY_REPORT.TEAM, label: "See my team's", icon: Eye, desc: "Read the sent reports of people on the user's branches and of anyone who reports to the user, and see who has sent, who is late and who hasn't. Drafts stay private to their writer." },
+            { key: WEEKLY_REPORT.ALL, label: "See everyone's", icon: Eye, desc: 'Read every sent report and see every person’s standing, at every branch.' }
         ]
     },
     {

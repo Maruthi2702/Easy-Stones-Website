@@ -174,6 +174,7 @@ import createLocationTrackingRouter from './src/routes/locationTracking.ts';
 import createLocationRequestsRouter from './src/routes/locationRequests.ts';
 import createPushSendRouter from './src/routes/pushSend.ts';
 import createEmailLogRouter from './src/routes/emailLog.ts';
+import createWeeklyReportsRouter from './src/routes/weeklyReports.ts';
 import createAssistantRouter from './src/routes/assistant.ts';
 import { createVisitExtractor } from './src/services/visitExtract.ts';
 import { createTranscriber } from './src/services/speechToText.ts';
@@ -1633,7 +1634,7 @@ app.post('/api/admin/users', authenticate, requireAction(USERS.ADD), async (req:
 app.put('/api/admin/users/:id', authenticate, requireAction(USERS.EDIT), validateScalarRequest, async (req: Request, res: Response) => {
   const requestParams = scalarParams(req);
   try {
-    const { username, displayName, email, phone, role, password, location, assignedLocations, joiningDate, signInReset } = req.body;
+    const { username, displayName, email, phone, role, password, location, assignedLocations, joiningDate, signInReset, reportsToId } = req.body;
     const userId = requestParams.id;
     // Fields are checked only when sent, so the older /admin screen's partial
     // saves still work; Edit user (features/users/userForm/EditUserForm.tsx) sends them all.
@@ -1654,6 +1655,12 @@ app.put('/api/admin/users/:id', authenticate, requireAction(USERS.EDIT), validat
     if (role !== undefined) {
       nextRole = String(role || '').trim().toLowerCase();
       if (!nextRole || !(await staffData.roleExists({ name: nextRole }))) return fail('role', 'Pick a role');
+    }
+    // "Reports to" (the Weekly Report goes to them): empty clears it, never themselves, always someone who exists.
+    const nextReportsTo = reportsToId === undefined ? undefined : String(reportsToId ?? '').trim();
+    if (nextReportsTo) {
+      if (nextReportsTo === String(user._id)) return fail('reportsToId', 'They can’t report to themselves');
+      if (!(await staffData.userExists({ _id: nextReportsTo }))) return fail('reportsToId', 'Pick someone from the list');
     }
     // A temporary password or an invite link is its own action (Reset sign-in).
     if ((signInReset !== undefined || password !== undefined) && !can(req.user, USERS.RESET_SIGN_IN)) {
@@ -1700,6 +1707,7 @@ app.put('/api/admin/users/:id', authenticate, requireAction(USERS.EDIT), validat
     }
     if (nextRole) user.role = nextRole;
     if (joiningDate !== undefined) user.joiningDate = new Date(`${joiningDate}T00:00:00Z`);
+    if (nextReportsTo !== undefined) user.reportsToId = nextReportsTo || undefined;
     if (location !== undefined || assignedLocations !== undefined) {
       const nextAssigned = assignedLocations !== undefined ? assignedLocations : (user.assignedLocations || []);
       const home = await resolveHomeLocation({ requested: location, current: user.location ?? undefined, assignedLocations: nextAssigned });
@@ -1789,6 +1797,7 @@ app.put('/api/admin/users/:id', authenticate, requireAction(USERS.EDIT), validat
         location: user.location,
         assignedLocations: user.assignedLocations,
         joiningDate: user.joiningDate,
+        reportsToId: user.reportsToId || null,
         mustChangePassword: user.mustChangePassword,
         loginAttempts: user.loginAttempts,
         lockUntil: user.lockUntil || null,
@@ -3101,6 +3110,7 @@ app.use('/api/push-devices', createPushDevicesRouter({ guard: [authenticate, req
 // An admin's message to people's phones (src/utils/pushSend.ts): needs `send_notifications`, limited to the sender's team.
 app.use('/api/push-send', createPushSendRouter({ authenticate }));
 app.use('/api/email-log', createEmailLogRouter({ authenticate }));
+app.use('/api/weekly-reports', createWeeklyReportsRouter({ authenticate }));
 // The voice assistant (src/routes/assistant.ts, contract in src/utils/assistantContract.ts): off without ANTHROPIC_API_KEY (503);
 // every route checks its own switch. The visit types are the Add visit list (Admin → Visit Types). With OPENAI_API_KEY the server also
 // hears the phone's recording of a turn (src/services/speechToText.ts); without it the phone's own words are used.

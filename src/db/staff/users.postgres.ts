@@ -35,7 +35,7 @@ function fullDoc(u: UserRow, homeName: string | null, assignedNames: string[]): 
     isActive: u.isActive, deactivatedAt: u.deactivatedAt, deactivatedBy: u.deactivatedBy, joiningDate: u.joiningDate,
     mustChangePassword: u.mustChangePassword, tempPasswordExpiresAt: u.tempPasswordExpiresAt, sessionVersion: u.sessionVersion,
     inviteTokenHash: u.inviteTokenHash, inviteExpiresAt: u.inviteExpiresAt, editedBy: u.editedBy, editedAt: u.editedAt,
-    lastSeenAt: u.lastSeenAt, lastLoginAt: u.lastLoginAt, location: homeName ?? undefined,
+    lastSeenAt: u.lastSeenAt, lastLoginAt: u.lastLoginAt, reportsToId: u.reportsToId ?? undefined, location: homeName ?? undefined,
     assignedLocations: assignedLocationsOf(u.allLocations, assignedNames),
     googleAccessToken: u.googleAccessToken, calendarFeedKey: u.calendarFeedKey, googleRefreshToken: u.googleRefreshToken,
     googleEmail: u.googleEmail, googleCalendarSyncEnabled: u.googleCalendarSyncEnabled, icloudUsername: u.icloudUsername,

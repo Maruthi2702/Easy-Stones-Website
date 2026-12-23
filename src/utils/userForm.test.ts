@@ -215,6 +215,20 @@ describe('userEditFields', () => {
     });
 });
 
+describe('Reports to (weekly report)', () => {
+    const start = { displayName: '', email: '', joiningDate: '', role: 'driver', assignedLocations: ['Seattle'], location: 'Seattle', reportsToId: 'abc' };
+    it('is sent only when it changed, and an empty value clears it', () => {
+        expect(userEditFields(start, start).reportsToId).toBeUndefined();
+        expect(userEditFields({ ...start, reportsToId: 'def' }, start).reportsToId).toBe('def');
+        expect(userEditFields({ ...start, reportsToId: '' }, start).reportsToId).toBe('');
+        expect(userEditFields({ ...start, reportsToId: 'abc' }, { ...start, reportsToId: undefined }).reportsToId).toBe('abc');
+    });
+    it('loads from the account, whatever shape the id has', () => {
+        expect(userToFormValues({ username: 'x', role: 'driver', assignedLocations: ['Seattle'], location: 'Seattle', reportsToId: 'abc' }).reportsToId).toBe('abc');
+        expect(userToFormValues({ username: 'x', role: 'driver', assignedLocations: ['Seattle'], location: 'Seattle' }).reportsToId).toBe('');
+    });
+});
+
 describe('userToFormValues', () => {
     it('loads an account into the form', () => {
         expect(userToFormValues({
@@ -222,7 +236,7 @@ describe('userToFormValues', () => {
             role: 'csr', assignedLocations: ['Dallas', 'Seattle'], location: 'Seattle'
         })).toEqual({
             displayName: 'Ana', email: 'ana@x.com', phone: '', username: 'ana', joiningDate: '2025-02-03',
-            role: 'csr', assignedLocations: ['Dallas', 'Seattle'], location: 'Seattle', signInMethod: 'keep', password: ''
+            role: 'csr', assignedLocations: ['Dallas', 'Seattle'], location: 'Seattle', signInMethod: 'keep', password: '', reportsToId: ''
         });
     });
     it('copes with older accounts: no joining date, a home that is no longer theirs', () => {

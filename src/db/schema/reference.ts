@@ -11,7 +11,7 @@
 import { sql } from 'drizzle-orm';
 import {
   pgTable, text, boolean, integer, smallint, doublePrecision, numeric, jsonb,
-  timestamp, primaryKey, index, uniqueIndex, check
+  timestamp, primaryKey, index, uniqueIndex, check, type AnyPgColumn
 } from 'drizzle-orm/pg-core';
 
 /** A record's id: today's MongoDB ObjectId as 24 lowercase hex characters. */
@@ -145,10 +145,13 @@ export const users = pgTable('users', {
   editedAt: moment('edited_at'),
   lastSeenAt: moment('last_seen_at'),
   lastLoginAt: moment('last_login_at'),
+  /** Who this person's Weekly Report goes to (Users & Roles → Edit user → Reports to); null = nobody yet, so it can't be sent. */
+  reportsToId: objectId('reports_to_id').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
   updatedAt: updatedAt()
 }, t => [
   idCheck('users', t.id),
+  check('users_reports_to_not_self', sql`${t.reportsToId} is null or ${t.reportsToId} <> ${t.id}`),
   uniqueIndex('users_username_key').on(t.username),
   uniqueIndex('users_email_key').on(t.email),
   index('users_role_idx').on(t.role)

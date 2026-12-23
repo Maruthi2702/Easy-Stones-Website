@@ -147,6 +147,8 @@ export function referenceRows(src: ReferenceSource, problems: CopyProblem[]): { 
       routePlannerFilters: d.routePlannerFilters && typeof d.routePlannerFilters === 'object' ? d.routePlannerFilters : {},
       pinnedTabs: strings(d.pinnedTabs), editedBy: textOf(d.editedBy), editedAt: c.moment('edited_at', d.editedAt),
       lastSeenAt: c.moment('last_seen_at', d.lastSeenAt), lastLoginAt: c.moment('last_login_at', d.lastLoginAt),
+      // "Reports to" (Weekly Report): a user id, checked by the route; the database keeps it only while that person exists.
+      reportsToId: typeof d.reportsToId === 'string' && /^[0-9a-f]{24}$/i.test(d.reportsToId) ? d.reportsToId : null,
       ...stamp(c, d)
     });
   }
