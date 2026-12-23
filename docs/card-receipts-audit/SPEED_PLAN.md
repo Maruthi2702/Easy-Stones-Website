@@ -1,6 +1,6 @@
 # CC Receipts — plan: what moves to the server / database, to load faster with less latency
 
-**Status 2026-12-23: phases 1 and 2 are built on `feat/cc-receipts-speed` (committed locally, not pushed); the rest wait for real numbers — see "What was built, what changed in the plan" below.**
+**Status 2026-12-23: phases 1 and 2 are built and live (PR #31). Phase 3's server half is built on `feat/cc-receipts-server-list` (`GET /expenses/page` + `src/utils/receiptListQuery.ts`, tested against the whole list); the page does NOT use it yet — see "Phase 3: what was built" at the end. The rest wait for real numbers.**
 (Original line: plan only, nothing built.) It follows the audit (`ISSUES.md`, `PERFORMANCE.md`) and the fixes already merged
 (PR #29, #30). Rules to follow when building: `RULES_INDEX.md`, `docs/CC_RECEIPTS_RULES.md` (edited in the same commit as any rule
 change), CLAUDE.md → Credit Card Receipts (approval rules live only in `src/utils/receiptApproval.ts`; Postgres only; a new column
@@ -145,3 +145,20 @@ phase 0 is to measure it, and every later phase is judged against that.
 Which routes are slow and cold: `filter t = "req" and route like /card-receipts/ | stats count(), avg(ms), pct(ms, 95), avg(db), sum(cold) by route`.
 How often the first screen hits a cold start: `filter t = "init" | stats count(), avg(total), pct(total, 95) by module`.
 Compare `GET /api/card-receipts/bootstrap` against the old open (`/me` + `/expenses` ×3 + `/cardholders` + `/add-for-holders`) after a day of use. In a browser: Network → the request → Timing shows `db` and `app`.
+
+## Phase 3: what was built (2026-12-23, `feat/cc-receipts-server-list`)
+
+- **Built:** `src/utils/receiptListQuery.ts` (the filter rules, moved out of `cardReceiptsView.ts`, which re-exports them so the page
+  and the server share one copy), `GET /expenses/page` (same reading and walls as `GET /expenses`, then filter / count / page in JS), tests: a
+  randomized "pages join back into the filtered list, totals and counts match" proof, and route tests that compare the page with the
+  whole list run through the screen's own `visibleExpenses` / `facetCounts` / `waitCounts` for several filters, the walls, and the
+  Waiting queue. **No migration, no index.**
+- **Changed from the plan:** filtering is **not** in SQL and there is no `pg_trgm`: the derived rules (`waitingReason`, the holder's
+  kind, the statement match) are per-row JS rules that must never be re-implemented in SQL, so the server still reads the month's
+  rows and cuts them in memory. What it saves is the **response size** (one page, ~50 rows, instead of the month) and the browser's
+  work, not the database read. The query param for the card's bank is `cardBank` because `bank` already means the statement scope.
+- **Not done (the page still reads the whole list):** switching `CardReceiptsPage` over. Select all, Export this view, Send reminder,
+  bulk void / delete, the opened receipt's arrows, the People options, the To-do dedupe and the in-place updates (`place()`) all read the
+  whole filtered list in the browser today; moving them means `ids` + a rows-by-id read and a refetch after every write. It is the
+  riskiest step (money totals and approvals) and the payload it saves is only large for a very big month, so it waits for the
+  CloudWatch numbers in "Measuring".

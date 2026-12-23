@@ -7,17 +7,10 @@ import type { PersonOption } from '../../api/myTeam';
 import type { Loose } from '../../types/records';
 import type { ApprovalChip, Category, Expense, ExpenseActions, Reminders, RemindGroups, WaitingReason } from './types';
 
-/** "Gas · Truck": the category and, when it has one, the type. */
-export const categoryText = (categories: readonly Category[], e: { category: string; subcategory?: string }) => {
-  const sub = e.subcategory ? subLabel(categories.find((c) => c.name === e.category), e.subcategory) : '';
-  return [categoryLabel(categories, e.category), sub].filter(Boolean).join(' · ');
-};
-
-/** What the Filters panel, the search box and the status tiles narrow the list to. */
-/** `people` is the cardholders ticked in the People filter; [] = everyone in view. */
-/** `bank`: '' (every bank), 'amex' or 'encore'. `statement`: '' (all), 'on' (matched with a statement line) or 'off' (everything else). */
-export type ReceiptFilters = { search: string; status: string; people: string[]; category: string; bank: string; statement: string };
-export const NO_FILTERS: ReceiptFilters = { search: '', status: 'all', people: [], category: '', bank: '', statement: '' };
+import { waitingCounts } from '../../utils/receiptListQuery';
+// The list's filter rules live in src/utils/receiptListQuery.ts (the server cuts pages with the same ones).
+export { categoryText, categoryLabel, statementState, visibleExpenses, facetCounts, waitingCounts, NO_FILTERS } from '../../utils/receiptListQuery';
+export type { ReceiptFilters } from '../../utils/receiptListQuery';
 
 /**
  * The Statement filter's choices (2026-11-24; owner: "everything apart from what matched with reports"): Matched is
@@ -28,29 +21,6 @@ export const STATEMENT_FILTERS = [
   { key: 'on', label: 'Matched', dot: 'ok' },
   { key: 'off', label: 'Not matched', dot: 'none' }
 ] as const;
-/** 'on' for an expense a bank report line answers — a matched receipt, or a Missing receipt row made from the line (the green row) — else 'off'. */
-export const statementState = (e: Pick<Expense, 'onStatement'>) => (e.onStatement === true ? 'on' : 'off');
-
-export const categoryLabel = (categories: readonly Category[], name: string) =>
-  categories.find((c) => c.name === name)?.label || (name ? name.replace(/_/g, ' ') : '');
-
-/**
- * `base` is the list before the status tile and search (what the tiles count),
- * `rows` what's shown. Voided ones stay out unless asked for.
- */
-export function visibleExpenses(list: readonly Expense[], f: ReceiptFilters, categories: readonly Category[]) {
-  const base = list.filter((e) => !e.voided
-    && (!f.people.length || f.people.includes(e.userId))
-    && (!f.category || e.category === f.category)
-    && (!f.statement || statementState(e) === f.statement)
-    && onBank(e, f.bank));
-  const q = f.search.trim().toLowerCase();
-  const rows = base.filter((e) => (f.status === 'all' || e.status === f.status)
-    && (!q || [e.merchant, e.holderName, e.cardLabel, e.note, e.purpose, e.customerName, categoryText(categories, e), e.location]
-      .some((v) => String(v || '').toLowerCase().includes(q))));
-  return { base, rows, totals: statusTotals(base), shown: statusTotals(rows) };
-}
-
 export const isPdfUrl = (url: string) => /\.pdf($|\?)/i.test(url) || url.startsWith('data:application/pdf');
 
 /** What the cardholder still has to do, or why it was sent back — the line beside the status. */
@@ -88,16 +58,7 @@ export const WAIT_FILTERS: readonly { key: WaitFilter; label: string; short: str
   { key: 'second', label: 'Needs second approval', short: 'Second' },
   { key: 'asked', label: 'Asked of me', short: 'Asked' }
 ];
-export const waitCounts = (list: readonly Expense[]) => {
-  const n: Record<WaitFilter, number> = { all: 0, accounting: 0, second: 0, asked: 0 };
-  for (const e of list) {
-    if (e.voided) continue;
-    n.all += 1;
-    const r = reasonOf(e);
-    if (r) n[r] += 1;
-  }
-  return n;
-};
+export const waitCounts = (list: readonly Expense[]): Record<WaitFilter, number> => waitingCounts(list);
 export const byWaitFilter = (list: readonly Expense[], f: WaitFilter) => (f === 'all' ? [...list] : list.filter((e) => reasonOf(e) === f));
 
 /** A reminder can be sent about a receipt that isn't finished: not approved, not voided. */

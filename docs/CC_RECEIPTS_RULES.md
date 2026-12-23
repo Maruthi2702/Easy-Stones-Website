@@ -627,7 +627,21 @@ like a repeat waits for its own Save anyway; a save carries `batch: {n, of}`.
   own branches) staff receipts of their branches (the branch as the list shows it: the receipt's own, else its card's). It is a
   **hint that only skips rows; `waitingReason` stays the one rule**, and `receiptApproval.test.ts` proves on random receipts that
   the hint admits everything `waitingReason` picks. Postgres applies it (`waitingScopeWhere`); MongoDB ignores it.
-- **Not built (open, and why in SPEED_PLAN.md):** server-side filter / search / paging of the list, thumbnails made at upload,
+- **The list can be cut on the server (phase 3, built, NOT used by the page yet)**: `GET /api/card-receipts/expenses/page` reads the
+  same list as `GET /expenses` (`readList`, so the same walls: View all / View branch, statements refused without the Amex check,
+  Waiting narrowed for the viewer, an Admin's receipts hidden) and cuts it with **`src/utils/receiptListQuery.ts`** — the one place
+  the filter rules now live (`cardReceiptsView.visibleExpenses`, `facetCounts` and `waitCounts` are re-exports of it; never write a
+  second copy). Query: `people` (comma ids), `category`, `cardBank` (the card's bank — `bank` stays the statement scope's),
+  `statementState` (on / off), `status`, `q`, `waiting` (accounting / second / asked), `page`, `limit` (25 / 50 / 100, else 50).
+  Answer: the page's rows (no history), `page`, `pages`, `rowsPerPage`, `total`, `totals` (before status and search — the tiles),
+  `shown` (what matches), `counts` (the number beside every Filters choice), `ids` (every match, in order, so Select all and the
+  arrows can reach past the page) and, for Waiting, `waitCounts` of the whole queue. The list keeps the database's order (day,
+  entered, id). Filtered in JS over the full views on purpose: `waitingReason`, the holder's kind and the statement match are
+  per-row rules that are never re-implemented in SQL; the saving is the payload (one page, not the month). **The page still reads
+  the whole list**: switching it over touches Select all, "Export this view", reminders, bulk void / delete, the arrows in an
+  opened receipt, the People options, the To-do dedupe and `place()`'s in-place updates, each of which reads the whole filtered list
+  today — decide that with real numbers (SPEED_PLAN.md) before doing it.
+- **Not built (open, and why in SPEED_PLAN.md):** the page reading that route, thumbnails made at upload,
   upload straight to storage with byte progress, ETag / refetch changes. Each waits for real numbers from the Server-Timing and
   CloudWatch lines the app already writes (queries in SPEED_PLAN.md → Measuring).
 

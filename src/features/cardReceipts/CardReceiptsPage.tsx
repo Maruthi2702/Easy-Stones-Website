@@ -22,7 +22,7 @@ import { exportFileName, exportPeriodKey, exportScope, statementPeriodText, type
 import { writeExcel, writePdf } from './exportFiles';
 import { useSavedFilters } from './useSavedFilters';
 import { savedPeopleKey } from './savedFilters';
-import { NO_FILTERS, STATEMENT_FILTERS, TODO_SHOWN, WAIT_FILTERS, byWaitFilter, holderPeople, remindable, skipNote, statusLine, visibleExpenses, waitCounts, type ReceiptFilters, type WaitFilter } from './cardReceiptsView';
+import { NO_FILTERS, STATEMENT_FILTERS, TODO_SHOWN, WAIT_FILTERS, byWaitFilter, facetCounts, holderPeople, remindable, skipNote, statusLine, visibleExpenses, waitCounts, type ReceiptFilters, type WaitFilter } from './cardReceiptsView';
 import ExpenseList, { type ListSelection } from './components/ExpenseList';
 import NeedsYou from './components/NeedsYou';
 import SendBackForm from './components/SendBackForm';
@@ -158,15 +158,7 @@ export default function CardReceiptsPage({ currentUser, sidebarToggle = null }: 
   const receiptFilters = useMemo(() => ({ ...filters, people: peopleFilter.value }), [filters, peopleFilter.value]);
   const { base, rows, totals, shown } = visibleExpenses(source, receiptFilters, categories);
   // What each Filters choice would show with the others as they are now: the number beside it.
-  const counts = useMemo(() => {
-    const n = (patch: Partial<ReceiptFilters>) => visibleExpenses(source, { ...receiptFilters, ...patch }, categories).rows.length;
-    return {
-      status: Object.fromEntries([['all', n({ status: 'all' })], ...FILTER_STATUSES.map((s) => [s.key, n({ status: s.key })])]) as Record<string, number>,
-      bank: Object.fromEntries([['', n({ bank: '' })], ...BANK_FILTERS.map((b) => [b.key, n({ bank: b.key })])]) as Record<string, number>,
-      statement: Object.fromEntries([['', n({ statement: '' })], ...STATEMENT_FILTERS.map((s) => [s.key, n({ statement: s.key })])]) as Record<string, number>,
-      category: Object.fromEntries([['', n({ category: '' })], ...categories.map((c) => [c.name, n({ category: c.name })])]) as Record<string, number>
-    };
-  }, [source, receiptFilters, categories]);
+  const counts = useMemo(() => facetCounts(source, receiptFilters, categories), [source, receiptFilters, categories]);
   const paged = rows.slice((pager.currentPage - 1) * pager.rowsPerPage, pager.currentPage * pager.rowsPerPage);
   // Changing what's listed goes back to page 1.
   const { resetPage } = pager;
