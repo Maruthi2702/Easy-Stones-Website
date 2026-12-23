@@ -1,4 +1,4 @@
-import { NO_FILTERS, facetCounts, visibleExpenses, waitingCounts as waitCounts } from '../utils/receiptListQuery.ts';
+import { NO_FILTERS, facetCounts, visibleExpenses, waitingCounts as waitCounts, type QueryRow } from '../utils/receiptListQuery.ts';
 import type { Loose } from '../types/records.ts';
 // Credit Card Receipts (src/routes/cardReceipts.ts) against a throwaway
 // in-memory MongoDB: categories seeded once and managed, one card per person,
@@ -1781,13 +1781,13 @@ describe('GET /expenses/page: the list cut on the server (speed plan, phase 3)',
     for (const f of [NO_FILTERS, { ...NO_FILTERS, category: 'office_supplies' }, { ...NO_FILTERS, search: 'home depot' }, { ...NO_FILTERS, status: 'waiting', bank: 'amex' }, { ...NO_FILTERS, people: [ids.rep] }]) {
       const query = new URLSearchParams({ scope: 'all', month: MONTH, limit: '25', q: f.search, status: f.status, category: f.category, cardBank: f.bank, people: f.people.join(',') }).toString();
       const page = (await as(ACCOUNTING).get(`/expenses/page?${query}`).expect(200)).body;
-      const want = visibleExpenses(whole as never[], f, cats);
+      const want = visibleExpenses(whole as unknown as QueryRow[], f, cats);
       expect(page.expenses.map((e: Loose) => e.id)).toEqual(want.rows.map((e) => e.id));
       expect(page.ids).toEqual(want.rows.map((e) => e.id));
       expect(page.total).toBe(want.rows.length);
       expect(page.totals).toEqual(want.totals);
       expect(page.shown).toEqual(want.shown);
-      expect(page.counts).toEqual(facetCounts(whole as never[], f, cats));
+      expect(page.counts).toEqual(facetCounts(whole as unknown as QueryRow[], f, cats));
     }
   });
 
@@ -1821,7 +1821,7 @@ describe('GET /expenses/page: the list cut on the server (speed plan, phase 3)',
     const whole = (await as(ACCOUNTING).get('/expenses?scope=waiting').expect(200)).body.expenses as Loose[];
     const all = (await as(ACCOUNTING).get('/expenses/page?scope=waiting').expect(200)).body;
     expect(all.expenses.map((e: Loose) => e.id)).toEqual(whole.map((e) => e.id));
-    expect(all.waitCounts).toEqual(waitCounts(whole as never[]));
+    expect(all.waitCounts).toEqual(waitCounts(whole as unknown as QueryRow[]));
     const accounting = (await as(ACCOUNTING).get('/expenses/page?scope=waiting&waiting=accounting').expect(200)).body;
     expect(accounting.expenses.every((e: Loose) => e.waitingReason === 'accounting')).toBe(true);
     expect(accounting.waitCounts).toEqual(all.waitCounts);
