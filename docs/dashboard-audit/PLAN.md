@@ -104,7 +104,7 @@ Responsive
 - [ ] `npm run typecheck`, `npm test` (relevant suites at least: `src/features/dashboard`, `src/utils/followUpList*`,
       `src/server/dashboard.integration.test.ts`, `src/db/customers/dashboard.parity.test.ts`), lint on changed files.
 - [ ] `node docs/dashboard-audit/capture/bench-dashboard-queries.ts 20000` before / after (server phases).
-- [ ] `node docs/dashboard-audit/capture/capture.mjs <out>` against a production build: compare screenshots, request counts,
+- [ ] `node docs/dashboard-audit/capture/capture.ts <out>` against a production build: compare screenshots, request counts,
       bytes, overflow, small targets and axe with `screenshots/current/capture-results.json`.
 - [ ] Keyboard pass: Tab through the header, tabs, list, row actions, aside, + menu; Esc closes every pop-up and returns focus.
 - [ ] Real app, real logins (Krish): an own-only rep, a branch manager, an all-locations admin — Today, 30 days, YTD; By rep;

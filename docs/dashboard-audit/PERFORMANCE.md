@@ -4,7 +4,7 @@
 production data must not be touched). Two local setups were used:
 
 1. **Browser**: a production build (`vite build`, served by `vite preview`) driven by headless Chromium, with the API mocked
-   by synthetic data (`capture/fixture.mjs`: 6 reps, 15 customers, ~120 days of visits, 1 viewer = a Seattle manager).
+   by synthetic data (`capture/fixture.ts`: 6 reps, 15 customers, ~120 days of visits, 1 viewer = a Seattle manager).
    Request counts and payload sizes are real for this build; timings are not meaningful (the mock answers instantly).
 2. **Database**: `capture/bench-dashboard-queries.ts` runs the real Postgres reader (`dashboard.postgres.ts`) on PGlite
    (Postgres in-process, after the real migrations) with 20,000 synthetic visits over two years, 4,000 resources, 2,000
@@ -58,8 +58,8 @@ at this size (ISS-P-06).
 
 ## After phases 1 and 2 (2026-12-23, same machine, same synthetic data, same scripts)
 
-Measured the same way as the baseline: production build served locally with the mocked API (`capture/capture.mjs`,
-`capture/probe.mjs`), and the PGlite bench (`capture/bench-dashboard-queries.ts 20000`; full output in
+Measured the same way as the baseline: production build served locally with the mocked API (`capture/capture.ts`,
+`capture/probe.ts`), and the PGlite bench (`capture/bench-dashboard-queries.ts 20000`; full output in
 `capture/bench-20000-result-after.txt`). **Local and synthetic only; no production timing exists yet.**
 
 | What | Before | After |
@@ -104,7 +104,7 @@ events still refetch) and the rules in `docs/DASHBOARD_RULES.md`.
 | 8 | **Smaller first load**: bundle visualizer on `SalesPage` and the 430 KB shared chunk; lazy-load Goals, exports (`xlsx` is already lazy), the voice sheet and the finder sheet. | ISS-P-07 | Less JS to parse on phones | Check the iOS app's offline / cache behaviour after chunk changes |
 | 9 | Small ones: Visits due answer kept per key across tab returns; Today count from today's schedule only. | ISS-P-08, P-09 | Fewer repeated reads | — |
 
-After each step: re-run `capture/bench-dashboard-queries.ts` (same seed) and `capture/capture.mjs`, and compare rows, bytes,
+After each step: re-run `capture/bench-dashboard-queries.ts` (same seed) and `capture/capture.ts`, and compare rows, bytes,
 request counts and medians with the tables above. After deploy: compare the `sales` Lambda's p50/p95 duration and memory for a
 week before and after.
 

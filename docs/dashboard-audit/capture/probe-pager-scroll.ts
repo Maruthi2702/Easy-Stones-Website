@@ -1,5 +1,5 @@
 import { chromium } from 'playwright';
-import * as F from './fixture.mjs';
+import * as F from './fixture.ts';
 const BASE='http://127.0.0.1:4175'; const ALL=F.visitsFor(120,9); const me=F.people[0];
 const user={...me,id:me._id,type:'internal',pinnedTabs:[],permissions:['view_dashboard','view_customers','view_branch_visits']};
 const b=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,args:['--no-sandbox','--disable-gpu','--no-zygote']});

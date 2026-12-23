@@ -1,10 +1,10 @@
 // Dashboard audit capture: drives the real Dashboard (vite dev server) with a mocked API and synthetic data,
 // at each width, takes screenshots, checks horizontal overflow, runs axe, and records the API calls and payloads.
-// Usage: node capture.mjs <outDir> [chromiumPath] [axePath]   (dev server on http://127.0.0.1:4175)
+// Usage: node capture.ts <outDir> [chromiumPath] [axePath]   (dev server on http://127.0.0.1:4175)
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import * as F from './fixture.mjs';
+import * as F from './fixture.ts';
 
 const OUT = process.argv[2] || 'out';
 const EXE = process.argv[3] || undefined;

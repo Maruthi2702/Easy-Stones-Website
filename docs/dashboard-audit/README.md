@@ -41,7 +41,7 @@ P1, highest impact first:
 - **Code**: every Dashboard file under `src/features/dashboard/`, the five `/api/dashboard/*` routes in `server.ts`, the
   Postgres reader `src/db/customers/dashboard.postgres.ts`, the schema indexes, and `docs/DASHBOARD_RULES.md`.
 - **Browser (local, synthetic data)**: a production build (`vite build` → `vite preview`) driven by headless Chromium 158 with
-  Playwright; the API was mocked with made-up data (`capture/fixture.mjs`), logged in as a Seattle manager. Widths 320, 375,
+  Playwright; the API was mocked with made-up data (`capture/fixture.ts`), logged in as a Seattle manager. Widths 320, 375,
   390, 768, 1024, 1440 on all four tabs; axe-core 4 on 390 and 1440; a keyboard pass; request and asset logging.
 - **Database (local)**: `capture/bench-dashboard-queries.ts` ran the real Postgres reader on PGlite after the real migrations,
   with 20,000 synthetic visits.
@@ -66,8 +66,8 @@ P1, highest impact first:
 npm install            # in this cloud workspace xlsx had to come from npm (cdn.sheetjs.com is blocked)
 npx vite build --outDir /tmp/dist && npx vite preview --outDir /tmp/dist --port 4175 --strictPort
 cd docs/dashboard-audit/capture
-node capture.mjs ./out [path-to-chromium] [path-to-axe.min.js]
-CHROMIUM=/path/to/chromium node probe.mjs              # search on a later page, focus, request counts
-CHROMIUM=/path/to/chromium node probe-pager-scroll.mjs  # pager scroll
+node capture.ts ./out [path-to-chromium] [path-to-axe.min.js]
+CHROMIUM=/path/to/chromium node probe.ts              # search on a later page, focus, request counts
+CHROMIUM=/path/to/chromium node probe-pager-scroll.ts  # pager scroll
 cd ../../.. && node docs/dashboard-audit/capture/bench-dashboard-queries.ts 20000
 ```

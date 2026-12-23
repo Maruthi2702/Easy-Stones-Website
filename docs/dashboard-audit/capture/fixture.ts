@@ -1,5 +1,5 @@
 // Synthetic data for the Dashboard audit (made-up names, no production data).
-// Used by capture.mjs. Deterministic: the same seed gives the same rows.
+// Used by capture.ts. Deterministic: the same seed gives the same rows.
 export const TODAY = '2026-12-22';
 let seed = 7;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
