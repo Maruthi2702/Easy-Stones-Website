@@ -55,8 +55,9 @@ export const SERVER_KEYS = [
   'APNS_KEY_ID', 'APNS_KEY_P8', 'APNS_TEAM_ID', 'APNS_TOPIC', 'FCM_SERVICE_ACCOUNT_JSON',
   // Postgres connections per instance and how long an idle one is kept (src/db/poolSize.ts); unset = 3 and the default on Lambda
   'DB_POOL_MAX', 'DB_POOL_IDLE_MS',
-  // Claude: receipt reading and the voice assistant answer 503 without the key (a personal key also needs the workspace)
-  'ANTHROPIC_API_KEY', 'ANTHROPIC_WORKSPACE_ID', 'RECEIPT_SCAN_MODEL', 'VISIT_EXTRACT_MODEL',
+  // Claude: receipt reading, the voice assistant and the weekly report answer 503 without the key (a personal key also needs the workspace);
+  // the *_MODEL keys are optional (each has a default in code) and are only carried when Render sets them
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_WORKSPACE_ID', 'RECEIPT_SCAN_MODEL', 'VISIT_EXTRACT_MODEL', 'WEEKLY_REPORT_MODEL',
   // the voice assistant's server speech-to-text (src/services/speechToText.ts): without the key the phone's own words are used
   'OPENAI_API_KEY', 'VOICE_TRANSCRIBE_MODEL',
   // argon2id for new passwords (src/services/passwordHash.ts): without it a Lambda writes bcrypt
