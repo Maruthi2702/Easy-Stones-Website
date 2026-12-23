@@ -1,6 +1,6 @@
 # CC Receipts — plan: what moves to the server / database, to load faster with less latency
 
-**Status 2026-12-23: phases 1 and 2 are built and live (PR #31). Phase 3's server half is built on `feat/cc-receipts-server-list` (`GET /expenses/page` + `src/utils/receiptListQuery.ts`, tested against the whole list); the page does NOT use it yet — see "Phase 3: what was built" at the end. The rest wait for real numbers.**
+**Status 2026-12-23: phases 1 and 2 are built and live (PR #31). Phase 4 (thumbnails made once) is built on `feat/cc-receipts-thumbnails` — see its section at the end. Phase 3's server half is built on `feat/cc-receipts-server-list` (`GET /expenses/page` + `src/utils/receiptListQuery.ts`, tested against the whole list); the page does NOT use it yet — see "Phase 3: what was built" at the end. The rest wait for real numbers.**
 (Original line: plan only, nothing built.) It follows the audit (`ISSUES.md`, `PERFORMANCE.md`) and the fixes already merged
 (PR #29, #30). Rules to follow when building: `RULES_INDEX.md`, `docs/CC_RECEIPTS_RULES.md` (edited in the same commit as any rule
 change), CLAUDE.md → Credit Card Receipts (approval rules live only in `src/utils/receiptApproval.ts`; Postgres only; a new column
@@ -162,3 +162,17 @@ Compare `GET /api/card-receipts/bootstrap` against the old open (`/me` + `/expen
   whole filtered list in the browser today; moving them means `ids` + a rows-by-id read and a refetch after every write. It is the
   riskiest step (money totals and approvals) and the payload it saves is only large for a very big month, so it waits for the
   CloudWatch numbers in "Measuring".
+
+## Phase 4: what was built (2026-12-23, `feat/cc-receipts-thumbnails`)
+
+- **Built:** `src/services/receiptThumbs.ts`. The 240 px picture is made **once**: at upload (background, tracked, after the answer is
+  built) and, for receipts from before, **the first time one is shown** (write-through in `GET /files/:name?w=240`). `?w=240` then reads
+  the stored file instead of downloading and resizing the 2000 px photo. Tests: the route (stored file served and the access rules
+  unchanged, write-through, a refused write changes nothing, a PDF gets none, an upload makes it with the uploader) and the service.
+- **Changed from the plan:** **no column and no migration** — the key is derived from the file's own name
+  (`private/CardReceiptThumbs/240/<name>`). **No backfill script and no S3 backfill to approve** — old receipts fill themselves in as they
+  are shown. Kept under a **different prefix** from `private/CardReceipts/` so the audit's listing, the archive and the scripts never see a
+  derived file. No delete path: the app never deletes receipt files. Cache header unchanged (`private, max-age=3600`).
+- **Not done:** removing `sharp` from the cold path (the on-the-fly fallback still imports it, lazily, when a copy is missing); other widths are not kept.
+- **Not verified:** a real S3 write from the Lambda role into `private/CardReceiptThumbs/` (it writes `private/CardReceipts/` the same way, but
+  the role was not checked), `sharp` on Lambda, real timings. Check one thumbnail after deploy: open Expenses, then look in the bucket.
