@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('../../features/cardReceipts/cardReceiptsApi.ts', async original => ({
   ...(await original<typeof import('../../features/cardReceipts/cardReceiptsApi.ts')>()),
+  loadBootstrap: async () => { throw new Error('no such route'); },
   loadMe: async () => ({ user: { id: 'u1', name: 'Holder', location: 'Seattle' }, cards: [], card: null, categories: [], role: 'accounting', today: '2026-12-12' }),
   listExpenses: state.listExpenses,
   addExpense: state.addExpense

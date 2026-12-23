@@ -240,6 +240,35 @@ export function waitingReason(viewer: ApprovalViewer | null | undefined, s: Appr
   return canFill('accounting', viewer, s) ? 'accounting' : null;
 }
 
+/**
+ * Where a viewer's Waiting for me can possibly come from — a hint for the database, never the answer (speed plan phase 2,
+ * 2026-12-23). `waitingReason` above stays the only rule that says what waits for someone; this only lets the read skip rows it
+ * could never pick, and so must never leave one out. It is derived from the same switches the rules read:
+ *   - no Approve → nothing can wait for them (every way in is `approver`);
+ *   - Accounting approval or a second approval of any receipt → any waiting receipt may be theirs: no narrowing;
+ *   - otherwise a question asked of them, plus (second approval, own branches) a staff receipt from one of their branches.
+ * `waitingScopeAdmits` is the same hint in plain code (what the database filter must agree with); the tests prove, for every
+ * kind of viewer, that it admits every receipt `waitingReason` picks.
+ */
+export type WaitingScope =
+  | { kind: 'none' }
+  | { kind: 'all' }
+  | { kind: 'some'; askedTo: string; branches: string[] };
+export function waitingScopeOf(viewer: ApprovalViewer | null | undefined): WaitingScope {
+  if (!viewer || !approver(viewer)) return { kind: 'none' };
+  if (givesAccountingApproval(viewer) || givesAnySecondApproval(viewer)) return { kind: 'all' };
+  const branches = givesBranchSecondApproval(viewer)
+    ? [...new Set([viewer.location, ...(viewer.assignedLocations || [])].map((l) => String(l ?? '').trim().toLowerCase()).filter((l) => l && l !== '*'))]
+    : [];
+  return { kind: 'some', askedTo: String(viewer.id), branches };
+}
+export function waitingScopeAdmits(scope: WaitingScope, s: Pick<ApprovalState, 'ask' | 'location'>): boolean {
+  if (scope.kind === 'none') return false;
+  if (scope.kind === 'all') return true;
+  if (s.ask && String(s.ask.to) === scope.askedTo) return true;
+  return scope.branches.includes(String(s.location ?? '').trim().toLowerCase());
+}
+
 /** Who still has to act on a waiting receipt (for reminders and the chips). */
 export function stillNeeded(s: ApprovalState): { accounting: boolean; second: boolean; askedId: string } {
   if (!live(s)) return { accounting: false, second: false, askedId: '' };

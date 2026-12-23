@@ -1,3 +1,4 @@
+import type { WaitingScope } from '../../utils/receiptApproval.ts';
 /** One line of an expense's history (what the route pushes on every change). */
 export interface ExpenseHistoryEntry {
   at: Date;
@@ -70,8 +71,12 @@ export const isChargePlaceholder = (e: { status?: unknown; receiptUrl?: unknown;
 import type { StatementScope } from '../../utils/statementScope.ts';
 
 export type ExpenseFilter =
-  /** Every waiting, not voided receipt (the route keeps those waiting for the caller: receiptApproval.ts's waitingReason). */
-  | { kind: 'waiting'; statement?: StatementScope }
+  /**
+   * Every waiting, not voided receipt (the route keeps those waiting for the caller: receiptApproval.ts's waitingReason).
+   * `scope` (receiptApproval.ts's waitingScopeOf) is a hint that only skips rows the caller could never be asked about; Postgres
+   * applies it, MongoDB (a stale copy) ignores it, and the route's own check decides either way.
+   */
+  | { kind: 'waiting'; statement?: StatementScope; scope?: WaitingScope }
   /** One person's receipts still to finish, any month (review B1): Missing receipt, Draft, Sent back; not voided. */
   | { kind: 'todo'; userId: string }
   /** `userIds`: only these people's (a team); an empty list matches nobody. */

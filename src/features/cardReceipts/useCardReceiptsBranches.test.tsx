@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({
-  loadMe: vi.fn(), listExpenses: vi.fn(), listCardholders: vi.fn(), getAddForHolders: vi.fn(), addExpense: vi.fn(), editExpense: vi.fn(), mergeExpense: vi.fn(),
+  loadMe: vi.fn(), loadBootstrap: vi.fn(), listExpenses: vi.fn(), listCardholders: vi.fn(), getAddForHolders: vi.fn(), addExpense: vi.fn(), editExpense: vi.fn(), mergeExpense: vi.fn(),
   matchReceiptToCharge: vi.fn(), approveExpense: vi.fn(), sendBackExpense: vi.fn(), askAboutExpense: vi.fn(), withdrawAsk: vi.fn(), answerAsk: vi.fn(), returnAsk: vi.fn(),
   reopenExpense: vi.fn(), fillExpenseDetails: vi.fn(), markNoReceipt: vi.fn(), unmarkNoReceipt: vi.fn(), voidExpense: vi.fn(), deleteExpense: vi.fn(), remindExpenses: vi.fn(),
   isChanged: (e: unknown) => Boolean((e as { changed?: boolean } | null)?.changed)
@@ -19,6 +19,8 @@ const USER = (...perms: string[]) => ({ id: 'u1', role: 'accounting', permission
 const FULL = USER('view_all_card_receipts', 'approve_card_receipts', 'check_amex_statements', 'add_receipts_for_others');
 
 beforeEach(() => {
+  // These tests are about the separate reads (what the page does when the opening call isn't there); useCardReceipts.bootstrap.test.tsx covers the call.
+  api.loadBootstrap.mockRejectedValue(new Error('no such route'));
   api.loadMe.mockResolvedValue(ME);
   api.listExpenses.mockResolvedValue({ expenses: [] });
   api.listCardholders.mockResolvedValue({ holders: [{ id: 'u2', name: 'Pat', active: true }] });
@@ -299,6 +301,7 @@ describe('odd answers', () => {
     let release!: (v: unknown) => void;
     api.loadMe.mockImplementationOnce(() => new Promise((r) => { release = r; }));
     const { unmount } = renderHook(() => useCardReceipts(FULL));
+    await waitFor(() => expect(typeof release).toBe('function'));
     unmount();
     await act(async () => { release(ME); });
     expect(api.listExpenses).not.toHaveBeenCalled();

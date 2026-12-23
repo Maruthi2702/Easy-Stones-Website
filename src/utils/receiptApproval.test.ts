@@ -3,7 +3,7 @@ import { CARD_RECEIPTS } from './cardReceipts.ts';
 import {
   needsSecondApproval, holderKindOf, isBranchManagerOf, branchManagersOf, canFill, slotFor, fullyApproved, canSendBack, canAsk,
   canWithdrawAsk, canAnswer, canReopen, canFillDetails, mayBeAsked, slotForAnswer, waitingReason, stillNeeded, approvalChips,
-  approveProblem, approverAs, mayViewHolderReceipts, sendBackText, SEND_BACK_REASONS, askAgeDays, askAgeText, type ApprovalState, type ApprovalViewer
+  approveProblem, approverAs, mayViewHolderReceipts, sendBackText, SEND_BACK_REASONS, askAgeDays, askAgeText, waitingScopeOf, waitingScopeAdmits, type ApprovalState, type ApprovalViewer
 } from './receiptApproval.ts';
 
 // What each kind of person holds. The names are only labels for the tests: the rules read the switches (owner, 2026-12-18).
@@ -319,5 +319,61 @@ describe('no role names (owner, 2026-12-18)', () => {
     const noApprove: ApprovalViewer = { id: 'n', permissions: [CARD_RECEIPTS.APPROVE_ACCOUNTING, CARD_RECEIPTS.APPROVE_SECOND_ANY] };
     expect(slotFor(noApprove, exp({ cents: 20_000 }))).toBe(null);
     expect(canAsk(noApprove, exp())).toBe(false);
+  });
+});
+
+describe('waitingScopeOf: a hint for the database that can never leave out what waitingReason picks (speed plan phase 2)', () => {
+  const ALL_SWITCHES = [CARD_RECEIPTS.APPROVE, CARD_RECEIPTS.APPROVE_ACCOUNTING, CARD_RECEIPTS.APPROVE_SECOND_ANY, CARD_RECEIPTS.APPROVE_SECOND_BRANCH];
+  const viewers: ApprovalViewer[] = [];
+  for (let mask = 0; mask < 16; mask++) {
+    const permissions = ALL_SWITCHES.filter((_, i) => mask & (1 << i));
+    for (const [location, assignedLocations] of [['Seattle', []], ['Seattle', ['Kent', ' TACOMA ']], ['', ['*']], ['Kent', ['*', 'Seattle']]] as [string, string[]][]) {
+      viewers.push({ id: 'v1', permissions, location, assignedLocations });
+    }
+  }
+  // A small seeded generator, so a failure is the same failure on every run.
+  let seed = 20261223;
+  const rnd = (n: number) => { seed = (seed * 1664525 + 1013904223) % 4294967296; return Math.floor((seed / 4294967296) * n); };
+  const pick = <T,>(list: T[]) => list[rnd(list.length)]!;
+  const state = (): ApprovalState & { addedById?: string | null } => {
+    const by = () => pick([{ by: 'v1', byName: 'V', at: 'x', comment: '' }, { by: 'o1', byName: 'O', at: 'x', comment: '' }]);
+    return {
+      userId: pick(['v1', 'h1', 'h2']), holderKind: pick(['staff', 'manager', 'accounting', 'admin'] as const),
+      location: pick(['Seattle', 'seattle ', 'Kent', 'Tacoma', 'Spokane', '', null]), cents: pick([500, 14_999, 15_000, 90_000]),
+      status: pick(['waiting', 'waiting', 'waiting', 'approved', 'missing']), voided: pick([null, null, null, { at: 'x' }]),
+      approval: pick([null, null, by()]), secondApproval: pick([null, null, by()]),
+      ask: pick([null, null, { to: 'v1', toName: 'V', by: 'o1', byName: 'O', at: 'x', question: 'q', answer: '', answeredAt: null },
+        { to: 'o1', toName: 'O', by: 'o1', byName: 'O', at: 'x', question: 'q', answer: '', answeredAt: null },
+        { to: 'v1', toName: 'V', by: 'o1', byName: 'O', at: 'x', question: 'q', answer: 'a', answeredAt: 'y' }]),
+      addedById: pick([null, null, 'v1', 'o1']), statementKind: pick(['', '', 'refund']), marked: pick([true, false])
+    };
+  };
+
+  it('admits every receipt waitingReason picks, for every kind of viewer (20 000 random receipts per viewer kind)', () => {
+    let picked = 0;
+    for (const viewer of viewers) {
+      const scope = waitingScopeOf(viewer);
+      for (let i = 0; i < 400; i++) {
+        const s = state();
+        if (waitingReason(viewer, s)) { picked++; expect(waitingScopeAdmits(scope, s), JSON.stringify({ viewer, s })).toBe(true); }
+      }
+    }
+    expect(picked).toBeGreaterThan(1000);
+  });
+
+  it('is real narrowing where it can be: nothing without Approve, only questions and own-branch receipts for a branch manager', () => {
+    const base = { id: 'v1', location: 'Seattle', assignedLocations: ['Kent', '*'] };
+    expect(waitingScopeOf({ ...base, permissions: [CARD_RECEIPTS.APPROVE_ACCOUNTING] })).toEqual({ kind: 'none' });
+    expect(waitingScopeOf(null)).toEqual({ kind: 'none' });
+    expect(waitingScopeOf({ ...base, permissions: [CARD_RECEIPTS.APPROVE, CARD_RECEIPTS.APPROVE_ACCOUNTING] })).toEqual({ kind: 'all' });
+    expect(waitingScopeOf({ ...base, permissions: [CARD_RECEIPTS.APPROVE, CARD_RECEIPTS.APPROVE_SECOND_ANY] })).toEqual({ kind: 'all' });
+    const branch = waitingScopeOf({ ...base, permissions: [CARD_RECEIPTS.APPROVE, CARD_RECEIPTS.APPROVE_SECOND_BRANCH] });
+    expect(branch).toEqual({ kind: 'some', askedTo: 'v1', branches: ['seattle', 'kent'] });
+    expect(waitingScopeAdmits(branch, { location: ' KENT', ask: null })).toBe(true);
+    expect(waitingScopeAdmits(branch, { location: 'Spokane', ask: null })).toBe(false);
+    expect(waitingScopeAdmits(branch, { location: 'Spokane', ask: { to: 'v1' } as never })).toBe(true);
+    const plain = waitingScopeOf({ ...base, permissions: [CARD_RECEIPTS.APPROVE] });
+    expect(plain).toEqual({ kind: 'some', askedTo: 'v1', branches: [] });
+    expect(waitingScopeAdmits(plain, { location: 'Seattle', ask: null })).toBe(false);
   });
 });

@@ -48,6 +48,19 @@ const write = (path: string, body: Record<string, unknown>, seen?: string, metho
   call<One>(path, { method, body: { ...body, expectedUpdatedAt: seen } });
 
 export const loadMe = () => call<Me>('/me');
+/** One part of the opening call: its answer, or why it failed (a part that fails never fails the others). */
+export type BootPart<T> = { ok: true; data: T } | { ok: false; status: number; message: string };
+type ListAnswer = { expenses: Expense[]; truncated?: boolean };
+/**
+ * Everything the page needs to open, in one round trip (GET /bootstrap, speed plan phase 1): the login, the period's list,
+ * Waiting for me, To do and the two people lists. `null` = that part isn't for this login. An older server has no such route and
+ * answers something else: the caller checks the shape and goes back to the separate reads.
+ */
+export type Bootstrap = {
+  me: Me; list: BootPart<ListAnswer>; waiting: BootPart<ListAnswer>; todo: BootPart<ListAnswer> | null;
+  cardholders: BootPart<{ holders: { id: string; name: string; active: boolean }[] }> | null; addForHolders: BootPart<{ holders: AddableHolder[] }> | null;
+};
+export const loadBootstrap = (query: { month?: string; from?: string; to?: string; statementMonth?: string; bank?: string }) => call<Bootstrap>('/bootstrap', { query });
 /** 'waiting' and 'todo' are every month (the month is not sent): what waits for the caller, and their own receipts still to finish. */
 /** `range` (a custom From–To) replaces `month` when given. */
 /** `statement` (Accounting / Admin, 2026-12-11) lists what one bank's statement answers instead, on Expenses and on Waiting for me. */
