@@ -23,13 +23,21 @@ function dateWhere(column: SQL | typeof visits.visitDate, q: DashboardReadQuery)
   return and(start ? gte(expression, start) : undefined, end ? lte(expression, end) : undefined);
 }
 
+/**
+ * A follow-up read only needs visits that carry one: a note, a due day, or a done stamp (doneThisWeek
+ * counts by the stamp). Every rule in followUpList.ts / followUpPanel.ts still decides on what comes
+ * back; this only stops the read sending every visit ever logged (ISS-P-01). `nextAction` is not a
+ * column, so it can't make a Postgres row a follow-up. A whitespace-only note passes here and the
+ * shared rules drop it, as before.
+ */
+const followUpOnly = sql`(${visits.followUp} <> '' or ${visits.followUpDate} is not null or ${visits.followUpDoneAt} is not null)`;
+
 export async function dashboardVisits(db: Db, q: DashboardReadQuery): Promise<Loose[]> {
-  // The original follow-up pipeline includes visits with missing nextAction (the
-  // field isn't in the model). Except its Today special case it has no restrictive
-  // day boundary; followUpList.ts makes the actual due/status decision afterwards.
+  // Except its Today special case the follow-up read has no restrictive day boundary;
+  // followUpList.ts makes the actual due/status decision afterwards.
   const start = day(q.startDate), end = day(q.endDate);
   const range = q.filterType === 'followup'
-    ? start && start === end ? gte(visits.followUpDate, start) : undefined
+    ? and(followUpOnly, start && start === end ? gte(visits.followUpDate, start) : undefined)
     : dateWhere(visits.visitDate, q);
   const rows = await db.select({ v: visits, company: customers.company, contactName: customers.contactName,
     location: locations.name, phone: customers.phone, city: customers.city }).from(visits)
@@ -39,7 +47,8 @@ export async function dashboardVisits(db: Db, q: DashboardReadQuery): Promise<Lo
     .orderBy(desc(visits.visitDate), desc(visits.createdAt), desc(bytewise(visits.id)));
   if (!rows.length) return [];
   const history = await db.select().from(visitFollowUpEvents)
-    .where(sql`${visitFollowUpEvents.visitId} in (${sql.join(rows.map(({ v }) => sql`${v.id}`), sql`, `)})`)
+    // One array parameter, not one per visit: Postgres refuses more than 65,535 (ISS-P-03).
+    .where(sql`${visitFollowUpEvents.visitId} = any(${sql.param(rows.map(({ v }) => v.id))}::text[])`)
     .orderBy(visitFollowUpEvents.position);
   const historyOf = new Map<string, Loose[]>();
   for (const item of history) {

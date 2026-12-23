@@ -81,6 +81,8 @@ describe('dashboard People across branches', () => {
             result.current.setDashboardPeople(['dal']);
             result.current.setDashboardRange('custom', '2026-11-01', '2026-11-05');
         });
+        // A pick waits RANGE_CHANGE_DELAY_MS before it reads.
+        await waitFor(() => expect(calls('/dashboard/resources').length).toBeGreaterThan(0));
         await waitFor(() => expect(result.current.dashboardTableLoading).toBe(false));
         for (const path of ['/dashboard/stats', '/dashboard/visits', '/dashboard/resources', '/dashboard/followups/panel']) {
             const urls = calls(path);
@@ -191,7 +193,7 @@ describe('dashboard People across branches', () => {
 });
 
 describe('dashboard live changes', () => {
-    it('coalesces saved visits into four reads without resources, customers or schedules', async () => {
+    it('coalesces saved visits into three reads without resources, customers or schedules', async () => {
         const { result } = renderHook(() => useDashboardData(deps()));
         await waitFor(() => expect(result.current.dashboardTableLoading).toBe(false));
         request.mockClear();
@@ -201,9 +203,10 @@ describe('dashboard live changes', () => {
             act(() => result.current.refreshVisits());
             expect(request).not.toHaveBeenCalled();
             await act(async () => { vi.advanceTimersByTime(LIVE_REFRESH_DELAY_MS); });
-            expect(request).toHaveBeenCalledTimes(4);
+            // No all-time follow-up list: only By rep reads it (ISS-P-02).
+            expect(request).toHaveBeenCalledTimes(3);
             expect(calls('/dashboard/stats')).toHaveLength(1);
-            expect(calls('/dashboard/visits')).toHaveLength(2);
+            expect(calls('/dashboard/visits')).toHaveLength(1);
             expect(calls('/dashboard/followups/panel')).toHaveLength(1);
             expect(calls('/dashboard/resources')).toHaveLength(0);
             expect(calls('/schedule')).toHaveLength(0);
@@ -220,7 +223,7 @@ describe('dashboard live changes', () => {
             live.resourceRefreshTrigger++; rerender();
             act(() => result.current.refreshVisits());
             await act(async () => { vi.advanceTimersByTime(LIVE_REFRESH_DELAY_MS); });
-            expect(request).toHaveBeenCalledTimes(5);
+            expect(request).toHaveBeenCalledTimes(4);
             expect(calls('/dashboard/resources')).toHaveLength(1);
         } finally { vi.useRealTimers(); }
     });
@@ -237,7 +240,7 @@ describe('dashboard live changes', () => {
             expect(request).not.toHaveBeenCalled();
             live.active = true; rerender();
             await act(async () => { vi.advanceTimersByTime(0); });
-            expect(request).toHaveBeenCalledTimes(4);
+            expect(request).toHaveBeenCalledTimes(3);
         } finally { vi.useRealTimers(); }
     });
 
@@ -290,5 +293,66 @@ describe('dashboard live changes', () => {
         await waitFor(() => expect(result.current.statsLoading).toBe(true));
         await act(async () => { resolveStats(); });
         await waitFor(() => expect(result.current.statsLoading).toBe(false));
+    });
+});
+
+describe('dashboard reads (ISS-P-02, ISS-P-04)', () => {
+    const followUpLists = () => calls('/dashboard/visits').filter(url => url.searchParams.get('filterType') === 'followup');
+
+    it('reads the all-time follow-up list only while By rep is open, and not again for a new range', async () => {
+        const { result } = renderHook(() => useDashboardData(deps()));
+        await waitFor(() => expect(result.current.dashboardTableLoading).toBe(false));
+        expect(followUpLists()).toHaveLength(0);
+        act(() => result.current.setVisitsView('byRep'));
+        expect(result.current.repRowsLoading).toBe(true);
+        await waitFor(() => expect(followUpLists()).toHaveLength(1));
+        await waitFor(() => expect(result.current.repRowsLoading).toBe(false));
+        expect(result.current.repRows.length).toBeGreaterThan(0);
+        act(() => result.current.setDashboardRange('30days'));
+        await waitFor(() => expect(calls('/dashboard/stats').some(url => url.searchParams.get('timeRange') === '30days')).toBe(true));
+        await waitFor(() => expect(result.current.dashboardTableLoading).toBe(false));
+        // A range change rereads the visits (By rep is open, so the list is asked for again with them,
+        // but never for the range: its query has no timeRange of its own).
+        for (const url of followUpLists()) expect(url.searchParams.get('timeRange')).toBe('all');
+        act(() => result.current.setVisitsView('list'));
+        const before = followUpLists().length;
+        act(() => result.current.refreshVisits());
+        await new Promise(r => setTimeout(r, LIVE_REFRESH_DELAY_MS + 200));
+        expect(followUpLists()).toHaveLength(before);
+    }, 10_000);
+
+    it('reads once, for the last pick, after a quick run of range clicks', async () => {
+        const { result } = renderHook(() => useDashboardData(deps()));
+        await waitFor(() => expect(result.current.dashboardTableLoading).toBe(false));
+        request.mockClear();
+        act(() => result.current.setDashboardRange('7days'));
+        act(() => result.current.setDashboardRange('90days'));
+        act(() => result.current.setDashboardRange('1day'));
+        await waitFor(() => expect(calls('/dashboard/stats').length).toBeGreaterThan(0));
+        await new Promise(r => setTimeout(r, 300));
+        expect(calls('/dashboard/stats').map(url => url.searchParams.get('timeRange'))).toEqual(['1day']);
+        expect(calls('/dashboard/visits').map(url => url.searchParams.get('timeRange'))).toEqual(['1day']);
+    });
+
+    it('cancels a read that a newer one replaced, without showing an error', async () => {
+        const signals: AbortSignal[] = [];
+        request.mockImplementation(async (url, init) => {
+            if (String(url).includes('/dashboard/stats')) {
+                const signal = (init as RequestInit | undefined)?.signal;
+                if (signal) signals.push(signal);
+                // The first read is slow: it is still on its way when the new pick reads.
+                const wait = signals.length === 1 ? 2000 : 10;
+                await new Promise((resolve, reject) => { signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))); setTimeout(resolve, wait); });
+            }
+            return reply(url);
+        });
+        const { result } = renderHook(() => useDashboardData(deps()));
+        await waitFor(() => expect(signals.length).toBeGreaterThan(0));
+        act(() => result.current.setDashboardRange('30days'));
+        await waitFor(() => expect(signals.length).toBe(2));
+        expect(signals[0].aborted).toBe(true);
+        expect(signals[1].aborted).toBe(false);
+        await waitFor(() => expect(result.current.statsLoading).toBe(false), { timeout: 1500 });
+        expect(Object.values(result.current.dashboardErrors ?? {}).filter(Boolean)).toEqual([]);
     });
 });

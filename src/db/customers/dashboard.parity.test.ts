@@ -167,9 +167,10 @@ describe('dashboard read parity', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ uploadedBy: String(teammate), uploadedByName: 'Teammate' });
   });
-  it('retains the legacy all-visit follow-up load while shared rules decide which rows are follow-ups', async () => {
+  it('the follow-up load sends only visits that carry a follow-up, and shared rules still decide the rest', async () => {
     const rows = await both('dashboardVisits', { filterType: 'followup' });
-    expect(rows).toHaveLength(7);
+    // Visits 5 and 6 have no note, due day or done stamp (ISS-P-01: they used to be sent too).
+    expect(rows).toHaveLength(5);
     const view = followUpsInView(rows, { range: 'all', from: '', to: '' }, today);
     const counts = followUpCounts(view, today);
     expect(counts.pending).toBe(withStatus(view, 'pending').length);

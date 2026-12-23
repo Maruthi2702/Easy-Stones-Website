@@ -1,6 +1,6 @@
 # Dashboard: proposed structure, phased plan, acceptance criteria, checks (2026-12-23)
 
-Nothing here is built. Phase 2 starts only after Krish approves, and each phase is its own branch and pull request (AUTO_DEPLOY
+**Phases 1 and 2 are built** (2026-12-23, branch `claude/project-thread-g0qy6v`, not merged; results in PERFORMANCE.md "After" and ISSUES.md). Phases 3–5 are not built. Each phase starts only after Krish approves, and each phase is its own branch and pull request (AUTO_DEPLOY
 is on: a merge to `main` deploys to AWS at once, so nothing merges without his word).
 
 ## Design direction (what the redesign keeps and changes)

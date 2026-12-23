@@ -41,7 +41,7 @@ export type VisitsPanelProps = {
     /** More than the viewer is in view (the People filter): rows say who logged them. */
     showWhoLogged: boolean;
     /** "List | By rep": null hides the switch (they only see their own). */
-    byRep: { view: 'list' | 'byRep'; onViewChange: (v: 'list' | 'byRep') => void; rows: RepRow[]; showToday?: boolean; showOnSite?: boolean; onPick: (id: string) => void } | null;
+    byRep: { view: 'list' | 'byRep'; onViewChange: (v: 'list' | 'byRep') => void; rows: RepRow[]; loading?: boolean; showToday?: boolean; showOnSite?: boolean; onPick: (id: string) => void } | null;
     onOpenTab: (tab: 'planner' | 'followups') => void;
     /** The People filter's ids ([] = My team): whose customers the Visits due panel lists. */
     people: string[];
@@ -112,7 +112,7 @@ export default function VisitsPanel({
             {showingGoals ? (
                 <GoalsView toolsSlot={goalsTools} />
             ) : showingByRep && byRep ? (
-                <RepBreakdownTable rows={byRep.rows} loading={tableLoading} showToday={byRep.showToday} showOnSite={byRep.showOnSite} onPick={byRep.onPick} dueVisits={dueByPerson} />
+                <RepBreakdownTable rows={byRep.rows} loading={tableLoading || Boolean(byRep.loading)} showToday={byRep.showToday} showOnSite={byRep.showOnSite} onPick={byRep.onPick} dueVisits={dueByPerson} />
             ) : (
             <>
 

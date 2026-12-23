@@ -49,6 +49,10 @@ export type DashboardDeps = {
  * other are one reload: a visit save sends two events, an import several.
  */
 export const LIVE_REFRESH_DELAY_MS = 2000;
+/** A new range / People / branch pick waits this long, so a quick run of clicks reads once. */
+export const RANGE_CHANGE_DELAY_MS = 150;
+/** A read cancelled because a newer one replaced it: not an error to show. */
+const isAbort = (error: unknown) => error instanceof DOMException ? error.name === 'AbortError' : (error as { name?: string })?.name === 'AbortError';
 
 export function useDashboardData({ currentUser, currentUserId, customerRefreshTrigger, resourceRefreshTrigger, active = true }: DashboardDeps) {
         // Dashboard State (Required for memoized values)
@@ -137,6 +141,25 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
     // rep count what the tab lists (owner, 2026-11-01) and a pick outlives a tab switch.
     const [followUpFilters, setFollowUpFilters] = useState<FollowUpFilters>(DEFAULT_FOLLOW_UP_FILTERS);
     const followUpPanelReqRef = React.useRef(0);
+    // Sales Visits → List | By rep. Only By rep needs every follow-up in scope (its Follow-ups and
+    // Late columns), so that list is read only while By rep is open (ISS-P-02).
+    const [visitsView, setVisitsViewRaw] = useState<'list' | 'byRep'>('list');
+    const followUpListWanted = canPickPeople && visitsView === 'byRep';
+    const followUpListWantedRef = React.useRef(followUpListWanted);
+    followUpListWantedRef.current = followUpListWanted;
+    // The query the all-time follow-up list on hand was read for (null: none yet).
+    const [followUpListFor, setFollowUpListFor] = React.useState<string | null>(null);
+    const followUpListReqRef = React.useRef(0);
+    // One AbortController per read: a newer read of the same part cancels the older one, so a
+    // quick run of range clicks doesn't leave the server answering every one (ISS-P-04). The
+    // request numbers (…ReqRef) still decide what may be shown.
+    const controllersRef = React.useRef<Record<string, AbortController | undefined>>({});
+    const freshSignal = (part: string) => {
+        controllersRef.current[part]?.abort();
+        const controller = new AbortController();
+        controllersRef.current[part] = controller;
+        return controller.signal;
+    };
     const [dashboardDataLoading, setDashboardDataLoading] = React.useState(false);
     // False until the first fetchDashboardData finishes. dashboardDataLoading
     // starts false (other logic keys off it), so on its own the tables showed
@@ -171,11 +194,12 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
         if (statsShownForRef.current !== query) setStatsLoading(true);
         try {
             const localDate = new Date().toLocaleDateString('en-CA');
-            const response = await authFetch(`${API_URL}/api/dashboard/stats?${rangeParam}&localDate=${localDate}${dashboardLocationParam}`);
+            const response = await authFetch(`${API_URL}/api/dashboard/stats?${rangeParam}&localDate=${localDate}${dashboardLocationParam}`, { signal: freshSignal('stats') });
             if (!response.ok) throw new Error(`Stats request failed (${response.status})`);
             const data = await response.json();
             if (reqId === dashboardStatsReqRef.current) { setStats(data); loadError('stats', null); statsShownForRef.current = query; }
         } catch (error) {
+            if (isAbort(error)) return;
             console.error('Error fetching dashboard stats:', error);
             if (reqId === dashboardStatsReqRef.current) loadError('stats', 'summary totals');
         } finally {
@@ -187,16 +211,38 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
         const reqId = ++followUpPanelReqRef.current;
         try {
             const localDateStr = new Date().toLocaleDateString('en-CA');
-            const res = await authFetch(`${API_URL}/api/dashboard/followups/panel?${rangeParam}&localDate=${localDateStr}${dashboardLocationParam}`);
+            const res = await authFetch(`${API_URL}/api/dashboard/followups/panel?${rangeParam}&localDate=${localDateStr}${dashboardLocationParam}`, { signal: freshSignal('followUpPanel') });
             if (!res.ok) throw new Error(`Follow-ups request failed (${res.status})`);
             const rows = await res.json();
             if (!Array.isArray(rows)) throw new Error('Invalid follow-ups response');
             if (reqId === followUpPanelReqRef.current) { setFollowUpPanel(rows); loadError('followUpPanel', null); }
         } catch (error) {
+            if (isAbort(error)) return;
             console.error('Error fetching follow-up panel:', error);
             if (reqId === followUpPanelReqRef.current) loadError('followUpPanel', 'follow-ups');
         }
     }, [rangeParam, dashboardLocationParam]);
+
+    // Every follow-up in scope, for By rep only: it counts them by the Follow-ups tab's rule
+    // (followUpList.ts) for the range on screen. Not tied to the range, so a range change doesn't
+    // read it again.
+    const fetchFollowUpList = useCallback(async () => {
+        const reqId = ++followUpListReqRef.current;
+        const query = dashboardLocationParam;
+        try {
+            const localDateStr = new Date().toLocaleDateString('en-CA');
+            const res = await authFetch(`${API_URL}/api/dashboard/visits?timeRange=all&localDate=${localDateStr}&filterType=followup${dashboardLocationParam}`, { signal: freshSignal('followUpList') });
+            if (!res.ok) throw new Error(`Follow-up list request failed (${res.status})`);
+            const rows = await res.json();
+            if (!Array.isArray(rows)) throw new Error('Invalid follow-up list response');
+            if (reqId === followUpListReqRef.current) { setDashboardFollowups(rows); setFollowUpListFor(query); loadError('followUpList', null); }
+        } catch (error) {
+            if (isAbort(error)) return;
+            console.error('Error fetching the follow-up list:', error);
+            if (reqId === followUpListReqRef.current) loadError('followUpList', 'follow-ups');
+        }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- freshSignal and loadError only touch refs and setters
+    }, [dashboardLocationParam]);
 
     // Fetch Independent Dashboard Data
     const fetchDashboardData = useCallback(async ({ visitsOnly = false }: { visitsOnly?: boolean } = {}) => {
@@ -211,7 +257,7 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
             // refresh can overlap this read without discarding or hiding it.
             const resourcesJob = resourceReqId === null ? null : (async () => {
                 try {
-                    const response = await authFetch(`${API_URL}/api/dashboard/resources?${rangeParam}&localDate=${localDateStr}${dashboardLocationParam}`);
+                    const response = await authFetch(`${API_URL}/api/dashboard/resources?${rangeParam}&localDate=${localDateStr}${dashboardLocationParam}`, { signal: freshSignal('resources') });
                     if (!response.ok) throw new Error(`Resources request failed (${response.status})`);
                     const rows = await response.json();
                     if (!Array.isArray(rows)) throw new Error('Invalid resources response');
@@ -220,28 +266,28 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
                         loadError('resources', null);
                     }
                 } catch (error) {
+                    if (isAbort(error)) return;
                     console.error('Error fetching dashboard resources:', error);
                     if (resourceReqId === dashboardResourcesReqRef.current) loadError('resources', 'resources');
                 }
             })();
-            const [visitsRes, followupsRes] = await Promise.all([
-                authFetch(`${API_URL}/api/dashboard/visits?${rangeParam}&localDate=${localDateStr}${dashboardLocationParam}`),
-                // Every follow-up in scope: By rep counts them by the Follow-ups tab's rule (followUpList.ts).
-                authFetch(`${API_URL}/api/dashboard/visits?timeRange=all&localDate=${localDateStr}&filterType=followup${dashboardLocationParam}`),
+            // By rep's all-time follow-up list is its own read (fetchFollowUpList), only while By rep is open.
+            if (followUpListWantedRef.current) fetchFollowUpList(); // not awaited, like the panel
+            const [visitsRes] = await Promise.all([
+                authFetch(`${API_URL}/api/dashboard/visits?${rangeParam}&localDate=${localDateStr}${dashboardLocationParam}`, { signal: freshSignal('visits') }),
                 resourcesJob
             ]);
-            if (!visitsRes.ok || !followupsRes.ok) throw new Error('Dashboard list request failed');
+            if (!visitsRes.ok) throw new Error('Dashboard list request failed');
             const visits = await visitsRes.json();
-            const followups = await followupsRes.json();
-            if (!Array.isArray(visits) || !Array.isArray(followups)) throw new Error('Invalid dashboard list response');
+            if (!Array.isArray(visits)) throw new Error('Invalid dashboard list response');
             if (reqId !== dashboardDataReqRef.current) return; // superseded — see dashboardDataReqRef
 
-            setDashboardVisits(Array.isArray(visits) ? visits : []);
-            setDashboardFollowups(followups);
+            setDashboardVisits(visits);
             loadError('data', null);
             dataShownForRef.current = query;
             setDashboardDataVersion((v) => v + 1);
         } catch (error) {
+            if (isAbort(error)) return;
             console.error('Error fetching dashboard data:', error);
             // Resources report their own failure ('resources'), so this part is only the visits list.
             if (reqId === dashboardDataReqRef.current) loadError('data', 'visits');
@@ -251,7 +297,7 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
                 setDashboardLoaded(true);
             }
         }
-    }, [rangeParam, dashboardLocationParam, fetchFollowUpPanel]);
+    }, [rangeParam, dashboardLocationParam, fetchFollowUpPanel, fetchFollowUpList]);
 
     // A dashboard table with no rows yet while its data is still on the way
     // says so, instead of claiming there's nothing there.
@@ -263,11 +309,26 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
     const fullRefreshWaitingRef = React.useRef(false);
     const [visitRefreshTrigger, setVisitRefreshTrigger] = useState(0);
     const refreshVisits = useCallback(() => setVisitRefreshTrigger(value => value + 1), []);
+    // The first load goes at once; a change after it waits RANGE_CHANGE_DELAY_MS so three quick
+    // range or People clicks read once, for the last one (ISS-P-04).
+    const firstLoadDoneRef = React.useRef(false);
     useEffect(() => {
         liveChangeWaitingRef.current = false;
         fullRefreshWaitingRef.current = false;
-        Promise.all([fetchDashboardStats(), fetchDashboardData()]);
+        const load = () => { Promise.all([fetchDashboardStats(), fetchDashboardData()]); };
+        if (!firstLoadDoneRef.current) { firstLoadDoneRef.current = true; load(); return; }
+        const timer = window.setTimeout(load, RANGE_CHANGE_DELAY_MS);
+        return () => window.clearTimeout(timer);
     }, [fetchDashboardStats, fetchDashboardData, dashboardAccessKey]);
+
+    // By rep opened (or its People / branch changed while open): read the follow-up list if the one
+    // on hand isn't for this query.
+    useEffect(() => {
+        if (followUpListWanted && followUpListFor !== dashboardLocationParam) fetchFollowUpList();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- followUpListFor is the answer, not a reason to ask again
+    }, [followUpListWanted, dashboardLocationParam, fetchFollowUpList, dashboardAccessKey]);
+    // Cancel whatever is still on its way when the dashboard goes away.
+    useEffect(() => () => { Object.values(controllersRef.current).forEach((c) => c?.abort()); }, []);
 
     // A change somewhere else (the socket's customer / resource triggers —
     // anyone's save, at any branch): reload quietly, once per burst
@@ -462,7 +523,6 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
     // still answers only for the readings they may see. The marks are fetched when one of them needs them.
     const canSeeLocations = (currentUser?.permissions || []).includes(VISIT_PERMISSIONS.SEE_LOCATION);
     const [whereFilter, setWhereFilterRaw] = useState<WhereFilter>('any');
-    const [visitsView, setVisitsViewRaw] = useState<'list' | 'byRep'>('list');
     const needMarks = canSeeLocations && (whereFilter !== 'any' || visitsView === 'byRep');
     const visitMarks = useVisitLocations(
         needMarks ? dashboardVisits.filter((v) => v && !v._saving).map((v) => String(v._id)) : [], needMarks
@@ -592,7 +652,9 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
         setVisitsViewRaw('list');
     };
     const peopleValueKey = dashboardPeople.join(',');
-    const repRows = React.useMemo(() => (canPickPeople ? repBreakdown({
+    // Until By rep's follow-up list for this query has come, it shows its loading line, not zeros.
+    const followUpListReady = followUpListFor === dashboardLocationParam;
+    const repRows = React.useMemo(() => (canPickPeople && followUpListReady ? repBreakdown({
         visits: dashboardVisits,
         resources: dashboardResources,
         // What Dashboard → Follow-ups lists for the range (by due date) under its Status / Due.
@@ -606,7 +668,7 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
         marks: canSeeLocations ? visitMarks : {}
     }) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dashboardPeople is rebuilt each render; its key is what changes
-    [canPickPeople, dashboardVisits, dashboardResources, dashboardFollowups, followUpFilters, dashboardTimeRange, rangeFrom, rangeTo, teamCalendar, allSchedules, peopleOptions, peopleValueKey, dashboardLocation, me, canSeeLocations, visitMarks]);
+    [canPickPeople, followUpListReady, dashboardVisits, dashboardResources, dashboardFollowups, followUpFilters, dashboardTimeRange, rangeFrom, rangeTo, teamCalendar, allSchedules, peopleOptions, peopleValueKey, dashboardLocation, me, canSeeLocations, visitMarks]);
 
     // The dashboard's Sales Visits list is its own copy (fetchDashboardData), so a
     // saved visit is put in it too, tagged _saving until the server confirms.
@@ -686,6 +748,8 @@ export function useDashboardData({ currentUser, currentUserId, customerRefreshTr
         setVisitsView,
         showRepWork,
         repRows,
+        /** By rep is waiting for its follow-up list. */
+        repRowsLoading: followUpListWanted && !followUpListReady,
         teamCalendar,
         calendarViewing,
         calendarIncludesMe,

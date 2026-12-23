@@ -1,7 +1,10 @@
 # Dashboard audit and redesign, phase 1 (2026-12-23)
 
-Phase 1 of Krish's Dashboard review: audit, issue register, designs, prototype and plan. **No application code was changed.**
-Phase 2 (building the approved changes) waits for his approval; nothing here is merged or deployed.
+Phase 1 of Krish's Dashboard review: audit, issue register, designs, prototype and plan. Krish then asked for build
+phases 1 (quick fixes) and 2 (faster server reads) of [PLAN.md](PLAN.md); both are built on branch
+`claude/project-thread-g0qy6v` (**not merged or deployed**). What changed and the before / after numbers are in
+[ISSUES.md](ISSUES.md) ("Fixed 2026-12-23") and [PERFORMANCE.md](PERFORMANCE.md) ("After phases 1 and 2"). Phases 3–5
+(per-part errors, the new layout from the prototype, long-range paging and cleanup) are not built.
 
 | Piece | Where |
 |---|---|
@@ -10,6 +13,7 @@ Phase 2 (building the approved changes) waits for his approval; nothing here is 
 | Performance baseline and plan | [PERFORMANCE.md](PERFORMANCE.md) |
 | File structure, phased plan, acceptance criteria, checklist | [PLAN.md](PLAN.md) |
 | Current-state screenshots (44, six widths, four tabs, states) | [screenshots/current/](screenshots/current/) + `capture-results.json` |
+| The same 44 after phases 1 and 2 | [screenshots/after/](screenshots/after/) + `results.json` |
 | Annotated screenshots | [screenshots/annotated/](screenshots/annotated/) |
 | Clickable prototype and proposed designs (desktop, phone, states) | claude.ai canvas **Dashboard redesign prototype**: https://claude.ai/artifact/JoUXRjZ6D2MaooMY624DSD (source copy in [prototype/](prototype/)) |
 | Scripts that produced the evidence | [capture/](capture/) |

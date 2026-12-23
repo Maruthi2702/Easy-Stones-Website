@@ -241,6 +241,7 @@ export default function DashboardPage({
                                 view: data.visitsView,
                                 onViewChange: data.setVisitsView,
                                 rows: data.repRows,
+                                loading: data.repRowsLoading,
                                 showToday: data.teamCalendar,
                                 showOnSite: data.canSeeLocations,
                                 onPick: data.showRepWork

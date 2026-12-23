@@ -71,7 +71,7 @@ async function setup(page, mode) {
     if (p === '/api/schedule') return json(empty ? [] : SCHED);
     const vis = empty ? [] : byReps(ALL, q);
     if (p === '/api/dashboard/visits') {
-      if (q.get('filterType') === 'followup') return json(vis); // the real server returns every visit in scope here (see PERFORMANCE.md)
+      if (q.get('filterType') === 'followup') return json(vis); // every visit in scope: the real server sends only follow-ups since phase 2
       return json(vis.filter((v) => inRange(v.date, q)));
     }
     if (p === '/api/dashboard/resources') return json((empty ? [] : byReps(RES, q, 'uploadedBy')).filter((r) => inRange(r.date, q)));

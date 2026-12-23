@@ -55,6 +55,8 @@ export default function CustomerFinderList({ finder, onAddCustomer, className = 
     };
 
     let body: React.ReactNode;
+    // Only a list of customers is a listbox: the hint, loading and empty states are plain text (ISS-A11Y-03).
+    let listing = false;
     if (failed) {
         body = (
             <div className="dcs-empty">
@@ -89,22 +91,23 @@ export default function CustomerFinderList({ finder, onAddCustomer, className = 
     } else if (!typed && !recent.length) {
         body = <div className="dcs-hint">Type a customer’s name, contact or city.</div>;
     } else {
+        listing = true;
         body = (
             <>
-                <div className="dcs-group">
+                <div className="dcs-group" role="presentation">
                     {typed ? 'Customers' : 'Recently opened'}
                     {typed && <em>{found.total} found</em>}
                 </div>
                 {rows.map(renderRow)}
                 {typed && found.total > rows.length && (
-                    <div className="dcs-more">Keep typing to narrow it down · {found.total - rows.length} more</div>
+                    <div className="dcs-more" role="presentation">Keep typing to narrow it down · {found.total - rows.length} more</div>
                 )}
             </>
         );
     }
 
     return (
-        <div className={className} ref={listRef} id={listId} role="listbox" aria-label="Customers">
+        <div className={className} ref={listRef} id={listId} role={listing ? 'listbox' : undefined} aria-label={listing ? 'Customers' : undefined}>
             {body}
         </div>
     );

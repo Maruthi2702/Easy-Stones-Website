@@ -56,6 +56,28 @@ history of the scope, while every other read grows only with the chosen range.
 The plan for the team visit scope at 20k rows used `visits_date_idx` and then filtered by the owner expression, which is fine
 at this size (ISS-P-06).
 
+## After phases 1 and 2 (2026-12-23, same machine, same synthetic data, same scripts)
+
+Measured the same way as the baseline: production build served locally with the mocked API (`capture/capture.mjs`,
+`capture/probe.mjs`), and the PGlite bench (`capture/bench-dashboard-queries.ts 20000`; full output in
+`capture/bench-20000-result-after.txt`). **Local and synthetic only; no production timing exists yet.**
+
+| What | Before | After |
+|---|---|---|
+| Visits tab open: API data | 113 KB, 20 calls | **34 KB**, 20 calls (one dashboard read fewer, plus the small Visit Types list the labels need) |
+| Dashboard reads on open | 6 | **5** (the all-time follow-up list is gone unless By rep is open) |
+| Requests after 3 quick range clicks | 15 | **4** (one set, for the last pick) |
+| Follow-up read, everyone (20k visits) | 800 ms · 20,000 rows · 11.3 MB | **209 ms · 5,951 rows · 3.5 MB** |
+| Follow-up read, team of 10 | 252 ms · 6,670 rows · 3.7 MB | **86 ms · 1,920 rows · 1.1 MB** |
+| Follow-up read, one rep | 31 ms · 667 rows · 377 KB | **18 ms · 204 rows · 120 KB** |
+| Follow-ups in Today's view (everyone / team / rep) | 56 / 19 / 2 | 56 / 19 / 2 (same answer) |
+| Server follow-up reads per open | 3 (stats, By rep list, panel) | 2 (stats, panel), and one while they overlap on one server |
+| Time to first tiles (mocked API, so mostly JS) | ~0.99 s | ~1.02 s (no real change; the API is mocked) |
+
+Not changed yet: the JS / CSS size (ISS-P-07), visit-cadence refetch (P-08), the schedule window (P-09), indexes (P-06,
+wait for RDS plans). The real benefit on the live app depends on how many visits each viewer's scope holds; the bench says
+the follow-up read now grows with the number of follow-ups, not every visit.
+
 ### What production numbers are needed (blocked here)
 
 - Row counts: visits (total and per branch), visits with a follow-up, resources, schedules.
