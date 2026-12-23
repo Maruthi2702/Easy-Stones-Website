@@ -6,7 +6,8 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const extensions = new Set(['.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts']);
 const ignored = new Set(['node_modules', 'dist', 'build', 'coverage', 'playwright-report', 'test-results', 'ios', 'android']);
 // mobile/ is its own Expo app: Metro / Expo read metro.config.js as JavaScript, so it is not part of the website's TypeScript migration.
-const ignoredFolders = new Set(['mobile']);
+// docs/ holds audit evidence scripts (Playwright captures kept beside their findings, e.g. docs/*-audit/capture/*.mjs), run by hand, never loaded by the site or the server.
+const ignoredFolders = new Set(['mobile', 'docs']);
 
 function walk(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
