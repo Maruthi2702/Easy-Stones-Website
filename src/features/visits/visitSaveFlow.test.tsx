@@ -20,7 +20,7 @@ vi.mock('socket.io-client', () => ({ io: () => ({
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
-it.each(['before', 'after'])('uses six requests for a new staff visit when its socket echo arrives %s the response', async echo => {
+it.each(['before', 'after'])('uses five requests for a new staff visit when its socket echo arrives %s the response', async echo => {
     request.mockReset();
     let savedPayload: Record<string, unknown>;
     request.mockImplementation(async (input, options) => {
@@ -65,9 +65,12 @@ it.each(['before', 'after'])('uses six requests for a new staff visit when its s
         act(() => listeners.customer_update({ kind: 'visit', customerId: 'c1', mutationId: savedPayload!._mutationId }));
     }
     await act(async () => { vi.advanceTimersByTime(LIVE_REFRESH_DELAY_MS); });
-    expect(request).toHaveBeenCalledTimes(5); // save + stats, visits, follow-ups, preview
+    expect(request).toHaveBeenCalledTimes(4); // save + stats, visits, follow-up panel
+    // The all-time follow-up list is By rep's own read and is only made while By rep is open
+    // (Dashboard speed audit, ISS-P-02), so a save from any other view must not ask for it.
+    expect(request.mock.calls.some(([url]) => /filterType=followup/.test(String(url)))).toBe(false);
     await act(async () => { listeners.schedule_update({ userId: 'u1' }); });
-    expect(request).toHaveBeenCalledTimes(6); // calendar after the server links the visit
+    expect(request).toHaveBeenCalledTimes(5); // calendar after the server links the visit
     expect(unwantedRefresh).not.toHaveBeenCalled();
     expect(request.mock.calls.some(([url]) => /\/dashboard\/resources|\/customers\/dropdown/.test(String(url)))).toBe(false);
 });
