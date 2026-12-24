@@ -18,11 +18,11 @@ For the tested case of a new staff visit on Dashboard → Visits, with no attach
 | Request | Count |
 | --- | ---: |
 | Save visit | 1 |
-| Refresh visits, follow-up list, follow-up preview and statistics | 4 |
+| Refresh visits, the follow-up panel and statistics | 3 |
 | Refresh calendar after the server finishes linking the visit | 1 |
-| Total | 6 |
+| Total | 5 |
 
-The earlier code trace counted roughly 16 requests for this case. The combined hook tests now assert six, with the local socket echo arriving either before or after the save response. This is a test measurement, not a live deployment benchmark.
+The earlier code trace counted roughly 16 requests for this case. The combined hook tests now assert five (six before the Dashboard speed audit stopped reading the all-time follow-up list outside By rep, 2026-12-23), with the local socket echo arriving either before or after the save response. This is a test measurement, not a live deployment benchmark.
 
 - Visit saves send a scoped customer_update hint containing IDs, not visit contents. Other browsers fetch using their own permissions and current filters.
 - The saving browser recognizes its own mutation ID; its response handles the update, avoiding duplicate refreshes.
