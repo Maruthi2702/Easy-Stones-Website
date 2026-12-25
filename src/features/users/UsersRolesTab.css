@@ -2455,3 +2455,15 @@ body.light-theme-active .roles-cl .access-levels-panel { background: #fafbfc; }
 .users-hm-sheet { z-index: 1200; }
 .cl-scrim:has(+ .users-hm-sheet) { z-index: 1190; }
 
+/* Header filter menus: each filter is the Customers tab's dropdown (FilterDropdown), full width under its label.
+   Its list opens in place inside the panel / sheet (no floating), so the scroll box never clips it. */
+.users-hm-dialog .users-hm-body { padding-bottom: 14px; }
+.users-hm-field { padding-bottom: 4px; }
+.users-hm-field .users-hm-grp { padding: 14px 0 6px; }
+.users-hm-field .cl-dd, .users-hm-field .cl-dd-btn { width: 100%; max-width: none; }
+.users-hm-field .cl-dd-btn { height: 40px; justify-content: space-between; font-size: 14px; }
+.users-hm-field .cl-dd-btn .lbl { margin-right: auto; }
+.users-hm-field .cl-pop { position: static; width: 100%; max-width: none; max-height: 260px; margin-top: 6px; box-shadow: none; }
+.users-hm-sheet .users-hm-field .cl-dd-btn { height: 48px; font-size: 15px; padding: 0 12px 0 14px; }
+.users-hm-sheet .users-hm-field .cl-opt { min-height: 44px; }
+@media (min-width: 640px) and (max-width: 899px) { .users-hm-field .cl-dd-btn { height: 44px; } .users-hm-field .cl-opt { min-height: 44px; } }

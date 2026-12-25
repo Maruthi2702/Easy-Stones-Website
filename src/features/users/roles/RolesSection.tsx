@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, Trash2, Save, Copy, Search, Check, AlertCircle, MoreHorizontal, SlidersHorizontal } from 'lucide-react';
 import HeaderMenu from '../components/HeaderMenu';
+import { FilterDropdown } from '../../customers/list/parts';
 import { TEAM_PERMISSION } from '../../../utils/teamAccess';
 import { FULL_ACCESS } from '../../../utils/usersAccess';
 import PagePermissionDialog from './PagePermissionDialog';
@@ -84,15 +85,12 @@ export default function RolesSection({ roles, editor, allow, users = [], sidebar
                     </>
                 )}>
                 {() => (
-                    <div className="users-hm-sec">
+                    <div className="users-hm-field">
                         <div className="users-hm-grp"><span>Roles</span></div>
-                        <div className="users-hm-opts">
-                            {ROLE_SHOWS.map((o) => (
-                                <button key={o.value} type="button" className="cl-chip users-hm-chip" aria-pressed={roleShow === o.value} onClick={() => setRoleShow(o.value)}>
-                                    <span className="users-hm-chip-l">{o.label}</span><span className="users-hm-chip-n">{roleCounts[o.value]}</span>
-                                </button>
-                            ))}
-                        </div>
+                        <FilterDropdown label="Roles" allLabel="All roles"
+                            options={ROLE_SHOWS.filter((o) => o.value !== 'all').map((o) => ({ value: o.value, label: o.label, n: roleCounts[o.value] }))}
+                            selected={roleShow === 'all' ? [] : [roleShow]}
+                            onChange={(next) => setRoleShow((next.filter((v) => v !== roleShow)[0] as RoleShow) || 'all')} />
                     </div>
                 )}
             </HeaderMenu>

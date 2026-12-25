@@ -6,7 +6,7 @@ import { prettifyUsername } from '../../../utils/textUtils';
 import { homeLocationOf } from '../../../utils/locationFilter';
 import { lockedUntilTime } from '../../../utils/userForm';
 import { onlineStatusOf } from '../../../utils/userPresence';
-import { LocationTag, RepBadge } from '../../customers/list/parts';
+import { FilterDropdown, LocationTag, RepBadge } from '../../customers/list/parts';
 import HeaderMenu from '../components/HeaderMenu';
 import { LETTERS } from '../../customers/list/listOptions';
 import { anchoredMenuStyle, copyText, useDismiss } from '../../customers/list/uiHelpers';
@@ -158,11 +158,11 @@ export default function PeopleList(p: PeopleListProps) {
     };
 
     // Every filter lives in one panel behind the filter icon beside ⋯ (owner, 2026-12-25), a section per filter.
-    const sections: { key: string; label: string; selected: string[]; set: (v: string[]) => void; options: { value: string; label: string; dot?: string; n?: number }[] }[] = [
-        { key: 'role', label: 'Role', selected: roleF, set: setRoleF, options: roles.map((r) => ({ value: r.name, label: r.displayName, n: users.filter((u) => u.role === r.name && u.isActive !== false).length })) },
-        { key: 'loc', label: 'Location', selected: locF, set: setLocF, options: locations.map((l) => ({ value: l, label: l })) },
-        { key: 'online', label: 'Online', selected: onlineF, set: setOnlineF, options: ONLINE_CHOICES.map((o) => ({ ...o, n: users.filter((u) => stateOf(u) === o.value).length })) },
-        ...(flags && FLAG_ORDER.some((f) => flags.counts[f] > 0) ? [{ key: 'flag', label: 'Needs attention', selected: flagF, set: setFlagF, options: FLAG_ORDER.filter((f) => flags.counts[f] > 0).map((f) => ({ value: f, label: FLAG_WORDS[f].row, dot: FLAG_WORDS[f].tone === 'blue' ? 'new' : 'try', n: flags.counts[f] })) }] : [])
+    const sections: { key: string; label: string; all: string; selected: string[]; set: (v: string[]) => void; options: { value: string; label: string; dot?: string; n?: number }[] }[] = [
+        { key: 'role', label: 'Role', all: 'All roles', selected: roleF, set: setRoleF, options: roles.map((r) => ({ value: r.name, label: r.displayName, n: users.filter((u) => u.role === r.name && u.isActive !== false).length })) },
+        { key: 'loc', label: 'Location', all: 'All locations', selected: locF, set: setLocF, options: locations.map((l) => ({ value: l, label: l })) },
+        { key: 'online', label: 'Online', all: 'Anyone', selected: onlineF, set: setOnlineF, options: ONLINE_CHOICES.map((o) => ({ ...o, n: users.filter((u) => stateOf(u) === o.value).length })) },
+        ...(flags && FLAG_ORDER.some((f) => flags.counts[f] > 0) ? [{ key: 'flag', label: 'Needs attention', all: 'Everyone', selected: flagF, set: setFlagF, options: FLAG_ORDER.filter((f) => flags.counts[f] > 0).map((f) => ({ value: f, label: FLAG_WORDS[f].row, dot: FLAG_WORDS[f].tone === 'blue' ? 'new' : 'try', n: flags.counts[f] })) }] : [])
     ];
     const setCount = roleF.length + locF.length + onlineF.length + flagF.length;
     const toggleIn = (sec: typeof sections[number], v: string) => { sec.set(sec.selected.includes(v) ? sec.selected.filter((x) => x !== v) : [...sec.selected, v]); resetPage(); };
@@ -179,20 +179,13 @@ export default function PeopleList(p: PeopleListProps) {
                 </>
             )}>
             {() => sections.map((sec) => (
-                <div key={sec.key} className="users-hm-sec">
+                <div key={sec.key} className="users-hm-field">
                     <div className="users-hm-grp">
                         <span>{sec.label}</span>
                         {sec.selected.length > 0 && <button type="button" className="users-hm-clear" onClick={() => { sec.set([]); resetPage(); }}>Clear</button>}
                     </div>
-                    <div className="users-hm-opts">
-                        {sec.options.map((o) => (
-                            <button key={o.value} type="button" className="cl-chip users-hm-chip" aria-pressed={sec.selected.includes(o.value)} onClick={() => toggleIn(sec, o.value)}>
-                                {o.dot && <span className={`cl-dot ${o.dot}`} aria-hidden="true" />}
-                                <span className="users-hm-chip-l">{o.label}</span>
-                                {o.n !== undefined && <span className="users-hm-chip-n">{o.n}</span>}
-                            </button>
-                        ))}
-                    </div>
+                    <FilterDropdown label={sec.label} allLabel={sec.all} options={sec.options} selected={sec.selected}
+                        searchable={sec.options.length > 8} onChange={(next) => { sec.set(next); resetPage(); }} />
                 </div>
             ))}
         </HeaderMenu>
