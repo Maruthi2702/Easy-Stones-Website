@@ -2319,3 +2319,32 @@ body.light-theme-active .role-leave-text { color: #475569; }
 body.light-theme-active .role-count { color: #64748b; }
 /* The magnifier sat under the box's own background and never showed. */
 .search-input-wrapper .search-icon { z-index: 1; pointer-events: none; }
+
+/* Compact header (Krish, 2026-12-25): a slimmer title bar, tighter toolbar and role heading, more of the list on screen */
+.users-roles-container .users-roles-header { padding: 0.7rem 2rem; min-height: 56px; box-sizing: border-box; }
+.users-roles-container .users-roles-title { font-size: 1.05rem; }
+.users-view-switch { padding: 0.18rem; }
+.users-view-switch .sub-tab-btn { padding: 0.35rem 0.9rem; font-size: 0.85rem; }
+.users-roles-container .sub-tab-content { padding: 1.25rem 2rem 2rem; }
+.users-roles-container .users-panel-layout { gap: 0.9rem; }
+.users-panel-layout .panel-actions-toolbar { gap: 0.75rem; }
+.users-panel-layout .search-input-wrapper input { padding-top: 0.6rem; padding-bottom: 0.6rem; }
+.users-panel-layout .online-filter-btn { padding: 0.5rem 0.9rem; }
+.users-panel-layout .add-user-btn { padding-top: 0.6rem; padding-bottom: 0.6rem; }
+.users-roles-container .people-flags-row { margin: 0; }
+.users-roles-container .permissions-panel-header { padding-bottom: 0.75rem; align-items: center; }
+.users-roles-container .permissions-panel-header h3 { font-size: 1.1rem; margin: 0; }
+.users-roles-container .permissions-panel-header .subtitle { font-size: 0.82rem; }
+.users-roles-container .permissions-config-panel { padding-top: 1.1rem; }
+@media (max-width: 640px) {
+    .users-roles-container .users-roles-header { padding: 0.55rem 1rem; min-height: 50px; }
+    .users-roles-container .sub-tab-content { padding: 0.9rem 1rem 1.5rem; }
+    /* Search on its own line, Online now and Add User side by side, warnings in one row that scrolls sideways. */
+    .users-roles-container .users-panel-layout .panel-actions-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem; }
+    .users-roles-container .users-panel-layout .search-input-wrapper { grid-column: 1 / -1; max-width: none; }
+    .users-roles-container .users-panel-layout .online-filter-btn, .users-roles-container .users-panel-layout .add-user-btn { width: 100%; justify-content: center; font-size: 0.88rem; }
+    .users-roles-container .people-flags-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -1rem; padding: 0 1rem; }
+    .users-roles-container .people-flags-row::-webkit-scrollbar { display: none; }
+    .users-roles-container .people-flag-chip { flex: 0 0 auto; font-size: 0.8rem; padding: 0.4rem 0.75rem; }
+    .users-roles-container .users-roles-title { font-size: 1rem; }
+}
