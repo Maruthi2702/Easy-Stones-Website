@@ -2348,3 +2348,62 @@ body.light-theme-active .role-count { color: #64748b; }
     .users-roles-container .people-flag-chip { flex: 0 0 auto; font-size: 0.8rem; padding: 0.4rem 0.75rem; }
     .users-roles-container .users-roles-title { font-size: 1rem; }
 }
+
+/* ── Users in the Customers list's look (owner, 2026-12-25) ── */
+.users-cl-page .sub-tab-content { padding: 1.5rem 2rem 2rem; }
+.users-cl .cl-hdr .sidebar-toggle-btn { margin-right: 4px; }
+.users-cl .cl-table td { vertical-align: middle; }
+
+
+.users-cl-locked { margin-left: 6px; height: 20px; font-size: 11px; color: var(--cl-danger); }
+.users-cl .people-flag-pill { margin-top: 4px; }
+.users-cl-cards { display: none; }
+.users-cl-card {
+    display: flex; align-items: flex-start; gap: 12px; width: 100%; text-align: left;
+    padding: 14px; border: 0; border-bottom: 1px solid var(--cl-line-soft); background: none; color: inherit; font: inherit; cursor: pointer;
+}
+.users-cl-card:last-child { border-bottom: 0; }
+.users-cl-card.is-low { opacity: 0.6; }
+.users-cl-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.users-cl-card-name { font-weight: 700; font-size: 15px; }
+.users-cl-card-online { flex: none; font-size: 12.5px; }
+.users-cl-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.users-cl-bar::-webkit-scrollbar { display: none; }
+.users-cl-bar .cl-dd { flex: none; }
+@media (max-width: 599px) {
+    .users-cl-table { display: none; }
+    .users-cl-cards { display: block; }
+    .users-cl-page .sub-tab-content { padding: 1rem 1rem 6rem; }
+    .users-cl .cl-search { flex: 1 1 100%; order: 5; }
+}
+.users-cl-drawer .pp-alert { margin: 0; }
+.users-cl-drawer .pp-reach-card { color: var(--cl-muted); }
+.users-cl-drawer .pp-reach, .users-cl-drawer .pp-reach-level { color: inherit; }
+.users-cl-drawer .pp-reach-level { color: var(--cl-muted); }
+.users-cl-drawer .pp-reach { border-top-color: var(--cl-line-soft); }
+.users-cl-drawer .pp-link { color: var(--cl-gold-ink); }
+.users-cl-drawer .pp-chip { border-color: var(--cl-line); }
+.users-cl-drawer .pp-chain svg { color: var(--cl-faint); }
+.users-cl-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.users-cl .cl-sd { white-space: nowrap; }
+
+/* Roles & Permissions in the Customers list's look */
+.roles-cl .roles-cl-search { max-width: 320px; }
+.roles-cl .roles-panel-layout { gap: 16px; grid-template-columns: 280px minmax(0, 1fr); }
+.roles-cl .roles-sidebar-list, .roles-cl .permissions-config-panel { background: var(--cl-surface); border: 1px solid var(--cl-line); border-radius: 12px; box-shadow: none; }
+.roles-cl .roles-sidebar-list { padding: 8px; }
+.roles-cl .roles-scroll-container { gap: 2px; }
+.roles-cl .role-list-item { background: none; border: 1px solid transparent; border-radius: 10px; padding: 10px 12px; }
+.roles-cl .role-list-item:hover { background: var(--cl-hover); }
+.roles-cl .role-list-item.active { background: var(--cl-sel); border-color: var(--cl-gold-line); }
+.roles-cl .role-list-item.active .role-display-name { color: var(--cl-gold-ink); }
+.roles-cl .role-display-name { font-weight: 650; color: var(--cl-text); font-size: 14px; }
+.roles-cl .permissions-config-panel { padding: 18px 20px; }
+.roles-cl .permissions-panel-header { border-bottom: 1px solid var(--cl-line); }
+.roles-cl .permissions-panel-header h3 { color: var(--cl-text); font-size: 18px; font-weight: 750; letter-spacing: -0.2px; }
+.roles-cl .access-levels-panel { background: var(--cl-surface-2); border: 1px solid var(--cl-line); border-radius: 12px; }
+.roles-cl .page-permissions-grid { padding: 1rem 0 0; }
+body.light-theme-active .roles-cl .roles-sidebar-list, body.light-theme-active .roles-cl .permissions-config-panel { background: #fff; border-color: #e5e7eb; }
+body.light-theme-active .roles-cl .access-levels-panel { background: #fafbfc; }
+@media (max-width: 1024px) { .roles-cl .roles-panel-layout { display: flex; flex-direction: column; } }
+@media (max-width: 599px) { .roles-cl .roles-cl-search { max-width: none; flex: 1 1 100%; order: 5; } }

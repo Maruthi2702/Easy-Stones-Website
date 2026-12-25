@@ -17,6 +17,8 @@ export type RolesSectionProps = {
     allow: UsersAllow;
     /** Everyone, for each role's head count and the levels' "Try it on" (left out: neither shows). */
     users?: UserRecord[];
+    /** The shell's menu button, shown at the start of the header row (as on Customers). */
+    sidebarToggle?: React.ReactNode;
 };
 
 /**
@@ -24,7 +26,7 @@ export type RolesSectionProps = {
  * role's page cards, "People … can manage" for a role with team access, and
  * a card's switches in a dialog.
  */
-export default function RolesSection({ roles, editor, allow, users = [] }: RolesSectionProps) {
+export default function RolesSection({ roles, editor, allow, users = [], sidebarToggle }: RolesSectionProps) {
     const { selectedRole, editedPermissions, editedManageable, savingPermissions, pagePopup, dirty, saveNote } = editor;
     const [roleSearch, setRoleSearch] = useState('');
     const countByRole = useMemo(() => {
@@ -48,23 +50,24 @@ export default function RolesSection({ roles, editor, allow, users = [] }: Roles
     };
     const saveAndSwitch = async () => { const next = leaving; setLeaving(null); if (await editor.savePermissions() !== false && next) editor.selectRole(next); };
     return (
+        <div className="cl roles-cl">
+        {/* ── Header: title, count, search, Add role (the Customers list's header row) ── */}
+        <div className="cl-hdr">
+            {sidebarToggle}
+            <h2>Roles &amp; Permissions</h2>
+            <span className="cl-count" aria-label={`${roles.length} roles`}>{roles.length}</span>
+            <span className="cl-grow" />
+            <label className="cl-search roles-cl-search">
+                <Search size={17} aria-hidden="true" />
+                <input type="search" className="no-capitalize" placeholder="Find a role" aria-label="Find a role" value={roleSearch} onChange={(e) => setRoleSearch(e.target.value)} />
+            </label>
+            {allow.addRole && (
+                <button type="button" className="cl-btn gold cl-hide-phone" onClick={editor.openCreateRole}><Plus size={17} aria-hidden="true" />Add role</button>
+            )}
+        </div>
         <div className="roles-panel-layout">
             {/* Left Roles Sidebar list */}
             <div className="roles-sidebar-list">
-                <div className="sidebar-header-row">
-                    <h4>Roles</h4>
-                    {allow.addRole && (
-                        <button className="add-role-btn" onClick={editor.openCreateRole} title="Add Custom Role">
-                            <Plus size={16} />
-                        </button>
-                    )}
-                </div>
-                {roles.length > 6 && (
-                    <div className="search-input-wrapper role-search">
-                        <Search size={16} className="search-icon" />
-                        <input type="text" className="no-capitalize" placeholder="Find a role" value={roleSearch} onChange={(e) => setRoleSearch(e.target.value)} aria-label="Find a role" />
-                    </div>
-                )}
                 <div className="roles-scroll-container">
                     {shownRoles.length === 0 && <p className="role-search-empty">No role matches “{roleSearch}”.</p>}
                     {shownRoles.map(r => (
@@ -220,6 +223,8 @@ export default function RolesSection({ roles, editor, allow, users = [] }: Roles
                 </div>
             )}
 
+            {allow.addRole && <button type="button" className="cl-fab" aria-label="Add role" onClick={editor.openCreateRole}><Plus size={24} aria-hidden="true" /></button>}
+
             {/* ── PAGE PERMISSION POPUP ── */}
             {pagePopup && (
                 <PagePermissionDialog
@@ -232,6 +237,7 @@ export default function RolesSection({ roles, editor, allow, users = [] }: Roles
                     onClose={editor.closePage}
                 />
             )}
+        </div>
         </div>
     );
 }

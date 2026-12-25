@@ -1,16 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { Users, ShieldAlert, MapPin, Network } from 'lucide-react';
+import { Users, ShieldAlert, MapPin } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { hasTeamUserAccess } from '../../utils/teamAccess';
 // The sections and dialogs in the order their stylesheets have always loaded:
 // RowMenu (the Users list), FormModal and FormControls (a Roles page card),
 // then LocationForm, AddUserForm, EditUserForm, and this page's own CSS last.
-import UsersSection from './userList/UsersSection';
 import RolesSection from './roles/RolesSection';
 import LocationsSection from './locations/LocationsSection';
 import OrgChartView from './orgChart/OrgChartView';
 import { peopleFlags } from './userList/peopleFlags';
 import PersonPanel from './userList/PersonPanel';
+import PeopleList from './userList/PeopleList';
+import { locationNames } from '../../utils/locationFilter';
 import type { UserRecord } from './types';
 import LocationForm from './locations/LocationForm';
 import AddUserForm from './userForm/AddUserForm';
@@ -19,7 +20,6 @@ import CreateRoleDialog from './roles/CreateRoleDialog';
 import { describeRole, isDriverRole } from './roles/pagePermissions';
 import { useUsersData } from './useUsersData';
 import { usePresence } from './userList/usePresence';
-import { useUserFilter } from './userList/useUserFilter';
 import { useUserActions } from './userList/useUserActions';
 import { useRoleEditor } from './roles/useRoleEditor';
 import { useLocationActions } from './locations/useLocationActions';
@@ -70,7 +70,6 @@ const UsersRolesTab = ({ section = 'users', sidebarToggle, locations = [], fetch
     const data = useUsersData({ section, me, teamMode, onRolesLoaded: (role) => roleEditor.selectRole(role) });
     const { users, roles, loading, error } = data;
     const roleEditor = useRoleEditor(roles, data.setRoles);
-    const filter = useUserFilter(users, live);
     const userActions = useUserActions({ setUsers: data.setUsers, reload: data.reload });
     // Users: the list or the org chart (team access sees only the list: it reads no Reports to).
     const [usersView, setUsersView] = useState<'people' | 'chart'>('people');
@@ -78,27 +77,19 @@ const UsersRolesTab = ({ section = 'users', sidebarToggle, locations = [], fetch
     const flags = useMemo(() => (teamMode ? undefined : peopleFlags(users, roles)), [teamMode, users, roles]);
     // The person panel (Users and Org chart): who they report to, their people, whose work they see.
     const [person, setPerson] = useState<UserRecord | null>(null);
+    // The list the panel was opened from, for its ↑ ↓ (as on Customers).
+    const [personList, setPersonList] = useState<UserRecord[]>([]);
     const openPerson = teamMode ? undefined : (u: UserRecord) => setPerson(users.find((x) => x._id === u._id) || u);
 
     return (
-        <div className="users-roles-container">
-            <div className="users-roles-header" style={{ gap: '1.25rem' }}>
+        <div className={`users-roles-container${section === 'users' || section === 'roles' ? ' users-cl-page' : ''}`}>
+            {section !== 'users' && section !== 'roles' && <div className="users-roles-header" style={{ gap: '1.25rem' }}>
                 {sidebarToggle}
                 <h2 className="users-roles-title">
                     {React.createElement(SECTION_TITLES[section]?.icon || Users, { size: 20 })}
                     {SECTION_TITLES[section]?.title || 'Users'}
                 </h2>
-                {showChartSwitch && (
-                    <div className="tabs-capsule users-view-switch" role="tablist" aria-label="Show">
-                        <button type="button" role="tab" aria-selected={usersView === 'people'} className={`sub-tab-btn ${usersView === 'people' ? 'active' : ''}`} onClick={() => setUsersView('people')}>
-                            <Users size={16} /> People
-                        </button>
-                        <button type="button" role="tab" aria-selected={usersView === 'chart'} className={`sub-tab-btn ${usersView === 'chart' ? 'active' : ''}`} onClick={() => setUsersView('chart')}>
-                            <Network size={16} /> Org chart
-                        </button>
-                    </div>
-                )}
-            </div>
+            </div>}
 
             {loading ? (
                 <div className="loading-state">
@@ -113,11 +104,16 @@ const UsersRolesTab = ({ section = 'users', sidebarToggle, locations = [], fetch
                 </div>
             ) : (
                 <div className="sub-tab-content">
-                    {subTab === 'users' && (usersView === 'chart' && showChartSwitch
-                        ? <OrgChartView users={users} roles={roles} locations={locations} flags={flags!} onOpen={openPerson || userActions.openEditUser} />
-                        : <UsersSection users={users} roles={roles} live={live} filter={filter} actions={userActions} allow={allow} teamMode={teamMode} flags={flags} onOpenPerson={openPerson} />
+                    {subTab === 'users' && (
+                        <PeopleList
+                            users={users} roles={roles} locations={locationNames(locations)} live={live} actions={userActions} allow={allow}
+                            teamMode={teamMode} flags={flags} view={showChartSwitch ? usersView : 'people'} onView={setUsersView}
+                            onOpenPerson={openPerson ? (u, list) => { setPersonList(list); openPerson(u); } : undefined} openId={person ? String(person._id) : null}
+                            sidebarToggle={sidebarToggle}
+                            chart={showChartSwitch ? <OrgChartView users={users} roles={roles} locations={locations} flags={flags!} onOpen={(u) => { setPersonList([]); (openPerson || userActions.openEditUser)(u); }} /> : undefined}
+                        />
                     )}
-                    {subTab === 'roles' && <RolesSection roles={roles} editor={roleEditor} allow={allow} users={users} />}
+                    {subTab === 'roles' && <RolesSection roles={roles} editor={roleEditor} allow={allow} users={users} sidebarToggle={sidebarToggle} />}
                     {subTab === 'locations' && <LocationsSection locations={locations} actions={locationActions} allow={allow} />}
                 </div>
             )}
@@ -133,6 +129,7 @@ const UsersRolesTab = ({ section = 'users', sidebarToggle, locations = [], fetch
                     onEdit={(u) => { setPerson(null); userActions.openEditUser(u); }}
                     onOpen={(u) => setPerson(u)}
                     onClose={() => setPerson(null)}
+                    list={personList}
                 />
             )}
 
