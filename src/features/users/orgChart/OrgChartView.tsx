@@ -53,7 +53,7 @@ export default function OrgChartView({ users, roles, locations, flags, onOpen }:
                             <small>{homeLocationOf(u) || 'No location'}</small>
                         </span>
                     </button>
-                    <span className={`role-badge ${u.role}`}>{roleDisplayName(roles, u.role)}</span>
+                    <span className="cl-lvl">{roleDisplayName(roles, u.role)}</span>
                     {marks.map((m) => <span key={m} className={`people-flag-pill ${FLAG_WORDS[m].tone}`} title={FLAG_WORDS[m].title}>{FLAG_WORDS[m].row}</span>)}
                     {row.below > 0 && <span className="org-count">{row.below} below</span>}
                 </div>

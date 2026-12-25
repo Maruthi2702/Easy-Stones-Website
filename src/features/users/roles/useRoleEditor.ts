@@ -20,6 +20,8 @@ export function useRoleEditor(roles: RoleRecord[], setRoles: Dispatch<SetStateAc
     // Team access: the roles whose people this role may manage.
     const [editedManageable, setEditedManageable] = useState<string[]>([]);
     const [savingPermissions, setSavingPermissions] = useState(false);
+    // The save bar's last word: 'saved' for a moment after Save, or the reason a save failed.
+    const [saveNote, setSaveNote] = useState<{ kind: 'saved' | 'error'; text: string } | null>(null);
 
     // Page permission popup state
     const [pagePopup, setPagePopup] = useState<PageDef | null>(null); // the PAGE_PERMISSIONS entry being edited
@@ -37,6 +39,7 @@ export function useRoleEditor(roles: RoleRecord[], setRoles: Dispatch<SetStateAc
         setSelectedRole(role);
         setEditedPermissions(role.permissions || []);
         setEditedManageable(role.manageableRoles || []);
+        setSaveNote(null);
     };
 
     // Toggle permission checkbox
@@ -58,8 +61,9 @@ export function useRoleEditor(roles: RoleRecord[], setRoles: Dispatch<SetStateAc
         setEditedManageable(prev => (prev.includes(roleName) ? prev.filter(n => n !== roleName) : [...prev, roleName]));
 
     // Save updated permissions for a role
-    const savePermissions = async () => {
-        if (!selectedRole) return;
+    // Resolves true when it saved, false when it didn't.
+    const savePermissions = async (): Promise<boolean> => {
+        if (!selectedRole) return false;
         setSavingPermissions(true);
         try {
             const res = await authFetch(`${API_URL}/api/admin/roles/${selectedRole._id}`, {
@@ -87,9 +91,12 @@ export function useRoleEditor(roles: RoleRecord[], setRoles: Dispatch<SetStateAc
             clearDriversCache();
             setSelectedRole(prev => ({ ...prev!, permissions: editedPermissions, manageableRoles }));
             setEditedManageable(manageableRoles);
-            alert('Permissions updated successfully!');
+            setSaveNote({ kind: 'saved', text: `${selectedRole.displayName} saved` });
+            setTimeout(() => setSaveNote((n) => (n?.kind === 'saved' ? null : n)), 2500);
+            return true;
         } catch (err) {
-            alert((err as Error).message);
+            setSaveNote({ kind: 'error', text: (err as Error).message });
+            return false;
         } finally {
             setSavingPermissions(false);
         }
@@ -162,6 +169,12 @@ export function useRoleEditor(roles: RoleRecord[], setRoles: Dispatch<SetStateAc
         }
     };
 
+    // What Save would change: the switches (in any order) and, with team access, the roles its people may manage.
+    const sameList = (a: string[] = [], b: string[] = []) => a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|');
+    const dirty = Boolean(selectedRole) && (!sameList(editedPermissions, selectedRole?.permissions || [])
+        || (editedPermissions.includes(TEAM_PERMISSION) && !sameList(editedManageable, selectedRole?.manageableRoles || [])));
+    const discardChanges = () => { if (selectedRole) selectRole(selectedRole); };
+
     const openCreateRole = () => { setRoleForm({ name: '', displayName: '', copyOf: null }); setShowRoleModal(true); };
     const duplicateRole = (role: RoleRecord) => { setRoleForm({ name: '', displayName: `${role.displayName} copy`, copyOf: role }); setShowRoleModal(true); };
     const closeCreateRole = () => { setShowRoleModal(false); setRoleForm({ name: '', displayName: '', copyOf: null }); };
@@ -169,7 +182,7 @@ export function useRoleEditor(roles: RoleRecord[], setRoles: Dispatch<SetStateAc
     const closePage = () => setPagePopup(null);
 
     return {
-        selectedRole, editedPermissions, editedManageable, savingPermissions, pagePopup, showRoleModal, roleForm, setRoleForm,
+        selectedRole, editedPermissions, editedManageable, savingPermissions, saveNote, dirty, discardChanges, pagePopup, showRoleModal, roleForm, setRoleForm,
         selectRole, changePermissions, togglePermission, toggleManageable, savePermissions, createRole, deleteRole,
         openCreateRole, duplicateRole, closeCreateRole, openPage, closePage
     };

@@ -1,5 +1,7 @@
-import React from 'react';
-import { Plus, Trash2, Save, Copy } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Plus, Trash2, Save, Copy, Search, Check, AlertCircle, MoreHorizontal, SlidersHorizontal } from 'lucide-react';
+import HeaderMenu from '../components/HeaderMenu';
+import { FilterDropdown } from '../../customers/list/parts';
 import { TEAM_PERMISSION } from '../../../utils/teamAccess';
 import { FULL_ACCESS } from '../../../utils/usersAccess';
 import PagePermissionDialog from './PagePermissionDialog';
@@ -7,13 +9,27 @@ import { PAGE_PERMISSIONS } from './pagePermissions';
 import { AccessLevelsPanel, levelPills } from './AccessLevels';
 import { LEVEL_KEYS } from '../../../utils/accessLevels';
 import type { UsersAllow } from '../usersAllow';
-import type { RoleRecord } from '../types';
+import { staffWithPermissions } from '../userList/peopleFlags';
+import type { RoleRecord, UserRecord } from '../types';
 import type { RoleEditor } from './useRoleEditor';
+
+type RoleShow = 'all' | 'held' | 'empty' | 'builtin' | 'custom';
+const ROLE_SHOWS: { value: RoleShow; label: string; test: (r: RoleRecord, people: number) => boolean }[] = [
+    { value: 'all', label: 'All roles', test: () => true },
+    { value: 'held', label: 'Has people', test: (_r, n) => n > 0 },
+    { value: 'empty', label: 'No one yet', test: (_r, n) => n === 0 },
+    { value: 'builtin', label: 'Built in', test: (r) => Boolean(r.isSystem) },
+    { value: 'custom', label: 'Made here', test: (r) => !r.isSystem }
+];
 
 export type RolesSectionProps = {
     roles: RoleRecord[];
     editor: RoleEditor;
     allow: UsersAllow;
+    /** Everyone, for each role's head count and the levels' "Try it on" (left out: neither shows). */
+    users?: UserRecord[];
+    /** The shell's menu button, shown at the start of the header row (as on Customers). */
+    sidebarToggle?: React.ReactNode;
 };
 
 /**
@@ -21,30 +37,105 @@ export type RolesSectionProps = {
  * role's page cards, "People … can manage" for a role with team access, and
  * a card's switches in a dialog.
  */
-export default function RolesSection({ roles, editor, allow }: RolesSectionProps) {
-    const { selectedRole, editedPermissions, editedManageable, savingPermissions, pagePopup } = editor;
+export default function RolesSection({ roles, editor, allow, users = [], sidebarToggle }: RolesSectionProps) {
+    const { selectedRole, editedPermissions, editedManageable, savingPermissions, pagePopup, dirty, saveNote } = editor;
+    const [roleSearch, setRoleSearch] = useState('');
+    const countByRole = useMemo(() => {
+        const m = new Map<string, number>();
+        for (const u of users) if (u.isActive !== false) m.set(u.role, (m.get(u.role) || 0) + 1);
+        return m;
+    }, [users]);
+    const staff = useMemo(() => staffWithPermissions(users, roles), [users, roles]);
+    const holders = useMemo(() => staff
+        .filter((p) => p.role === selectedRole?.name && p.isActive !== false)
+        .map((p) => ({ id: String(p.id), name: String(p.displayName || p.username), person: p }))
+        .sort((a, b) => a.name.localeCompare(b.name)), [staff, selectedRole?.name]);
+    const q = roleSearch.trim().toLowerCase();
+    // The Show filter: everyone, roles people hold, empty roles, built-in or made here.
+    const [roleShow, setRoleShow] = useState<RoleShow>('all');
+    const roleCounts = useMemo(() => Object.fromEntries(ROLE_SHOWS.map((o) => [o.value, roles.filter((r) => o.test(r, countByRole.get(r.name) || 0)).length])) as Record<RoleShow, number>, [roles, countByRole]);
+    const show = ROLE_SHOWS.find((o) => o.value === roleShow) || ROLE_SHOWS[0];
+    const shownRoles = roles.filter((r) => show.test(r, countByRole.get(r.name) || 0) && (!q || `${r.displayName} ${r.name}`.toLowerCase().includes(q)));
+    // Switching roles with unsaved changes asks first, in the page (Save and switch / Discard / Keep editing).
+    const [leaving, setLeaving] = useState<RoleRecord | null>(null);
+    const choose = (r: RoleRecord) => {
+        if (r._id === selectedRole?._id) return;
+        if (dirty) { setLeaving(r); return; }
+        editor.selectRole(r);
+    };
+    const saveAndSwitch = async () => { const next = leaving; setLeaving(null); if (await editor.savePermissions() !== false && next) editor.selectRole(next); };
     return (
+        <div className="cl roles-cl">
+        {/* ── Header: title, count, search, Add role (the Customers list's header row) ── */}
+        <div className="cl-hdr">
+            {sidebarToggle}
+            <h2>Roles &amp; Permissions</h2>
+            <span className="cl-count" aria-label={`${roles.length} roles`}>{roles.length}</span>
+            <span className="cl-grow" />
+            <label className="cl-search roles-cl-search">
+                <Search size={17} aria-hidden="true" />
+                <input type="search" className="no-capitalize" placeholder="Find a role" aria-label="Find a role" value={roleSearch} onChange={(e) => setRoleSearch(e.target.value)} />
+            </label>
+            <HeaderMenu kind="dialog" label="Show" icon={<SlidersHorizontal size={17} aria-hidden="true" />} badge={roleShow === 'all' ? 0 : 1} active={roleShow !== 'all'} width={280}
+                meta={`${shownRoles.length} of ${roles.length}`}
+                footer={(close) => (
+                    <>
+                        <button type="button" className="cl-btn users-hm-reset" onClick={() => setRoleShow('all')}>Reset</button>
+                        <button type="button" className="cl-btn gold users-hm-show" onClick={close}>Show {shownRoles.length} {shownRoles.length === 1 ? 'role' : 'roles'}</button>
+                    </>
+                )}>
+                {() => (
+                    <div className="users-hm-field">
+                        <div className="users-hm-grp"><span>Roles</span></div>
+                        <FilterDropdown label="Roles" allLabel="All roles"
+                            options={ROLE_SHOWS.filter((o) => o.value !== 'all').map((o) => ({ value: o.value, label: o.label, n: roleCounts[o.value] }))}
+                            selected={roleShow === 'all' ? [] : [roleShow]}
+                            onChange={(next) => setRoleShow((next.filter((v) => v !== roleShow)[0] as RoleShow) || 'all')} />
+                    </div>
+                )}
+            </HeaderMenu>
+            <HeaderMenu kind="menu" label="More actions" icon={<MoreHorizontal size={18} aria-hidden="true" />} width={280}>
+                {(close) => (
+                    <>
+                        {allow.addRole && (
+                            <button type="button" role="menuitem" className="cl-opt users-hm-item" onClick={() => { close(); editor.openCreateRole(); }}>
+                                <Plus size={18} aria-hidden="true" /><span>Add role</span>
+                            </button>
+                        )}
+                        {allow.addRole && selectedRole && (
+                            <button type="button" role="menuitem" className="cl-opt users-hm-item" onClick={() => { close(); editor.duplicateRole(selectedRole); }}>
+                                <Copy size={18} aria-hidden="true" /><span>Duplicate {selectedRole.displayName}<small>A copy with the same switches</small></span>
+                            </button>
+                        )}
+                        {allow.deleteRole && selectedRole && !selectedRole.isSystem && (
+                            <button type="button" role="menuitem" className="cl-opt users-hm-item danger" onClick={() => { close(); editor.deleteRole(selectedRole); }}>
+                                <Trash2 size={18} aria-hidden="true" /><span>Delete {selectedRole.displayName}</span>
+                            </button>
+                        )}
+                        {!allow.addRole && !(allow.deleteRole && selectedRole && !selectedRole.isSystem) && <div className="cl-pop-empty">Nothing to do here with your access.</div>}
+                    </>
+                )}
+            </HeaderMenu>
+            {allow.addRole && (
+                <button type="button" className="cl-btn gold cl-hide-phone" onClick={editor.openCreateRole}><Plus size={17} aria-hidden="true" />Add role</button>
+            )}
+        </div>
         <div className="roles-panel-layout">
             {/* Left Roles Sidebar list */}
             <div className="roles-sidebar-list">
-                <div className="sidebar-header-row">
-                    <h4>Roles</h4>
-                    {allow.addRole && (
-                        <button className="add-role-btn" onClick={editor.openCreateRole} title="Add Custom Role">
-                            <Plus size={16} />
-                        </button>
-                    )}
-                </div>
                 <div className="roles-scroll-container">
-                    {roles.map(r => (
+                    {shownRoles.length === 0 && <p className="role-search-empty">No role matches “{roleSearch}”.</p>}
+                    {shownRoles.map(r => (
                         <div 
                             key={r._id} 
                             className={`role-list-item ${selectedRole?._id === r._id ? 'active' : ''}`}
-                            onClick={() => editor.selectRole(r)}
+                            onClick={() => choose(r)}
                         >
                             <div className="role-item-main">
-                                <span className="role-display-name">{r.displayName}</span>
-                                <span className="role-system-name">({r.name})</span>
+                                <span className="role-display-name">{r.displayName}{selectedRole?._id === r._id && dirty && <span className="role-unsaved" title="Unsaved changes"> •</span>}</span>
+                                {users.length
+                                    ? <span className="role-count">{countByRole.get(r.name) || 0} {countByRole.get(r.name) === 1 ? 'person' : 'people'}</span>
+                                    : <span className="role-system-name">({r.name})</span>}
                             </div>
                             {allow.addRole && (
                                 <button
@@ -77,16 +168,6 @@ export default function RolesSection({ roles, editor, allow }: RolesSectionProps
                             <h3>{selectedRole.displayName} Access Permissions</h3>
                             <p className="subtitle">Pick whose work they see, then click a page card for what they can do there.</p>
                         </div>
-                        {allow.editRole && (
-                            <button 
-                                className="save-permissions-btn" 
-                                onClick={editor.savePermissions}
-                                disabled={savingPermissions}
-                            >
-                                <Save size={16} />
-                                {savingPermissions ? 'Saving...' : 'Save Permissions'}
-                            </button>
-                        )}
                     </div>
 
                     <AccessLevelsPanel
@@ -94,6 +175,8 @@ export default function RolesSection({ roles, editor, allow }: RolesSectionProps
                         permissions={editedPermissions}
                         canEdit={allow.editRole}
                         onChange={editor.changePermissions}
+                        holders={holders}
+                        staff={staff}
                     />
 
                     <div className="page-permissions-grid">
@@ -162,8 +245,40 @@ export default function RolesSection({ roles, editor, allow }: RolesSectionProps
                             </div>
                         </div>
                     )}
+
+                    {allow.editRole && (dirty || saveNote) && (
+                        <div className={`role-save-bar ${saveNote?.kind === 'error' ? 'error' : ''}`} role="status">
+                            {saveNote?.kind === 'saved' && !dirty
+                                ? <span className="role-save-msg"><Check size={16} /> {saveNote.text}</span>
+                                : <span className="role-save-msg">{saveNote?.kind === 'error' ? <><AlertCircle size={16} /> {saveNote.text}</> : <>Unsaved changes to {selectedRole.displayName}{holders.length ? ` · affects ${holders.length} ${holders.length === 1 ? 'person' : 'people'}` : ''}</>}</span>}
+                            {dirty && (
+                                <span className="role-save-actions">
+                                    <button type="button" className="role-discard-btn" onClick={editor.discardChanges} disabled={savingPermissions}>Discard</button>
+                                    <button type="button" className="save-permissions-btn" onClick={editor.savePermissions} disabled={savingPermissions}>
+                                        <Save size={16} /> {savingPermissions ? 'Saving…' : 'Save'}
+                                    </button>
+                                </span>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
+
+            {leaving && selectedRole && (
+                <div className="user-modal-overlay" onClick={() => setLeaving(null)}>
+                    <div className="user-modal-card mini role-leave-card" role="alertdialog" aria-labelledby="role-leave-title" onClick={(e) => e.stopPropagation()}>
+                        <div className="modal-header"><h3 id="role-leave-title">Save changes to {selectedRole.displayName}?</h3></div>
+                        <p className="role-leave-text">You changed {selectedRole.displayName} and haven’t saved. Save before opening {leaving.displayName}?</p>
+                        <div className="modal-footer">
+                            <button type="button" className="btn-secondary" onClick={() => setLeaving(null)}>Keep editing</button>
+                            <button type="button" className="btn-secondary" onClick={() => { const next = leaving; setLeaving(null); editor.selectRole(next); }}>Discard</button>
+                            <button type="button" className="btn-primary" onClick={saveAndSwitch}>Save and switch</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {allow.addRole && <button type="button" className="cl-fab" aria-label="Add role" onClick={editor.openCreateRole}><Plus size={24} aria-hidden="true" /></button>}
 
             {/* ── PAGE PERMISSION POPUP ── */}
             {pagePopup && (
@@ -177,6 +292,7 @@ export default function RolesSection({ roles, editor, allow }: RolesSectionProps
                     onClose={editor.closePage}
                 />
             )}
+        </div>
         </div>
     );
 }

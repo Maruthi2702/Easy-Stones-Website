@@ -29,10 +29,12 @@ export type UsersSectionProps = {
     teamMode: boolean;
     /** The Reports to warnings (./peopleFlags.ts); left out, no chips or row marks. */
     flags?: PeopleFlags;
+    /** A row opens the person panel; left out, rows don't open. */
+    onOpenPerson?: (user: UserRecord) => void;
 };
 
 /** Users & Roles → Users: the search, "Online now", Add User and the list. */
-export default function UsersSection({ users, roles, live, filter, actions, allow, teamMode, flags }: UsersSectionProps) {
+export default function UsersSection({ users, roles, live, filter, actions, allow, teamMode, flags, onOpenPerson }: UsersSectionProps) {
     const { search, setSearch, onlineOnly, setOnlineOnly, filtered } = filter;
     // A warning chip narrows the list to the people it counts; a second tap clears it.
     const [flagOnly, setFlagOnly] = useState<PersonFlag | null>(null);
@@ -69,7 +71,7 @@ export default function UsersSection({ users, roles, live, filter, actions, allo
                     <Search size={18} className="search-icon" />
                     <input 
                         type="text" 
-                        placeholder="Search users by name, email, or role..." 
+                        placeholder="Search users by name, email, or role..." className="no-capitalize" 
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                     />
@@ -128,7 +130,11 @@ export default function UsersSection({ users, roles, live, filter, actions, allo
                             </tr>
                         ) : (
                             rows.map(u => (
-                                <tr key={u._id} className={u.isActive === false ? 'user-row-inactive' : undefined}>
+                                <tr
+                                    key={u._id}
+                                    className={[u.isActive === false ? 'user-row-inactive' : '', onOpenPerson ? 'user-row-open' : ''].join(' ').trim() || undefined}
+                                    onClick={onOpenPerson ? (e) => { if (!(e.target as HTMLElement).closest('button, a, input')) onOpenPerson(u); } : undefined}
+                                >
                                     <td className="username-cell" data-label="Username">
                                         <div className="avatar-small">
                                             {(u.displayName || u.username).substring(0, 2).toUpperCase()}
@@ -137,7 +143,9 @@ export default function UsersSection({ users, roles, live, filter, actions, allo
                                             it and keep the login username underneath for reference. */}
                                         <div className="username-cell-names">
                                             <span>
-                                                {u.displayName || prettifyUsername(u.username)}
+                                                {onOpenPerson
+                                                    ? <button type="button" className="user-name-btn" onClick={() => onOpenPerson(u)}>{u.displayName || prettifyUsername(u.username)}</button>
+                                                    : (u.displayName || prettifyUsername(u.username))}
                                                 {u.isActive === false && <span className="user-inactive-badge" title={u.deactivatedAt ? `Deactivated ${new Date(u.deactivatedAt).toLocaleDateString()}` : 'Deactivated'}>Inactive</span>}
                                                 {lockedUntilTime(u) && <span className="user-inactive-badge user-locked-badge" title={`Locked after too many wrong passwords — unlocks by itself at ${lockedUntilTime(u)}. Edit to unlock now.`}>Locked</span>}
                                             </span>
