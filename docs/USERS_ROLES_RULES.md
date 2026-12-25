@@ -70,11 +70,16 @@ screens share uses `requireSalesPage`. Left open on purpose: `/api/admin/locatio
 
 ---
 
-## Users (`userList/UsersSection.tsx`, `useUserActions.ts`, `useUserFilter.ts`, `usePresence.ts`, `usersList.ts`)
+## Users (`userList/PeopleList.tsx`, `PersonPanel.tsx`, `personSummary.ts`, `useUserActions.ts`, `usePresence.ts`, `usersList.ts`; redesign 2026-12-25, owner approved the mockup, **not merged**)
 
-- **List**: search ("Search users by name, email, or role…"), columns **Username · Email · Role · Home Location · Reports to · Online · Actions**, a live **"Online now (N)"** filter, warning chips under the search (see *Who sees whom* below) and a **People | Org chart** switch. A
-  locked account is badged **"Locked"** (`lockedUntil` in `userForm.ts`), a deactivated one says so; the row ⋯ has **Edit / View details · Unlock account · Deactivate / Reactivate · Delete**, each only
-  with its own switch (`allow.*`, `usersAllow.ts`).
+Design: claude.ai artifact **Users and Roles redesign** (https://claude.ai/artifact/EDpK1Rn4NhLQXh4gSCiKXT), built from these screens with a fake server. **The page uses the Customers list's own pieces and styles** (`.cl` / `cl-*` from `customers/list/CustomerList.css`, `FilterDropdown`, `LocationTag`, `RepBadge`, `LETTERS`, the shared `Pagination`): a change to those changes Users too, so check both screens.
+
+- **Header row** (as on Customers): title and count, search (name, username, email, role; **/** jumps to it), a **filter icon**, a **⋯** and a gold **Add user** (the round + on a phone). Under it the **People | Org chart** tabs; what is filtered shows there as removable tags with Clear all.
+- **Filters and ⋯ are one component on every size** (`components/HeaderMenu.tsx`, tested): a panel under the icon on desktop and tablet (bigger rows from 640 to 899px), the Customers bottom sheet (`cl-sheet`: full width, handle, ✕, safe-area footer) under 640px. **Each filter is a Customers `FilterDropdown`** under its label (Role · Location · Online · Needs attention; "All roles" / "All locations" / "Anyone" / "Everyone" until picked, a count per choice, search past 8); its list opens in place inside the panel or sheet, so the scroll box never clips it. Footer: **Reset** and **Show N people**. ⋯: Copy emails of this list, Show who’s online, Show the org chart / the list.
+- **Table** (`cl-table`): tick box · Name (username under it, **Locked** tag) · Email & phone · Role · Locations (tags, +N, All locations) · Reports to (rep badge, then the warning words, see *Who sees whom*) · Online · row ⋯. The A–Z strip filters by first letter; ticking people shows the Customers selection bar (Copy emails, clear). A phone gets a card per person.
+- The row ⋯ has **View details · Edit user (View account without the switch) · Unlock account (only when locked) · Deactivate / Reactivate · Delete…**, each only with its own switch (`allow.*`, `usersAllow.ts`). Team access (`manage_team_users` alone) gets Unlock / Deactivate only, no Add user.
+- **Person panel** (`PersonPanel.tsx`, the Customers drawer): ↑ ↓ through the list as filtered, Edit user, the person's warnings, their Reports to chain (a deactivated manager marked), their people, and **whose work they see** per feature, counted by `scopeOf` (`personSummary.ts`, tested).
+- `UsersSection.tsx` and `useUserFilter.ts` are the old list; nothing renders them now. Delete them once this is merged and nothing imports them.
 - **Delete** is permanent (its own switch) and the server refuses **deleting your own account**; **Deactivate** is the reversible choice ("Stop this person signing in, keep their history"). Check what delete leaves behind before changing it: it is not documented.
 - **Online** (`CLAUDE.md` → Who is online): every signed-in tab opens a socket (`PresenceReporter` → `src/api/presence.ts`) that says who it is (`presence_hello`, **a staff token only**, customers are refused)
   and, at most once a minute while the mouse / keys / touch are used in a visible tab, `presence_active`. The server keeps the list **in memory** (`src/services/presence.ts`: one entry per tab, **Active** until 10
@@ -117,6 +122,7 @@ Design: claude.ai Doc **Who sees whom** (https://claude.ai/artifact/6Stcvjbx6sz5
 
 ## Roles & Permissions (`roles/RolesSection.tsx`, `PagePermissionDialog.tsx`, `CreateRoleDialog.tsx`, `pagePermissions.ts`)
 
+- **Header row** (the Customers one, 2026-12-25): title and count, **Find a role**, a filter icon (**Show**: all roles, has people, no one yet, built in, made here, one `FilterDropdown`), a **⋯** (Add role, Duplicate the open role, Delete it when it isn't built in, each with its switch) and **Add role**; the same `HeaderMenu` as Users. Each role in the list shows how many active people hold it. Unsaved changes sit in a bar at the bottom (Discard / Save, "affects N people") and switching roles with unsaved changes asks first (Keep editing / Discard / Save and switch).
 - Left: the **Roles** list (**Add Custom Role**, e.g. "Lead Generator"); right: **"<Role> Access Permissions"**, grouped by page / module (`pagePermissions.ts`, `permissionGroups.ts`), and **"People <Role> can manage"** (the team-access list; a role holding Full access is never offered).
 - **System roles can't be deleted** ("Cannot delete system roles"); a custom role can, with the delete permission. **A role's permissions decide who counts as a delivery driver** in the staff list (`/api/salesreps`), so that list can't be served stale after a role change.
 - **"Whose work <Role> sees" panel** (top of the role's permissions, `roles/AccessLevels.tsx`): one Off / Own / My people / My locations / Everyone picker per people feature (`FEATURES` in `src/utils/accessLevels.ts`), saved as ordinary switches. **Duplicate role** (the copy icon on a role) starts a new, non-system role with every switch and level the original has and its "People … can manage" list; nobody is moved to it.
@@ -139,7 +145,7 @@ Design: claude.ai Doc **Who sees whom** (https://claude.ai/artifact/6Stcvjbx6sz5
   **the phone tab bar and More menu follow it with no phone-specific change** (`phoneNav.ts`, `CLAUDE.md` → Phone tab bar). Personal pins are set on desktop (the user's own data). Anyone who can check in but open no Sales page is sent to `/checkin` (`isCheckInOnly`).
 
 ## On a phone
-- Users & Roles is an admin screen used on a computer; tables fold to labelled rows (`data-label` cells). **Not verified on a real phone.**
+- Under 640px Users is a card per person, the filters and ⋯ are bottom sheets, and Add user / Add role is the round +. Roles' list scrolls sideways above the role. Checked in Chromium at 390px, light and dark; **not verified on a real phone.**
 
 ## Not built / not verified
 - Nothing in the code or `CLAUDE.md` provides a person-level (not role-level) permission override or an audit log of permission changes. **Not verified in the real app with real logins**: the Team access path with a real manager, an invite link end to end,

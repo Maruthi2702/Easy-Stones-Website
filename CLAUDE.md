@@ -835,7 +835,10 @@ reset or chosen password also lifts it (`clearSignInLock`).
 
 Users & Roles is three Admin-rail pages (`users`, `roles`, `locations` in
 `navPins.js`; one screen, `UsersRolesTab`, with a `section` — the module is
-`src/features/users/`, Side Nav Order included). Users also opens
+`src/features/users/`, Side Nav Order included). **Since the 2026-12-25 redesign (owner approved the mockup; not merged), Users and Roles
+are built from the Customers list's own pieces** (`.cl` styles, `FilterDropdown`, `Pagination`, the drawer), with filters and ⋯ in
+`components/HeaderMenu.tsx` (a panel on desktop and tablet, the Customers bottom sheet on a phone): a change to the Customers list
+changes them too, so check both (`docs/USERS_ROLES_RULES.md` → Users). Users also opens
 for **team access**: the `manage_team_users` permission (Users & Roles card →
 Team) lets a manager/director see the people at their own locations, who is
 online, and **deactivate / reactivate / unlock** them — nothing else (no add,

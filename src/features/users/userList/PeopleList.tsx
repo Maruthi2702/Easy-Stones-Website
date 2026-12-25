@@ -128,7 +128,6 @@ export default function PeopleList(p: PeopleListProps) {
     }, [users, search, roleF, locF, onlineF, flagF, letter, flags, roles, live]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const { currentPage, setCurrentPage, rowsPerPage, setRowsPerPage, resetPage } = pg;
-    const withReset = <T,>(setter: (v: T) => void) => (v: T) => { setter(v); resetPage(); };
     const totalPages = Math.max(1, Math.ceil(filtered.length / rowsPerPage));
     const page = Math.min(currentPage, totalPages);
     const rows = filtered.slice((page - 1) * rowsPerPage, page * rowsPerPage);
