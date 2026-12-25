@@ -7,6 +7,7 @@ import { homeLocationOf } from '../../../utils/locationFilter';
 import { lockedUntilTime } from '../../../utils/userForm';
 import { onlineStatusOf } from '../../../utils/userPresence';
 import { LocationTag, RepBadge } from '../../customers/list/parts';
+import HeaderMenu from '../components/HeaderMenu';
 import { LETTERS } from '../../customers/list/listOptions';
 import { anchoredMenuStyle, copyText, useDismiss } from '../../customers/list/uiHelpers';
 import { roleDisplayName } from './usersList';
@@ -89,16 +90,10 @@ export default function PeopleList(p: PeopleListProps) {
     const [locF, setLocF] = useState<string[]>([]);
     const [onlineF, setOnlineF] = useState<string[]>([]);
     const [flagF, setFlagF] = useState<string[]>([]);
-    const [moreOpen, setMoreOpen] = useState(false);
-    const [filtersOpen, setFiltersOpen] = useState(false);
-    const filtersRef = useRef<HTMLDivElement>(null);
     const [notice, setNotice] = useState('');
     const [letter, setLetter] = useState('');
     const [selected, setSelected] = useState<Set<string>>(new Set());
-    const moreRef = useRef<HTMLDivElement>(null);
     const searchRef = useRef<HTMLInputElement>(null);
-    useDismiss(moreOpen, setMoreOpen, moreRef);
-    useDismiss(filtersOpen, setFiltersOpen, filtersRef);
     const pg = usePagination();
     const names = useMemo(() => namesById(users), [users]);
 
@@ -171,45 +166,57 @@ export default function PeopleList(p: PeopleListProps) {
     ];
     const setCount = roleF.length + locF.length + onlineF.length + flagF.length;
     const toggleIn = (sec: typeof sections[number], v: string) => { sec.set(sec.selected.includes(v) ? sec.selected.filter((x) => x !== v) : [...sec.selected, v]); resetPage(); };
+    const countLine = `${filtered.length} of ${users.length}`;
+    const showLabel = `Show ${filtered.length} ${filtered.length === 1 ? 'person' : 'people'}`;
+    // Every filter behind one icon beside ⋯ (owner, 2026-12-25): a panel under the icon on
+    // desktop and tablet, the Customers tab's bottom sheet on a phone (HeaderMenu).
     const filtersPanel = (
-        <div className="cl-rowmenu" ref={filtersRef}>
-            <button type="button" className={`cl-ib box users-cl-filter-btn${setCount ? ' set' : ''}`} aria-label={setCount ? `Filters, ${setCount} on` : 'Filters'} aria-haspopup="dialog" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((o) => !o)}>
-                <SlidersHorizontal size={17} aria-hidden="true" />
-                {setCount > 0 && <span className="users-cl-filter-n">{setCount}</span>}
-            </button>
-            {filtersOpen && (
+        <HeaderMenu kind="dialog" label="Filters" icon={<SlidersHorizontal size={17} aria-hidden="true" />} badge={setCount} active={setCount > 0} width={340} meta={countLine}
+            footer={(close) => (
                 <>
-                    <div className="users-cl-sheet-scrim" onClick={() => setFiltersOpen(false)} aria-hidden="true" />
-                    <div className="cl-pop right users-cl-filters" role="dialog" aria-label="Filters">
-                        <div className="users-cl-filters-head">
-                            <b>Filters</b>
-                            <span className="cl-muted">{filtered.length} of {users.length}</span>
-                            <button type="button" className="cl-ib" aria-label="Close filters" onClick={() => setFiltersOpen(false)}><X size={16} /></button>
-                        </div>
-                        <div className="users-cl-filters-body">
-                            {sections.map((sec) => (
-                                <div key={sec.key} className="users-cl-filters-sec">
-                                    <div className="cl-pop-grp">{sec.label}{sec.selected.length > 0 && <button type="button" className="users-cl-filters-clear" onClick={() => { sec.set([]); resetPage(); }}>Clear</button>}</div>
-                                    {sec.options.map((o) => (
-                                        <label key={o.value} className="cl-opt">
-                                            <input type="checkbox" checked={sec.selected.includes(o.value)} onChange={() => toggleIn(sec, o.value)} />
-                                            {o.dot && <span className={`cl-dot ${o.dot}`} aria-hidden="true" />}
-                                            <span>{o.label}</span>
-                                            {o.n !== undefined && <span className="n">{o.n}</span>}
-                                        </label>
-                                    ))}
-                                </div>
-                            ))}
-                        </div>
-                        <div className="users-cl-filters-foot">
-                            <button type="button" className="cl-btn sm" onClick={clearAll} disabled={!setCount && !letter}>Clear all</button>
-                            <button type="button" className="cl-btn gold sm" onClick={() => setFiltersOpen(false)}>Show {filtered.length} {filtered.length === 1 ? 'person' : 'people'}</button>
-                        </div>
+                    <button type="button" className="cl-btn users-hm-reset" onClick={clearAll}>Reset</button>
+                    <button type="button" className="cl-btn gold users-hm-show" onClick={close}>{showLabel}</button>
+                </>
+            )}>
+            {() => sections.map((sec) => (
+                <div key={sec.key} className="users-hm-sec">
+                    <div className="users-hm-grp">
+                        <span>{sec.label}</span>
+                        {sec.selected.length > 0 && <button type="button" className="users-hm-clear" onClick={() => { sec.set([]); resetPage(); }}>Clear</button>}
                     </div>
+                    <div className="users-hm-opts">
+                        {sec.options.map((o) => (
+                            <button key={o.value} type="button" className="cl-chip users-hm-chip" aria-pressed={sec.selected.includes(o.value)} onClick={() => toggleIn(sec, o.value)}>
+                                {o.dot && <span className={`cl-dot ${o.dot}`} aria-hidden="true" />}
+                                <span className="users-hm-chip-l">{o.label}</span>
+                                {o.n !== undefined && <span className="users-hm-chip-n">{o.n}</span>}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            ))}
+        </HeaderMenu>
+    );
+    const moreMenu = (
+        <HeaderMenu kind="menu" label="More actions" icon={<MoreHorizontal size={18} aria-hidden="true" />} width={260}>
+            {(close) => (
+                <>
+                    <button type="button" role="menuitem" className="cl-opt users-hm-item" onClick={() => { close(); copyEmails(filtered); }}>
+                        <Mail size={18} aria-hidden="true" /><span>Copy emails of this list<small>{filtered.filter((u) => u.isActive !== false && u.email).length} people</small></span>
+                    </button>
+                    <button type="button" role="menuitem" className="cl-opt users-hm-item" onClick={() => { close(); setOnlineF(['active']); resetPage(); p.onView('people'); }}>
+                        <UsersIcon size={18} aria-hidden="true" /><span>Show who’s online<small>{onlineNow} online now</small></span>
+                    </button>
+                    {p.chart !== undefined && (
+                        <button type="button" role="menuitem" className="cl-opt users-hm-item" onClick={() => { close(); p.onView(view === 'chart' ? 'people' : 'chart'); }}>
+                            <Network size={18} aria-hidden="true" /><span>{view === 'chart' ? 'Show the list' : 'Show the org chart'}</span>
+                        </button>
+                    )}
                 </>
             )}
-        </div>
+        </HeaderMenu>
     );
+
     // What is filtered shows as removable chips in the tabs row, so the panel can stay closed.
     const activeChips = (
         <>
@@ -257,17 +264,7 @@ export default function PeopleList(p: PeopleListProps) {
                         : <kbd className="cl-kbd cl-hide-narrow">/</kbd>}
                 </label>
                 {view === 'people' && filtersPanel}
-                <div className="cl-rowmenu" ref={moreRef}>
-                    <button type="button" className="cl-ib box" aria-label="More actions" aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
-                        <MoreHorizontal size={18} />
-                    </button>
-                    {moreOpen && (
-                        <div className="cl-pop right" role="menu" style={{ minWidth: 240 }}>
-                            <button type="button" role="menuitem" className="cl-opt" onClick={() => { setMoreOpen(false); copyEmails(filtered); }}><Mail size={16} aria-hidden="true" />Copy emails of this list</button>
-                            <button type="button" role="menuitem" className="cl-opt" onClick={() => { setMoreOpen(false); setOnlineF(['active']); resetPage(); }}><UsersIcon size={16} aria-hidden="true" />Show who’s online ({onlineNow})</button>
-                        </div>
-                    )}
-                </div>
+                {moreMenu}
                 {allow.addUser && <button type="button" className="cl-btn gold cl-hide-phone" onClick={actions.openAddUser}><Plus size={17} aria-hidden="true" />Add user</button>}
             </div>
 

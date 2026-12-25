@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Trash2, Save, Copy, Search, Check, AlertCircle } from 'lucide-react';
+import { Plus, Trash2, Save, Copy, Search, Check, AlertCircle, MoreHorizontal, SlidersHorizontal } from 'lucide-react';
+import HeaderMenu from '../components/HeaderMenu';
 import { TEAM_PERMISSION } from '../../../utils/teamAccess';
 import { FULL_ACCESS } from '../../../utils/usersAccess';
 import PagePermissionDialog from './PagePermissionDialog';
@@ -10,6 +11,15 @@ import type { UsersAllow } from '../usersAllow';
 import { staffWithPermissions } from '../userList/peopleFlags';
 import type { RoleRecord, UserRecord } from '../types';
 import type { RoleEditor } from './useRoleEditor';
+
+type RoleShow = 'all' | 'held' | 'empty' | 'builtin' | 'custom';
+const ROLE_SHOWS: { value: RoleShow; label: string; test: (r: RoleRecord, people: number) => boolean }[] = [
+    { value: 'all', label: 'All roles', test: () => true },
+    { value: 'held', label: 'Has people', test: (_r, n) => n > 0 },
+    { value: 'empty', label: 'No one yet', test: (_r, n) => n === 0 },
+    { value: 'builtin', label: 'Built in', test: (r) => Boolean(r.isSystem) },
+    { value: 'custom', label: 'Made here', test: (r) => !r.isSystem }
+];
 
 export type RolesSectionProps = {
     roles: RoleRecord[];
@@ -40,7 +50,11 @@ export default function RolesSection({ roles, editor, allow, users = [], sidebar
         .map((p) => ({ id: String(p.id), name: String(p.displayName || p.username), person: p }))
         .sort((a, b) => a.name.localeCompare(b.name)), [staff, selectedRole?.name]);
     const q = roleSearch.trim().toLowerCase();
-    const shownRoles = q ? roles.filter((r) => `${r.displayName} ${r.name}`.toLowerCase().includes(q)) : roles;
+    // The Show filter: everyone, roles people hold, empty roles, built-in or made here.
+    const [roleShow, setRoleShow] = useState<RoleShow>('all');
+    const roleCounts = useMemo(() => Object.fromEntries(ROLE_SHOWS.map((o) => [o.value, roles.filter((r) => o.test(r, countByRole.get(r.name) || 0)).length])) as Record<RoleShow, number>, [roles, countByRole]);
+    const show = ROLE_SHOWS.find((o) => o.value === roleShow) || ROLE_SHOWS[0];
+    const shownRoles = roles.filter((r) => show.test(r, countByRole.get(r.name) || 0) && (!q || `${r.displayName} ${r.name}`.toLowerCase().includes(q)));
     // Switching roles with unsaved changes asks first, in the page (Save and switch / Discard / Keep editing).
     const [leaving, setLeaving] = useState<RoleRecord | null>(null);
     const choose = (r: RoleRecord) => {
@@ -61,6 +75,49 @@ export default function RolesSection({ roles, editor, allow, users = [], sidebar
                 <Search size={17} aria-hidden="true" />
                 <input type="search" className="no-capitalize" placeholder="Find a role" aria-label="Find a role" value={roleSearch} onChange={(e) => setRoleSearch(e.target.value)} />
             </label>
+            <HeaderMenu kind="dialog" label="Show" icon={<SlidersHorizontal size={17} aria-hidden="true" />} badge={roleShow === 'all' ? 0 : 1} active={roleShow !== 'all'} width={280}
+                meta={`${shownRoles.length} of ${roles.length}`}
+                footer={(close) => (
+                    <>
+                        <button type="button" className="cl-btn users-hm-reset" onClick={() => setRoleShow('all')}>Reset</button>
+                        <button type="button" className="cl-btn gold users-hm-show" onClick={close}>Show {shownRoles.length} {shownRoles.length === 1 ? 'role' : 'roles'}</button>
+                    </>
+                )}>
+                {() => (
+                    <div className="users-hm-sec">
+                        <div className="users-hm-grp"><span>Roles</span></div>
+                        <div className="users-hm-opts">
+                            {ROLE_SHOWS.map((o) => (
+                                <button key={o.value} type="button" className="cl-chip users-hm-chip" aria-pressed={roleShow === o.value} onClick={() => setRoleShow(o.value)}>
+                                    <span className="users-hm-chip-l">{o.label}</span><span className="users-hm-chip-n">{roleCounts[o.value]}</span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
+            </HeaderMenu>
+            <HeaderMenu kind="menu" label="More actions" icon={<MoreHorizontal size={18} aria-hidden="true" />} width={280}>
+                {(close) => (
+                    <>
+                        {allow.addRole && (
+                            <button type="button" role="menuitem" className="cl-opt users-hm-item" onClick={() => { close(); editor.openCreateRole(); }}>
+                                <Plus size={18} aria-hidden="true" /><span>Add role</span>
+                            </button>
+                        )}
+                        {allow.addRole && selectedRole && (
+                            <button type="button" role="menuitem" className="cl-opt users-hm-item" onClick={() => { close(); editor.duplicateRole(selectedRole); }}>
+                                <Copy size={18} aria-hidden="true" /><span>Duplicate {selectedRole.displayName}<small>A copy with the same switches</small></span>
+                            </button>
+                        )}
+                        {allow.deleteRole && selectedRole && !selectedRole.isSystem && (
+                            <button type="button" role="menuitem" className="cl-opt users-hm-item danger" onClick={() => { close(); editor.deleteRole(selectedRole); }}>
+                                <Trash2 size={18} aria-hidden="true" /><span>Delete {selectedRole.displayName}</span>
+                            </button>
+                        )}
+                        {!allow.addRole && !(allow.deleteRole && selectedRole && !selectedRole.isSystem) && <div className="cl-pop-empty">Nothing to do here with your access.</div>}
+                    </>
+                )}
+            </HeaderMenu>
             {allow.addRole && (
                 <button type="button" className="cl-btn gold cl-hide-phone" onClick={editor.openCreateRole}><Plus size={17} aria-hidden="true" />Add role</button>
             )}
