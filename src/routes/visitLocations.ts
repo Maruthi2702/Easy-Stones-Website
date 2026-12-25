@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { Request, RequestHandler } from 'express';
 import * as customerData from '../db/customers/index.ts';
-import { teamOfRequest } from '../services/teamDirectory.ts';
+import { reachOfRequest } from '../services/teamDirectory.ts';
 import { canSeeVisitLocation } from '../utils/visitAccess.ts';
 import type { Loose } from '../types/records.ts';
 
@@ -28,7 +28,7 @@ export default function createVisitLocationsRouter({ authenticate, requireSalesP
       const visitIds = strings(req.body?.visitIds), resourceIds = strings(req.body?.resourceIds);
       if (visitIds.length > MAX_IDS || resourceIds.length > MAX_IDS) return res.status(400).json({ message: `Ask for at most ${MAX_IDS} at a time.` });
       const rows = await customerData.visitLocations({ visitIds, resourceIds });
-      const team = await teamOfRequest(req);
+      const team = await reachOfRequest(req);
       const viewer = { id: req.userId, permissions: req.user?.permissions };
       const locations: Record<string, unknown> = {}, byResource: Record<string, unknown> = {};
       for (const row of rows) {

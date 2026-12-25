@@ -11,14 +11,16 @@
  *   Who receives only a person with the iOS app installed, signed in and notifications allowed
  *                (a registered phone). The screen shows who has none.
  */
+import { levelOf, atLeast } from './accessLevels.ts';
 export const SEND_NOTIFICATIONS = 'send_notifications';
 export const NOTIFICATION_TITLE = 'Easy Surfaces';
 export const MESSAGE_MAX = 120;
 /** Most people one send may name. */
 export const MAX_RECIPIENTS = 200;
 
+/** Send notifications at My locations or My people: src/utils/accessLevels.ts `send_notification`. */
 export const canSendNotifications = (user: { permissions?: string[] } | null | undefined) =>
-  Boolean(user?.permissions?.includes(SEND_NOTIFICATIONS));
+  atLeast(levelOf(user, 'send_notification'), 'people');
 
 /** The message with its whitespace collapsed, or a problem in words for the sender. */
 export function cleanMessage(raw: unknown): { message: string; problem: string } {

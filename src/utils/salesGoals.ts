@@ -14,11 +14,14 @@ import type { Loose } from '../types/records.ts';
  * their sum. A month with no goal is `null`, which is not a zero goal.
  */
 import { inTeam } from './teamScope.ts';
+import { levelOf, atLeast } from './accessLevels.ts';
 import { displayNameOf } from './salesReps.ts';
 
 export const GOAL_PERMISSIONS = Object.freeze({
   VIEW_OWN: 'view_goals',
   VIEW_TEAM: 'view_team_goals',
+  /** My people (2026-12-23): the goals of everyone below them in Reports to. */
+  VIEW_PEOPLE: 'view_people_goals',
   SET: 'set_sales_goals'
 });
 
@@ -29,12 +32,13 @@ const permsOf = (user: Loose | null | undefined): string[] => (Array.isArray(use
 const idOf = (user: Loose | null | undefined) => String(user?.id ?? user?._id ?? '');
 
 /** Whether the role may see the Goals view at all: View goals (their own), Team goals or Set goals (each includes the one before). */
-export const canViewGoals = (user: Loose | null | undefined) =>
-  permsOf(user).includes(GOAL_PERMISSIONS.VIEW_OWN) || canViewTeamGoals(user);
+export const canViewGoals = (user: Loose | null | undefined) => atLeast(levelOf(user, 'sales_goals'), 'own');
 
-/** Whether the role may see other people's goals (Set goals implies it). */
-export const canViewTeamGoals = (user: Loose | null | undefined) =>
-  permsOf(user).includes(GOAL_PERMISSIONS.VIEW_TEAM) || permsOf(user).includes(GOAL_PERMISSIONS.SET);
+/**
+ * Whether the role may see other people's goals: its "Sales goals and visit schedule" level is My people or wider
+ * (accessLevels.ts; Set goals on its own counts as My locations, as it always has). Whose: scopeOf(…, 'sales_goals').
+ */
+export const canViewTeamGoals = (user: Loose | null | undefined) => atLeast(levelOf(user, 'sales_goals'), 'people');
 
 export const canSetGoals = (user: Loose | null | undefined) => permsOf(user).includes(GOAL_PERMISSIONS.SET);
 

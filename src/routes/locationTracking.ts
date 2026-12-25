@@ -4,7 +4,7 @@ import {
   CONSENT_VERSION, LIVE_LOG_EVERY_MS, NO_FACTS, canViewLocationAudit, agoText, dayOffReason, inTrackingHours, isWeekdayAt, trackingDayOn, type DayFacts, canBeTracked, canSkipAlwaysPrompt, canViewTeamLocations, cleanPoints, dayBounds, inTrackingWindow, seenStatus, trackingDay, trailMiles,
   WINDOW_END_HOUR, WINDOW_START_HOUR
 } from '../utils/locationTracking.ts';
-import { inTeam, teammatesOf } from '../utils/teamScope.ts';
+import { inTeam, scopeOf } from '../utils/teamScope.ts';
 import { parseHeartbeat, quietReason } from '../utils/locationHealth.ts';
 import { trailSegments } from '../utils/locationTrail.ts';
 import { branchZone } from '../config/branches.ts';
@@ -43,7 +43,7 @@ export default function createLocationTrackingRouter(
   { authenticate: RequestHandler; directory?: Directory; store?: Store; facts?: Facts; factsMany?: FactsMany; now?: () => Date }
 ) {
   const router = express.Router();
-  const meOf = (req: Request) => ({ id: String(req.userId || ''), permissions: req.user?.permissions, assignedLocations: req.user?.assignedLocations });
+  const meOf = (req: Request) => ({ id: String(req.userId || ''), permissions: req.user?.permissions, assignedLocations: req.user?.assignedLocations, location: req.user?.location });
   const fail = (res: express.Response, what: string, err: unknown) => {
     console.error(`Location tracking ${what} error:`, err);
     res.status(500).json({ message: 'Something went wrong with location tracking.' });
@@ -117,7 +117,7 @@ export default function createLocationTrackingRouter(
     if (!canViewTeamLocations(req.user)) return res.status(403).json({ message: 'You can’t see your team’s locations.' });
     try {
       const [staff, trackedRoles] = await Promise.all([directory.staff(), directory.trackedRoles()]);
-      const team = teammatesOf(meOf(req), staff);
+      const team = scopeOf(meOf(req), 'team_location', staff);
       const people = staff.filter(s => s.active && trackedRoles.has(s.role) && inTeam(team, s.id));
       const ids = people.map(p => p.id);
       const at = now();
@@ -159,7 +159,7 @@ export default function createLocationTrackingRouter(
       const [staff, trackedRoles] = await Promise.all([directory.staff(), directory.trackedRoles()]);
       const person = staff.find(s => s.id === userId);
       // Someone outside the team, or not tracked, is "not found" — never "forbidden", so ids can't be probed.
-      if (!person || !trackedRoles.has(person.role) || !inTeam(teammatesOf(meOf(req), staff), userId)) return res.status(404).json({ message: 'Person not found.' });
+      if (!person || !trackedRoles.has(person.role) || !inTeam(scopeOf(meOf(req), 'team_location', staff), userId)) return res.status(404).json({ message: 'Person not found.' });
       const day = typeof req.query.date === 'string' && req.query.date ? req.query.date : trackingDay(now(), person.branch);
       const bounds = dayBounds(day, person.branch);
       if (!bounds) return res.status(400).json({ message: 'Pick a day as YYYY-MM-DD.' });

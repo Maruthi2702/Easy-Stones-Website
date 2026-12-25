@@ -7,6 +7,9 @@ import useTouched from '../../../components/shared/form/useTouched';
 import LocationsPicker from './LocationsPicker';
 import CopyButton from './CopyButton';
 import SignInHandover from './SignInHandover';
+import ReportsToHistory from './ReportsToHistory';
+import { reportsToProblem, REPORTS_TO_MESSAGES, skipsBranch } from '../../../utils/orgChart';
+import type { Loose } from '../../../types/records';
 import { withDriverHandover } from './userAccess';
 import { API_URL } from '../../../config/api';
 import { authFetch } from '../../../api/authFetch';
@@ -96,7 +99,22 @@ export default function EditUserForm({ user, roles, locations, describeRole, onC
     };
     const touch = (field: keyof EditUserValues) => touchField(field, String(values[field] ?? '') !== String(initial[field] ?? ''));
 
-    const allErrors = useMemo(() => ({ ...validateUserEdit(values, initial), ...serverErrors }), [values, initial, serverErrors]);
+    // Reports to: the same checks the server makes (never themselves, someone on the list, active, no loop).
+    const reportsToError = useMemo(() => {
+        if (!people || values.reportsToId === initial.reportsToId) return '';
+        const problem = reportsToProblem(user._id, values.reportsToId, people as Loose[]);
+        return problem ? REPORTS_TO_MESSAGES[problem] : '';
+    }, [people, user._id, values.reportsToId, initial.reportsToId]);
+    // Reporting to someone who works at none of their locations skips the branch manager (say so; it isn't an error).
+    const skipNote = useMemo(() => {
+        if (!people || !values.reportsToId || reportsToError) return '';
+        const me = { ...user, id: String(user._id), location: values.location, assignedLocations: values.assignedLocations, reportsToId: values.reportsToId };
+        if (!skipsBranch(me, people as Loose[])) return '';
+        const manager = people.find((p) => String(p._id) === values.reportsToId);
+        const managerName = String(manager?.displayName || '').trim() || prettifyUsername(String(manager?.username || ''));
+        return `${managerName} isn’t a manager at ${values.location || 'their location'}, so ${name} skips the branch manager there. Place screens (Daily Report, Deliveries, Check-In Log and the rest) don’t change.`;
+    }, [people, user, name, values.reportsToId, values.location, values.assignedLocations, reportsToError]);
+    const allErrors = useMemo<Record<string, string>>(() => ({ ...validateUserEdit(values, initial), ...(reportsToError ? { reportsToId: reportsToError } : {}), ...serverErrors }), [values, initial, reportsToError, serverErrors]);
     const shown = (field: string) => (allErrors[field] && (submitted || touched[field] || serverErrors[field]) ? allErrors[field] : '');
     const visibleErrors = Object.fromEntries(Object.keys(FIELD_LABELS).filter((k) => allErrors[k]).map((k) => [k, allErrors[k]]));
 
@@ -135,7 +153,7 @@ export default function EditUserForm({ user, roles, locations, describeRole, onC
     const submit = async () => {
         setSubmitted(true);
         setFormError('');
-        const errors = validateUserEdit(values, initial);
+        const errors: Record<string, string> = { ...validateUserEdit(values, initial), ...(reportsToError ? { reportsToId: reportsToError } : {}) };
         const first = Object.keys(FIELD_LABELS).find((k) => errors[k] || serverErrors[k]);
         if (first) {
             goToField(first);
@@ -330,6 +348,8 @@ export default function EditUserForm({ user, roles, locations, describeRole, onC
                             keepInForm
                             error={shown('reportsToId')}
                         />
+                        {skipNote && <div className="fm-note-box reports-to-skip-note">{skipNote}</div>}
+                        <ReportsToHistory userId={String(user._id)} />
                     </FormField>
                 )}
             </FormSection>

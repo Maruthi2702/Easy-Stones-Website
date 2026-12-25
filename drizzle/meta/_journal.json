@@ -456,6 +456,13 @@
       "when": 1798006215592,
       "tag": "0064_card_expenses_day_index",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1798047191282,
+      "tag": "0065_reports_to_log",
+      "breakpoints": true
     }
   ]
 }

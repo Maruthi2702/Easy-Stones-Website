@@ -6,7 +6,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 
 // Who is on whose team comes from the staff directory; the test says it directly.
 const team = vi.hoisted(() => ({ ids: new Set<string>() }));
-vi.mock('../services/teamDirectory.ts', () => ({ teamOfRequest: async () => team.ids }));
+vi.mock('../services/teamDirectory.ts', () => ({ reachOfRequest: async () => team.ids }));
 import express from 'express';
 import request from 'supertest';
 import { PGlite } from '@electric-sql/pglite';

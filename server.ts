@@ -206,7 +206,9 @@ import { startAutoSubmitDailyReports } from './src/jobs/autoSubmitDailyReports.t
 import { ANY_EDIT_VISIT_PERMISSIONS, ANY_DELETE_VISIT_PERMISSIONS } from './src/utils/visitAccess.ts';
 import { homeLocationOf, homeLocationProblem, fallbackHomeLocation } from './src/utils/locationFilter.ts';
 import { dashboardRangeDates } from './src/utils/dashboardMatch.ts';
-import { dashboardPeopleOf, teamOfRequest, useStaffDirectoryCache } from './src/services/teamDirectory.ts';
+import { dashboardPeopleOf, reachOfRequest, useStaffDirectoryCache } from './src/services/teamDirectory.ts';
+import { reportsToProblem, REPORTS_TO_MESSAGES } from './src/utils/orgChart.ts';
+import { recordReportsToChange, reportsToChangesFor } from './src/db/reportsToLog/index.ts';
 import { pickPanelFollowUps } from './src/utils/followUpPanel.ts';
 import { FOLLOW_UP_RANGE_IDS, FOLLOW_UP_STATUSES, followUpsInView, withStatus, followUpCounts, doneThisWeek } from './src/utils/followUpList.ts';
 import createScheduleRouter, { createScheduleEmitter } from './src/routes/schedule.ts';
@@ -1198,6 +1200,8 @@ const authenticate = async (req: Request, res: Response, next: NextFunction) => 
       role: dbUser.role,
       permissions: dbUser.permissions,   // always fresh from DB
       assignedLocations: dbUser.assignedLocations || ['Seattle'],
+      // The home location: people screens measure "my locations" as home + assigned (src/utils/teamScope.ts).
+      location: dbUser.location ?? undefined,
       type: 'staff'
     };
 
@@ -1656,11 +1660,17 @@ app.put('/api/admin/users/:id', authenticate, requireAction(USERS.EDIT), validat
       nextRole = String(role || '').trim().toLowerCase();
       if (!nextRole || !(await staffData.roleExists({ name: nextRole }))) return fail('role', 'Pick a role');
     }
-    // "Reports to" (the Weekly Report goes to them): empty clears it, never themselves, always someone who exists.
+    // "Reports to" (the Weekly Report goes to them, and My people follows it): empty clears it. Never themselves,
+    // someone who exists, someone active, and never a loop (src/utils/orgChart.ts reportsToProblem, which the form asks too).
     const nextReportsTo = reportsToId === undefined ? undefined : String(reportsToId ?? '').trim();
-    if (nextReportsTo) {
-      if (nextReportsTo === String(user._id)) return fail('reportsToId', 'They can’t report to themselves');
-      if (!(await staffData.userExists({ _id: nextReportsTo }))) return fail('reportsToId', 'Pick someone from the list');
+    const reportsToBefore = String(user.reportsToId || '');
+    let reportsToStaff: Loose[] | null = null;
+    if (nextReportsTo && nextReportsTo !== reportsToBefore) {
+      reportsToStaff = await staffData.findUsers({}, { select: '_id displayName username isActive reportsToId' });
+      const problem = reportsToProblem(String(user._id), nextReportsTo, reportsToStaff);
+      if (problem) return fail('reportsToId', REPORTS_TO_MESSAGES[problem]);
+    } else if (nextReportsTo && nextReportsTo === String(user._id)) {
+      return fail('reportsToId', REPORTS_TO_MESSAGES.self);
     }
     // A temporary password or an invite link is its own action (Reset sign-in).
     if ((signInReset !== undefined || password !== undefined) && !can(req.user, USERS.RESET_SIGN_IN)) {
@@ -1745,6 +1755,21 @@ app.put('/api/admin/users/:id', authenticate, requireAction(USERS.EDIT), validat
     user.editedAt = new Date();
     await user.save();
 
+    // Every change to someone's Reports to is kept, with who changed it (src/db/reportsToLog). Written after the save:
+    // a failure to log is reported, never undoes the save.
+    if (nextReportsTo !== undefined && nextReportsTo !== reportsToBefore) {
+      try {
+        const names = reportsToStaff ?? await staffData.findUsers({}, { select: '_id displayName username' });
+        const nameOf = (id: string) => { const u = names.find((x: Loose) => String(x._id) === id); return u ? displayNameOf(u) : ''; };
+        await recordReportsToChange({
+          userId: String(user._id), fromId: reportsToBefore, fromName: nameOf(reportsToBefore), toId: nextReportsTo, toName: nameOf(nextReportsTo),
+          byId: String(req.userId || ''), byName: String(req.user?.displayName || req.user?.username || '')
+        });
+      } catch (err) {
+        console.error('Reports to change log write failed:', err);
+      }
+    }
+
     // Customers cache their owning rep's name so the customer list — an
     // aggregation that pages over every account — needs no $lookup per row.
     // Nothing else re-derives that copy, so before this a rename left every
@@ -1807,6 +1832,19 @@ app.put('/api/admin/users/:id', authenticate, requireAction(USERS.EDIT), validat
     });
   } catch (error) {
     res.status(500).json({ message: 'Failed to update user', error: (error as Error).message });
+  }
+});
+
+// The Reports to change log for one person (Edit user, the Org chart): who changed it, from whom to whom, when. Anyone who
+// can open the Users list may read it; it names no one they can't already see there.
+app.get('/api/admin/users/:id/reports-to-log', authenticate, requireArea('users'), validateScalarRequest, async (req: Request, res: Response) => {
+  const requestParams = scalarParams(req);
+  try {
+    if (!/^[0-9a-f]{24}$/i.test(String(requestParams.id || ''))) return res.status(404).json({ message: 'User not found' });
+    res.json({ changes: await reportsToChangesFor(String(requestParams.id).toLowerCase()) });
+  } catch (error) {
+    console.error('Reports to change log read failed:', error);
+    res.status(500).json({ message: 'Could not load the change log' });
   }
 });
 
@@ -1925,9 +1963,13 @@ app.get('/api/admin/roles', verifyAnyAuth, requireArea('roles', { alsoRoles: tru
 // Create a new custom role (manage_users permission needed)
 app.post('/api/admin/roles', verifyAnyAuth, requireAction(ROLES.ADD), async (req: Request, res: Response) => {
   try {
-    const { name, displayName, permissions } = req.body;
+    // Duplicate role (Roles & Permissions) sends the copied role's permissions and the roles it may manage.
+    const { name, displayName, permissions, manageableRoles } = req.body;
     if (!name || !displayName) {
       return res.status(400).json({ message: 'Role name and display name are required' });
+    }
+    if (permissions !== undefined && (!Array.isArray(permissions) || !permissions.every((p: unknown) => typeof p === 'string'))) {
+      return res.status(400).json({ message: 'Permissions must be a list of switches' });
     }
 
     const cleanName = name.trim().toLowerCase().replace(/\s+/g, '_');
@@ -1939,7 +1981,8 @@ app.post('/api/admin/roles', verifyAnyAuth, requireAction(ROLES.ADD), async (req
     const newRole = await staffData.newRoleDoc({
       name: cleanName,
       displayName,
-      permissions: permissions || [],
+      permissions: permissions ? [...new Set(permissions as string[])] : [],
+      ...(Array.isArray(manageableRoles) ? { manageableRoles: cleanManageableRoles(manageableRoles, cleanName, protectedRoleNames(await staffData.rolesList())) } : {}),
       isSystem: false
     });
 
@@ -2948,7 +2991,7 @@ app.get('/api/salesreps', authenticate, requireSalesPage, async (req: Request, r
   try {
     res.json(await cachedList('salesreps', async () => {
     const [users, driverRoles, repRoles] = await Promise.all([
-      staffData.findUsers({}, { select: 'username displayName email role location assignedLocations isActive' }),
+      staffData.findUsers({}, { select: 'username displayName email role location assignedLocations isActive reportsToId' }),
       // Roles with Delivery Schedule → Driver view: their users are the truck
       // columns on the delivery board (src/api/deliverySchedule.js). Sent as a
       // flag per user rather than every user's permission list.
@@ -2972,6 +3015,8 @@ app.get('/api/salesreps', authenticate, requireSalesPage, async (req: Request, r
       assignedLocations: user.assignedLocations || [],
       isDeliveryDriver: driverRoleNames.has(user.role),
       isSalesRep: salesRepRoleNames.has(user.role),
+      // Who they report to: the screens work out My people from it (src/utils/orgChart.ts), as the server does.
+      reportsToId: user.reportsToId ? String(user.reportsToId) : null,
       // Deactivated in Users & Roles: kept in this list so their name still
       // shows on what they did, but offered for nothing new.
       isActive: user.isActive !== false
@@ -3370,7 +3415,7 @@ app.delete('/api/customers/:customerId/visits/:visitId', authenticate, requireAn
     // src/db/customers: MongoDB, or Postgres once DB_CUSTOMERS=postgres.
     const result = await customerData.deleteVisitWithResource({
       customerId, visitId, actor: { id: req.userId, permissions: req.user?.permissions },
-      team: () => teamOfRequest(req), performer: { id: performedBy, name: performedByName },
+      team: () => reachOfRequest(req), performer: { id: performedBy, name: performedByName },
       performedByRole: req.authType, logId: newId()
     });
     if (result.outcome === 'no-customer') {

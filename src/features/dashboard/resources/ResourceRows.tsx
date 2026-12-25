@@ -16,8 +16,8 @@ import {
 export type ResourceRowActions = {
     currentUser: Loose | null;
     currentUserId: string | null;
-    /** Who is on the viewer's team, for the "branch" switches (useMyTeam). */
-    team: '*' | Set<string>;
+    /** What the viewer reaches (useMyTeam): the team their Edit / Delete level means. */
+    team: unknown;
     /** The resource being opened (its row waits). */
     loadingResourceId: string | null;
     onViewResource: (resource: Loose) => void;
