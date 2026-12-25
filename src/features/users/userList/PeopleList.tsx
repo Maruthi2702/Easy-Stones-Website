@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, Plus, X, MoreHorizontal, Users as UsersIcon, Network, Eye, Edit2, Key, UserCheck, UserX, Trash2, Mail } from 'lucide-react';
+import { Search, Plus, X, MoreHorizontal, SlidersHorizontal, Users as UsersIcon, Network, Eye, Edit2, Key, UserCheck, UserX, Trash2, Mail } from 'lucide-react';
 import Pagination from '../../../components/shared/Pagination';
 import { usePagination } from '../../../components/shared/paginationConfig';
 import { prettifyUsername } from '../../../utils/textUtils';
 import { homeLocationOf } from '../../../utils/locationFilter';
 import { lockedUntilTime } from '../../../utils/userForm';
 import { onlineStatusOf } from '../../../utils/userPresence';
-import { FilterDropdown, LocationTag } from '../../customers/list/parts';
+import { LocationTag, RepBadge } from '../../customers/list/parts';
+import { LETTERS } from '../../customers/list/listOptions';
 import { anchoredMenuStyle, copyText, useDismiss } from '../../customers/list/uiHelpers';
 import { roleDisplayName } from './usersList';
 import { FLAG_ORDER, FLAG_WORDS, namesById, reportsToName } from './peopleFlags';
@@ -89,10 +90,15 @@ export default function PeopleList(p: PeopleListProps) {
     const [onlineF, setOnlineF] = useState<string[]>([]);
     const [flagF, setFlagF] = useState<string[]>([]);
     const [moreOpen, setMoreOpen] = useState(false);
+    const [filtersOpen, setFiltersOpen] = useState(false);
+    const filtersRef = useRef<HTMLDivElement>(null);
     const [notice, setNotice] = useState('');
+    const [letter, setLetter] = useState('');
+    const [selected, setSelected] = useState<Set<string>>(new Set());
     const moreRef = useRef<HTMLDivElement>(null);
     const searchRef = useRef<HTMLInputElement>(null);
     useDismiss(moreOpen, setMoreOpen, moreRef);
+    useDismiss(filtersOpen, setFiltersOpen, filtersRef);
     const pg = usePagination();
     const names = useMemo(() => namesById(users), [users]);
 
@@ -118,17 +124,30 @@ export default function PeopleList(p: PeopleListProps) {
             }
             if (onlineF.length && !onlineF.includes(stateOf(u))) return false;
             if (flagF.length && !(flags?.byId.get(String(u._id)) || []).some((f) => flagF.includes(f))) return false;
+            if (letter) {
+                const first = nameOf(u).charAt(0).toUpperCase();
+                if (letter === '#' ? /[A-Z]/.test(first) : first !== letter) return false;
+            }
             return true;
         }).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
-    }, [users, search, roleF, locF, onlineF, flagF, flags, roles, live]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [users, search, roleF, locF, onlineF, flagF, letter, flags, roles, live]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const { currentPage, setCurrentPage, rowsPerPage, setRowsPerPage, resetPage } = pg;
     const withReset = <T,>(setter: (v: T) => void) => (v: T) => { setter(v); resetPage(); };
     const totalPages = Math.max(1, Math.ceil(filtered.length / rowsPerPage));
     const page = Math.min(currentPage, totalPages);
     const rows = filtered.slice((page - 1) * rowsPerPage, page * rowsPerPage);
-    const filterCount = roleF.length + locF.length + onlineF.length + flagF.length;
-    const clearAll = () => { setRoleF([]); setLocF([]); setOnlineF([]); setFlagF([]); resetPage(); };
+    const filterCount = roleF.length + locF.length + onlineF.length + flagF.length + (letter ? 1 : 0);
+    const clearAll = () => { setRoleF([]); setLocF([]); setOnlineF([]); setFlagF([]); setLetter(''); resetPage(); };
+    const toggle = (id: string) => setSelected((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+    const allOnPage = rows.length > 0 && rows.every((u) => selected.has(String(u._id)));
+    const someOnPage = !allOnPage && rows.some((u) => selected.has(String(u._id)));
+    const toggleAll = () => setSelected((prev) => { const n = new Set(prev); rows.forEach((u) => (allOnPage ? n.delete(String(u._id)) : n.add(String(u._id)))); return n; });
+    const flash = (text: string) => { setNotice(text); setTimeout(() => setNotice(''), 2500); };
+    const copyEmails = async (list: UserRecord[]) => {
+        const emails = list.filter((u) => u.isActive !== false && u.email).map((u) => u.email as string);
+        flash((await copyText(emails.join(', '))) ? `Copied ${emails.length} ${emails.length === 1 ? 'email' : 'emails'}` : 'Couldn’t copy. Your browser blocked it.');
+    };
     const onlineNow = users.filter((u) => live.has(String(u._id))).length;
 
     const rowMenuItems = (u: UserRecord) => {
@@ -143,14 +162,63 @@ export default function PeopleList(p: PeopleListProps) {
         return items;
     };
 
-    const filterControls = (
-        <>
-            <FilterDropdown label="Role" allLabel="Role: All" options={roles.map((r) => ({ value: r.name, label: r.displayName, n: users.filter((u) => u.role === r.name && u.isActive !== false).length }))} selected={roleF} onChange={withReset(setRoleF)} searchable={roles.length > 8} />
-            <FilterDropdown label="Location" allLabel="Location: All" options={locations.map((l) => ({ value: l, label: l }))} selected={locF} onChange={withReset(setLocF)} searchable={locations.length > 8} />
-            <FilterDropdown label="Online" allLabel="Online: All" options={ONLINE_CHOICES.map((o) => ({ ...o, n: users.filter((u) => stateOf(u) === o.value).length }))} selected={onlineF} onChange={withReset(setOnlineF)} />
-            {flags && FLAG_ORDER.some((f) => flags.counts[f] > 0) && (
-                <FilterDropdown label="Needs attention" allLabel="Needs attention" options={FLAG_ORDER.filter((f) => flags.counts[f] > 0).map((f) => ({ value: f, label: FLAG_WORDS[f].row, dot: FLAG_WORDS[f].tone === 'blue' ? 'new' : 'try', n: flags.counts[f] }))} selected={flagF} onChange={withReset(setFlagF)} align="right" />
+    // Every filter lives in one panel behind the filter icon beside ⋯ (owner, 2026-12-25), a section per filter.
+    const sections: { key: string; label: string; selected: string[]; set: (v: string[]) => void; options: { value: string; label: string; dot?: string; n?: number }[] }[] = [
+        { key: 'role', label: 'Role', selected: roleF, set: setRoleF, options: roles.map((r) => ({ value: r.name, label: r.displayName, n: users.filter((u) => u.role === r.name && u.isActive !== false).length })) },
+        { key: 'loc', label: 'Location', selected: locF, set: setLocF, options: locations.map((l) => ({ value: l, label: l })) },
+        { key: 'online', label: 'Online', selected: onlineF, set: setOnlineF, options: ONLINE_CHOICES.map((o) => ({ ...o, n: users.filter((u) => stateOf(u) === o.value).length })) },
+        ...(flags && FLAG_ORDER.some((f) => flags.counts[f] > 0) ? [{ key: 'flag', label: 'Needs attention', selected: flagF, set: setFlagF, options: FLAG_ORDER.filter((f) => flags.counts[f] > 0).map((f) => ({ value: f, label: FLAG_WORDS[f].row, dot: FLAG_WORDS[f].tone === 'blue' ? 'new' : 'try', n: flags.counts[f] })) }] : [])
+    ];
+    const setCount = roleF.length + locF.length + onlineF.length + flagF.length;
+    const toggleIn = (sec: typeof sections[number], v: string) => { sec.set(sec.selected.includes(v) ? sec.selected.filter((x) => x !== v) : [...sec.selected, v]); resetPage(); };
+    const filtersPanel = (
+        <div className="cl-rowmenu" ref={filtersRef}>
+            <button type="button" className={`cl-ib box users-cl-filter-btn${setCount ? ' set' : ''}`} aria-label={setCount ? `Filters, ${setCount} on` : 'Filters'} aria-haspopup="dialog" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((o) => !o)}>
+                <SlidersHorizontal size={17} aria-hidden="true" />
+                {setCount > 0 && <span className="users-cl-filter-n">{setCount}</span>}
+            </button>
+            {filtersOpen && (
+                <>
+                    <div className="users-cl-sheet-scrim" onClick={() => setFiltersOpen(false)} aria-hidden="true" />
+                    <div className="cl-pop right users-cl-filters" role="dialog" aria-label="Filters">
+                        <div className="users-cl-filters-head">
+                            <b>Filters</b>
+                            <span className="cl-muted">{filtered.length} of {users.length}</span>
+                            <button type="button" className="cl-ib" aria-label="Close filters" onClick={() => setFiltersOpen(false)}><X size={16} /></button>
+                        </div>
+                        <div className="users-cl-filters-body">
+                            {sections.map((sec) => (
+                                <div key={sec.key} className="users-cl-filters-sec">
+                                    <div className="cl-pop-grp">{sec.label}{sec.selected.length > 0 && <button type="button" className="users-cl-filters-clear" onClick={() => { sec.set([]); resetPage(); }}>Clear</button>}</div>
+                                    {sec.options.map((o) => (
+                                        <label key={o.value} className="cl-opt">
+                                            <input type="checkbox" checked={sec.selected.includes(o.value)} onChange={() => toggleIn(sec, o.value)} />
+                                            {o.dot && <span className={`cl-dot ${o.dot}`} aria-hidden="true" />}
+                                            <span>{o.label}</span>
+                                            {o.n !== undefined && <span className="n">{o.n}</span>}
+                                        </label>
+                                    ))}
+                                </div>
+                            ))}
+                        </div>
+                        <div className="users-cl-filters-foot">
+                            <button type="button" className="cl-btn sm" onClick={clearAll} disabled={!setCount && !letter}>Clear all</button>
+                            <button type="button" className="cl-btn gold sm" onClick={() => setFiltersOpen(false)}>Show {filtered.length} {filtered.length === 1 ? 'person' : 'people'}</button>
+                        </div>
+                    </div>
+                </>
             )}
+        </div>
+    );
+    // What is filtered shows as removable chips in the tabs row, so the panel can stay closed.
+    const activeChips = (
+        <>
+            {sections.flatMap((sec) => sec.selected.map((v) => (
+                <button key={`${sec.key}-${v}`} type="button" className="cl-dd-btn set" onClick={() => toggleIn(sec, v)} aria-label={`Remove ${sec.label}: ${sec.options.find((o) => o.value === v)?.label ?? v}`}>
+                    <span className="k">{sec.label}:</span><span className="lbl">{sec.options.find((o) => o.value === v)?.label ?? v}</span><X size={13} aria-hidden="true" />
+                </button>
+            )))}
+            {letter && <button type="button" className="cl-dd-btn set" onClick={() => { setLetter(''); resetPage(); }} aria-label={`Clear starts-with ${letter}`}>Starts with {letter} <X size={13} aria-hidden="true" /></button>}
             {filterCount > 0 && <button type="button" className="cl-btn sm" style={{ border: 0, background: 'none', color: 'var(--cl-gold-ink)' }} onClick={clearAll}>Clear all</button>}
         </>
     );
@@ -188,18 +256,14 @@ export default function PeopleList(p: PeopleListProps) {
                         ? <button type="button" className="cl-ib" style={{ width: 26, height: 26 }} onClick={() => setSearch('')} aria-label="Clear search"><X size={14} /></button>
                         : <kbd className="cl-kbd cl-hide-narrow">/</kbd>}
                 </label>
+                {view === 'people' && filtersPanel}
                 <div className="cl-rowmenu" ref={moreRef}>
                     <button type="button" className="cl-ib box" aria-label="More actions" aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
                         <MoreHorizontal size={18} />
                     </button>
                     {moreOpen && (
                         <div className="cl-pop right" role="menu" style={{ minWidth: 240 }}>
-                            <button type="button" role="menuitem" className="cl-opt" onClick={async () => {
-                                setMoreOpen(false);
-                                const emails = filtered.filter((u) => u.isActive !== false && u.email).map((u) => u.email).join(', ');
-                                setNotice((await copyText(emails)) ? `Copied ${filtered.filter((u) => u.isActive !== false && u.email).length} emails` : 'Couldn’t copy. Your browser blocked it.');
-                                setTimeout(() => setNotice(''), 2500);
-                            }}><Mail size={16} aria-hidden="true" />Copy emails of this list</button>
+                            <button type="button" role="menuitem" className="cl-opt" onClick={() => { setMoreOpen(false); copyEmails(filtered); }}><Mail size={16} aria-hidden="true" />Copy emails of this list</button>
                             <button type="button" role="menuitem" className="cl-opt" onClick={() => { setMoreOpen(false); setOnlineF(['active']); resetPage(); }}><UsersIcon size={16} aria-hidden="true" />Show who’s online ({onlineNow})</button>
                         </div>
                     )}
@@ -219,31 +283,35 @@ export default function PeopleList(p: PeopleListProps) {
                         </button>
                     )}
                 </div>
-                {view === 'people' && <div className="cl-filters cl-hide-narrow">{filterControls}</div>}
+                {view === 'people' && filterCount > 0 && <div className="cl-filters cl-hide-narrow">{activeChips}</div>}
             </div>
-            {view === 'people' && <div className="cl-bar cl-only-narrow users-cl-bar">{filterControls}</div>}
+            {view === 'people' && filterCount > 0 && <div className="cl-bar cl-only-narrow users-cl-bar">{activeChips}</div>}
 
             {notice && <div role="status" className="cl-sec" style={{ padding: '10px 14px', marginBottom: 10, fontSize: 13.5 }}>{notice}</div>}
 
             {view === 'chart' ? p.chart : (
                 <>
-                    {/* Desktop and tablet: the table */}
-                    <div className="cl-card users-cl-table">
+                    {/* Desktop and tablet: the table, the pager and the A–Z strip, as on Customers */}
+                    <div className="cl-body users-cl-table">
+                    <div className="cl-card">
                         <div className="cl-tablewrap">
                             <table className="cl-table">
                                 <colgroup>
-                                    <col style={{ width: '22%' }} /><col style={{ width: '21%' }} /><col style={{ width: 170 }} />
+                                    <col style={{ width: 44 }} /><col style={{ width: '20%' }} /><col style={{ width: '21%' }} /><col style={{ width: 170 }} />
                                     <col style={{ width: 130 }} />{!teamMode && <col style={{ width: '16%' }} />}<col style={{ width: 175 }} /><col style={{ width: 48 }} />
                                 </colgroup>
                                 <thead>
                                     <tr>
+                                        <th style={{ width: 44 }}>
+                                            <input type="checkbox" aria-label="Select everyone on this page" checked={allOnPage} ref={(el) => { if (el) el.indeterminate = someOnPage; }} onChange={toggleAll} />
+                                        </th>
                                         <th>Name</th><th>Email &amp; phone</th><th>Role</th><th>Locations</th>{!teamMode && <th>Reports to</th>}<th>Online</th>
                                         <th><span className="cl-sr">Actions</span></th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {rows.length === 0 ? (
-                                        <tr><td colSpan={teamMode ? 6 : 7}>
+                                        <tr><td colSpan={teamMode ? 7 : 8}>
                                             <div className="cl-empty">
                                                 <span className="cl-empty-ic"><Search size={26} aria-hidden="true" /></span>
                                                 <h3>Nobody matches</h3>
@@ -252,23 +320,21 @@ export default function PeopleList(p: PeopleListProps) {
                                             </div>
                                         </td></tr>
                                     ) : rows.map((u) => (
-                                        <tr key={u._id} className={[p.openId === u._id ? 'is-open' : '', u.isActive === false ? 'is-low' : ''].join(' ').trim() || undefined} onClick={() => open(u)}>
+                                        <tr key={u._id} className={[selected.has(String(u._id)) ? 'is-sel' : '', p.openId === u._id ? 'is-open' : '', u.isActive === false ? 'is-low' : ''].join(' ').trim() || undefined} onClick={() => open(u)}>
+                                            <td onClick={(e) => e.stopPropagation()}>
+                                                <input type="checkbox" aria-label={`Select ${nameOf(u)}`} checked={selected.has(String(u._id))} onChange={() => toggle(String(u._id))} />
+                                            </td>
                                             <td>
-                                                <div className="users-cl-name">
-                                                    <span className="cl-av lg" aria-hidden="true">{initials(u)}</span>
-                                                    <div style={{ minWidth: 0 }}>
-                                                        <div className="cl-co">
-                                                            <button type="button" className="cl-colink" onClick={(e) => { e.stopPropagation(); open(u); }}>{nameOf(u)}</button>
-                                                            {lockedUntilTime(u) && <span className="cl-lvl users-cl-locked" title={`Locked until ${lockedUntilTime(u)}`}>Locked</span>}
-                                                        </div>
-                                                        <div className="cl-sub">{u.username}</div>
-                                                    </div>
+                                                <div className="cl-co">
+                                                    <button type="button" className="cl-colink" onClick={(e) => { e.stopPropagation(); open(u); }}>{nameOf(u)}</button>
+                                                    {lockedUntilTime(u) && <span className="cl-lvl users-cl-locked" title={`Locked until ${lockedUntilTime(u)}`}>Locked</span>}
                                                 </div>
+                                                <div className="cl-sub">{u.username}</div>
                                             </td>
                                             <td>{u.email ? <div className="cl-cp">{u.email}</div> : <span className="cl-miss">No email</span>}{u.phone && <div className="cl-sub">{u.phone}</div>}</td>
                                             <td><span className="cl-lvl">{roleDisplayName(roles, u.role)}</span></td>
                                             <td>{locs(u)}</td>
-                                            {!teamMode && <td>{reportsToName(u, names) || <span className="cl-muted">No one</span>}<div>{flagPills(u)}</div></td>}
+                                            {!teamMode && <td>{reportsToName(u, names) ? <RepBadge name={reportsToName(u, names)} /> : <span className="cl-muted">No one</span>}<div>{flagPills(u)}</div></td>}
                                             <td>{online(u)}</td>
                                             <td onClick={(e) => e.stopPropagation()}><RowMenu user={u} items={rowMenuItems(u)} /></td>
                                         </tr>
@@ -277,6 +343,13 @@ export default function PeopleList(p: PeopleListProps) {
                             </table>
                         </div>
                         <Pagination currentPage={page} totalPages={totalPages} totalCount={filtered.length} rowsPerPage={rowsPerPage} onPageChange={setCurrentPage} onRowsPerPageChange={setRowsPerPage} />
+                    </div>
+                    <nav className="cl-az" aria-label="Jump to letter">
+                        {LETTERS.map((l) => (
+                            <button key={l} type="button" aria-pressed={letter === l} aria-label={l === '#' ? 'Names starting with a number or symbol' : `Names starting with ${l}`}
+                                onClick={() => { setLetter((cur) => (cur === l ? '' : l)); resetPage(); }}>{l}</button>
+                        ))}
+                    </nav>
                     </div>
 
                     {/* Phone: a card per person */}
@@ -303,6 +376,13 @@ export default function PeopleList(p: PeopleListProps) {
                 </>
             )}
 
+            {selected.size > 0 && (
+                <div className="cl-bulk cl" role="region" aria-label="Selected people">
+                    <b aria-live="polite">{selected.size} selected</b>
+                    <button type="button" className="cl-bb" onClick={() => copyEmails(users.filter((u) => selected.has(String(u._id))))}><Mail size={16} aria-hidden="true" />Copy emails</button>
+                    <button type="button" className="cl-bb" aria-label="Clear selection" onClick={() => setSelected(new Set())}><X size={16} /></button>
+                </div>
+            )}
             {allow.addUser && <button type="button" className="cl-fab" aria-label="Add user" onClick={actions.openAddUser}><Plus size={24} aria-hidden="true" /></button>}
         </div>
     );
