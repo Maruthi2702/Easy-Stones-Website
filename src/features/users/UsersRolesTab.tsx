@@ -10,6 +10,8 @@ import RolesSection from './roles/RolesSection';
 import LocationsSection from './locations/LocationsSection';
 import OrgChartView from './orgChart/OrgChartView';
 import { peopleFlags } from './userList/peopleFlags';
+import PersonPanel from './userList/PersonPanel';
+import type { UserRecord } from './types';
 import LocationForm from './locations/LocationForm';
 import AddUserForm from './userForm/AddUserForm';
 import EditUserForm from './userForm/EditUserForm';
@@ -74,6 +76,9 @@ const UsersRolesTab = ({ section = 'users', sidebarToggle, locations = [], fetch
     const [usersView, setUsersView] = useState<'people' | 'chart'>('people');
     const showChartSwitch = section === 'users' && !teamMode && !loading && !error;
     const flags = useMemo(() => (teamMode ? undefined : peopleFlags(users, roles)), [teamMode, users, roles]);
+    // The person panel (Users and Org chart): who they report to, their people, whose work they see.
+    const [person, setPerson] = useState<UserRecord | null>(null);
+    const openPerson = teamMode ? undefined : (u: UserRecord) => setPerson(users.find((x) => x._id === u._id) || u);
 
     return (
         <div className="users-roles-container">
@@ -109,12 +114,26 @@ const UsersRolesTab = ({ section = 'users', sidebarToggle, locations = [], fetch
             ) : (
                 <div className="sub-tab-content">
                     {subTab === 'users' && (usersView === 'chart' && showChartSwitch
-                        ? <OrgChartView users={users} roles={roles} locations={locations} flags={flags!} onOpen={userActions.openEditUser} />
-                        : <UsersSection users={users} roles={roles} live={live} filter={filter} actions={userActions} allow={allow} teamMode={teamMode} flags={flags} />
+                        ? <OrgChartView users={users} roles={roles} locations={locations} flags={flags!} onOpen={openPerson || userActions.openEditUser} />
+                        : <UsersSection users={users} roles={roles} live={live} filter={filter} actions={userActions} allow={allow} teamMode={teamMode} flags={flags} onOpenPerson={openPerson} />
                     )}
-                    {subTab === 'roles' && <RolesSection roles={roles} editor={roleEditor} allow={allow} />}
+                    {subTab === 'roles' && <RolesSection roles={roles} editor={roleEditor} allow={allow} users={users} />}
                     {subTab === 'locations' && <LocationsSection locations={locations} actions={locationActions} allow={allow} />}
                 </div>
+            )}
+
+            {person && (
+                <PersonPanel
+                    user={users.find((x) => x._id === person._id) || person}
+                    users={users}
+                    roles={roles}
+                    flags={flags}
+                    live={live}
+                    canEdit={allow.editUser}
+                    onEdit={(u) => { setPerson(null); userActions.openEditUser(u); }}
+                    onOpen={(u) => setPerson(u)}
+                    onClose={() => setPerson(null)}
+                />
             )}
 
             {locationForm && (

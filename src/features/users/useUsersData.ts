@@ -73,7 +73,7 @@ export function useUsersData({ section, me, teamMode, onRolesLoaded }: UsersData
             }
 
             // Each page loads only what it shows (and what the person may read).
-            const wantUsers = section === 'users' || (section === 'locations' && canOpenArea(me, 'users'));
+            const wantUsers = section === 'users' || ((section === 'locations' || section === 'roles') && canOpenArea(me, 'users'));
             const wantRoles = section === 'roles' || (section === 'users' && canReadRoles(me));
             const [usersRes, rolesRes] = await Promise.all([
                 wantUsers ? authFetch(`${API_URL}/api/admin/users`) : null,
