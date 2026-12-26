@@ -38,6 +38,12 @@ const roleSchema = new mongoose.Schema({
     type: [String],
     default: []
   },
+  // Credit Card Receipts (src/utils/secondApprovalLimit.ts, 2026-12-26): a cardholder of this role needs a second
+  // approval on a receipt of this many cents or more. Whole dollars, 0 to $100,000; $150.00 to start.
+  secondApprovalCents: {
+    type: Number,
+    default: 15000
+  },
   isSystem: {
     type: Boolean,
     default: false

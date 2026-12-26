@@ -3,10 +3,10 @@
  * the step-1-then-step-2 order). Shared by the server (src/routes/cardReceipts.ts, the reminder job
  * and routes) and the screens (src/features/cardReceipts/).
  *
- * Every receipt needs the **Accounting approval**; from $150.00 up it also needs a **second
+ * Every receipt needs the **Accounting approval**; from the cardholder's role's limit up ($150.00 unless the role says otherwise) it also needs a **second
  * approval**, given in parallel, by a different person:
  *
- *   Cardholder           Accounting approval           Second approval ($150+)
+ *   Cardholder           Accounting approval           Second approval (at the limit)
  *   staff (anyone else)  Accounting or an Admin        their branch's manager / director, or an Admin
  *   manager / director   Accounting or an Admin        an Admin
  *   accounting           another Accounting or Admin   an Admin
@@ -38,10 +38,15 @@
  * (`holderKindOf`), never from a role name.
  */
 import { can, CARD_RECEIPTS } from './cardReceipts.ts';
+import { DEFAULT_SECOND_APPROVAL_CENTS, meetsLimit } from './secondApprovalLimit.ts';
 
-/** From $150.00 up (owner: "$150 or above") a receipt needs the second approval. */
-export const SECOND_APPROVAL_CENTS = 15_000;
-export const needsSecondApproval = (cents: number | null | undefined) => (cents ?? 0) >= SECOND_APPROVAL_CENTS;
+/**
+ * At or above the receipt's limit a receipt needs the second approval. The limit is the cardholder's role's
+ * (src/utils/secondApprovalLimit.ts, 2026-12-26), saved on the receipt when it is sent; $150.00 when none is given.
+ */
+export const SECOND_APPROVAL_CENTS = DEFAULT_SECOND_APPROVAL_CENTS;
+export const needsSecondApproval = (cents: number | null | undefined, limitCents: unknown = DEFAULT_SECOND_APPROVAL_CENTS) =>
+  meetsLimit(cents, limitCents);
 
 /** Anyone with a `permissions` list: a signed-in viewer, or a staff member with their role's switches attached. */
 export type Who = { permissions?: readonly string[] | null } | null | undefined;
@@ -95,6 +100,11 @@ export type ApprovalState = {
   /** The cardholder's home branch saved on the expense. */
   location: string | null | undefined;
   cents: number;
+  /**
+   * The second-approval limit this receipt is judged by: the one saved on it when it was sent for approval, else the
+   * cardholder's role's limit now (`effectiveLimitCents`). Missing = $150.00.
+   */
+  secondLimitCents?: number | null;
   status: string;
   voided?: unknown;
   /** The Accounting approval (stored in the expense's `approval`). */
@@ -148,8 +158,8 @@ const isHolder = (viewer: ApprovalViewer, s: ApprovalState) =>
   String(viewer.id) === String(s.userId) || addedItAndMayNotJudge(viewer, s);
 const approver = (viewer: ApprovalViewer | null | undefined) => Boolean(viewer && can(viewer, CARD_RECEIPTS.APPROVE));
 
-export const secondNeeded = (s: Pick<ApprovalState, 'cents' | 'holderKind'> & { statementKind?: string | null }) =>
-  needsSecondApproval(s.cents) && s.holderKind !== 'admin' && !s.statementKind;
+export const secondNeeded = (s: Pick<ApprovalState, 'cents' | 'holderKind' | 'secondLimitCents'> & { statementKind?: string | null }) =>
+  needsSecondApproval(s.cents, s.secondLimitCents ?? DEFAULT_SECOND_APPROVAL_CENTS) && s.holderKind !== 'admin' && !s.statementKind;
 
 /** Who may give the second approval, ignoring whether it's open (also used to pick who an Ask may go to). */
 function mayGiveSecond(viewer: ApprovalViewer, s: ApprovalState) {

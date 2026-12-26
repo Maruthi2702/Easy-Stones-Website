@@ -33,6 +33,7 @@ export function expenseDoc(e: typeof cardExpenses.$inferSelect, locationName: st
     category: e.category ?? '', subcategory: e.subcategory, customerId: e.customerId ?? '', customerName: e.customerName,
     attendees: e.attendees, purpose: e.purpose, note: e.note, recurring: e.recurring,
     receiptUrl: e.receiptUrl, receiptHash: e.receiptHash, moreReceipts: e.moreReceipts, statementKind: e.statementKind, lostReason: e.lostReason, noReceipt: (e.noReceipt as Loose | null) ?? null, chargeChange: (e.chargeChange as Loose | null) ?? null, status: e.status,
+    secondLimitCents: e.secondLimitCents ?? null,
     approval: e.approvedById == null ? null
       : { by: e.approvedById, byName: e.approvedByName ?? '', at: e.approvedAt, comment: e.approvalComment ?? '', as: e.approvedAs ?? null },
     secondApproval: (e.secondApproval as Loose | null) ?? null,

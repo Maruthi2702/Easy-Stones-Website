@@ -20,6 +20,7 @@ import {
 } from './receiptApproval.ts';
 import { displayNameOf } from './salesReps.ts';
 import { RECEIPTS_PATH, receiptPath } from './receiptLink.ts';
+import { limitLabel } from './secondApprovalLimit.ts';
 
 export const HOUR_MS = 60 * 60 * 1000;
 export const DAY2_MS = 48 * HOUR_MS;
@@ -60,6 +61,8 @@ export type ReminderExpense = {
   reminders?: Reminders | null; createdAt?: string | Date | null; addedById?: string | null;
   /** A refund / fee / refunded-charge row made from a statement line: Accounting alone approves it. */
   statementKind?: string | null;
+  /** The second-approval limit saved on it when it was sent (src/utils/secondApprovalLimit.ts); missing = $150.00. */
+  secondLimitCents?: number | null;
   /** The bank of the card it was charged to ('amex' | 'encore' | 'other'), when known (`withIssuers`). */
   issuer?: string | null;
 };
@@ -114,7 +117,7 @@ export const staffIndex = (staff: readonly Person[]): StaffIndex => ({ list: sta
 /** The rules' view of an expense, with what the cardholder is now (their own role's switches). */
 export const approvalStateOf = (e: ReminderExpense, staff: StaffIndex): ApprovalState => ({
   userId: String(e.userId ?? ''), holderKind: staff.byId.has(String(e.userId ?? '')) ? holderKindOf(staff.byId.get(String(e.userId ?? ''))) : null, location: e.location ?? '',
-  cents: Number(e.cents) || 0, status: e.status, voided: e.voidedAt || null,
+  cents: Number(e.cents) || 0, secondLimitCents: e.secondLimitCents ?? null, status: e.status, voided: e.voidedAt || null,
   approval: e.approval ?? null, secondApproval: e.secondApproval ?? null, ask: e.ask ?? null,
   addedById: e.addedById ? String(e.addedById) : null
 });
@@ -359,7 +362,7 @@ export type ReaderContext = { staff: StaffIndex; readerId: string };
 
 /**
  * What a waiting receipt is waiting for, from the approval rules (owner, 2026-12-03): "Needs your Accounting approval",
- * "Needs your 2nd approval ($150+)", "Waiting for Accounting", "Waiting for a manager or Admin ($150+)", or the open
+ * "Needs your 2nd approval ($150+)" (the receipt's own limit), "Waiting for Accounting", "Waiting for a manager or Admin ($150+)", or the open
  * question. '' when nothing is outstanding (the caller then says "waiting for approval").
  */
 function waitingLine(e: ReminderExpense, own: boolean, holder: string, ctx: ReaderContext) {
@@ -378,9 +381,10 @@ function waitingLine(e: ReminderExpense, own: boolean, holder: string, ctx: Read
     (s.holderKind === 'staff' && isBranchManagerOf(viewer as never, s.location)));
   if (youAccounting && youSecond) return 'Needs your approval';
   if (youAccounting) return 'Needs your Accounting approval';
-  if (youSecond) return 'Needs your 2nd approval ($150+)';
+  const limit = limitLabel(s.secondLimitCents);
+  if (youSecond) return `Needs your 2nd approval (${limit}+)`;
   const secondWho = s.holderKind === 'staff' ? 'a manager or Admin' : 'an Admin';
-  const what = need.accounting && need.second ? `Accounting and ${secondWho}` : need.accounting ? 'Accounting' : `${secondWho} ($150+)`;
+  const what = need.accounting && need.second ? `Accounting and ${secondWho}` : need.accounting ? 'Accounting' : `${secondWho} (${limit}+)`;
   return `${subject}${subject ? 'is waiting' : 'Waiting'} for ${what}`;
 }
 

@@ -99,11 +99,17 @@ export const roles = pgTable('roles', {
   manageableRoles: text('manageable_roles').array().notNull().default(sql`'{}'::text[]`),
   /** Role names whose card receipts this role approves. */
   approvesCardReceiptsOf: text('approves_card_receipts_of').array().notNull().default(sql`'{}'::text[]`),
+  /**
+   * A cardholder of this role needs a second approval on a card receipt of this many cents or more (2026-12-26,
+   * src/utils/secondApprovalLimit.ts): whole dollars, 0 to $100,000; every role starts at $150.00.
+   */
+  secondApprovalCents: integer('second_approval_cents').notNull().default(15000),
   isSystem: boolean('is_system').notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt()
 }, t => [
-  idCheck('roles', t.id)
+  idCheck('roles', t.id),
+  check('roles_second_approval_cents_range', sql`${t.secondApprovalCents} >= 0 and ${t.secondApprovalCents} <= 10000000 and ${t.secondApprovalCents} % 100 = 0`)
 ]);
 
 export const users = pgTable('users', {

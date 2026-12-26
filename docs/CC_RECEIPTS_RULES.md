@@ -87,10 +87,21 @@ owner, 2026-12-18: "I don't want any of my code to have hard-coded values or per
   cardholder's own role's switches (`holderKindOf`, `holderKindsOf` in `cardReceipts.ts`; lists of people carry theirs through
   `src/services/rolePermissions.ts`; the statements read them in SQL by joining `roles`). The view sends `holderKind`, never a role.
 - Every receipt needs the **Accounting approval** (a role with the Accounting approval switch, or an Admin standing in).
-  **$150.00 and above** (`needsSecondApproval`) also needs a **second approval**, in parallel, by a
+  A receipt **at or above its second-approval limit** (`needsSecondApproval`, `secondNeeded`) also needs a **second approval**, in parallel, by a
   different person: for staff, their branch's manager / director or an Admin; for a manager's /
   director's / Accounting member's, an Admin; an **Admin's own** receipt needs Accounting only.
   Nobody approves their own. A lost receipt needs the approver's comment.
+- **The limit is per role** (2026-12-26, owner: "change the limit depending on the access level"; every rule in
+  `src/utils/secondApprovalLimit.ts`, tested). Roles & Permissions → Credit Card Receipts → **Second approval limit** (shown for a
+  role with My receipts whose receipts aren't private): whole dollars, $0 to $100,000, **$150 for every role to start**; $0 = every
+  receipt. The **cardholder's** role decides, never the approver's. The limit is **saved on the receipt** (`card_expenses.second_limit_cents`)
+  the first time it waits for approval — in `addExpense` / `changeExpense` of `src/db/cardReceipts/`, so every way in (the form, a statement
+  match, Accounting's edit) saves it alike — and **never changes after**: a later change to the role, or the person moving roles, leaves it
+  (a sent-back receipt sent again keeps it). Until it is sent it follows the role as it is now (`effectiveLimitCents`). Receipts sent before
+  this were given $150 by the migration. **No per-person limit** (owner, 2026-12-23): someone who needs another limit gets their own role
+  (Duplicate role copies the limit). The server refuses anything but whole dollars in range (`cleanSecondApprovalCents`, 400), so does the
+  database (`roles_second_approval_cents_range`). The view sends `secondLimitCents`; the screens' gold mark and "$150 or more also needs a
+  second approval" read it (`isBigReceipt(cents, limit)`, `secondApprovalLine`). Changing it isn't logged anywhere yet.
 - **Every receipt needs a category to be approved**, statement rows too (`CATEGORY_BEFORE_APPROVING`).
 - **Ask**: Accounting / an Admin asks an eligible approver; their comment approves; asking takes back
   Accounting's approval; while a question is open nobody else approves. The person asked may
@@ -656,7 +667,7 @@ like a repeat waits for its own Save anyway; a save carries `batch: {n, of}`.
 
 ## Not built / open (do not assume)
 
-Weekly Amex PDF check and closing a month; a per-role dollar limit for the $150 step; the daily
+Weekly Amex PDF check and closing a month; a log of who changed a role's second-approval limit; the daily
 digest's sending job; reading a deleted receipt back or restoring one; HEIC conversion for desktop
 Chrome / Firefox; a "same payment or different payments" question in the Upload dialog; Add several
 for every cardholder; a bank-summary check for Encore; real-reader tests on real receipts.

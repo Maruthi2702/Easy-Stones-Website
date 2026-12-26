@@ -2,6 +2,7 @@ import RowMenu from '../../../components/shared/RowMenu';
 import type { RowMenuItem } from '../../../components/shared/RowMenu';
 import { thumbUrl } from '../../../utils/receiptFile';
 import { formatMoney, isBigReceipt, statusOf, usDate } from '../../../utils/cardReceipts';
+import { limitLabel } from '../../../utils/secondApprovalLimit';
 import { statementKindLabel } from '../../../utils/statementRows';
 import { askAgeText } from '../../../utils/receiptApproval';
 import { chargeChangeLine } from '../../../utils/chargeChange';
@@ -167,7 +168,7 @@ export default function ExpenseList({ rows, isPhone, categories, showHolder, sho
                 ) : null}
                 <td><div className="ccr-st-m">{e.merchant}{e.statementKind ? <span className="ccr-tag" style={{ marginLeft: 8 }}>{statementKindLabel(e.statementKind)}</span> : null}</div></td>
                 <td className="ccr-col-wide">{e.category ? categoryText(categories, e) : <span className="ccr-muted">Not picked</span>}</td>
-                <td className={`ccr-num ccr-amt${isBigReceipt(e.cents) ? ' is-big' : ''}`} title={isBigReceipt(e.cents) ? '$150 or more' : undefined}>{formatMoney(e.cents)}</td>
+                <td className={`ccr-num ccr-amt${isBigReceipt(e.cents, e.secondLimitCents) ? ' is-big' : ''}`} title={isBigReceipt(e.cents, e.secondLimitCents) ? `${limitLabel(e.secondLimitCents)} or more` : undefined}>{formatMoney(e.cents)}</td>
                 <td><ExpenseStatus e={e} categories={categories} /></td>
                 <td className="ccr-col-wide"><Thumb e={e} /></td>
                 {rowActions ? (

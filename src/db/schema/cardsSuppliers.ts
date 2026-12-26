@@ -129,6 +129,11 @@ export const cardExpenses = pgTable('card_expenses', {
    */
   chargeChange: jsonb('charge_change'),
   status: text('status').notNull(),
+  /**
+   * The second-approval limit this receipt is judged by, saved from its cardholder's role the first time it is sent for
+   * approval (2026-12-26, src/utils/secondApprovalLimit.ts); null until then, when the role's limit now applies.
+   */
+  secondLimitCents: integer('second_limit_cents'),
   approvedById: text('approved_by_id'),
   approvedByName: text('approved_by_name'),
   approvedAt: moment('approved_at'),

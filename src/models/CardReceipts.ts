@@ -105,6 +105,8 @@ const cardExpenseSchema = new mongoose.Schema({
   /** "Charge changed, please verify": { reference, issuer, at, by, was, now } (src/utils/chargeChange.ts). Set only by the Postgres statement check. */
   chargeChange: { type: mongoose.Schema.Types.Mixed, default: null },
   status: { type: String, enum: ['missing', 'draft', 'waiting', 'sent_back', 'approved'], required: true },
+  // The second-approval limit saved from the cardholder's role when first sent for approval (src/utils/secondApprovalLimit.ts).
+  secondLimitCents: { type: Number, default: null },
   /** The Accounting approval (src/utils/receiptApproval.ts). */
   approval: { type: decisionSchema, default: null },
   /** The second approval, $150 and above. */

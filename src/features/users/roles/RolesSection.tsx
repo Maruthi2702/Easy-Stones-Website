@@ -290,6 +290,9 @@ export default function RolesSection({ roles, editor, allow, users = [], sidebar
                     onToggle={editor.togglePermission}
                     onChange={editor.changePermissions}
                     onClose={editor.closePage}
+                    limitText={editor.editedLimit}
+                    limitProblem={editor.limitProblem}
+                    onLimitChange={editor.changeLimit}
                 />
             )}
         </div>

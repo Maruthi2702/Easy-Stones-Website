@@ -3,6 +3,7 @@
  * the visit / resource type lists (src/db/schema/reference.ts).
  */
 import type { Loose } from '../../types/records.ts';
+import { limitCentsOf } from '../../utils/secondApprovalLimit.ts';
 import { branchZone } from '../../config/branches.ts';
 import type {
   locations, roles, users, userLocations, locationReportRecipients,
@@ -101,6 +102,7 @@ export function referenceRows(src: ReferenceSource, problems: CopyProblem[]): { 
       id, name: d.name, displayName: textOf(d.displayName) || d.name,
       permissions: strings(d.permissions), seededPermissions: strings(d.seededPermissions),
       manageableRoles: strings(d.manageableRoles), approvesCardReceiptsOf: strings(d.approvesCardReceiptsOf),
+      secondApprovalCents: limitCentsOf(d.secondApprovalCents),
       isSystem: !!d.isSystem, ...stamp(c, d)
     });
   }

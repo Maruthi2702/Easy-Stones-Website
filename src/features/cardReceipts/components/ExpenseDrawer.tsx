@@ -5,6 +5,7 @@ import useIsPhone from '../../../components/shared/form/useIsPhone';
 import { stepFor } from '../receiptNav';
 import { FormSection, FormField } from '../../../components/shared/form/FormControls';
 import { billMismatch, billMismatchLine, formatMoney, isBigReceipt, receiptFilesOf, usDate, fieldsOf } from '../../../utils/cardReceipts';
+import { limitLabel } from '../../../utils/secondApprovalLimit';
 import WarnLines from './WarnLines';
 import { approveProblem, askAgeText } from '../../../utils/receiptApproval';
 import { chargeChangeLine, chargeChangeParts } from '../../../utils/chargeChange';
@@ -385,7 +386,7 @@ export default function ExpenseDrawer({
               {e.feesCents != null ? <Row label="Fees">{formatMoney(e.feesCents)}</Row> : null}
               {e.taxCents != null ? <Row label="Tax">{formatMoney(e.taxCents)}</Row> : null}
               {e.tipCents != null ? <Row label="Tip">{formatMoney(e.tipCents)}</Row> : null}
-              <div className={`ccr-row is-total${isBigReceipt(e.cents) ? ' is-big' : ''}`}><dt>Total</dt><dd title={isBigReceipt(e.cents) ? '$150 and up' : undefined}>{formatMoney(e.cents)}</dd></div>
+              <div className={`ccr-row is-total${isBigReceipt(e.cents, e.secondLimitCents) ? ' is-big' : ''}`}><dt>Total</dt><dd title={isBigReceipt(e.cents, e.secondLimitCents) ? `${limitLabel(e.secondLimitCents)} and up` : undefined}>{formatMoney(e.cents)}</dd></div>
             </dl>
             <WarnLines lines={[billMismatchLine(billMismatch(e))]} />
           </div>

@@ -1504,7 +1504,7 @@ Read the rules file before touching anything here; a rule that changes is edited
 What must never be broken (details in the rules file):
 - **The upload is the expense.** It belongs to the uploader and their card, never to a name or digits on the receipt.
   No drafts: an incomplete save answers 400 `incomplete`. The cardholder edits only until anyone has approved it.
-- **Approval is `src/utils/receiptApproval.ts` only**: Accounting always, a second person from $150, nobody approves
+- **Approval is `src/utils/receiptApproval.ts` only**: Accounting always, a second person from the cardholder's role's limit ($150 to start, saved on the receipt when sent: `secondApprovalLimit.ts`), nobody approves
   their own or one they added. **No role name is read anywhere** (2026-12-18): who gives which approval is four switches
   (Accounting approval, Second approval · own branches / any receipt, Own receipts are private) on the role, on top of
   Approve; a cardholder's kind comes from their own switches (`holderKindOf`). Screens read the server's per-viewer `actions`.

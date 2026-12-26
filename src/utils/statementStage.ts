@@ -10,6 +10,7 @@
 import { secondNeeded, type HolderKind } from './receiptApproval.ts';
 import type { Ask, Decision } from './receiptApproval.ts';
 import type { LineStatus } from './amexStatement.ts';
+import { limitLabel } from './secondApprovalLimit.ts';
 
 /** The dot's colour: ok green, wait gold, back orange, miss red, none a hollow grey ring. */
 export type StageTone = 'ok' | 'wait' | 'back' | 'miss' | 'none';
@@ -26,6 +27,8 @@ export type StageExpense = {
   statementKind?: string | null;
   /** A later upload changed this charge and its cardholder hasn't verified it yet (src/utils/chargeChange.ts). */
   chargeChanged?: boolean;
+  /** The second-approval limit it is judged by (src/utils/secondApprovalLimit.ts); missing = $150.00. */
+  secondLimitCents?: number | null;
 };
 
 /** A stored moment or a 'YYYY-MM-DD' day as the Pacific day it fell on. */
@@ -83,11 +86,11 @@ function matchedStage(e: StageExpense | null): LineStage {
   }
   if (e.status !== 'waiting') return { tone: 'wait', label: 'Receipt uploaded', detail: receipt };
   if (e.ask && !e.ask.answeredAt) return { tone: 'wait', label: `Asked ${e.ask.toName || 'a manager'}`, detail: 'Waiting for an answer' };
-  const second = secondNeeded({ cents: e.cents, holderKind: e.holderKind, statementKind: e.statementKind });
+  const second = secondNeeded({ cents: e.cents, holderKind: e.holderKind, statementKind: e.statementKind, secondLimitCents: e.secondLimitCents ?? null });
   const secondWho = e.holderKind === 'staff' ? 'Manager or Admin' : 'Admin';
   const needAccounting = !e.approval;
   const needSecond = second && !e.secondApproval;
-  if (needAccounting && needSecond) return { tone: 'wait', label: `Waiting for Accounting, ${secondWho}`, detail: '$150+ · needs both' };
+  if (needAccounting && needSecond) return { tone: 'wait', label: `Waiting for Accounting, ${secondWho}`, detail: `${limitLabel(e.secondLimitCents)}+ · needs both` };
   if (needAccounting) {
     return { tone: 'wait', label: 'Waiting for Accounting', detail: e.secondApproval ? `${secondWho} ✓ ${e.secondApproval.byName}` : receipt };
   }

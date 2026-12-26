@@ -1,6 +1,19 @@
 /** Credit Card Receipts on MongoDB — the route's own Mongoose calls, moved here unchanged. */
 import { CompanyCard, ReceiptCategory, CardExpense } from '../../models/CardReceipts.ts';
 import type { Loose } from '../../types/records.ts';
+import User from '../../models/User.ts';
+import Role from '../../models/Role.ts';
+import { limitCentsOf, needsFrozenLimit } from '../../utils/secondApprovalLimit.ts';
+
+/** The cardholder's role's second-approval limit now, as the Postgres path reads it ($150.00 when gone). */
+async function holderLimitCents(userId: unknown): Promise<number> {
+  if (!userId) return limitCentsOf(null);
+  const user = await User.findById(String(userId)).select('role').lean() as { role?: string } | null;
+  const role = user?.role ? await Role.findOne({ name: user.role }).select('secondApprovalCents').lean() as { secondApprovalCents?: number } | null : null;
+  return limitCentsOf(role?.secondApprovalCents);
+}
+const withFrozenLimit = async (doc: Loose): Promise<Loose> =>
+  needsFrozenLimit(doc) ? { ...doc, secondLimitCents: await holderLimitCents(doc.userId) } : doc;
 import { StaleExpenseError, EXPENSE_LIST_CAP, TODO_STATUSES } from './types.ts';
 import type { ExpenseFilter, ExpenseHistoryEntry } from './types.ts';
 
@@ -128,7 +141,7 @@ export async function usualCategoryRows(userId: string, limit = 5000): Promise<{
 export async function addExpense(id: string, fullDoc: Loose): Promise<Loose | null> {
   const { repeatCheck: _repeatCheck, ...doc } = fullDoc; // the duplicate check under a lock is the Postgres path's
   try {
-    return (await CardExpense.create({ _id: id, ...doc })).toObject() as unknown as Loose;
+    return (await CardExpense.create(await withFrozenLimit({ _id: id, ...doc }))).toObject() as unknown as Loose;
   } catch (error) {
     if (duplicate(error)) return null;
     throw error;
@@ -142,7 +155,10 @@ export async function changeExpense(id: string, set: Loose, fullEntry: ExpenseHi
   if (!expense) return null;
   // Best effort on MongoDB (read then save, no row lock); the Postgres path is the atomic one.
   if (expectedUpdatedAt != null && new Date(expectedUpdatedAt).getTime() !== new Date(expense.updatedAt as unknown as Date).getTime()) throw new StaleExpenseError();
-  expense.set(set);
+  const { secondLimitCents: _ignored, ...change } = set; // a saved limit never changes
+  expense.set(change);
+  const after = expense.toObject() as unknown as Loose;
+  if (needsFrozenLimit(after)) expense.set({ secondLimitCents: await holderLimitCents(after.userId) });
   expense.history.push(entry);
   await expense.save();
   return expense.toObject() as unknown as Loose;

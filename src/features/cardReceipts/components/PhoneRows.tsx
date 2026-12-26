@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import type { PointerEvent } from 'react';
 import { Check } from 'lucide-react';
 import { formatMoney, isBigReceipt, statusOf } from '../../../utils/cardReceipts';
+import { limitLabel } from '../../../utils/secondApprovalLimit';
 import { statementKindLabel } from '../../../utils/statementRows';
 import { askAgeText } from '../../../utils/receiptApproval';
 import { actionsOf, askIsOpen, categoryText, chipShort, chipsShown, firstName, statusLine } from '../cardReceiptsView';
@@ -66,7 +67,7 @@ export default function PhoneRows({ rows, today, categories, showHolder, selecti
               const detail = chips.length ? chips.map(chipShort).join(' · ') : statusLine(e, categories);
               const ticked = Boolean(selection?.selected.has(e.id));
               const canTick = ticking && Boolean(selection?.selectable(e));
-              const big = isBigReceipt(e.cents);
+              const big = isBigReceipt(e.cents, e.secondLimitCents);
               const act = actionsOf(e);
               const button = quick ? approveButton(e) : null;
               const showActs = Boolean(quick && (button || act.sendBack || (act.withdrawAsk && !act.answer)));
@@ -94,7 +95,7 @@ export default function PhoneRows({ rows, today, categories, showHolder, selecti
                     </span>
                   </span>
                   <span className="ccr-pr-r">
-                    <span className={`ccr-amt${big ? ' is-big' : ''}`} title={big ? '$150 or more' : undefined}>{formatMoney(e.cents)}</span>
+                    <span className={`ccr-amt${big ? ' is-big' : ''}`} title={big ? `${limitLabel(e.secondLimitCents)} or more` : undefined}>{formatMoney(e.cents)}</span>
                     <span className={`ccr-pr-st is-${colour}`}>{shortStatus(e.status)}</span>
                     {detail ? <span className="ccr-pr-d" title={detail}>{detail}</span> : null}
                   </span>

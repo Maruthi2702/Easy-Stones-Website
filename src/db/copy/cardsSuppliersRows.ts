@@ -14,6 +14,7 @@ import {
 } from './values.ts';
 
 import { storedReceiptFiles } from '../../utils/cardReceipts.ts';
+import { limitCentsOf } from '../../utils/secondApprovalLimit.ts';
 
 type Row<T extends { $inferInsert: unknown }> = T['$inferInsert'];
 type Converter = ReturnType<typeof rowConverter>;
@@ -125,6 +126,8 @@ export function cardExpenseRowsOf(d: Loose, ref: ReferenceIndex, links: ExpenseL
       customerId: linkOf(c, 'customer_id', d.customerId, links.customerIds, 'customer'), customerName: textOf(d.customerName),
       attendees: stringsOf(d.attendees), purpose: textOf(d.purpose), note: textOf(d.note), recurring: boolOf(d.recurring),
       receiptUrl: textOf(d.receiptUrl), receiptHash: textOf(d.receiptHash), moreReceipts: storedReceiptFiles(d.moreReceipts), statementKind: textOf(d.statementKind), lostReason: textOf(d.lostReason), noReceipt: optObj(d.noReceipt) ?? null, chargeChange: optObj(d.chargeChange) ?? null, status,
+      // The limit saved when it was sent (src/utils/secondApprovalLimit.ts): null until then; a bad stored value reads as $150.00.
+      secondLimitCents: d.secondLimitCents == null || d.secondLimitCents === '' ? null : limitCentsOf(d.secondLimitCents),
       approvedById: approval ? textOf(approval.by) : null, approvedByName: approval ? textOf(approval.byName) : null,
       approvedAt: approval ? c.moment('approved_at', approval.at) : null, approvalComment: approval ? textOf(approval.comment) : null,
       approvedAs: approval && textOf(approval.as) ? textOf(approval.as) : null,
