@@ -19,6 +19,7 @@
  */
 import { isDay } from './paymentsReceived.ts';
 import { statementKindLabel } from './statementRows.ts';
+import { DEFAULT_SECOND_APPROVAL_CENTS, meetsLimit } from './secondApprovalLimit.ts';
 
 export const CARD_RECEIPTS = Object.freeze({
   /** Upload your own receipts and see your own expenses. */
@@ -249,11 +250,12 @@ export function parseCents(typed: unknown): number | null {
   return cents > 10_000_000 ? Number.NaN : cents;
 }
 /**
- * $150.00 and above (owner, 2026-11-23): marked gold, and it needs a second approval (src/utils/receiptApproval.ts,
- * `needsSecondApproval` — the same line).
+ * At or above the receipt's second-approval limit (owner, 2026-11-23; per role since 2026-12-26, src/utils/secondApprovalLimit.ts):
+ * marked gold, and it needs a second approval (src/utils/receiptApproval.ts, `needsSecondApproval` — the same line). The limit
+ * is the one the server sends on the receipt (`secondLimitCents`); $150.00 when none is given.
  */
-export const BIG_RECEIPT_CENTS = 15_000;
-export const isBigReceipt = (cents: number | null | undefined) => (cents ?? 0) >= BIG_RECEIPT_CENTS;
+export const BIG_RECEIPT_CENTS = DEFAULT_SECOND_APPROVAL_CENTS;
+export const isBigReceipt = (cents: number | null | undefined, limitCents: unknown = DEFAULT_SECOND_APPROVAL_CENTS) => meetsLimit(cents, limitCents);
 export const centsText = (cents: number | null | undefined) => (cents == null ? '' : (cents / 100).toFixed(2));
 export const formatMoney = (cents: number) =>
   `${cents < 0 ? '−' : ''}$${(Math.abs(cents) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

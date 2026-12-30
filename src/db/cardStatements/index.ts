@@ -28,6 +28,7 @@ import { formatMoney, usDate, subLabel } from '../../utils/cardReceipts.ts';
 import { judgeCharge, readChargeChange, chargeChangedWords, acceptedPatch, type DayAndTotal } from '../../utils/chargeChange.ts';
 import { statementKindFor, statementRowWords, statementMatchWords, type StatementKind } from '../../utils/statementRows.ts';
 import { lineStage, pacificDay, type LineStage, type StageExpense } from '../../utils/statementStage.ts';
+import { effectiveLimitCents } from '../../utils/secondApprovalLimit.ts';
 import { elsewhereOf, statementTotals, defaultMonthFor, cyclesOf, monthPeriodOf, type BankSummary, type StatementExportLine } from '../../utils/statementMonth.ts';
 import {
   MISSING_FROM_BY_BANK, missingFromFor, MATCH_DAYS, kindOf, lineStatus, planMatches, cardForDigits, merchantOf, statusCounts, unknownCards, unheldCards, daysApart, issuerLabel,
@@ -775,7 +776,8 @@ async function linesWhere(c: Conn, where: ReturnType<typeof and>, missingFrom?: 
     expenseReceipt: cardExpenses.receiptUrl, expenseLost: cardExpenses.lostReason, expenseNoReceipt: cardExpenses.noReceipt, expenseCharge: cardExpenses.chargeChange,
     expenseDay: cardExpenses.day, expenseCents: cardExpenses.cents, expenseHolder: cardExpenses.holderName,
     approvedByName: cardExpenses.approvedByName, approvedAt: cardExpenses.approvedAt, approvedById: cardExpenses.approvedById,
-    secondApproval: cardExpenses.secondApproval, ask: cardExpenses.ask, sentBackAt: cardExpenses.sentBackAt
+    secondApproval: cardExpenses.secondApproval, ask: cardExpenses.ask, sentBackAt: cardExpenses.sentBackAt,
+    expenseLimit: cardExpenses.secondLimitCents, holderLimit: roles.secondApprovalCents
   }).from(lines)
     .leftJoin(companyCards, eq(companyCards.id, lines.cardId))
     .leftJoin(users, eq(users.id, companyCards.userId))
@@ -801,7 +803,8 @@ async function linesWhere(c: Conn, where: ReturnType<typeof and>, missingFrom?: 
       day: r.expenseDay ?? '', status: r.expenseStatus, cents: Number(r.expenseCents) || 0, holderKind: holderKindOf({ permissions: r.holderPermissions }),
       holderName: r.expenseHolder || holderName,
       approval: r.approvedById == null ? null : { byName: r.approvedByName ?? '', at: r.approvedAt ?? '' },
-      secondApproval: decisionOf(r.secondApproval), ask: askOf(r.ask), sentBackAt: r.sentBackAt ?? null, statementKind: r.expenseStatementKind ?? '', chargeChanged: readChargeChange(r.expenseCharge) != null
+      secondApproval: decisionOf(r.secondApproval), ask: askOf(r.ask), sentBackAt: r.sentBackAt ?? null, statementKind: r.expenseStatementKind ?? '', chargeChanged: readChargeChange(r.expenseCharge) != null,
+      secondLimitCents: effectiveLimitCents(r.expenseLimit, r.holderLimit)
     } : null;
     return {
       reference: r.l.reference, issuer: r.l.issuer as Issuer, date: r.l.day, description: r.l.description, cardMember: r.l.cardMember, digits: r.l.digits, cents: r.l.cents,

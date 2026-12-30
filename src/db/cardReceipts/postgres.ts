@@ -7,7 +7,7 @@
 import { and, asc, desc, eq, gte, inArray, lte, isNull, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../copy/plan.ts';
 import { companyCards, receiptCategories, cardExpenses, cardExpenseHistory, cardExpenseDeletions } from '../schema/cardsSuppliers.ts';
-import { locations } from '../schema/reference.ts';
+import { locations, users, roles } from '../schema/reference.ts';
 import { customers } from '../schema/customers.ts';
 import { cardStatementLines } from '../schema/cardStatements.ts';
 import { inStatementMonth } from '../cardStatements/monthWhere.ts';
@@ -20,6 +20,7 @@ import type { Loose } from '../../types/records.ts';
 import { StaleExpenseError, MatchedExpenseError, RepeatExpenseError, EXPENSE_LIST_CAP, TODO_STATUSES, isChargePlaceholder } from './types.ts';
 import type { ExpenseFilter, ExpenseHistoryEntry } from './types.ts';
 import type { WaitingScope } from '../../utils/receiptApproval.ts';
+import { limitCentsOf, needsFrozenLimit } from '../../utils/secondApprovalLimit.ts';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Conn = Db | Tx;
@@ -301,6 +302,18 @@ async function rowsFor(tx: Conn, doc: Loose) {
   return built;
 }
 
+/** The cardholder's role's second-approval limit now ($150.00 when the person or their role is gone). */
+async function holderLimitCents(tx: Tx, userId: unknown): Promise<number> {
+  if (!userId) return limitCentsOf(null);
+  const [row] = await tx.select({ cents: roles.secondApprovalCents }).from(users)
+    .innerJoin(roles, eq(roles.name, users.role)).where(eq(users.id, lower(String(userId))));
+  return limitCentsOf(row?.cents);
+}
+/** The receipt as it will be stored, with its limit saved the first time it waits for approval (src/utils/secondApprovalLimit.ts). */
+async function withFrozenLimit(tx: Tx, doc: Loose): Promise<Loose> {
+  return needsFrozenLimit(doc) ? { ...doc, secondLimitCents: await holderLimitCents(tx, doc.userId) } : doc;
+}
+
 export async function addExpense(db: Db, id: string, value: Loose): Promise<Loose | null> {
   return db.transaction(async tx => {
     const [taken] = await tx.select({ id: cardExpenses.id }).from(cardExpenses).where(eq(cardExpenses.id, lower(id)));
@@ -313,7 +326,7 @@ export async function addExpense(db: Db, id: string, value: Loose): Promise<Loos
       if (same.length) throw new RepeatExpenseError(same[0]!);
     }
     const now = new Date();
-    const built = await rowsFor(tx, { _id: lower(id), voidedAt: null, ...rest, history, createdAt: now, updatedAt: now });
+    const built = await rowsFor(tx, await withFrozenLimit(tx, { _id: lower(id), voidedAt: null, ...rest, history, createdAt: now, updatedAt: now }));
     await tx.insert(cardExpenses).values(built.expense);
     if (built.history.length) await tx.insert(cardExpenseHistory).values(built.history);
     return (await findExpense(tx as unknown as Db, built.expense.id))!;
@@ -339,7 +352,9 @@ export async function changeExpense(db: Db, id: string, set: Loose, fullEntry: E
         else throw new MatchedExpenseError();
       }
     }
-    const built = await rowsFor(tx, { ...existing, ...set, history: [...(existing.history as Loose[]), entry], updatedAt: new Date() });
+    // A saved limit never changes: `set` can't replace it (only the first send saves one).
+    const { secondLimitCents: _ignored, ...change } = set;
+    const built = await rowsFor(tx, await withFrozenLimit(tx, { ...existing, ...change, history: [...(existing.history as Loose[]), entry], updatedAt: new Date() }));
     const { id: _id, createdAt: _created, ...columns } = built.expense;
     await tx.update(cardExpenses).set(columns).where(eq(cardExpenses.id, found.id));
     await tx.delete(cardExpenseHistory).where(eq(cardExpenseHistory.expenseId, found.id));

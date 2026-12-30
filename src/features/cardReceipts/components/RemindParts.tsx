@@ -60,7 +60,7 @@ export function ReceiptCard({ expenses, now = new Date() }: { expenses: readonly
       </div>
       <div className="ccr-rm-card-bottom ccr-rm-wrap">
         {s.statuses.slice(0, 3).map((t) => <span key={t.status} className="ccr-rm-pill"><Ico name="clock" size={13} />{t.text}</span>)}
-        <span>{[s.oldest > 0 && `Oldest ${s.oldest} ${s.oldest === 1 ? 'day' : 'days'}`, s.big > 0 && `${s.big} ${s.big === 1 ? 'is' : 'are'} $150 or more`].filter(Boolean).join(' · ')}</span>
+        <span>{[s.oldest > 0 && `Oldest ${s.oldest} ${s.oldest === 1 ? 'day' : 'days'}`, s.big > 0 && `${s.big} ${s.big === 1 ? 'needs' : 'need'} a second approval`].filter(Boolean).join(' · ')}</span>
       </div>
     </div>
   );

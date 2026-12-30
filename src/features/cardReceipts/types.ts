@@ -57,9 +57,11 @@ export type Expense = {
   /** A later bank upload changed the charge this receipt answers (what it was, what it is now); it waits for its cardholder to accept or release it. */
   chargeChange?: ChargeChange | null;
   /** The Accounting approval. */ approval: Decision | null;
-  /** The second approval ($150 and up). */ secondApproval?: Decision | null;
+  /** The second approval (from the receipt's limit up). */ secondApproval?: Decision | null;
   ask?: Ask | null;
   needsSecond?: boolean;
+  /** The second-approval limit it is judged by, in cents (saved on it when sent, else its cardholder's role's now). */
+  secondLimitCents?: number | null;
   chips?: ApprovalChip[];
   waitingReason?: WaitingReason | null;
   actions?: ExpenseActions;
