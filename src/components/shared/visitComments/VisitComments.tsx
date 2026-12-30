@@ -5,7 +5,9 @@ import {
   MAX_COMMENT_CHARS, commentTimeLabel, commentsHeading, earlierLabel, foldComments, initialsOf,
   type VisitComment,
 } from '../../../utils/visitComments';
-import { newVisitId } from '../../../utils/visitForm';
+import useIsPhone from '../form/useIsPhone';
+import Composer from './Composer';
+import CommentSheet from './CommentSheet';
 import './VisitComments.css';
 
 /*
@@ -21,6 +23,7 @@ import './VisitComments.css';
  * comments live", https://claude.ai/artifact/JDHYtAaYdycP77k5SRQTmr): pass `writing` / `onWritingChange` and the box shows only
  * while `writing` (the row's ⋯ → Add comment, or Reply under the comments), with Cancel, and closes after a post. With no comment
  * and nothing being written the thread draws nothing at all. `knownCount` (the list's count) says whether to show "Loading…".
+ * On a phone the box opens in a bottom sheet titled "Comment on <sheetTitle>" (CommentSheet.tsx) instead of inline.
  */
 type Variant = 'form' | 'card' | 'story';
 type Thread = ReturnType<typeof useVisitComments>;
@@ -31,6 +34,7 @@ type Props = {
   /** Add box on request: shown only while true. Giving `onWritingChange` turns this mode on. */ writing?: boolean;
   onWritingChange?: (writing: boolean) => void;
   /** On request: how many comments the list says the visit has (0 = draw nothing while loading). */ knownCount?: number;
+  /** On request, on a phone: the sheet's "Comment on …" (the customer). */ sheetTitle?: string;
 };
 
 const HUES = [210, 160, 280, 20, 340, 45, 190, 100];
@@ -39,51 +43,6 @@ const hueOf = (key: string) => { let n = 0; for (let i = 0; i < key.length; i +=
 function Avatar({ c, mine }: { c: VisitComment; mine: boolean }) {
   const style = c.legacy || mine ? undefined : { background: `hsl(${hueOf(c.authorId || c.authorName)} 45% 32%)`, color: '#fff' };
   return <span className={`vc-av${mine ? ' vc-av--me' : ''}${c.legacy ? ' vc-av--old' : ''}`} style={style} aria-hidden="true">{c.legacy ? '·' : initialsOf(c.authorName)}</span>;
-}
-
-function Composer({ as, onPost, label, onCancel, autoFocus = false }: { as: { name: string; role: string } | null; onPost: (text: string, id: string) => Promise<string | null>; label: string; onCancel?: () => void; autoFocus?: boolean }) {
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const draftId = useRef(newVisitId());
-  const box = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { if (autoFocus) box.current?.focus(); }, [autoFocus]);
-  const submit = async () => {
-    const t = text.trim();
-    if (!t || busy) return;
-    setBusy(true); setError('');
-    const problem = await onPost(t, draftId.current);
-    setBusy(false);
-    if (problem) { setError(problem); return; }
-    setText(''); draftId.current = newVisitId();
-  };
-  return (
-    <div className="vc-composer">
-      <textarea
-        ref={box}
-        className="vc-input no-capitalize"
-        aria-label={label}
-        placeholder="Add a comment…"
-        rows={2}
-        maxLength={MAX_COMMENT_CHARS}
-        value={text}
-        disabled={busy}
-        onChange={(e) => { setText(e.target.value); if (error) setError(''); }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void submit(); }
-          if (e.key === 'Escape' && onCancel && !busy) { e.preventDefault(); onCancel(); }
-        }}
-      />
-      {error && <p className="vc-error" role="alert">{error}</p>}
-      <div className="vc-composer-foot">
-        <span className="vc-as">{as ? <>Commenting as <b>{as.name}</b>{as.role ? ` · ${as.role}` : ''}</> : ''}</span>
-        <span className="vc-actions">
-          {onCancel && <button type="button" className="vc-ghost" disabled={busy} onClick={onCancel}>Cancel</button>}
-          <button type="button" className="vc-post" disabled={!text.trim() || busy} onClick={() => void submit()}>{busy ? 'Posting…' : 'Post'}</button>
-        </span>
-      </div>
-    </div>
-  );
 }
 
 function Row({ c, mine, onEdit, onRemove }: { c: VisitComment; mine: boolean; onEdit: (id: string, text: string) => Promise<string | null>; onRemove: (id: string) => Promise<string | null> }) {
@@ -155,10 +114,12 @@ function Row({ c, mine, onEdit, onRemove }: { c: VisitComment; mine: boolean; on
   );
 }
 
-export default function VisitComments({ customerId, visitId, variant = 'card', startFolded = false, thread: given, writing = false, onWritingChange, knownCount = 0 }: Props) {
+export default function VisitComments({ customerId, visitId, variant = 'card', startFolded = false, thread: given, writing = false, onWritingChange, knownCount = 0, sheetTitle = 'this visit' }: Props) {
   const own = useVisitComments(customerId, visitId, !given && Boolean(customerId && visitId));
   const thread = given ?? own;
   const onRequest = Boolean(onWritingChange);
+  const isPhone = useIsPhone();
+  const inSheet = onRequest && isPhone;
   const [expanded, setExpanded] = useState(false);
   const [folded, setFolded] = useState(startFolded);
   // Asked to write while folded: open up so the box shows.
@@ -176,9 +137,14 @@ export default function VisitComments({ customerId, visitId, variant = 'card', s
 
   const nothing = thread.status === 'ready' && thread.comments.length === 0 && !thread.canComment;
   if (thread.status === 'idle' || nothing) return null;
-  // On request: no comment and nothing being written draws no step at all (and no "Loading…" for a visit the list says has none).
-  const showBox = thread.canComment && (!onRequest || writing);
-  if (onRequest && !writing && thread.comments.length === 0 && (thread.status === 'ready' || knownCount === 0)) return null;
+  // On a phone the box is a sheet over the page; the thread itself stays as it is behind it.
+  const sheet = inSheet && writing && thread.canComment && thread.status === 'ready' ? (
+    <CommentSheet title={sheetTitle} as={thread.as} onPost={onPost} label="Add a comment" onClose={() => onWritingChange?.(false)} />
+  ) : null;
+  const boxInline = onRequest && writing && !inSheet;
+  // On request: no comment and nothing written inline draws no step at all (and no "Loading…" for a visit the list says has none).
+  const showBox = thread.canComment && (!onRequest || boxInline);
+  if (onRequest && !boxInline && thread.comments.length === 0 && (thread.status === 'ready' || knownCount === 0)) return sheet;
 
   const mineId = (c: VisitComment) => c.canEdit; // only the author may edit, so an editable comment is mine
   const last = thread.comments[thread.comments.length - 1];
@@ -193,7 +159,7 @@ export default function VisitComments({ customerId, visitId, variant = 'card', s
           {expanded && thread.comments.length > 2 && <button type="button" className="vc-link vc-earlier" onClick={() => setExpanded(false)}>Show fewer</button>}
           {shown.length > 0 && <ul className="vc-list">{shown.map((c) => <Row key={c.id} c={c} mine={mineId(c)} onEdit={onEdit} onRemove={onRemove} />)}</ul>}
           {showBox && <Composer as={thread.as} onPost={onPost} label="Add a comment" onCancel={onRequest ? () => onWritingChange?.(false) : undefined} autoFocus={onRequest} />}
-          {onRequest && !writing && thread.canComment && thread.comments.length > 0 && (
+          {onRequest && !boxInline && thread.canComment && thread.comments.length > 0 && (
             <div className="vc-reply-row"><button type="button" className="vc-link" onClick={() => onWritingChange?.(true)}>Reply</button></div>
           )}
         </>
@@ -203,7 +169,7 @@ export default function VisitComments({ customerId, visitId, variant = 'card', s
 
   const heading = commentsHeading(thread.comments.length);
   if (variant === 'form') {
-    return <section className="vc vc--form" aria-label="Comments"><h4 className="vc-title">{heading}</h4>{body}</section>;
+    return <section className="vc vc--form" aria-label="Comments"><h4 className="vc-title">{heading}</h4>{body}{sheet}</section>;
   }
   const collapsible = (
     <div className={`vc vc--card${folded ? ' is-folded' : ''}`}>
@@ -215,6 +181,6 @@ export default function VisitComments({ customerId, visitId, variant = 'card', s
       {!folded && <div className="vc-body">{body}</div>}
     </div>
   );
-  if (variant === 'story') return <li className="dfx-step dfx-step--comments">{collapsible}</li>;
-  return collapsible;
+  if (variant === 'story') return <li className="dfx-step dfx-step--comments">{collapsible}{sheet}</li>;
+  return <>{collapsible}{sheet}</>;
 }

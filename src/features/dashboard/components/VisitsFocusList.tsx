@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, MapPin, MessageSquare, MessageSquarePlus, Eye, Loader, User, Pencil, Trash2, Calendar, Handshake, Phone, Package, StickyNote } from 'lucide-react';
-import RowMenu from '../../../components/shared/RowMenu';
+import { ChevronDown, MapPin, MessageSquare, MessageSquarePlus, MoreHorizontal, Eye, Loader, User, Pencil, Trash2, Calendar, Handshake, Phone, Package, StickyNote } from 'lucide-react';
+import RowMenu, { type RowMenuItem } from '../../../components/shared/RowMenu';
+import useIsPhone from '../../../components/shared/form/useIsPhone';
+import VisitActionsSheet from './VisitActionsSheet';
 import { API_URL } from '../../../config/api';
 import { authFetch } from '../../../api/authFetch';
 import { formatDate, parseAsLocal } from '../../../utils/dateUtils';
@@ -95,8 +97,14 @@ const OpenVisit = ({ visit, typeLabel, commentCount, canEdit, canDelete, busy, o
     // One read of the thread for the row: the Comments step shows it, and ⋯ asks it whether the viewer may comment (the server says).
     const thread = useVisitComments(String(visit.customerId || ''), String(visit._id), hasThread);
     const [writing, setWriting] = useState(false);
+    // On a phone ⋯ opens a bottom sheet with the same items, and writing a comment is a sheet too (VisitComments).
+    const isPhone = useIsPhone();
+    const [menuOpen, setMenuOpen] = useState(false);
+    const { company } = splitCustomer(visit);
+    const customer = String(company || 'this customer');
+    const kind = visit.purpose ? typeLabel(String(visit.purpose)) : 'Visit';
     const canComment = hasThread && thread.status === 'ready' && thread.canComment;
-    const menu = [
+    const menu: RowMenuItem[] = [
         ...(canComment ? [{ key: 'comment', label: 'Add comment', icon: MessageSquarePlus, onClick: () => setWriting(true) }] : []),
         ...(canDelete ? [{ key: 'delete', label: 'Delete visit', icon: Trash2, danger: true, divider: canComment, onClick: onDelete }] : []),
     ];
@@ -105,7 +113,7 @@ const OpenVisit = ({ visit, typeLabel, commentCount, canEdit, canDelete, busy, o
             <div className="dfx-open-head">
                 <span className="dfx-open-tile" aria-hidden="true">{typeIcon(String(visit.purpose || ''))}</span>
                 <span className="dfx-open-title">
-                    <strong>{visit.purpose ? typeLabel(String(visit.purpose)) : 'Visit'}</strong>
+                    <strong>{kind}</strong>
                     <small>Logged by {(visit.createdByName as string) || '—'}</small>
                 </span>
             </div>
@@ -114,7 +122,7 @@ const OpenVisit = ({ visit, typeLabel, commentCount, canEdit, canDelete, busy, o
                     hasThread ? (
                         <VisitComments
                             key="comments" customerId={String(visit.customerId)} visitId={String(visit._id)} variant="story"
-                            thread={thread} writing={writing} onWritingChange={setWriting} knownCount={commentCount}
+                            thread={thread} writing={writing} onWritingChange={setWriting} knownCount={commentCount} sheetTitle={customer}
                         />
                     ) : null
                 ) : (
@@ -132,8 +140,13 @@ const OpenVisit = ({ visit, typeLabel, commentCount, canEdit, canDelete, busy, o
                 {canEdit && (
                     <button type="button" className="dfx-ib" title="Edit" aria-label="Edit visit" onClick={onEdit} disabled={saving || busy}><Pencil size={15} aria-hidden="true" /><span>Edit</span></button>
                 )}
-                {menu.length > 0 && !saving && <RowMenu label="More" items={menu} />}
+                {menu.length > 0 && !saving && (isPhone ? (
+                    <button type="button" className="row-menu-btn" aria-label="More" aria-haspopup="dialog" onClick={() => setMenuOpen(true)}><MoreHorizontal size={18} aria-hidden="true" /></button>
+                ) : <RowMenu label="More" items={menu} />)}
             </div>
+            {menuOpen && isPhone && menu.length > 0 && (
+                <VisitActionsSheet title={customer} subtitle={kind} items={menu} onClose={() => setMenuOpen(false)} />
+            )}
         </div>
     );
 };

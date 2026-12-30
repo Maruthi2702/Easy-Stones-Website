@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import VisitsFocusList from './VisitsFocusList';
 import { authFetch } from '../../../api/authFetch';
@@ -177,4 +177,47 @@ it('passes the ⋯ Delete back to the page', async () => {
   fireEvent.click(screen.getByLabelText('More'));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete visit' }));
   expect(onDelete).toHaveBeenCalled();
+});
+
+// On a phone (option 1's phone boards): ⋯ is a bottom sheet with the same items, and Add comment opens the comment sheet.
+describe('on a phone', () => {
+  const phoneVisit = { ...plain, company: 'Solid Stone LLC' };
+  const realMatch = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => { window.matchMedia = realMatch; document.body.removeAttribute('style'); });
+
+  it('⋯ opens a sheet titled with the customer; Add comment opens "Comment on <customer>"', async () => {
+    thread = [];
+    render(<VisitsFocusList visits={[phoneVisit]} canModify={() => true} canDelete={() => true} />);
+    await waitFor(() => expect(vi.mocked(authFetch).mock.calls.some(([u]) => String(u).endsWith('/comments'))).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
+    fireEvent.click(await screen.findByLabelText('More'));
+    const sheet = await screen.findByRole('dialog', { name: 'Solid Stone LLC' });
+    expect(sheet.textContent).toContain('Sales Visit');
+    expect([...sheet.querySelectorAll('.fm-opt')].map(b => b.textContent?.trim())).toEqual(['Add comment', 'Delete visit']);
+    expect(sheet.querySelector('.dfx-actions-sep')).not.toBeNull();
+    fireEvent.click(screen.getByText('Add comment'));
+    expect(await screen.findByRole('dialog', { name: 'Comment on Solid Stone LLC' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Solid Stone LLC' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText('Add a comment'));
+  });
+
+  it('the ⋯ sheet closes on ✕, Esc and a tap outside, and Delete visit asks the page', async () => {
+    const onDelete = vi.fn();
+    render(<VisitsFocusList visits={[phoneVisit]} canModify={() => true} canDelete={() => true} onDelete={onDelete} />);
+    await waitFor(() => expect(vi.mocked(authFetch).mock.calls.some(([u]) => String(u).endsWith('/comments'))).toBe(true));
+    const open = async () => { fireEvent.click(await screen.findByLabelText('More')); return screen.findByRole('dialog'); };
+    await open(); fireEvent.click(screen.getByLabelText('Close'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.keyDown(await open(), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const d = await open(); fireEvent.keyDown(d, { key: 'Tab' });
+    fireEvent.click(document.querySelector('.dfx-actions-overlay .fm-sheet-backdrop') as Element);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await open(); fireEvent.click(screen.getByText('Delete visit'));
+    expect(onDelete).toHaveBeenCalledWith(phoneVisit);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

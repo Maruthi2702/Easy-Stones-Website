@@ -122,7 +122,9 @@ in the answer.
   opens the Comments step with the box focused (Post / Cancel, Esc cancels); a post closes the box and the
   comment shows in the step, with a **Reply** link under the thread to write again (option 1 of the
   claude.ai artifact **Dashboard Visits — where comments live**, `JDHYtAaYdycP77k5SRQTmr`, owner
-  2026-12-29). The box opens inline at every size (the canvas's phone sheet is not built).
+  2026-12-29). On a phone (<640px) ⋯ is a bottom sheet with the
+  same items (`VisitActionsSheet`) and the box opens in a sheet "Comment on <customer>" (`CommentSheet`: tall, box at its top so
+  the keyboard covers only its empty part, no slide-in, a tap outside closes it only while nothing is typed).
 - **List | By rep** (`RepBreakdownTable.tsx`, `repBreakdown.ts`, tested): visits, resources, follow-ups and
   late per person, counted from the lists already loaded so the Total row matches the tiles (its follow-up
   list is read when By rep opens, see "How the Dashboard reads"); every active

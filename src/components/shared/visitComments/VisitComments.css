@@ -78,3 +78,18 @@ body.light-theme-active li.dfx-step.dfx-step--comments::before { background: #25
 /* Add box on request (the Dashboard's opened row): Cancel beside Post, and Reply under the thread. */
 .vc-composer-foot .vc-actions { margin: 0; }
 .vc-reply-row { display: flex; justify-content: flex-end; margin-top: 6px; }
+
+/* Writing on a phone (CommentSheet.tsx): a tall sheet pinned to the screen with the box at its top, so the keyboard covers only
+   its empty lower part. No slide-in (iOS draws the caret where the box was when it got focus). Above the phone tab bar and the +. */
+.vc-sheet-overlay { position: fixed; inset: 0; z-index: 2147483000; isolation: isolate; }
+.vc-sheet-overlay .vc-sheet {
+  top: calc(env(safe-area-inset-top, 0px) + 56px); bottom: 0; max-height: none;
+  animation: none; justify-content: flex-start;
+}
+.vc-sheet-overlay .vc-sheet-backdrop { animation: none; }
+.vc-sheet-title { overflow-wrap: anywhere; line-height: 1.3; }
+.vc-sheet-body { padding: 0 18px 18px; color: var(--vc-tx); }
+.vc-sheet-body .vc-input { min-height: 120px; resize: none; }
+.vc-sheet-body .vc-composer-foot { flex-direction: column; align-items: stretch; gap: 10px; }
+.vc-sheet-body .vc-actions { margin-top: 0; }
+.vc-sheet-body .vc-post, .vc-sheet-body .vc-ghost { flex: 1; min-height: 44px; }
