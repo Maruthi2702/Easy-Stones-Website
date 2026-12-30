@@ -114,10 +114,15 @@ in the answer.
   tablet (`useVisitCommentCounts`). Rows in a team view carry the rep pill.
 - **The opened row is the "Story flow" card** (`VisitsFocusList.tsx`, `.dfx-open*` / `.dfx-tl` /
   `.dfx-step*`): header tile with the type and "Logged by <rep>" (no date), then a timeline **Note →
-  Outcome → Comments** (blue, a thread with each writer's name) **→ Next · follow-up** (a date pill, only
-  when set) **→ Next steps**, each only when it has text (`visitDetailRows`). View / Edit / ⋯ are round
-  icons top right on a computer or tablet and a labelled row at the bottom on a phone; **Edit only when
-  `canModify`, ⋯ (Delete, which asks first) only when `canDelete`**; no empty ⋯.
+  Outcome → Comments** (blue, a thread with each writer's name; **only when the visit has comments or one
+  is being written**) **→ Next · follow-up** (a date pill, only when set) **→ Next steps**, each only when
+  it has text (`visitDetailRows`). View / Edit / ⋯ are round icons top right on a computer or tablet and a
+  labelled row at the bottom on a phone; **Edit only when `canModify`; ⋯ holds Add comment (when the
+  thread says `canComment`) and Delete (which asks first, when `canDelete`)**; no empty ⋯. **Add comment**
+  opens the Comments step with the box focused (Post / Cancel, Esc cancels); a post closes the box and the
+  comment shows in the step, with a **Reply** link under the thread to write again (option 1 of the
+  claude.ai artifact **Dashboard Visits — where comments live**, `JDHYtAaYdycP77k5SRQTmr`, owner
+  2026-12-29). The box opens inline at every size (the canvas's phone sheet is not built).
 - **List | By rep** (`RepBreakdownTable.tsx`, `repBreakdown.ts`, tested): visits, resources, follow-ups and
   late per person, counted from the lists already loaded so the Total row matches the tiles (its follow-up
   list is read when By rep opens, see "How the Dashboard reads"); every active
@@ -295,7 +300,8 @@ or removing it, and document it here when its rules are known.
   comments; **writing needs `comment_on_visits`**; the author edits (it then says "edited") and deletes
   their own; anyone with `delete_all_visits` may delete any; a deleted comment keeps its row and is never
   sent; 2,000 characters; **no notifications**. Comments post at once through their own endpoints, **not
-  with Save changes**; Ctrl / ⌘ + Enter posts. It opens on the latest two comments plus the add box.
+  with Save changes**; Ctrl / ⌘ + Enter posts. It opens on the latest two comments plus the add box —
+  except the Dashboard's opened row, which shows no box until asked (⋯ → Add comment, or Reply).
   A comment's ⋯ sits inside the bubble, never portaled. A cached older app's two boxes become an ordinary
   comment by the sender (`saveOldBoxComments`). Deleting a customer saves its comments with it.
 - View visit shows "Where it was logged" (`LocationDetails`: mark, distance, time, accuracy, device,

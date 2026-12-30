@@ -75,3 +75,6 @@ body.light-theme-active .vc-post:disabled { opacity: 1; background: #e1e5ec; col
 /* Dashboard timeline step: the same grey step as its neighbours, with a blue dot, holding the blue comment bubbles. */
 li.dfx-step.dfx-step--comments::before { background: #60a5fa; }
 body.light-theme-active li.dfx-step.dfx-step--comments::before { background: #2563c9; }
+/* Add box on request (the Dashboard's opened row): Cancel beside Post, and Reply under the thread. */
+.vc-composer-foot .vc-actions { margin: 0; }
+.vc-reply-row { display: flex; justify-content: flex-end; margin-top: 6px; }

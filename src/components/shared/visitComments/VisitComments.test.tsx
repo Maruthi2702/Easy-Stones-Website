@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import VisitComments from './VisitComments';
@@ -114,5 +115,78 @@ describe('VisitComments', () => {
     render(<VisitComments customerId="c1" visitId="v1" variant="card" />);
     await screen.findByText('Comment 1');
     expect(screen.queryByLabelText('Add a comment')).toBeNull();
+  });
+
+  describe('add box on request (the Dashboard\'s opened row)', () => {
+    const Harness = ({ knownCount = 0 }: { knownCount?: number }) => {
+      const [w, setW] = useState(false);
+      return (<><button type="button" onClick={() => setW(true)}>Ask</button>
+        <ul><VisitComments customerId="c1" visitId="v1" variant="story" writing={w} onWritingChange={setW} knownCount={knownCount} /></ul></>);
+    };
+
+    it('draws nothing for a visit with no comments until asked, then opens the box with Cancel', async () => {
+      render(<Harness />);
+      await waitFor(() => expect(calls.length).toBe(1));
+      expect(screen.queryByText('Loading comments…')).toBeNull();
+      expect(document.querySelector('.dfx-step--comments')).toBeNull();
+      fireEvent.click(screen.getByText('Ask'));
+      const box = await screen.findByLabelText('Add a comment');
+      expect(document.activeElement).toBe(box);
+      fireEvent.click(screen.getByText('Cancel'));
+      expect(screen.queryByLabelText('Add a comment')).toBeNull();
+      expect(document.querySelector('.dfx-step--comments')).toBeNull();
+    });
+
+    it('closes the box after a post and shows the new comment with Reply', async () => {
+      render(<Harness />);
+      await waitFor(() => expect(calls.length).toBe(1));
+      fireEvent.click(screen.getByText('Ask'));
+      fireEvent.change(await screen.findByLabelText('Add a comment'), { target: { value: 'Call them Thursday' } });
+      fireEvent.click(screen.getByText('Post'));
+      expect(await screen.findByText('Call them Thursday')).toBeTruthy();
+      expect(screen.queryByLabelText('Add a comment')).toBeNull();
+      fireEvent.click(screen.getByText('Reply'));
+      expect(await screen.findByLabelText('Add a comment')).toBeTruthy();
+    });
+
+    it('keeps the box and the words when a post fails; Escape closes it', async () => {
+      failPost = true;
+      render(<Harness />);
+      await waitFor(() => expect(calls.length).toBe(1));
+      fireEvent.click(screen.getByText('Ask'));
+      const box = await screen.findByLabelText('Add a comment');
+      fireEvent.change(box, { target: { value: 'Hello' } });
+      fireEvent.click(screen.getByText('Post'));
+      expect(await screen.findByText('Nope')).toBeTruthy();
+      expect((screen.getByLabelText('Add a comment') as HTMLTextAreaElement).value).toBe('Hello');
+      fireEvent.keyDown(screen.getByLabelText('Add a comment'), { key: 'Escape' });
+      expect(screen.queryByLabelText('Add a comment')).toBeNull();
+    });
+
+    it('shows existing comments without a box, and "Loading…" only when the list says there are some', async () => {
+      thread = [mk(1)];
+      render(<Harness knownCount={1} />);
+      expect(screen.getByText('Loading comments…')).toBeTruthy();
+      expect(await screen.findByText('Comment 1')).toBeTruthy();
+      expect(screen.queryByLabelText('Add a comment')).toBeNull();
+      expect(screen.getByText('Reply')).toBeTruthy();
+    });
+
+    it('offers no Reply to someone who may not comment', async () => {
+      thread = [mk(1)]; canComment = false;
+      render(<Harness knownCount={1} />);
+      expect(await screen.findByText('Comment 1')).toBeTruthy();
+      expect(screen.queryByText('Reply')).toBeNull();
+    });
+
+    it('opens a folded thread when asked to write', async () => {
+      thread = [mk(1)];
+      const Folded = () => { const [w, setW] = useState(false); return (<><button type="button" onClick={() => setW(true)}>Ask</button><VisitComments customerId="c1" visitId="v1" variant="card" startFolded writing={w} onWritingChange={setW} knownCount={1} /></>); };
+      render(<Folded />);
+      expect(await screen.findByText('Comment 1')).toBeTruthy(); // the folded preview line
+      expect(screen.queryByLabelText('Add a comment')).toBeNull();
+      fireEvent.click(screen.getByText('Ask'));
+      expect(await screen.findByLabelText('Add a comment')).toBeTruthy();
+    });
   });
 });

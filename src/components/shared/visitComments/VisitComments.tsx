@@ -16,9 +16,22 @@ import './VisitComments.css';
  *  - 'card'  blue bubbles in a card (View visit, the profile),
  *  - 'story' the same, as one step of the Dashboard's timeline (renders its own <li>).
  * Open with the latest two comments and the add box; the earlier ones sit behind "Show N earlier comments".
+ *
+ * Add box on request (the Dashboard's opened row, owner 2026-12-29, option 1 of the claude.ai artifact "Dashboard Visits — where
+ * comments live", https://claude.ai/artifact/JDHYtAaYdycP77k5SRQTmr): pass `writing` / `onWritingChange` and the box shows only
+ * while `writing` (the row's ⋯ → Add comment, or Reply under the comments), with Cancel, and closes after a post. With no comment
+ * and nothing being written the thread draws nothing at all. `knownCount` (the list's count) says whether to show "Loading…".
  */
 type Variant = 'form' | 'card' | 'story';
-type Props = { customerId: string; visitId: string; variant?: Variant; /** Start collapsed to one line (card / story). */ startFolded?: boolean };
+type Thread = ReturnType<typeof useVisitComments>;
+type Props = {
+  customerId: string; visitId: string; variant?: Variant;
+  /** Start collapsed to one line (card / story). */ startFolded?: boolean;
+  /** A thread the parent already reads (so it can ask `canComment` itself); otherwise this reads its own. */ thread?: Thread;
+  /** Add box on request: shown only while true. Giving `onWritingChange` turns this mode on. */ writing?: boolean;
+  onWritingChange?: (writing: boolean) => void;
+  /** On request: how many comments the list says the visit has (0 = draw nothing while loading). */ knownCount?: number;
+};
 
 const HUES = [210, 160, 280, 20, 340, 45, 190, 100];
 const hueOf = (key: string) => { let n = 0; for (let i = 0; i < key.length; i += 1) n = (n * 31 + key.charCodeAt(i)) >>> 0; return HUES[n % HUES.length]; };
@@ -28,11 +41,13 @@ function Avatar({ c, mine }: { c: VisitComment; mine: boolean }) {
   return <span className={`vc-av${mine ? ' vc-av--me' : ''}${c.legacy ? ' vc-av--old' : ''}`} style={style} aria-hidden="true">{c.legacy ? '·' : initialsOf(c.authorName)}</span>;
 }
 
-function Composer({ as, onPost, label }: { as: { name: string; role: string } | null; onPost: (text: string, id: string) => Promise<string | null>; label: string }) {
+function Composer({ as, onPost, label, onCancel, autoFocus = false }: { as: { name: string; role: string } | null; onPost: (text: string, id: string) => Promise<string | null>; label: string; onCancel?: () => void; autoFocus?: boolean }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const draftId = useRef(newVisitId());
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (autoFocus) box.current?.focus(); }, [autoFocus]);
   const submit = async () => {
     const t = text.trim();
     if (!t || busy) return;
@@ -45,6 +60,7 @@ function Composer({ as, onPost, label }: { as: { name: string; role: string } | 
   return (
     <div className="vc-composer">
       <textarea
+        ref={box}
         className="vc-input no-capitalize"
         aria-label={label}
         placeholder="Add a comment…"
@@ -53,12 +69,18 @@ function Composer({ as, onPost, label }: { as: { name: string; role: string } | 
         value={text}
         disabled={busy}
         onChange={(e) => { setText(e.target.value); if (error) setError(''); }}
-        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void submit(); } }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void submit(); }
+          if (e.key === 'Escape' && onCancel && !busy) { e.preventDefault(); onCancel(); }
+        }}
       />
       {error && <p className="vc-error" role="alert">{error}</p>}
       <div className="vc-composer-foot">
         <span className="vc-as">{as ? <>Commenting as <b>{as.name}</b>{as.role ? ` · ${as.role}` : ''}</> : ''}</span>
-        <button type="button" className="vc-post" disabled={!text.trim() || busy} onClick={() => void submit()}>{busy ? 'Posting…' : 'Post'}</button>
+        <span className="vc-actions">
+          {onCancel && <button type="button" className="vc-ghost" disabled={busy} onClick={onCancel}>Cancel</button>}
+          <button type="button" className="vc-post" disabled={!text.trim() || busy} onClick={() => void submit()}>{busy ? 'Posting…' : 'Post'}</button>
+        </span>
       </div>
     </div>
   );
@@ -133,18 +155,30 @@ function Row({ c, mine, onEdit, onRemove }: { c: VisitComment; mine: boolean; on
   );
 }
 
-export default function VisitComments({ customerId, visitId, variant = 'card', startFolded = false }: Props) {
-  const thread = useVisitComments(customerId, visitId, Boolean(customerId && visitId));
+export default function VisitComments({ customerId, visitId, variant = 'card', startFolded = false, thread: given, writing = false, onWritingChange, knownCount = 0 }: Props) {
+  const own = useVisitComments(customerId, visitId, !given && Boolean(customerId && visitId));
+  const thread = given ?? own;
+  const onRequest = Boolean(onWritingChange);
   const [expanded, setExpanded] = useState(false);
   const [folded, setFolded] = useState(startFolded);
+  // Asked to write while folded: open up so the box shows.
+  const [wasWriting, setWasWriting] = useState(writing);
+  if (wasWriting !== writing) { setWasWriting(writing); if (writing) setFolded(false); }
   const { hidden, shown } = useMemo(() => foldComments(thread.comments, expanded), [thread.comments, expanded]);
 
-  const onPost = async (text: string, id: string) => { const r = await thread.post(text, id); return r.ok ? null : r.message; };
+  const onPost = async (text: string, id: string) => {
+    const r = await thread.post(text, id);
+    if (r.ok && onRequest) onWritingChange?.(false);
+    return r.ok ? null : r.message;
+  };
   const onEdit = async (id: string, text: string) => { const r = await thread.edit(id, text); return r.ok ? null : r.message; };
   const onRemove = async (id: string) => { const r = await thread.remove(id); return r.ok ? null : r.message; };
 
   const nothing = thread.status === 'ready' && thread.comments.length === 0 && !thread.canComment;
   if (thread.status === 'idle' || nothing) return null;
+  // On request: no comment and nothing being written draws no step at all (and no "Loading…" for a visit the list says has none).
+  const showBox = thread.canComment && (!onRequest || writing);
+  if (onRequest && !writing && thread.comments.length === 0 && (thread.status === 'ready' || knownCount === 0)) return null;
 
   const mineId = (c: VisitComment) => c.canEdit; // only the author may edit, so an editable comment is mine
   const last = thread.comments[thread.comments.length - 1];
@@ -158,7 +192,10 @@ export default function VisitComments({ customerId, visitId, variant = 'card', s
           {hidden.length > 0 && <button type="button" className="vc-link vc-earlier" onClick={() => setExpanded(true)}>{earlierLabel(hidden.length)}</button>}
           {expanded && thread.comments.length > 2 && <button type="button" className="vc-link vc-earlier" onClick={() => setExpanded(false)}>Show fewer</button>}
           {shown.length > 0 && <ul className="vc-list">{shown.map((c) => <Row key={c.id} c={c} mine={mineId(c)} onEdit={onEdit} onRemove={onRemove} />)}</ul>}
-          {thread.canComment && <Composer as={thread.as} onPost={onPost} label="Add a comment" />}
+          {showBox && <Composer as={thread.as} onPost={onPost} label="Add a comment" onCancel={onRequest ? () => onWritingChange?.(false) : undefined} autoFocus={onRequest} />}
+          {onRequest && !writing && thread.canComment && thread.comments.length > 0 && (
+            <div className="vc-reply-row"><button type="button" className="vc-link" onClick={() => onWritingChange?.(true)}>Reply</button></div>
+          )}
         </>
       )}
     </>
