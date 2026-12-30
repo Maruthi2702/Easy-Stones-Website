@@ -39,6 +39,8 @@ export type RoleRecord = {
     isSystem?: boolean;
     permissions?: string[];
     manageableRoles?: string[];
+    /** Card receipts: a cardholder of this role needs a second approval from this many cents (src/utils/secondApprovalLimit.ts). */
+    secondApprovalCents?: number;
     [key: string]: unknown;
 };
 

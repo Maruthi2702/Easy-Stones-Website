@@ -1,6 +1,7 @@
 import { displayNameOf } from '../../utils/salesReps';
 import { askAgeText } from '../../utils/receiptApproval';
 import { isBigReceipt, missingFor, missingLine, onBank, statusTotals, subLabel } from '../../utils/cardReceipts';
+import { secondApprovalLine } from '../../utils/secondApprovalLimit';
 import { daysOld } from '../../utils/receiptReminders';
 import { ALL_PEOPLE, viewerLocations, workLocationsOf } from '../../utils/teamScope';
 import type { PersonOption } from '../../api/myTeam';
@@ -156,7 +157,7 @@ export function statusBandOf(e: Expense, categories: readonly Category[]): Statu
     return {
       tone: 'wait', icon: '●',
       title: next ? `Waiting for ${next.key === 'accounting' ? 'Accounting' : next.label}` : 'Waiting for approval',
-      sub: doneText || (e.needsSecond || isBigReceipt(e.cents) ? 'Over $150 also needs a second approval' : 'Accounting approves every receipt'),
+      sub: doneText || (e.needsSecond || isBigReceipt(e.cents, e.secondLimitCents) ? secondApprovalLine(e.secondLimitCents) : 'Accounting approves every receipt'),
       segs,
     };
   }
@@ -185,8 +186,8 @@ export function remindStatus(e: Pick<Expense, 'status' | 'chips' | 'ask'>): stri
   }
 }
 
-/** The card over Send reminder's several receipts: how many, the total, a count per status, the oldest, how many are $150+. */
-export function remindSummary(list: readonly Pick<Expense, 'status' | 'cents' | 'date'>[], now: Date = new Date()) {
+/** The card over Send reminder's several receipts: how many, the total, a count per status, the oldest, how many need a second approval. */
+export function remindSummary(list: readonly (Pick<Expense, 'status' | 'cents' | 'date'> & { secondLimitCents?: number | null })[], now: Date = new Date()) {
   const words: Record<string, (n: number) => string> = {
     waiting: () => 'waiting for approval', missing: (n) => (n === 1 ? 'missing a receipt' : 'missing receipts'),
     draft: (n) => (n === 1 ? 'draft' : 'drafts'), sent_back: () => 'sent back'
@@ -198,7 +199,7 @@ export function remindSummary(list: readonly Pick<Expense, 'status' | 'cents' | 
     cents: list.reduce((sum, e) => sum + (Number(e.cents) || 0), 0),
     statuses: [...counts].map(([status, n]) => ({ status, n, text: `${n} ${words[status]?.(n) ?? status}` })),
     oldest: list.reduce((max, e) => Math.max(max, daysOld(e.date, now)), 0),
-    big: list.filter((e) => isBigReceipt(e.cents)).length
+    big: list.filter((e) => isBigReceipt(e.cents, e.secondLimitCents)).length
   };
 }
 

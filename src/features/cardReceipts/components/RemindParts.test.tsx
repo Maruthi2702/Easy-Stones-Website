@@ -29,20 +29,24 @@ describe('ReceiptCard', () => {
     expect(screen.getByText('$123.45')).toBeTruthy();
   });
 
-  it('describes several: count, total, statuses, oldest and the $150 line', () => {
+  it('describes several: count, total, statuses, oldest and how many need a second approval', () => {
     render(<ReceiptCard now={now} expenses={[exp({ id: 'a', cents: 20000 }), exp({ id: 'b', cents: 5000, status: 'draft', date: '2026-11-08' })]} />);
     expect(screen.getByText('2 receipts')).toBeTruthy();
     expect(screen.getByText('$250.00')).toBeTruthy();
     expect(screen.getByText(/Oldest 7 days/)).toBeTruthy();
-    expect(screen.getByText(/1 is \$150 or more/)).toBeTruthy();
+    expect(screen.getByText(/1 needs a second approval/)).toBeTruthy();
   });
 
-  it('says "are" when several are $150 or more and drops the line when none are', () => {
+  it('says "need" for several, follows each receipt’s own limit, and drops the line when none need one', () => {
     const { unmount } = render(<ReceiptCard now={now} expenses={[exp({ id: 'a', cents: 20000 }), exp({ id: 'b', cents: 30000 })]} />);
-    expect(screen.getByText(/2 are \$150 or more/)).toBeTruthy();
+    expect(screen.getByText(/2 need a second approval/)).toBeTruthy();
     unmount();
+    // A $500 limit on the $300 receipt: only the $200 one under a $150 limit counts.
+    const again = render(<ReceiptCard now={now} expenses={[exp({ id: 'a', cents: 20000 }), exp({ id: 'b', cents: 30000, secondLimitCents: 50000 })]} />);
+    expect(screen.getByText(/1 needs a second approval/)).toBeTruthy();
+    again.unmount();
     render(<ReceiptCard now={now} expenses={[exp({ id: 'a', cents: 100, date: '2026-11-10' }), exp({ id: 'b', cents: 100, date: '2026-11-10' })]} />);
-    expect(screen.queryByText(/or more/)).toBeNull();
+    expect(screen.queryByText(/second approval/)).toBeNull();
   });
 });
 
