@@ -12,6 +12,7 @@ import type { Db } from '../copy/plan.ts';
 import { companyCards, receiptCategories } from '../schema/cardsSuppliers.ts';
 import { locations, roles, users } from '../schema/reference.ts';
 import * as pg from './postgres.ts';
+import * as rolesPg from '../staff/roles.postgres.ts';
 import type { ExpenseHistoryEntry } from './types.ts';
 
 const hex = (n: number) => n.toString(16).padStart(24, '0');
@@ -95,5 +96,30 @@ describe('the limit a receipt saves', () => {
     await expect(setRoleLimit('sales_rep', 10_000_100)).rejects.toThrow();
     await setRoleLimit('sales_rep', 0);
     expect((await pg.addExpense(db, hex(9), doc()))!.secondLimitCents).toBe(0);
+  });
+
+  it('a role is read with its limit, a new role starts at $150, and a role save keeps or changes it', async () => {
+    expect((await rolesPg.findRole(db, { name: 'sales_rep_travel' }))!.secondApprovalCents).toBe(50_000);
+    expect((await rolesPg.findRole(db, { name: 'sales_rep' }))!.secondApprovalCents).toBe(15_000);
+    const fresh = await rolesPg.newRoleDoc(db, { name: 'Office', displayName: 'Office' }).save();
+    expect(fresh.secondApprovalCents).toBe(15_000);
+    const copy = await rolesPg.newRoleDoc(db, { name: 'travel_copy', displayName: 'Travel copy', secondApprovalCents: 50_000 }).save();
+    expect((await rolesPg.findRole(db, { name: 'travel_copy' }))!.secondApprovalCents).toBe(50_000);
+    const edit = (await rolesPg.roleDocFor(db, { name: 'sales_rep' }))!;
+    edit.displayName = 'Sales rep (renamed)';
+    await edit.save();
+    expect((await rolesPg.findRole(db, { name: 'sales_rep' }))!.secondApprovalCents).toBe(15_000);
+    edit.secondApprovalCents = 0;
+    await edit.save();
+    expect((await rolesPg.findRole(db, { name: 'sales_rep' }))!.secondApprovalCents).toBe(0);
+    expect(copy._id).toBeTruthy();
+  });
+
+  it('a bad limit that gets past the route is written as $150, like the copy reads one (the route refuses it first)', async () => {
+    // POST / PUT /api/admin/roles refuse it with roleLimitPatch before any save; the row builder reads it as the copy does.
+    const edit = (await rolesPg.roleDocFor(db, { name: 'sales_rep_travel' }))!;
+    edit.secondApprovalCents = 12_345;
+    await edit.save();
+    expect((await rolesPg.findRole(db, { name: 'sales_rep_travel' }))!.secondApprovalCents).toBe(15_000);
   });
 });

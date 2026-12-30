@@ -81,3 +81,20 @@ export const secondApprovalLine = (limitCents: unknown) =>
  */
 export const needsFrozenLimit = (next: { status?: unknown; secondLimitCents?: unknown }) =>
   next.status === 'waiting' && (next.secondLimitCents == null || next.secondLimitCents === '');
+
+/**
+ * A role save's `secondApprovalCents` (Roles & Permissions: POST and PUT /api/admin/roles). Left out of the body: nothing
+ * to set (a new role then starts at $150, and an edit keeps the limit it has). Otherwise either the reason it is refused
+ * (the route answers 400 with it, naming the field) or the value to save.
+ */
+export type RoleLimitPatch =
+  | { refusal: { message: string; problems: { secondApprovalCents: string } }; set?: undefined }
+  | { refusal?: undefined; set: { secondApprovalCents?: number } };
+
+export function roleLimitPatch(body: unknown): RoleLimitPatch {
+  const input = body && typeof body === 'object' ? (body as { secondApprovalCents?: unknown }).secondApprovalCents : undefined;
+  if (input === undefined) return { set: {} };
+  const check = cleanSecondApprovalCents(input);
+  if (check.problem !== undefined) return { refusal: { message: check.problem, problems: { secondApprovalCents: check.problem } } };
+  return { set: { secondApprovalCents: check.cents } };
+}

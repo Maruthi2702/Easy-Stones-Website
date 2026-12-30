@@ -31,7 +31,7 @@ import { createSocketRelayRouter } from './src/server/socketRelay.ts';
 import { createTeamAccess, requireAction, requireArea } from './src/services/teamAccess.ts';
 import { USERS, ROLES, LOCATIONS, canOpenArea, can } from './src/utils/usersAccess.ts';
 import { TEAM_PERMISSION, cleanManageableRoles, protectedRoleNames } from './src/utils/teamAccess.ts';
-import { cleanSecondApprovalCents } from './src/utils/secondApprovalLimit.ts';
+import { roleLimitPatch } from './src/utils/secondApprovalLimit.ts';
 import cors from 'cors';
 import mongoose from 'mongoose';
 import { staffDeletionError } from './src/db/staff/deleteError.ts';
@@ -1965,7 +1965,7 @@ app.get('/api/admin/roles', verifyAnyAuth, requireArea('roles', { alsoRoles: tru
 app.post('/api/admin/roles', verifyAnyAuth, requireAction(ROLES.ADD), async (req: Request, res: Response) => {
   try {
     // Duplicate role (Roles & Permissions) sends the copied role's permissions and the roles it may manage.
-    const { name, displayName, permissions, manageableRoles, secondApprovalCents } = req.body;
+    const { name, displayName, permissions, manageableRoles } = req.body;
     if (!name || !displayName) {
       return res.status(400).json({ message: 'Role name and display name are required' });
     }
@@ -1973,8 +1973,8 @@ app.post('/api/admin/roles', verifyAnyAuth, requireAction(ROLES.ADD), async (req
       return res.status(400).json({ message: 'Permissions must be a list of switches' });
     }
     // Duplicate role copies the receipt second-approval limit too (src/utils/secondApprovalLimit.ts); a new role starts at $150.
-    const limit = secondApprovalCents === undefined ? null : cleanSecondApprovalCents(secondApprovalCents);
-    if (limit?.problem) return res.status(400).json({ message: limit.problem, problems: { secondApprovalCents: limit.problem } });
+    const limit = roleLimitPatch(req.body);
+    if (limit.refusal) return res.status(400).json(limit.refusal);
 
     const cleanName = name.trim().toLowerCase().replace(/\s+/g, '_');
     const existing = await staffData.findRole({ name: cleanName });
@@ -1987,7 +1987,7 @@ app.post('/api/admin/roles', verifyAnyAuth, requireAction(ROLES.ADD), async (req
       displayName,
       permissions: permissions ? [...new Set(permissions as string[])] : [],
       ...(Array.isArray(manageableRoles) ? { manageableRoles: cleanManageableRoles(manageableRoles, cleanName, protectedRoleNames(await staffData.rolesList())) } : {}),
-      ...(limit ? { secondApprovalCents: limit.cents } : {}),
+      ...limit.set,
       isSystem: false
     });
 
@@ -2003,11 +2003,11 @@ app.post('/api/admin/roles', verifyAnyAuth, requireAction(ROLES.ADD), async (req
 app.put('/api/admin/roles/:id', verifyAnyAuth, requireAction(ROLES.EDIT), validateScalarRequest, async (req: Request, res: Response) => {
   const requestParams = scalarParams(req);
   try {
-    const { permissions, displayName, manageableRoles, secondApprovalCents } = req.body;
+    const { permissions, displayName, manageableRoles } = req.body;
     const roleId = requestParams.id;
     // Card receipts: the cardholder's second-approval limit (src/utils/secondApprovalLimit.ts). Refused, never rounded, when it isn't whole dollars from $0 to $100,000.
-    const limit = secondApprovalCents === undefined ? null : cleanSecondApprovalCents(secondApprovalCents);
-    if (limit?.problem) return res.status(400).json({ message: limit.problem, problems: { secondApprovalCents: limit.problem } });
+    const limit = roleLimitPatch(req.body);
+    if (limit.refusal) return res.status(400).json(limit.refusal);
 
     const role = await staffData.roleDocById(roleId);
     if (!role) {
@@ -2018,7 +2018,7 @@ app.put('/api/admin/roles/:id', verifyAnyAuth, requireAction(ROLES.EDIT), valida
     if (displayName !== undefined) role.displayName = displayName;
     if (manageableRoles !== undefined) role.manageableRoles = cleanManageableRoles(manageableRoles, role.name, protectedRoleNames(await staffData.rolesList()));
     // A receipt already sent keeps the limit saved on it; this only changes receipts sent from now on.
-    if (limit) role.secondApprovalCents = limit.cents;
+    if (limit.set.secondApprovalCents !== undefined) role.secondApprovalCents = limit.set.secondApprovalCents;
     // approvesCardReceiptsOf is no longer written (2026-12-09): receipt approval is receiptApproval.ts's rule, not a role list.
     // The column stays, unread, until a migration drops it.
 

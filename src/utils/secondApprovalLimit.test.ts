@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_SECOND_APPROVAL_CENTS, MAX_SECOND_APPROVAL_CENTS, cleanSecondApprovalCents, effectiveLimitCents, limitCentsOf, limitDollarsText,
-  limitLabel, meetsLimit, needsFrozenLimit, parseLimitDollars, secondApprovalLine
+  limitLabel, meetsLimit, needsFrozenLimit, parseLimitDollars, roleLimitPatch, secondApprovalLine
 } from './secondApprovalLimit.ts';
 
 describe('the stored limit', () => {
@@ -106,5 +106,31 @@ describe('when a receipt saves its limit', () => {
     expect(needsFrozenLimit({ status: 'waiting', secondLimitCents: 0 })).toBe(false);
     expect(needsFrozenLimit({ status: 'waiting', secondLimitCents: 50_000 })).toBe(false);
     for (const status of ['draft', 'missing', 'sent_back', 'approved', undefined]) expect(needsFrozenLimit({ status })).toBe(false);
+  });
+});
+
+describe('a role save (POST and PUT /api/admin/roles)', () => {
+  it('leaves the limit alone when the body doesn’t send one', () => {
+    expect(roleLimitPatch({ permissions: [] })).toEqual({ set: {} });
+    expect(roleLimitPatch({})).toEqual({ set: {} });
+    expect(roleLimitPatch(undefined)).toEqual({ set: {} });
+    expect(roleLimitPatch(null)).toEqual({ set: {} });
+    expect(roleLimitPatch('secondApprovalCents')).toEqual({ set: {} });
+  });
+  it('saves a good limit, $0 included', () => {
+    expect(roleLimitPatch({ secondApprovalCents: 50_000 })).toEqual({ set: { secondApprovalCents: 50_000 } });
+    expect(roleLimitPatch({ secondApprovalCents: 0 })).toEqual({ set: { secondApprovalCents: 0 } });
+    expect(roleLimitPatch({ secondApprovalCents: MAX_SECOND_APPROVAL_CENTS })).toEqual({ set: { secondApprovalCents: MAX_SECOND_APPROVAL_CENTS } });
+  });
+  it('refuses a bad one with the reason, naming the field, and never rounds', () => {
+    const refused = (v: unknown) => roleLimitPatch({ secondApprovalCents: v }).refusal;
+    expect(refused(15_050)).toEqual({ message: 'Use whole dollars, like 150.', problems: { secondApprovalCents: 'Use whole dollars, like 150.' } });
+    expect(refused(-100)?.message).toBe('The limit can’t be below $0.');
+    expect(refused(MAX_SECOND_APPROVAL_CENTS + 100)?.message).toBe('Use $100,000 or less.');
+    expect(refused('15000')?.message).toBe('Enter the limit in dollars.');
+    expect(refused(null)?.message).toBe('Enter the limit in dollars.');
+    expect(refused(Number.NaN)?.message).toBe('Enter the limit in dollars.');
+    expect(refused(1.5)?.message).toBe('Use whole dollars, like 150.');
+    expect(roleLimitPatch({ secondApprovalCents: 15_050 }).set).toBeUndefined();
   });
 });
