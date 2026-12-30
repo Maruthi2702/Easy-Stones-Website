@@ -92,8 +92,8 @@ describe('the words and the line', () => {
     expect(meetsLimit(15_000, null)).toBe(true);
   });
   it('says the line the screens show', () => {
-    expect(secondApprovalLine(15_000)).toBe('$150 or more also needs a second approval');
-    expect(secondApprovalLine(50_000)).toBe('$500 or more also needs a second approval');
+    expect(secondApprovalLine(15_000)).toBe('Over $150 also needs a second approval');
+    expect(secondApprovalLine(50_000)).toBe('Over $500 also needs a second approval');
     expect(secondApprovalLine(0)).toBe('Every receipt also needs a second approval');
   });
 });

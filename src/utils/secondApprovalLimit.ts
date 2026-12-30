@@ -70,9 +70,9 @@ export const limitDollarsText = (cents: unknown) => String(limitCentsOf(cents) /
 /** A receipt this big needs the second approval under this limit (at or above it; $0 means every receipt). */
 export const meetsLimit = (cents: number | null | undefined, limitCents: unknown) => (cents ?? 0) >= limitCentsOf(limitCents);
 
-/** The line the screens show for a receipt that needs it: "$150 or more also needs a second approval". */
+/** The line the screens show for a receipt that needs it, in the words they used before: "Over $150 also needs a second approval". */
 export const secondApprovalLine = (limitCents: unknown) =>
-  limitCentsOf(limitCents) === 0 ? 'Every receipt also needs a second approval' : `${limitLabel(limitCents)} or more also needs a second approval`;
+  limitCentsOf(limitCents) === 0 ? 'Every receipt also needs a second approval' : `Over ${limitLabel(limitCents)} also needs a second approval`;
 
 /**
  * A receipt being written that is now waiting for approval and has no limit saved yet must have one saved: its

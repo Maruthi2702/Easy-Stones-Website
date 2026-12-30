@@ -1,13 +1,17 @@
 /** Credit Card Receipts on MongoDB — the route's own Mongoose calls, moved here unchanged. */
 import { CompanyCard, ReceiptCategory, CardExpense } from '../../models/CardReceipts.ts';
 import type { Loose } from '../../types/records.ts';
-import User from '../../models/User.ts';
-import Role from '../../models/Role.ts';
+import mongoose from 'mongoose';
 import { limitCentsOf, needsFrozenLimit } from '../../utils/secondApprovalLimit.ts';
 
-/** The cardholder's role's second-approval limit now, as the Postgres path reads it ($150.00 when gone). */
+/**
+ * The cardholder's role's second-approval limit now, as the Postgres path reads it ($150.00 when gone). The User and Role
+ * models are looked up by name, not imported: importing them here would compile them a second time wherever this module is
+ * loaded afresh (a test's resetModules), which Mongoose refuses.
+ */
 async function holderLimitCents(userId: unknown): Promise<number> {
-  if (!userId) return limitCentsOf(null);
+  const User = mongoose.models.User, Role = mongoose.models.Role;
+  if (!userId || !User || !Role || !mongoose.isValidObjectId(String(userId))) return limitCentsOf(null);
   const user = await User.findById(String(userId)).select('role').lean() as { role?: string } | null;
   const role = user?.role ? await Role.findOne({ name: user.role }).select('secondApprovalCents').lean() as { secondApprovalCents?: number } | null : null;
   return limitCentsOf(role?.secondApprovalCents);

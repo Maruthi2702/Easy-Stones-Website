@@ -463,6 +463,13 @@
       "when": 1798047191282,
       "tag": "0065_reports_to_log",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1798610777099,
+      "tag": "0066_second_approval_limit",
+      "breakpoints": true
     }
   ]
 }

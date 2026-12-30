@@ -12,15 +12,16 @@ import type { Db } from '../copy/plan.ts';
 import { companyCards, receiptCategories } from '../schema/cardsSuppliers.ts';
 import { locations, roles, users } from '../schema/reference.ts';
 import * as pg from './postgres.ts';
+import type { ExpenseHistoryEntry } from './types.ts';
 
 const hex = (n: number) => n.toString(16).padStart(24, '0');
-const SEA = hex(60), CAT = hex(20), REP = hex(71), TRAVEL = hex(72), GONE = hex(73), CARD = hex(11), CARD2 = hex(12);
+const SEA = hex(60), CAT = hex(20), REP = hex(71), TRAVEL = hex(72), CARD = hex(11), CARD2 = hex(12);
 let client: PGlite, db: Db;
 const doc = (over: Record<string, unknown> = {}) => ({
   userId: REP, holderName: 'Rep', cardId: CARD, cardLabel: 'C11', location: 'Seattle', date: '2026-12-20', month: '2026-12',
   merchant: 'Shell', cents: 30_000, status: 'waiting', category: 'fuel', receiptUrl: '/api/card-receipts/files/a.jpg', history: [], ...over
 });
-const entry = { at: new Date(), by: 'Test', action: 'edited', changes: 'test' };
+const entry: ExpenseHistoryEntry = { at: new Date(), by: 'Test', action: 'edited', changes: 'test' };
 const setRoleLimit = (name: string, cents: number) => db.update(roles).set({ secondApprovalCents: cents }).where(eq(roles.name, name));
 
 beforeEach(async () => {
@@ -82,10 +83,10 @@ describe('the limit a receipt saves', () => {
     expect(after!.note).toBe('x');
   });
 
-  it('a cardholder with no role, or who is gone, saves $150', async () => {
-    await db.insert(users).values({ id: GONE, username: 'gone', displayName: 'Gone', passwordHash: 'x', role: null as unknown as string });
-    expect((await pg.addExpense(db, hex(7), doc({ userId: GONE })))!.secondLimitCents).toBe(15_000);
+  it('a cardholder who is gone (or a receipt with no cardholder) saves $150', async () => {
+    // Every person has a role (users.role is required and points at roles), so a missing person is the only way to have none.
     expect((await pg.addExpense(db, hex(8), doc({ userId: hex(99) })))!.secondLimitCents).toBe(15_000);
+    expect((await pg.addExpense(db, hex(7), doc({ userId: '' })))!.secondLimitCents).toBe(15_000);
   });
 
   it('the database refuses a role limit that isn’t whole dollars from $0 to $100,000', async () => {

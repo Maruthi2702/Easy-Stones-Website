@@ -102,6 +102,10 @@ owner, 2026-12-18: "I don't want any of my code to have hard-coded values or per
   (Duplicate role copies the limit). The server refuses anything but whole dollars in range (`cleanSecondApprovalCents`, 400), so does the
   database (`roles_second_approval_cents_range`). The view sends `secondLimitCents`; the screens' gold mark and "$150 or more also needs a
   second approval" read it (`isBigReceipt(cents, limit)`, `secondApprovalLine`). Changing it isn't logged anywhere yet.
+  **Migration `0066_second_approval_limit` must reach the database BEFORE the code** (it adds `roles.second_approval_cents` and
+  `card_expenses.second_limit_cents`, and the code reads both: every role read and every receipt read fails without them). Extra columns
+  don't bother the code that runs now, so: deploy only the jobs function from the branch, run `LAMBDA_ENV=prod node scripts/lambda-seeds.ts
+  --migrations apply`, then merge. Never run on real data; never opened in a real browser with real logins.
 - **Every receipt needs a category to be approved**, statement rows too (`CATEGORY_BEFORE_APPROVING`).
 - **Ask**: Accounting / an Admin asks an eligible approver; their comment approves; asking takes back
   Accounting's approval; while a question is open nobody else approves. The person asked may
