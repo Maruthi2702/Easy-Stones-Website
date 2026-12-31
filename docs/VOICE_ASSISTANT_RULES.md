@@ -275,3 +275,27 @@ Design written first: `docs/VOICE_ASSISTANT_EASY_ARCHITECTURE.md` (components, l
   opens all of it); the first Add photos button is a 44px row; the logo pulses while Easy works instead of turning edge-on (it showed as a
   thin sliver and read as another logo). Not seen in a real browser or on a real iPhone yet.
 - Not fixed: the speech-to-text's own slips ("Me the customer" for "Met the customer"); Claude still tidies them in the notes.
+
+### Fixes from the story tests (2026-12-31, server and website only, no app build)
+
+Made-up visit stories with the model's answers written down (`src/utils/easyStories.test.ts`; no live model call) run through what the
+turn route does. What they found and how it is handled now:
+
+- **Name cleanup never puts in the wrong name or loses a word** (`nameFix.ts`): a phrase with fewer words than a name is that name only
+  when it is the name run together with most of its letters ("kalakata" is not "Calacatta Wow", whose "w" is silent in the sound key); a
+  longer name doesn't block a shorter one that was said in full; a phrase never runs across a comma or full stop, and a phrase with more
+  words than a name is only the name split up (no one-letter word, about as many letters), so "Calacatta Venato, I need…" and "smith
+  grant it today" keep their "I" and "today". A one-word name that is an everyday word ("shadow", "crystal clear", "olympic size") is
+  left as said. Two names that sound alike (Calacatta Mia / Calacatta Umi) are still left as said.
+- **A dropped "not" is caught** (`spokenGrounding.ts`, `hasNegative`): when the quote has "not", "won't", "no"… and the tidy doesn't, the
+  rep's words are used ("not interested" no longer becomes "Interested"). "No wait", "no actually" are self-corrections, not negatives.
+- **"None" is empty** (`saysNothing`): an outcome or follow-up that only says there is nothing ("None", "No follow-up needed", "N/A") is
+  "", and a follow-up day that came with "no follow-up" goes too. "Not interested" is still an outcome.
+- **An ordinal that counts a thing isn't a day**: "the 2nd kitchen", "the 3rd floor" no longer set the follow-up to the 2nd / 3rd; a day
+  with a word a day is followed by ("the 27th to check", "the 5th in the morning", "the 9th Friday") still is.
+- **A correction can take a field off** ("there's no outcome", "remove the follow-up"): Claude lists it in `removed` (schema field, only
+  notes / outcome / followUp); the server keeps it only for `asking: 'change'` and only when the rep's words both say to take something
+  off and name that field (`removedFields`), then empties it (`withoutFields`; a follow-up with its day). The screen doesn't ask for a
+  field the rep just took off (`skipped`). Before, an empty answer never replaced, so "take off the follow-up" changed nothing.
+- Not covered by code (the model's own judgement, untested without a live key): two stops in one story (one customer is picked, both go in
+  the notes; the rep picks on the card), and which of two corrected days ("the 5th, no wait the 8th") is meant.

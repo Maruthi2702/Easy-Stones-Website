@@ -574,6 +574,17 @@ describe('the conversation (two-way voice)', () => {
     expect(run([{ type: 'HEARD', text: 'x' }], run([open()])).log).toHaveLength(1);
     expect(run([{ type: 'SAY', line: 'wait-location' }], run([open()])).log).toHaveLength(1);
   });
+  it('a correction that takes a field off is not asked for again (2026-12-31)', () => {
+    const s = confirm();
+    const t = run([{ type: 'DONE', text: 'there is no outcome' }], s);
+    const fixed = run([{ type: 'TURN_OK', draft: { ...s.draft, outcome: '' }, rank: null }], t);
+    expect(fixed.phase).toBe('confirm');
+    expect(fixed.skipped).toContain('outcome');
+    expect(fixed.draft.outcome).toBe('');
+    // A field that was empty before and still is, is not counted as taken off.
+    const other = run([{ type: 'TURN_OK', draft: { ...s.draft, visitDate: '2026-11-26' }, rank: null }], t);
+    expect(other.skipped).not.toContain('followUp');
+  });
   it('a correction that changes nothing rests the mic without a second read-back; two failed corrections rest it too', () => {
     const s = confirm();
     const t = run([{ type: 'DONE', text: 'thanks see you' }], s);

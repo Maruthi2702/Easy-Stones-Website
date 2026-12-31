@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { cleanSpokenVisit, nextQuestion, spokenIsEmpty, spokenVisitPrompt, spokenVisitSchema, weekdayOf, type SpokenType } from './assistantVisit.ts';
+import {
+  cleanSpokenVisit, nextQuestion, removedFields, spokenIsEmpty, spokenVisitPrompt, spokenVisitSchema, weekdayOf, withoutFields, type SpokenType
+} from './assistantVisit.ts';
 
 const FULL = { notes: true, outcome: true, followUp: 'optional' as const };
 const types: SpokenType[] = [
@@ -174,5 +176,40 @@ describe('story mode (2026-12-20, Easy)', () => {
     const prev = { ...EMPTY_SPOKEN_VISIT, customerQuery: 'Summit', visitType: 'Formal Presentation', notes: 'old' };
     const next = { ...EMPTY_SPOKEN_VISIT, customerQuery: 'Somebody else', notes: 'new notes' };
     expect(mergeSpokenVisit(prev, next, 'story')).toMatchObject({ customerQuery: 'Summit', visitType: 'Formal Presentation', notes: 'new notes' });
+  });
+});
+
+// 2026-12-31, Easy's story tests: a correction may take a field off, only when the rep's words say so and name it.
+describe('taking a field off in a correction', () => {
+  const said = (t: string) => ({ asking: 'change' as const, said: t });
+  it('keeps what the rep said to take off', () => {
+    expect(removedFields({ removed: ['followUp'] }, said('take off the follow up'))).toEqual(['followUp']);
+    expect(removedFields({ removed: ['outcome', 'notes'] }, said('there is no outcome and delete the notes'))).toEqual(['notes', 'outcome']);
+    expect(removedFields({ removed: ['followUp'] }, said('we don\'t need a followup'))).toEqual(['followUp']);
+  });
+  it('drops a field the rep never named, or words that take nothing off', () => {
+    expect(removedFields({ removed: ['outcome'] }, said('no, it was yesterday'))).toEqual([]);
+    expect(removedFields({ removed: ['outcome'] }, said('change the outcome to wants a quote'))).toEqual([]);
+    expect(removedFields({ removed: ['notes', 'followUp'] }, said('remove the follow up'))).toEqual(['followUp']);
+  });
+  it('only in a correction, and only the fields that may be taken off', () => {
+    expect(removedFields({ removed: ['followUp'] }, { asking: 'story', said: 'no follow up' })).toEqual([]);
+    expect(removedFields({ removed: ['followUp'] }, { asking: null, said: 'no follow up' })).toEqual([]);
+    expect(removedFields({ removed: ['customerQuery', 'visitDate'] }, said('remove the customer and the date'))).toEqual([]);
+  });
+  it.each([null, 'x', {}, { removed: 'followUp' }, { removed: [7] }])('a bad answer (%j) takes nothing off', (raw) => {
+    expect(removedFields(raw, said('remove the follow up'))).toEqual([]);
+  });
+  it('withoutFields empties them, a follow-up with its day', () => {
+    const d = { ...EMPTY_SPOKEN_VISIT, notes: 'n', outcome: 'o', followUp: 'f', followUpDate: '2027-01-04' };
+    expect(withoutFields(d, ['followUp'])).toEqual({ ...d, followUp: '', followUpDate: '' });
+    expect(withoutFields(d, ['outcome'])).toEqual({ ...d, outcome: '' });
+    expect(withoutFields(d, [])).toBe(d);
+  });
+  it('the schema and the rules tell Claude about it', () => {
+    const schema = spokenVisitSchema(types) as { required: string[]; properties: Record<string, { items?: { enum: string[] } }> };
+    expect(schema.required).toContain('removed');
+    expect(schema.properties.removed.items?.enum).toEqual(['notes', 'outcome', 'followUp']);
+    expect(spokenVisitPrompt(types, today)).toMatch(/removed: \[\] unless this is a correction/);
   });
 });

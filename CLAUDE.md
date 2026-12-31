@@ -2151,3 +2151,7 @@ assistant is named Easy on screen. Rules in `docs/VOICE_ASSISTANT_RULES.md`; the
 loops back to "What kind of visit?"), a story told at the type question is sorted as the story, and the outcome and follow-up are checked
 against the rep's own words on the server (`src/utils/spokenGrounding.ts`: Claude quotes its source words, a guessed word falls back to the
 rep's words, a day of the month said is the follow-up date). The screen's layout was fixed too (one-line header, the question never under the card, a pulsing logo). Rules in `docs/VOICE_ASSISTANT_RULES.md`. Server and website only, no app build.
+**Fixes from the story tests (2026-12-31):** `src/utils/easyStories.test.ts` runs made-up stories with written-down model answers through the
+turn route's steps. Name cleanup no longer swaps in the wrong product or eats the word after a name; a dropped "not" falls back to the
+rep's words; "None" / "No follow-up needed" is empty; "the 2nd kitchen" isn't a day; a correction can take notes, outcome or follow-up off
+(`removed` in the schema, checked against the rep's words). Rules in `docs/VOICE_ASSISTANT_RULES.md`. Server and website only, no app build.

@@ -128,6 +128,18 @@ describe('a turn', () => {
     expect(res.body.draft).toEqual({ ...draft, notes: 'Showed Calacatta Gold' });
     expect(extract.mock.calls[0][1].asking).toBe('change');
   });
+  it('a correction may take a field off, and only a correction (2026-12-31)', async () => {
+    const draft = visit({ customerQuery: 'Smith Granite', visitType: 'Formal Presentation', notes: 'old notes', outcome: 'Wants a quote', followUp: 'Send quote', followUpDate: '2026-12-04' });
+    extract.mockResolvedValue({ ...OK({}), removed: ['followUp'] } as ExtractResult);
+    const res = await turn(app(), { text: 'take off the follow up', today: '2026-11-27', draft, asking: 'change' });
+    expect(res.body.draft).toEqual({ ...draft, followUp: '', followUpDate: '' });
+    // The same answer to any other question removes nothing.
+    const notes = await turn(app(), { text: 'no follow up', today: '2026-11-27', draft, asking: 'notes' });
+    expect(notes.body.draft).toEqual(draft);
+    // An older extractor with no `removed` is fine.
+    extract.mockResolvedValue(OK({ visitDate: '2026-11-26' }));
+    expect((await turn(app(), { text: 'it was yesterday', today: '2026-11-27', draft, asking: 'change' })).body.draft).toEqual({ ...draft, visitDate: '2026-11-26' });
+  });
   it('re-checks a draft sent by the client like Claude\'s own answer', async () => {
     extract.mockResolvedValue(OK({}));
     const res = await turn(app(), { text: 'skip', today: '2026-11-27', asking: 'outcome', draft: { customerQuery: 'Smith', visitType: 'Made Up', visitDate: '1999-01-01', followUpDate: 'tomorrow', notes: 7, evil: 'x' } });

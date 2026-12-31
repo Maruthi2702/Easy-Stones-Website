@@ -18,8 +18,10 @@ export const FIX_SCORE = 0.86;
 export const FIX_SCORE_ONE_WORD = 0.95;
 /** A one-word name shorter than this is never fixed ("Onyx" against every "on its"). */
 export const ONE_WORD_MIN_LETTERS = 6;
+/** A phrase shorter than a name of more words is that name run together only with at least this share of its letters. */
+export const RUN_TOGETHER_LETTERS = 0.8;
 
-type Entry = { value: string; label: string; size: number };
+type Entry = { value: string; label: string; size: number; joined: string; letters: number };
 export type NameIndex = { byFirst: Map<string, Entry[]>; byJoined: Map<string, Entry[]>; sizes: Set<number> };
 
 const push = (m: Map<string, Entry[]>, k: string, e: Entry) => { if (!k) return; const list = m.get(k); if (list) list.push(e); else m.set(k, [e]); };
@@ -35,9 +37,9 @@ export function indexNames(names: readonly string[]): NameIndex {
     seen.add(key);
     const tokens = nameTokens(label);
     if (tokens.length === 1 && tokens[0].length < ONE_WORD_MIN_LETTERS) continue;
-    const e: Entry = { value: key, label, size: tokens.length };
+    const e: Entry = { value: key, label, size: tokens.length, joined: phoneticKey(tokens.join('')), letters: tokens.join('').length };
     push(index.byFirst, phoneticKey(tokens[0]), e);
-    push(index.byJoined, phoneticKey(tokens.join('')), e);
+    push(index.byJoined, e.joined, e);
     index.sizes.add(tokens.length);
   }
   return index;
@@ -63,18 +65,32 @@ export function fixNames(text: string, indexes: NameIndex | readonly NameIndex[]
       const phrase = text.slice(span[0].start, span[n - 1].end);
       const norm = normalizeName(phrase);
       if (protect.has(norm)) break;
+      // A name never runs across a comma or a full stop: "Calacatta Venato, I need to…" must not swallow the ", I" (2026-12-31).
+      if (/[,.;:!?]/.test(phrase.replace(/[.,]$/, ''))) continue;
       const tokens = nameTokens(phrase);
       // A phrase never starts or ends on a filler word ("…gold and"): those are dropped from the tokens, so the edges would differ.
       if (!tokens.length || tokens[0] !== normalizeName(span[0].word) || tokens[tokens.length - 1] !== normalizeName(span[n - 1].word)) continue;
       const first = phoneticKey(tokens[0]), joined = phoneticKey(tokens.join(''));
-      const pool = new Set(all.flatMap((x) => [...(x.byFirst.get(first) ?? []), ...(x.byJoined.get(joined) ?? [])]));
+      // A name with more words than the phrase is only a candidate when it is the same name run together ("carraraprima"), not when its
+      // extra word is merely silent in the sound key: "kalakata" alone is not "Calacatta Wow" (2026-12-31, story tests). Longer names had
+      // their chance first (longest phrases are tried first), so "Calacatta Mia" said is not held back by "Calacatta Mia Gold".
+      const letters = tokens.join('').length;
+      const fits = (e: Entry) => e.size <= tokens.length || (e.joined === joined && letters >= RUN_TOGETHER_LETTERS * e.letters);
+      const pool = new Set(all.flatMap((x) => [...(x.byFirst.get(first) ?? []), ...(x.byJoined.get(joined) ?? [])]).filter(fits));
       if (!pool.size) continue;
       const result = rankBySound([...pool], phrase);
       if (result.verdict !== 'clear') continue;
       const best = result.candidates[0];
       const one = best.option.size === 1;
       if (best.exact && phrase === best.option.label) { took = n; continue; } // already right: leave it as said
+      // A one-word name that is also an everyday word ("shadow", "crystal clear", "olympic size") is left as said: changing only its
+      // capitals tells Claude a product was named when it may not have been.
+      if (best.exact && one) { took = n; continue; }
       if (!best.exact && best.score < (one ? FIX_SCORE_ONE_WORD : FIX_SCORE)) continue;
+      // More words than the name only when they are the name split up ("smith grant it"), never a name and a word after it ("venato i").
+      // The sound key drops vowels and merges t/d, so "smith grant it today" sounds like "Smith Granite": the letters must be about as many too.
+      if (!best.exact && tokens.length > best.option.size
+        && (joined !== best.option.joined || tokens.some((t) => t.length < 2) || letters > best.option.letters / RUN_TOGETHER_LETTERS)) continue;
       // The phrase must be about as long as the name: "gold" alone is not "Calacatta Gold".
       if (!best.exact && tokens.length < best.option.size && phoneticKey(tokens.join('')) !== phoneticKey(nameTokens(best.option.label).join(''))) continue;
       parts.push(text.slice(cursor, span[0].start), best.option.label);

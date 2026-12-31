@@ -47,6 +47,22 @@ describe('the call', () => {
   });
 });
 
+describe('a correction that takes a field off (2026-12-31)', () => {
+  it('hands back the fields the rep said to take off, checked against their words', async () => {
+    const create = vi.fn(async (_p: Record<string, unknown>) => reply({ content: [{ type: 'text', text: JSON.stringify({ ...GOOD, removed: ['outcome', 'followUp'] }) }] }));
+    const { extractor } = extractorWith(create);
+    const r = await extractor.extract('take off the follow up', { types, today, asking: 'change' });
+    expect(r.ok && r.removed).toEqual(['followUp']);
+    const story = await extractor.extract('take off the follow up', { types, today, asking: 'story' });
+    expect(story.ok && story.removed).toEqual([]);
+  });
+  it('an answer with no `removed` takes nothing off', async () => {
+    const { extractor } = extractorWith(vi.fn(async () => reply()));
+    const r = await extractor.extract('remove the notes', { types, today, asking: 'change' });
+    expect(r.ok && r.removed).toEqual([]);
+  });
+});
+
 describe('failing and recovering', () => {
   it('retries once after a server error, then succeeds', async () => {
     const create = vi.fn().mockRejectedValueOnce(serverError()).mockResolvedValueOnce(reply());
