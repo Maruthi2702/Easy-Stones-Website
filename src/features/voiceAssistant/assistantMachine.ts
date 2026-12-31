@@ -487,6 +487,11 @@ function step(s: AssistantState, e: AssistantEvent): AssistantState {
       }
       // A correction that named another customer: the old pick no longer stands, the new name is ranked like the first one.
       if (s.asking === 'change' && e.rank) next = { ...next, customer: null };
+      // A correction that took a field off ("no outcome"): it is not asked for again, the rep just said there is none.
+      if (s.asking === 'change') {
+        const gone = (['notes', 'outcome', 'followUp'] as const).filter((f) => String(s.draft[f] || '').trim() && !String(e.draft[f] || '').trim());
+        if (gone.length) next = { ...next, skipped: [...new Set([...s.skipped, ...gone])] };
+      }
       if (s.asking === 'story') next = afterStory(next);
       // A question the answer left empty is not asked twice (notes, outcome, follow-up): the person can still fill it on the card.
       if (isQuestion(s.asking) && UNRESOLVED.includes(s.asking)) {

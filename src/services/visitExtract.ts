@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import {
-  cleanSpokenVisit, spokenVisitInstruction, spokenVisitRequest, spokenVisitSchema,
-  type Asking, type SpokenType, type SpokenVisit
+  cleanSpokenVisit, removedFields, spokenVisitInstruction, spokenVisitRequest, spokenVisitSchema,
+  type Asking, type RemovableField, type SpokenType, type SpokenVisit
 } from '../utils/assistantVisit.ts';
 
 /**
@@ -39,7 +39,7 @@ export type ExtractOptions = {
   type?: SpokenType | null;
 };
 export type ExtractResult =
-  | { ok: true; visit: SpokenVisit; usage: ExtractUsage; model: string; ms: number }
+  | { ok: true; visit: SpokenVisit; /** In a correction, the fields the rep said to take off (checked against their words). */ removed?: RemovableField[]; usage: ExtractUsage; model: string; ms: number }
   | { ok: false; reason: 'refused' | 'unreadable' | 'failed'; message: string; ms: number; usage?: ExtractUsage; shortCircuited?: boolean };
 
 export type VisitExtractor = {
@@ -133,7 +133,10 @@ export function createVisitExtractor({
       if (!block || block.type !== 'text' || response!.stop_reason === 'max_tokens') return { ok: false, reason: 'unreadable', message: UNREADABLE, ms: took(), usage };
       let raw: unknown;
       try { raw = JSON.parse(block.text); } catch { return { ok: false, reason: 'unreadable', message: UNREADABLE, ms: took(), usage }; }
-      return { ok: true, visit: cleanSpokenVisit(raw, { types: opts.types, today: opts.today, said: spoken }), usage, model: response!.model, ms: took() };
+      return {
+        ok: true, visit: cleanSpokenVisit(raw, { types: opts.types, today: opts.today, said: spoken }),
+        removed: removedFields(raw, { asking: opts.asking, said: spoken }), usage, model: response!.model, ms: took()
+      };
     }
   };
 }

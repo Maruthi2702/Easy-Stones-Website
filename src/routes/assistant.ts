@@ -11,7 +11,7 @@ import {
   type NearbyResponse, type TurnFailure, type TurnResponse, type UsageResponse, type VoiceWord, type WordsResponse
 } from '../utils/assistantContract.ts';
 import {
-  cleanSpokenVisit, keepTypeFields, mergeSpokenVisit, spokenIsEmpty, ASKINGS, type Asking, type SpokenType, type SpokenVisit
+  cleanSpokenVisit, keepTypeFields, mergeSpokenVisit, spokenIsEmpty, withoutFields, ASKINGS, type Asking, type SpokenType, type SpokenVisit
 } from '../utils/assistantVisit.ts';
 import { activeTypes } from '../utils/typeLists.ts';
 import { cleanVoiceWordInput, glossaryFrom, glossaryText, hintsFrom, monthOf, turnCostUsd, wordsVersion } from '../utils/voiceWords.ts';
@@ -210,7 +210,8 @@ export default function createAssistantRouter({
         const picked = prev?.visitType ? typeOf(prev.visitType) : null;
         const result = await extractor!.extract(spoken, { types, today: turn.today, asking: turn.asking, glossary: words?.glossary || '', type: picked });
         if (!result.ok) return await finish({ ok: false, reason: result.reason, message: MESSAGES[result.reason], ...withHeard }, { model: extractor!.model, usage: result.usage, ms: result.ms });
-        const raw = mergeSpokenVisit(prev, result.visit, turn.asking);
+        // A correction may also take a field off ("no outcome"): an empty answer never replaces, so it comes as `removed`.
+        const raw = withoutFields(mergeSpokenVisit(prev, result.visit, turn.asking), turn.asking === 'change' ? result.removed ?? [] : []);
         const merged = keepTypeFields(raw, typeOf(raw.visitType));
         // First thing said and nothing in it: say so. (After a question, "nothing new" is a fine answer — "skip" — and keeps the draft.)
         if (!prev && !turn.asking && spokenIsEmpty(merged)) return await finish({ ok: false, reason: 'empty', message: MESSAGES.empty, ...withHeard }, { model: result.model, usage: result.usage, ms: result.ms });
