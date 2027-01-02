@@ -1,7 +1,7 @@
 import type { Request, RequestHandler } from 'express';
 import express from 'express';
 import { NOTIFICATION_TITLE, canSendNotifications, cleanMessage, cleanRecipients, sentLine } from '../utils/pushSend.ts';
-import { inTeam, teammatesOf } from '../utils/teamScope.ts';
+import { inTeam, scopeOf } from '../utils/teamScope.ts';
 import { staffDirectory, type Directory } from '../services/locationTracking.ts';
 import * as deviceStore from '../db/pushDevices/index.ts';
 import { pushConfigured, sendPushToUsers, type PushMessage, type SendSummary } from '../services/apns.ts';
@@ -24,7 +24,7 @@ export default function createPushSendRouter(
   { authenticate: RequestHandler; directory?: Directory; devices?: Devices; send?: Send; configured?: () => boolean }
 ) {
   const router = express.Router();
-  const meOf = (req: Request) => ({ id: String(req.userId || ''), permissions: req.user?.permissions, assignedLocations: req.user?.assignedLocations });
+  const meOf = (req: Request) => ({ id: String(req.userId || ''), permissions: req.user?.permissions, assignedLocations: req.user?.assignedLocations, location: req.user?.location });
   const fail = (res: express.Response, what: string, err: unknown) => {
     console.error(`Send notification ${what} error:`, err);
     res.status(500).json({ message: 'Something went wrong sending the notification.' });
@@ -35,7 +35,7 @@ export default function createPushSendRouter(
     if (!allowed(req)) return res.status(403).json({ message: 'You can’t send notifications.' });
     try {
       const staff = await directory.staff();
-      const team = teammatesOf(meOf(req), staff);
+      const team = scopeOf(meOf(req), 'send_notification', staff);
       const people = staff.filter(s => s.active && inTeam(team, s.id));
       const phones = await devices.devicesFor(people.map(p => p.id));
       const count = new Map<string, number>();
@@ -56,7 +56,7 @@ export default function createPushSendRouter(
     if (!configured()) return res.status(503).json({ message: 'Push notifications are not set up on the server yet.', configured: false });
     try {
       const staff = await directory.staff();
-      const team = teammatesOf(meOf(req), staff);
+      const team = scopeOf(meOf(req), 'send_notification', staff);
       const allowedIds = new Set(staff.filter(s => s.active && inTeam(team, s.id)).map(s => s.id));
       const targets = ids.filter(id => allowedIds.has(id));
       if (!targets.length) return res.status(404).json({ message: 'Those people weren’t found.' });

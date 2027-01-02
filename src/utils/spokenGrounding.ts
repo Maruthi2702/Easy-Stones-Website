@@ -67,10 +67,32 @@ export function tidyQuote(quote: string): string {
  */
 export function groundField(value: string, quote: string, said: string): string {
   const v = String(value || '').trim();
-  if (!v) return '';
+  if (!v || saysNothing(v)) return '';
   const q = quotedFrom(quote, said) ? String(quote) : '';
+  // A tidy that dropped the rep's "not" / "won't" says the opposite of what they said (2026-12-31: "they are not interested" came back
+  // as "Interested"): their own words are used instead. Every added word is caught below; a dropped negative has to be looked for.
+  if (q && hasNegative(q) && !hasNegative(v)) return saysNothing(q) ? '' : tidyQuote(q);
   if (!addedWords(v, q || said).length) return v;
-  return q ? tidyQuote(q) : '';
+  return q && !saysNothing(q) ? tidyQuote(q) : '';
+}
+
+/** Words that turn a sentence round ("not interested", "won't order"), apostrophes dropped as plainWords drops them. */
+const NEGATIVES = new Set([
+  'not', 'no', 'never', 'nobody', 'nothing', 'none', 'nor', 'neither', 'cannot', 'cant', 'dont', 'doesnt', 'didnt', 'wont', 'wouldnt',
+  'isnt', 'arent', 'wasnt', 'werent', 'havent', 'hasnt', 'hadnt', 'shouldnt', 'couldnt', 'without'
+]);
+/** "no wait", "no actually", "no sorry": the rep correcting themselves, not saying no. */
+const SELF_CORRECTION = /\bno (?:wait|actually|sorry|i mean|make (?:that|it)|scratch that|hold on)\b/g;
+export const hasNegative = (text: string): boolean =>
+  plainWords(plainWords(text).join(' ').replace(SELF_CORRECTION, ' ')).some((w) => NEGATIVES.has(w));
+
+/**
+ * True when a field's whole text only says there is nothing to record ("None", "No follow-up needed", "N/A"): the field is then empty,
+ * not a follow-up or an outcome that reads "None" (2026-12-31, story tests). "Not interested" is an outcome and is not this.
+ */
+export function saysNothing(text: string): boolean {
+  const t = plainWords(text).join(' ');
+  return /^(?:none|nothing|n a|na|nil|no|nope|no (?:outcome|result|results)(?: yet)?|nothing (?:yet|needed|to do|to report|for now)|not (?:needed|required|necessary|applicable)|no (?:next steps?|action|action needed)|no (?:follow ?ups?|followups?)(?: (?:is |was )?(?:needed|required|necessary|planned|for now|yet))?|(?:there is |theres )?no need(?: to follow ?up)?|(?:i |we )?(?:dont|do not) need (?:a |to )?follow ?up)$/.test(t);
 }
 
 // ─── A day of the month said with the follow-up ─────────────────────────────────────────────────────────────────────────────────────────
@@ -85,12 +107,28 @@ const WORD_MONTHS = new Set(['may', 'march', 'mar']);
 
 export type SaidDay = { day: number; month: number | null };
 
+/** Words that may follow a day said on its own ("on the 27th to check", "the 5th in the morning", "the 9th, Friday"). */
+const AFTER_A_DAY = new Set([
+  'of', 'at', 'to', 'and', 'or', 'then', 'so', 'for', 'about', 'with', 'in', 'on', 'by', 'if', 'when', 'before', 'after', 'around', 'ish',
+  'next', 'this', 'please', 'too', 'as', 'morning', 'afternoon', 'evening', 'night', 'is', 'works', 'maybe', 'latest', 'sunday',
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'i', 'we', 'he', 'she', 'they', 'it', 'see', 'call', 'check',
+  'send', 'follow', 'that', 'which', 'just', 'again', 'okay', 'ok', 'thanks', 'um', 'uh', 'also', 'first', 'thing', 'end'
+]);
+/** True when the words right after an ordinal start with an ordinary word that isn't one a day is followed by: "2nd kitchen". */
+function countsAThing(rest: string): boolean {
+  const next = /^\s+([\p{L}'’]+)/u.exec(rest);
+  if (!next) return false;
+  return !AFTER_A_DAY.has(next[1].toLowerCase().replace(/['’]/g, ''));
+}
+
 /** The one day of the month said in these words, or null (none, or two different ones: then it isn't clear which is meant). */
 export function dayOfMonthSaid(text: string): SaidDay | null {
   const found: SaidDay[] = [];
   for (const m of String(text || '').matchAll(DAY_RE)) {
     const [, monthA, dayA, suffixA, dayB, , monthB] = m;
     if (monthA && !suffixA && WORD_MONTHS.has(monthA.toLowerCase())) continue;
+    // "the 2nd kitchen", "the 3rd floor": an ordinal with a thing after it counts something, it isn't a day (2026-12-31, story tests).
+    if (!monthA && !monthB && countsAThing(String(text).slice(m.index! + m[0].length))) continue;
     const day = Number(dayA ?? dayB);
     const name = (monthA ?? monthB)?.toLowerCase().replace('.', '');
     if (day >= 1 && day <= 31) found.push({ day, month: name ? MONTH_AT.get(name)! : null });

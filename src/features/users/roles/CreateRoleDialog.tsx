@@ -6,15 +6,17 @@ export type CreateRoleDialogProps = {
     onDisplayName: (displayName: string) => void;
     onSubmit: (e: FormEvent<HTMLFormElement>) => void;
     onClose: () => void;
+    /** Duplicate role: the role it copies (its name shows; the dialog says what comes with it). */
+    copyOf?: string | null;
 };
 
 /** Roles & Permissions → + : Create Custom Role (the older modal style). */
-export default function CreateRoleDialog({ displayName, onDisplayName, onSubmit, onClose }: CreateRoleDialogProps) {
+export default function CreateRoleDialog({ displayName, onDisplayName, onSubmit, onClose, copyOf = null }: CreateRoleDialogProps) {
     return (
         <div className="user-modal-overlay">
             <div className="user-modal-card mini">
                 <div className="modal-header">
-                    <h3>Create Custom Role</h3>
+                    <h3>{copyOf ? `Duplicate ${copyOf}` : 'Create Custom Role'}</h3>
                     <button className="modal-close-btn" onClick={onClose}>&times;</button>
                 </div>
                 <form onSubmit={onSubmit} className="modal-form">
@@ -28,12 +30,16 @@ export default function CreateRoleDialog({ displayName, onDisplayName, onSubmit,
                             required
                             autoFocus
                         />
-                        <span className="input-hint">The system name will be automatically formatted (e.g. <code>lead_generator</code>)</span>
+                        <span className="input-hint">
+                            {copyOf
+                                ? <>Starts with every switch and level {copyOf} has. Nobody is moved to it.</>
+                                : <>The system name will be automatically formatted (e.g. <code>lead_generator</code>)</>}
+                        </span>
                     </div>
 
                     <div className="modal-footer">
                         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-                        <button type="submit" className="btn-primary">Create Role</button>
+                        <button type="submit" className="btn-primary">{copyOf ? 'Duplicate Role' : 'Create Role'}</button>
                     </div>
                 </form>
             </div>

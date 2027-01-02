@@ -3,7 +3,7 @@ import type { Request, RequestHandler } from 'express';
 import * as staffData from '../db/staff/index.ts';
 import { attachPermissions } from '../services/rolePermissions.ts';
 import * as goalsData from '../db/salesGoals/index.ts';
-import { teamOfRequest } from '../services/teamDirectory.ts';
+import { scopeOfRequest } from '../services/teamDirectory.ts';
 import { displayNameOf, isSalesRep } from '../utils/salesReps.ts';
 import { workLocationsOf } from '../utils/teamScope.ts';
 import { readRepSalesSheet } from '../utils/repSales.ts';
@@ -91,7 +91,7 @@ export default function createSalesGoalsRouter({ authenticate, requireSalesPage 
       if (!year) return res.status(400).json({ message: 'Pick a year between 2000 and 2100.' });
       const viewer = viewerOf(req);
       if (!canViewGoals(viewer)) return res.status(403).json({ message: 'Your role can’t see sales goals.' });
-      const team = await teamOfRequest(req);
+      const team = await scopeOfRequest(req, 'sales_goals');
       const staff = await staffDirectory();
       // Everyone this person may see, who is a rep (or is themselves).
       const allowed = staff.filter((u) => mayViewGoalsOf(viewer, u._id, team) && (isSalesRep(u) || String(u._id) === viewer.id));
@@ -174,7 +174,7 @@ export default function createSalesGoalsRouter({ authenticate, requireSalesPage 
       if (!/^[0-9a-f]{24}$/i.test(userId)) return res.status(404).json({ message: 'Person not found.' });
       const viewer = viewerOf(req);
       if (!canSetGoals(viewer)) return res.status(403).json({ message: 'Your role can’t set sales goals.' });
-      const team = await teamOfRequest(req);
+      const team = await scopeOfRequest(req, 'sales_goals');
       if (!mayChangeGoalsOf(viewer, userId, team)) return res.status(403).json({ message: 'You can set goals only for people on your team.' });
       const target = (await staffDirectory()).find((u) => String(u._id) === userId);
       if (!target || !isSalesRep(target)) return res.status(404).json({ message: 'Person not found.' });

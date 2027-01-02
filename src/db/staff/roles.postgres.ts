@@ -9,6 +9,7 @@ import { roles } from '../schema/reference.ts';
 import { referenceRows } from '../copy/referenceRows.ts';
 import { newId } from '../ids.ts';
 import { roleDoc } from './staffDoc.ts';
+import { DEFAULT_SECOND_APPROVAL_CENTS } from '../../utils/secondApprovalLimit.ts';
 import { matches, selectFields, sortDocs } from './mongoQuery.ts';
 import type { Loose } from '../../types/records.ts';
 import type { ReadOptions } from './users.postgres.ts';
@@ -24,7 +25,7 @@ const loadAll = async (db: Db | Tx): Promise<Loose[]> => (await db.select().from
 const castFilter = (f: Loose): Loose =>
   typeof f.name === 'string' ? { ...f, name: f.name.trim().toLowerCase() } : f;
 
-const DEFAULTS = (): Loose => ({ permissions: [], seededPermissions: [], manageableRoles: [], approvesCardReceiptsOf: [], isSystem: false });
+const DEFAULTS = (): Loose => ({ permissions: [], seededPermissions: [], manageableRoles: [], approvesCardReceiptsOf: [], secondApprovalCents: DEFAULT_SECOND_APPROVAL_CENTS, isSystem: false });
 
 async function writeRole(tx: Tx, doc: Loose): Promise<void> {
   const { rows } = referenceRows({ locations: [], roles: [doc], users: [], visitTypes: [], resourceFamilies: [], resourceTypes: [] }, []);

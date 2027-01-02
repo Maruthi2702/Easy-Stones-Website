@@ -43,3 +43,30 @@ describe('several name lists at once', () => {
     expect(fixNames('at some it counter tops with calcutta gold', [idx, customers]).text).toBe('at Summit Countertops with Calacatta Gold');
   });
 });
+
+// 2026-12-31, Easy's story tests on the real Moda catalog.
+describe('never the wrong name, never a word lost', () => {
+  const moda = indexNames(['Calacatta Mia', 'Calacatta Mia Gold', 'Calacatta Umi', 'Calacatta Wow', 'Calacatta Venato', 'Nero Marquina', 'Shadow', 'Crystal', 'Olympic', 'Cosmic']);
+  it('a one-word phrase is not a two-word name whose second word is silent ("kalakata" is not "Calacatta Wow")', () => {
+    expect(fixNames('the kalakata slab', moda).text).toBe('the kalakata slab');
+  });
+  it('two names that sound alike are left as said', () => {
+    expect(fixNames('they want kalakata mia', moda).text).toBe('they want kalakata mia');
+  });
+  it('a longer name still wins when all of it was said', () => {
+    expect(fixNames('they want kalakata mia gold', moda).text).toBe('they want Calacatta Mia Gold');
+  });
+  it('an everyday word that is a one-word stone name is not changed', () => {
+    const r = fixNames('crystal clear, olympic size, cosmic prices, a shadow on the slab', moda);
+    expect(r).toEqual({ text: 'crystal clear, olympic size, cosmic prices, a shadow on the slab', fixed: 0 });
+  });
+  it('a name never takes in the word after a comma', () => {
+    expect(fixNames('they liked the Calacatta Venato, I need to send samples', moda).text).toBe('they liked the Calacatta Venato, I need to send samples');
+    expect(fixNames('they liked calacatta venato i need samples', moda).text).toBe('they liked Calacatta Venato i need samples');
+  });
+  it('a misheard name is still fixed, with the word after it kept', () => {
+    expect(fixNames('showed neero marquina today', moda)).toEqual({ text: 'showed Nero Marquina today', fixed: 1 });
+    expect(fixNames('log smith grant it today', indexNames(['Smith Granite']))).toEqual({ text: 'log Smith Granite today', fixed: 1 });
+    expect(fixNames('smith grant it yesterday we talked', indexNames(['Smith Granite'])).text).toBe('Smith Granite yesterday we talked');
+  });
+});

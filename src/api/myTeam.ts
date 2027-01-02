@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useStaffList } from './salesRepOptions';
-import { teammatesOf, peopleOptions, visiblePeople, workLocationsOf, branchHeadingFor, ALL_PEOPLE } from '../utils/teamScope';
+import { reachOf, peopleOptions, visiblePeople, workLocationsOf, branchHeadingFor, ALL_PEOPLE, type Reach } from '../utils/teamScope';
 import { isSalesRep, displayNameOf } from '../utils/salesReps';
 import type { CurrentUser, StaffMember } from '../types/records';
 
@@ -16,14 +16,18 @@ import type { CurrentUser, StaffMember } from '../types/records';
 const viewerOf = (user: CurrentUser | null | undefined, userId: string | null | undefined) => ({
     id: String(userId || user?.id || user?._id || ''),
     permissions: user?.permissions,
-    assignedLocations: user?.assignedLocations
+    assignedLocations: user?.assignedLocations,
+    location: user?.location
 });
 
-/** The viewer's team — ALL_PEOPLE or a Set of ids — for canModifyVisit / canDeleteVisit. */
-export function useMyTeam(user: CurrentUser | null | undefined, userId: string | null | undefined): typeof ALL_PEOPLE | Set<string> {
+/**
+ * Everything the viewer reaches (teamScope.ts reachOf: their locations team and their My people) — for
+ * canModifyVisit / canDeleteVisit / canSeeVisitLocation, which pick the team their level means.
+ */
+export function useMyTeam(user: CurrentUser | null | undefined, userId: string | null | undefined): Reach {
     const staff = useStaffList();
     const viewer = useMemo(() => viewerOf(user, userId), [user, userId]);
-    return useMemo(() => teammatesOf(viewer, staff), [staff, viewer]);
+    return useMemo(() => reachOf(viewer, staff), [staff, viewer]);
 }
 
 /** A person in the People filter: { value: id, label, location (branch heading), locations (all they work at), inactive }. */

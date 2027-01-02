@@ -2,7 +2,7 @@
 // said with the follow-up is its date. Positive and negative cases for every rule in spokenGrounding.ts, then through cleanSpokenVisit.
 import { describe, expect, it } from 'vitest';
 import {
-  addedWords, dayOfMonthSaid, followUpDayFrom, groundField, nextDayOfMonth, plainWords, quotedFrom, tidyQuote
+  addedWords, dayOfMonthSaid, followUpDayFrom, groundField, hasNegative, nextDayOfMonth, plainWords, quotedFrom, saysNothing, tidyQuote
 } from './spokenGrounding';
 import { cleanSpokenVisit, spokenVisitInstruction, spokenVisitSchema } from './assistantVisit';
 import type { SpokenType } from './assistantVisit';
@@ -147,5 +147,76 @@ describe('through cleanSpokenVisit (what the server keeps of Claude\'s answer)',
     const rules = spokenVisitInstruction(types);
     expect(rules).toMatch(/never fill it with a guess/);
     expect(rules).toMatch(/on the 27th/);
+  });
+});
+
+// 2026-12-31, Easy's story tests: a dropped "not", fields that only say "none", and ordinals that count things.
+describe('a negative the tidy dropped', () => {
+  const said = 'had a call about pricing, they are not interested at this price';
+  it('falls back to the rep\'s words when the tidy loses "not" / "won\'t"', () => {
+    expect(groundField('Interested at this price', 'they are not interested at this price', said)).toBe('They are not interested at this price');
+    expect(groundField('Will order in February', 'they won\'t order until February', 'they won\'t order until February')).toBe('They won\'t order until February');
+  });
+  it('keeps a tidy that kept the negative', () => {
+    expect(groundField('Not interested', 'they are not interested at this price', said)).toBe('Not interested');
+    expect(groundField('Won\'t order yet', 'they won\'t order yet', 'they won\'t order yet')).toBe('Won\'t order yet');
+  });
+  it('a self-correction ("no wait") is not a negative', () => {
+    expect(hasNegative('call them on the 5th, no wait the 8th')).toBe(false);
+    expect(hasNegative('no actually make it Monday')).toBe(false);
+    expect(groundField('Call them', 'call them on the 5th, no wait the 8th', 'call them on the 5th, no wait the 8th')).toBe('Call them');
+  });
+  it('with no usable quote the old rule stands (the rule needs the words the field came from)', () => {
+    expect(groundField('Interested', 'something never said', said)).toBe('Interested');
+    expect(hasNegative('')).toBe(false);
+  });
+});
+
+describe('a field that only says there is nothing', () => {
+  it.each(['None', 'none.', 'Nothing', 'N/A', 'No follow up needed', 'No follow-up', 'no followups for now', 'Not needed', 'no outcome yet',
+    'No next steps', 'There\'s no need to follow up', 'We don\'t need a follow up', 'No'])('"%s" is empty', (t) => {
+    expect(saysNothing(t)).toBe(true);
+    expect(groundField(t, t, `outcome ${t}`)).toBe('');
+  });
+  it.each(['Not interested', 'No samples left, send more', 'Nothing in stock, order Monday', 'Follow up Friday', 'None of the colors fit'])('"%s" is a real field', (t) => {
+    expect(saysNothing(t)).toBe(false);
+  });
+  it('a tidy that is real but came from a "none" quote is dropped, not replaced by "none"', () => {
+    expect(groundField('Send pricing', 'none', 'outcome none')).toBe('');
+  });
+});
+
+describe('an ordinal that counts a thing', () => {
+  it.each(['the 2nd kitchen next week', 'the 3rd floor job Monday', 'quote for the first and 2nd slabs by Friday', 'their 4th location'])('"%s" has no day of the month', (t) => {
+    expect(dayOfMonthSaid(t)).toBeNull();
+  });
+  it.each([
+    ['on the 27th to check the quote', 27], ['the 5th in the morning', 5], ['by the 8th, Friday', 8], ['on the 9th Friday', 9], ['the 12th', 12],
+    ['January 5th order', 5], ['the 3rd of next month', 3]
+  ] as const)('"%s" is still day %i', (t, day) => {
+    expect(dayOfMonthSaid(t)?.day).toBe(day);
+  });
+  it('the model\'s "next week" stands when the ordinal counted something', () => {
+    const said = 'they want pricing on the 2nd kitchen, I will send it next week';
+    expect(followUpDayFrom('2027-01-04', 'pricing on the 2nd kitchen, I will send it next week', said, '2026-12-31')).toBe('2027-01-04');
+  });
+});
+
+describe('cleanSpokenVisit and "nothing"', () => {
+  const t: SpokenType[] = [{ name: 'Call', label: 'Call', active: true, fields: { notes: true, outcome: true, followUp: 'optional' } }];
+  it('a follow-up that is "no follow-up needed" takes its day with it', () => {
+    const v = cleanSpokenVisit({ followUp: 'No follow up needed', followUpSaid: 'no follow up needed', followUpDate: '2027-01-04' }, { types: t, today: '2026-12-31', said: 'no follow up needed' });
+    expect(v).toMatchObject({ followUp: '', followUpDate: '' });
+  });
+  it('a day with only "none" quoted and no words is dropped too', () => {
+    const v = cleanSpokenVisit({ followUp: '', followUpSaid: 'none', followUpDate: '2027-01-04' }, { types: t, today: '2026-12-31', said: 'follow up none' });
+    expect(v.followUpDate).toBe('');
+  });
+  it('a day alone, with no "none", is still a follow-up', () => {
+    const v = cleanSpokenVisit({ followUp: '', followUpSaid: '', followUpDate: '2027-01-04' }, { types: t, today: '2026-12-31', said: 'monday' });
+    expect(v.followUpDate).toBe('2027-01-04');
+  });
+  it('a draft sent back by a client with outcome "None" comes back empty; its other fields are kept', () => {
+    expect(cleanSpokenVisit({ outcome: 'None', followUp: 'Call him' }, { types: t, today: '2026-12-31' })).toMatchObject({ outcome: '', followUp: 'Call him' });
   });
 });

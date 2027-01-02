@@ -20,6 +20,7 @@
  * is a normal workday. Facts are read per request (src/db/locationPoints/workDays.ts).
  * Pure: no database, no DOM. Tested in locationTracking.test.ts.
  */
+import { levelOf, atLeast } from './accessLevels.ts';
 import { branchZone } from '../config/branches.ts';
 import { metresBetween } from './locationTrail.ts';
 
@@ -80,8 +81,9 @@ export const canViewLocationAudit = (user: { permissions?: string[] } | null | u
   Boolean(user?.permissions?.includes(TRACKING.VIEW_AUDIT));
 export const canSkipAlwaysPrompt = (user: { permissions?: string[] } | null | undefined) =>
   Boolean(user?.permissions?.includes(TRACKING.SKIP_ALWAYS));
+/** See team (My locations) or My people: src/utils/accessLevels.ts `team_location`. */
 export const canViewTeamLocations = (user: { permissions?: string[] } | null | undefined) =>
-  Boolean(user?.permissions?.includes(TRACKING.VIEW_TEAM));
+  atLeast(levelOf(user, 'team_location'), 'people');
 
 const parts = (at: Date, timeZone: string) => {
   const f = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });

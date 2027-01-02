@@ -4,7 +4,7 @@ import type { Loose } from '../types/records.ts';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 
 const world = vi.hoisted(() => ({ team: new Set<string>(), staff: [] as Loose[] }));
-vi.mock('../services/teamDirectory.ts', () => ({ teamOfRequest: async () => world.team }));
+vi.mock('../services/teamDirectory.ts', () => ({ scopeOfRequest: async () => world.team }));
 vi.mock('../db/staff/index.ts', async () => {
   const { seededRepRoleSwitches } = await import('../testing/salesRepSwitch.ts');
   return {

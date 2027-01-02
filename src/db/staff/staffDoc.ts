@@ -45,7 +45,7 @@ export function roleDoc(r: RoleRow): Loose {
   return {
     _id: r.id, name: r.name, displayName: r.displayName, permissions: r.permissions,
     seededPermissions: r.seededPermissions, manageableRoles: r.manageableRoles,
-    approvesCardReceiptsOf: r.approvesCardReceiptsOf, isSystem: r.isSystem,
+    approvesCardReceiptsOf: r.approvesCardReceiptsOf, secondApprovalCents: r.secondApprovalCents, isSystem: r.isSystem,
     createdAt: r.createdAt, updatedAt: r.updatedAt
   };
 }

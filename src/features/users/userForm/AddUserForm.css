@@ -121,3 +121,12 @@
     .up-kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
     .up-kv dd { margin-bottom: 8px; }
 }
+
+/* Edit user → Reports to: the skip note and the change history (2026-12-23) */
+.reports-to-skip-note { margin-top: 0.5rem; }
+.reports-to-history { margin-top: 0.6rem; font-size: 0.82rem; color: var(--fm-mut, #64748b); }
+.reports-to-history-title { display: block; font-weight: 600; margin-bottom: 0.2rem; }
+.reports-to-history ul { list-style: none; margin: 0; padding: 0; }
+.reports-to-history li { padding: 0.15rem 0; }
+.reports-to-history li span { font-variant-numeric: tabular-nums; margin-right: 0.35rem; }
+.reports-to-history-more { margin-top: 0.2rem; padding: 0; border: 0; background: none; color: var(--fm-gold-tx, #b08d2b); font: inherit; font-weight: 600; cursor: pointer; }

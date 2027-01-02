@@ -835,7 +835,10 @@ reset or chosen password also lifts it (`clearSignInLock`).
 
 Users & Roles is three Admin-rail pages (`users`, `roles`, `locations` in
 `navPins.js`; one screen, `UsersRolesTab`, with a `section` — the module is
-`src/features/users/`, Side Nav Order included). Users also opens
+`src/features/users/`, Side Nav Order included). **Since the 2026-12-25 redesign (owner approved the mockup; not merged), Users and Roles
+are built from the Customers list's own pieces** (`.cl` styles, `FilterDropdown`, `Pagination`, the drawer), with filters and ⋯ in
+`components/HeaderMenu.tsx` (a panel on desktop and tablet, the Customers bottom sheet on a phone): a change to the Customers list
+changes them too, so check both (`docs/USERS_ROLES_RULES.md` → Users). Users also opens
 for **team access**: the `manage_team_users` permission (Users & Roles card →
 Team) lets a manager/director see the people at their own locations, who is
 online, and **deactivate / reactivate / unlock** them — nothing else (no add,
@@ -860,7 +863,48 @@ a hand-typed `requirePermission('manage_users')`; screens use `can(user, key)`.
 A new Users & Roles action goes in that file's `USERS_ROLES_SECTIONS` (the
 card is built from it; `usersAccess.test.js` fails if a key has no switch).
 Left on `manage_users` on purpose: the Delivery Schedule's column arranging.
-**Reports to (2026-12-22):** Edit user has a **Reports to** field (`users.reports_to_id`) naming who a person's Weekly Report goes to; it decides nothing else (see Weekly Report).
+**Reports to (2026-12-22):** Edit user has a **Reports to** field (`users.reports_to_id`) naming who a person's Weekly Report goes to. **Since 2026-12-23 it also decides who is in a manager's "My people"** (see *Who sees whom* below).
+
+## Who sees whom: access levels, Reports to, the org chart (2026-12-23, on `claude/project-thread-gmxdul`; PR open, NOT merged)
+
+Design and the owner's calls: claude.ai Doc **Who sees whom: one rule for the whole app** (https://claude.ai/artifact/6Stcvjbx6sz5YesCayZQRC, the
+mixed model chosen 2026-12-23). Rules by screen: `docs/USERS_ROLES_RULES.md` → *Who sees whom*. **Built, waiting on sign-off; nothing here has been merged, applied
+to the live database or opened in the real app with real logins.**
+
+- **One list of levels per people feature** (`src/utils/accessLevels.ts`, `FEATURES`): **own · my people · my locations · everyone**, held by a role as the switches it
+  always had (View branch = my locations, View all = everyone…) plus one new key per feature for **My people** (`view_people_visits`, `edit_people_visits`,
+  `delete_people_visits`, `view_people_calendar`, `view_people_goals`, `view_people_locations`, `locate_people_on_request`, `send_people_notifications`). A role holds its
+  level's key and every lower key (`keysFor`), so code still checking a lower key keeps working; the level is the highest held (`levelOf`). **No migration or
+  grant gives anyone a My people key**: an admin picks it. The Users page reads who counts as a manager from the same list (`usesMyPeople`).
+- **Every "whose work" rule asks `scopeOf(viewer, '<feature id>', staff)`** (`src/utils/teamScope.ts`; `reachOf` once per request, `teamAt(reach, level)`), on the server
+  and in the screens, so they can't disagree. A new people feature goes in `FEATURES` with its keys; the Roles card shows its picker and `accessLevels.test.ts` fails if a key
+  has no switch. **`accessGuard.test.ts` fails when a file works out a team another way**, names a feature that isn't listed, or reads the frozen old rules (`accessLegacy.ts`).
+  Place screens (Daily Report, Payments, Deliveries, Check-In Log, Team Files, Holds) are **not** here: they go by the record's branch against the person's Locations.
+- **My people = you and everyone below you in Reports to, any number of levels down** (`src/utils/orgChart.ts`: `peopleBelow`, `chainAbove`, `effectiveManagerOf`, `loopIds`,
+  `buildOrgTree`). A deactivated manager is walked through, so their people count as below that manager's own manager. **Reports to is checked on the server and in the
+  form by the same function** (`reportsToProblem`: not themselves, someone on the list, **active**, **no loop**); every change is kept in `reports_to_log` (migration
+  `drizzle/0065_reports_to_log.sql`, Postgres only, append-only, `src/db/reportsToLog/`), written after the save (a failure to log never undoes it), read by
+  `GET /api/admin/users/:id/reports-to-log` (needs the Users area). **Home location now counts as one of a person's locations** for "my locations" (home + assigned; `reachLocations`).
+- **The skip-a-level rule is built and OFF**: `SKIP_RULE_ON = false` in `teamScope.ts`. When on, someone whose Reports to works at none of their locations is hidden from
+  viewers who see them only through My locations (everyone above them in Reports to still sees them). It stays off until the owner signs it off, because filling in Reports
+  to for the Weekly Report (a regional manager → the sales director on All locations) would otherwise hide people at once. **Turning it on is that one line and a deploy**;
+  `scripts/access-levels-check.ts` (read-only, run where the database is reachable) prints who it would hide from whom, who would see anyone different from before, and who
+  needs a Reports to. `accessParity.test.ts` proves, on thousands of generated companies, that today's switches reach exactly the people the old rules did, except for the two
+  named differences (home location counts; the skip rule).
+- **Screens** (`src/features/users/`): Users has a **Reports to** column, warning chips (*has a deactivated manager · on a Reports to loop · need a Reports to · skip their
+  branch manager*, `peopleFlags.ts` over `accessFlags`) and a **People | Org chart** switch (`orgChart/OrgChartView.tsx`, rows in `orgChartRows.ts`); Roles & Permissions has a
+  **Whose work they see** panel and a **Duplicate role** button (POST `/api/admin/roles` takes `permissions` and `manageableRoles`; the copy is never a system role and nobody is
+  moved to it); Edit user has the Reports to checks, the skip note and the change history. **The Edit user note and the Users chip use different tests on purpose**: the note
+  says whether the structure skips a branch (any branch person reporting to an All-locations manager), the chip only counts it where someone at that location would actually lose sight of them.
+- **Left on their own rule, on purpose (a later phase)**: card receipts (seeing, reminders), Weekly Report reading, the Users page's team access
+  (`manage_team_users` / `manageableRoles`) and the Route Planner (`routePlannerScope.ts`) still decide whose work you see their own way. `accessGuard.test.ts` names only the first two
+  (it catches calls to `teammatesOf` / `teamOfRequest`, which the other two don't make), so **nothing stops the Users team access and the Route Planner from drifting** until they move. **Room left for a per-role limit on the $150 second approval** (today the constant in `src/utils/receiptApproval.ts`): it belongs on the role like a level
+  (a feature in `accessLevels.ts` or a number on the role), not a new constant elsewhere. Not built.
+- **Go-live (none done):** merge only when the owner says (AUTO_DEPLOY is on: a merge deploys to AWS at once); apply `0065` after that deploy with
+  `LAMBDA_ENV=prod node scripts/lambda-seeds.ts --migrations apply` (the jobs function applies only what its own bundle holds; until then saving a Reports to change still works and only logs a
+  warning, and Edit user's history stays hidden: its read fails quietly); run `scripts/access-levels-check.ts` on live and read "changed" (must be empty) before anyone is moved to My people.
+  **Not verified:** never opened in the real app with real logins or on a real phone (checked in Chromium on a scratch Postgres with an invented company: desktop, 390px, light and dark);
+  the skip rule has never run on the real staff list; a role at My people has not been tried against the real dashboard, calendars, Team Location or Locate now data.
 
 ## Who is online (2026-10-16)
 
@@ -1460,7 +1504,7 @@ Read the rules file before touching anything here; a rule that changes is edited
 What must never be broken (details in the rules file):
 - **The upload is the expense.** It belongs to the uploader and their card, never to a name or digits on the receipt.
   No drafts: an incomplete save answers 400 `incomplete`. The cardholder edits only until anyone has approved it.
-- **Approval is `src/utils/receiptApproval.ts` only**: Accounting always, a second person from $150, nobody approves
+- **Approval is `src/utils/receiptApproval.ts` only**: Accounting always, a second person from the cardholder's role's limit ($150 to start, saved on the receipt when sent: `secondApprovalLimit.ts`), nobody approves
   their own or one they added. **No role name is read anywhere** (2026-12-18): who gives which approval is four switches
   (Accounting approval, Second approval · own branches / any receipt, Own receipts are private) on the role, on top of
   Approve; a cardholder's kind comes from their own switches (`holderKindOf`). Screens read the server's per-viewer `actions`.
@@ -2107,3 +2151,7 @@ assistant is named Easy on screen. Rules in `docs/VOICE_ASSISTANT_RULES.md`; the
 loops back to "What kind of visit?"), a story told at the type question is sorted as the story, and the outcome and follow-up are checked
 against the rep's own words on the server (`src/utils/spokenGrounding.ts`: Claude quotes its source words, a guessed word falls back to the
 rep's words, a day of the month said is the follow-up date). The screen's layout was fixed too (one-line header, the question never under the card, a pulsing logo). Rules in `docs/VOICE_ASSISTANT_RULES.md`. Server and website only, no app build.
+**Fixes from the story tests (2026-12-31):** `src/utils/easyStories.test.ts` runs made-up stories with written-down model answers through the
+turn route's steps. Name cleanup no longer swaps in the wrong product or eats the word after a name; a dropped "not" falls back to the
+rep's words; "None" / "No follow-up needed" is empty; "the 2nd kitchen" isn't a day; a correction can take notes, outcome or follow-up off
+(`removed` in the schema, checked against the rep's words). Rules in `docs/VOICE_ASSISTANT_RULES.md`. Server and website only, no app build.

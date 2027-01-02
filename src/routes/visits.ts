@@ -9,7 +9,7 @@ import * as customerData from '../db/customers/index.ts';
 import { newId } from '../db/ids.ts';
 import { normalizeVisitDate, normalizeOptionalDate } from '../utils/visitDates.ts';
 import { canModifyVisit, ANY_EDIT_VISIT_PERMISSIONS } from '../utils/visitAccess.ts';
-import { teamOfRequest } from '../services/teamDirectory.ts';
+import { reachOfRequest } from '../services/teamDirectory.ts';
 import { cleanVisitFields } from '../utils/visitForm.ts';
 import { followUpUpdate } from '../utils/followUpList.ts';
 import { parseReading, readingProblem, loggedFromFor, withoutLoggedFrom } from '../utils/visitLocation.ts';
@@ -226,7 +226,7 @@ export default function createVisitsRouter({
       // whether the date moved and who logged the visit.
       const before = await visitOf(customerId, visitId);
       if (!before) return res.status(404).json({ message: 'Customer or visit not found' });
-      if (!canModifyVisit({ id: req.userId, permissions: req.user?.permissions }, before, await teamOfRequest(req))) {
+      if (!canModifyVisit({ id: req.userId, permissions: req.user?.permissions }, before, await reachOfRequest(req))) {
         return res.status(403).json({ message: "You don't have permission to edit this visit. You can edit visits you logged; anything else needs a Visits permission under Users & Roles." });
       }
       // Moving the visit to another customer (a rep picked the wrong one) is part of the same save, so it's all or nothing.
@@ -311,7 +311,7 @@ export default function createVisitsRouter({
         return res.status(404).json({ message: 'Customer or visit not found' });
       }
       const before = await visitOf(customerId, visitId);
-      if (before && !canModifyVisit({ id: req.userId, permissions: req.user?.permissions }, before, await teamOfRequest(req))) {
+      if (before && !canModifyVisit({ id: req.userId, permissions: req.user?.permissions }, before, await reachOfRequest(req))) {
         return res.status(403).json({ message: "You don't have permission to change this follow-up. You can change follow-ups on visits you logged; anything else needs a Visits permission under Users & Roles." });
       }
       const { id: userId, name: userName } = await (getPerformerInfo as (r: unknown) => Promise<{ id: string; name: string }>)(req);

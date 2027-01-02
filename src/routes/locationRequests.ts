@@ -4,7 +4,7 @@ import { CONSENT_VERSION, canBeTracked } from '../utils/locationTracking.ts';
 import {
   canLocateOnRequest, cleanAnswer, cleanReason, requestStatus
 } from '../utils/locationRequests.ts';
-import { inTeam, teammatesOf } from '../utils/teamScope.ts';
+import { inTeam, scopeOf } from '../utils/teamScope.ts';
 import { staffDirectory, type Directory } from '../services/locationTracking.ts';
 import * as pointStore from '../db/locationPoints/index.ts';
 import * as requestStore from '../db/locationPoints/requests.ts';
@@ -34,7 +34,7 @@ export default function createLocationRequestsRouter(
   { authenticate: RequestHandler; directory?: Directory; requests?: Requests; consents?: Consents; audit?: Audit; now?: () => Date }
 ) {
   const router = express.Router();
-  const meOf = (req: Request) => ({ id: String(req.userId || ''), permissions: req.user?.permissions, assignedLocations: req.user?.assignedLocations });
+  const meOf = (req: Request) => ({ id: String(req.userId || ''), permissions: req.user?.permissions, assignedLocations: req.user?.assignedLocations, location: req.user?.location });
   const fail = (res: express.Response, what: string, err: unknown) => {
     console.error(`Locate request ${what} error:`, err);
     res.status(500).json({ message: 'Something went wrong with the location request.' });
@@ -47,7 +47,7 @@ export default function createLocationRequestsRouter(
   const targetFor = async (req: Request, userId: string) => {
     const [staff, trackedRoles] = await Promise.all([directory.staff(), directory.trackedRoles()]);
     const person = staff.find(s => s.id === userId);
-    if (!person || !trackedRoles.has(person.role) || !inTeam(teammatesOf(meOf(req), staff), userId)) return null;
+    if (!person || !trackedRoles.has(person.role) || !inTeam(scopeOf(meOf(req), 'locate_now', staff), userId)) return null;
     return person;
   };
 

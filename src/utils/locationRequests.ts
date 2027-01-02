@@ -12,6 +12,7 @@
  *   Kept       90 days, like points. The person is NOT notified when asked (owner, 2026-11-22); the phone answers silently.
  * Pure: no database, no DOM. Tested in locationRequests.test.ts.
  */
+import { levelOf, atLeast } from './accessLevels.ts';
 export const LOCATE = Object.freeze({ ASK: 'locate_on_request' });
 
 export const REASON_MIN = 5;
@@ -23,8 +24,9 @@ export const ANSWER_MAX_ACCURACY_M = 1000;
 /** Longest an answer may be ahead of the server's clock (a wrong phone clock). */
 export const MAX_ANSWER_AGE_MS = 5 * 60 * 1000;
 
+/** Locate on request at My locations or My people: src/utils/accessLevels.ts `locate_now`. */
 export const canLocateOnRequest = (user: { permissions?: string[] } | null | undefined) =>
-  Boolean(user?.permissions?.includes(LOCATE.ASK));
+  atLeast(levelOf(user, 'locate_now'), 'people');
 
 export type RequestRow = { requestedAt: Date; answeredAt: Date | null };
 export type RequestStatus = 'pending' | 'answered' | 'expired';

@@ -17,6 +17,7 @@ import {
   givesAccountingApproval, givesAnySecondApproval, givesBranchSecondApproval, isBranchManagerOf, holderKindOf, mayViewHolderReceipts
 } from '../utils/receiptApproval.ts';
 import { permissionsByRole, withPermissions } from '../services/rolePermissions.ts';
+import { effectiveLimitCents, limitCentsOf } from '../utils/secondApprovalLimit.ts';
 import { newId } from '../db/ids.ts';
 import { listReasons, addReason, changeReason, reorderReasons } from '../db/noReceiptReasons/index.ts';
 import { readChargeChange, mayVerifyChange } from '../utils/chargeChange.ts';
@@ -175,14 +176,16 @@ const askView = (a: Loose | null | undefined) => (a && typeof a === 'object'
   : null);
 
 /** What the approval rules read off a stored expense (receiptApproval.ts), with what its cardholder is now (their own switches). */
-const stateOf = (e: Loose, holderKind: HolderKind | ''): ApprovalState => ({
-  userId: String(e.userId ?? ''), holderKind, location: e.location || '', cents: Number(e.cents) || 0, status: String(e.status || ''),
+const stateOf = (e: Loose, holderKind: HolderKind | '', holderLimit: unknown = null): ApprovalState => ({
+  userId: String(e.userId ?? ''), holderKind, location: e.location || '', cents: Number(e.cents) || 0,
+  // The limit saved when it was sent; until then the cardholder's role's limit now (src/utils/secondApprovalLimit.ts).
+  secondLimitCents: effectiveLimitCents(e.secondLimitCents, holderLimit), status: String(e.status || ''),
   voided: e.voidedAt || null, approval: decisionView(e.approval), secondApproval: decisionView(e.secondApproval), ask: askView(e.ask),
   addedById: e.addedById ? String(e.addedById) : null, statementKind: e.statementKind ? String(e.statementKind) : '', marked: Boolean(markOf(e.noReceipt))
 });
 
-const expenseView = (e: Loose, viewer: ApprovalViewer, holderKind: HolderKind | '' = '', issuer = 'amex', onStatement: boolean | null = null) => {
-  const s = stateOf(e, holderKind);
+const expenseView = (e: Loose, viewer: ApprovalViewer, holderKind: HolderKind | '' = '', issuer = 'amex', onStatement: boolean | null = null, holderLimit: unknown = null) => {
+  const s = stateOf(e, holderKind, holderLimit);
   const actions = {
     approve: slotFor(viewer, s), sendBack: canSendBack(viewer, s), ask: canAsk(viewer, s), withdrawAsk: canWithdrawAsk(viewer, s),
     answer: canAnswer(viewer, s), reopen: canReopen(viewer, s), fillDetails: canFillDetails(viewer, s),
@@ -215,6 +218,8 @@ const expenseView = (e: Loose, viewer: ApprovalViewer, holderKind: HolderKind | 
     addedByName: e.addedById ? String(e.createdBy || '') : '',
     addedById: e.addedById ? String(e.addedById) : '',
     needsSecond: secondNeeded(s),
+    /** The second-approval limit it is judged by (saved on it, else its cardholder's role's now): the screens' "$150 or more". */
+    secondLimitCents: s.secondLimitCents,
     chips: approvalChips(s),
     waitingReason: waitingReason(viewer, s),
     actions,
@@ -230,22 +235,31 @@ const issuersByCard = async () => new Map((await db.listCards()).map((c) => [Str
  * list (never one query per row); unknown → absent (the caller reads that as staff).
  */
 async function holderKindsOf(rows: readonly Loose[]): Promise<Map<string, HolderKind>> {
+  return new Map([...(await holdersOf(rows))].map(([id, h]) => [id, h.kind]));
+}
+
+/** Each cardholder's kind and their role's second-approval limit now (one read of the people and one of the roles). */
+async function holdersOf(rows: readonly Loose[]): Promise<Map<string, { kind: HolderKind; limit: number }>> {
   const ids = [...new Set(rows.map((e) => String(e.userId ?? '')).filter((id) => /^[0-9a-f]{24}$/i.test(id)))];
   if (!ids.length) return new Map();
-  const [people, byRole] = await Promise.all([staffData.findUsers({ _id: { $in: ids } }, { select: '_id role' }), permissionsByRole()]);
-  return new Map(withPermissions(people as { _id?: unknown; role?: string | null }[], byRole).map((p) => [String(p._id), holderKindOf(p)]));
+  const [people, roles] = await Promise.all([staffData.findUsers({ _id: { $in: ids } }, { select: '_id role' }), staffData.rolesList()]);
+  const byRole = new Map(roles.map((r) => [String(r.name ?? ''), Array.isArray(r.permissions) ? (r.permissions as string[]) : []]));
+  const limitOf = new Map(roles.map((r) => [String(r.name ?? ''), limitCentsOf(r.secondApprovalCents)]));
+  return new Map(withPermissions(people as { _id?: unknown; role?: string | null }[], byRole)
+    .map((p) => [String(p._id), { kind: holderKindOf(p), limit: limitOf.get(String(p.role ?? '')) ?? limitCentsOf(null) }]));
 }
 
 /** Expenses as the screens get them: each with its card's bank and what its holder is to the approval rules. */
 async function viewsOf(rows: readonly Loose[], viewer: ApprovalViewer) {
-  const [issuers, kinds, linked] = await Promise.all([issuersByCard(), holderKindsOf(rows), statementMatches(rows.map((e) => String(e._id ?? e.id ?? '')))]);
+  const [issuers, holders, linked] = await Promise.all([issuersByCard(), holdersOf(rows), statementMatches(rows.map((e) => String(e._id ?? e.id ?? '')))]);
   return rows.map((e) => {
     const issuer = issuers.get(String(e.cardId));
     // Matched = a statement line answers it. Not matched only counts from the day the check began and on a bank we read
     // statements for; before that (or off Postgres) nothing is known, so nothing is claimed.
     const checked = (issuer === 'amex' || issuer === 'encore') && String(e.date ?? '') >= missingFromFor(issuer);
     const onStatement = !linked ? null : linked.has(String(e._id ?? e.id ?? '').toLowerCase()) ? true : checked ? false : null;
-    return expenseView(e, viewer, kinds.get(String(e.userId)) ?? '', issuer, onStatement);
+    const holder = holders.get(String(e.userId));
+    return expenseView(e, viewer, holder?.kind ?? '', issuer, onStatement, holder?.limit ?? null);
   });
 }
 /**
@@ -1137,15 +1151,17 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       const complete = Object.keys(missing).length === 0;
       const hasProof = Boolean(value.receiptUrl || value.lostReason);
       let status = !complete ? expense.status : any ? statusAfterAnyEdit(expense.status, complete, hasProof) : statusAfterSave(complete, expense.status, hasProof);
-      // Accounting's edit keeps the approvals already given, but a total raised to $150 or more is a receipt that now needs the second
-      // approval: an approved one that never had it goes back to waiting for it (its Accounting approval stays). Never the other way round.
+      // Accounting's edit keeps the approvals already given, but a total raised to its limit or more (the one saved on it, else the
+      // cardholder's role's) is a receipt that now needs the second approval: an approved one that never had it goes back to waiting
+      // for it (its Accounting approval stays). Never the other way round.
+      const holder = keepsState ? (await holdersOf([expense])).get(holderId) : undefined;
       const needsSecondNow = keepsState && status === 'approved' && !expense.secondApproval
-        && secondNeeded(stateOf({ ...expense, cents: value.cents }, (await holderKindsOf([expense])).get(holderId) ?? ''));
+        && secondNeeded(stateOf({ ...expense, cents: value.cents }, holder?.kind ?? '', holder?.limit ?? null));
       if (needsSecondNow) status = 'waiting';
       // The other way round: a waiting receipt that already has every approval its new, lower total asks for (Accounting's, with the
       // second no longer needed) has nobody left to approve it, so it is Approved now, as the last approval would have made it.
       const completesNow = keepsState && value.cents !== expense.cents && status === 'waiting' && expense.status === 'waiting' && Boolean(expense.approval)
-        && fullyApproved(stateOf({ ...expense, cents: value.cents }, (await holderKindsOf([expense])).get(holderId) ?? ''));
+        && fullyApproved(stateOf({ ...expense, cents: value.cents }, holder?.kind ?? '', holder?.limit ?? null));
       if (completesNow) status = 'approved';
       if (!changes.length && status === expense.status) return res.json({ expense: await viewOf(expense, approvalViewerOf(req)), unchanged: true });
       const by = actor(req);
@@ -1218,8 +1234,8 @@ export default function createCardReceiptsRouter({ authenticate, processBase64Im
       res.status(409).json({ message: 'This receipt changed after you opened it. Look at it again, then decide.', changed: true });
       return null;
     }
-    const kinds = await holderKindsOf([expense]);
-    return { expense, s: stateOf(expense, kinds.get(String(expense.userId)) ?? ''), viewer: approvalViewerOf(req) };
+    const holder = (await holdersOf([expense])).get(String(expense.userId));
+    return { expense, s: stateOf(expense, holder?.kind ?? '', holder?.limit ?? null), viewer: approvalViewerOf(req) };
   };
 
   /** Writes under the stale check (refused if the row moved since it was read) and answers with the view. */

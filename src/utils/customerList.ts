@@ -10,6 +10,7 @@ import type { Loose } from '../types/records.ts';
  */
 import { emailKeys, PLACEHOLDER_EMAIL_RE, OWN_DOMAIN_RE } from './customerMatch.ts';
 import { visitViewScope } from './visitAccess.ts';
+import { myPeopleOf } from './teamScope.ts';
 
 // ── Status ───────────────────────────────────────────────────────────────────
 
@@ -197,6 +198,7 @@ const locationsOfRep = (rep: Loose) => {
  * same rule that decides whose visits they see (visitViewScope):
  *   all       → every rep, every location
  *   branches  → reps working in their assigned locations, those locations
+ *   people    → themselves and everyone below them in Reports to, their own location(s)
  *   own       → just themselves (plus Unassigned), their own location(s)
  * This only limits what the filters offer; it doesn't hide customers.
  */
@@ -216,7 +218,8 @@ export const scopedFilterOptions = ({ user, salesReps = [], locations = [] }: Lo
       locations: allLocations.filter((l: string) => allowed.has(l))
     };
   }
-  const mine = salesReps.filter((r: Loose) => String(r._id) === me);
+  const people = scope.kind === 'people' ? myPeopleOf(user, salesReps) : new Set([me]);
+  const mine = salesReps.filter((r: Loose) => people.has(String(r._id)));
   const myLocations = locationsOfRep(user).filter(l => l !== '*');
   return {
     scope: scope.kind,

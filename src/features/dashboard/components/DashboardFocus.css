@@ -373,3 +373,12 @@ body:not(.light-theme-active) .dfx-btn--dark { background: #f1f5f9; border-color
     .sales-dashboard-v2 .dfx-tab-head .dsx { flex: 1 1 100%; width: 100%; max-width: none; }
 }
 .dfx-empty-search { display: inline-flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px; }
+
+/* The opened visit's ⋯ on a phone (VisitActionsSheet.tsx): the form template's sheet, like the Calendar's stop sheet. */
+.dfx-actions-overlay { position: fixed; inset: 0; z-index: 2147483000; isolation: isolate; }
+.dfx-actions-head { align-items: flex-start; padding: 18px 20px 10px; }
+.dfx-actions-title { flex: 1; min-width: 0; }
+.dfx-actions-title p { margin: 0 0 3px; font-size: 12.5px; font-weight: 700; letter-spacing: 0.02em; color: var(--fm-mut); }
+.dfx-actions-title h2 { overflow-wrap: anywhere; line-height: 1.3; font-size: 18px; }
+.dfx-actions-sep { height: 1px; margin: 6px 10px; background: var(--fm-bd2); }
+.dfx-actions-list .dfx-actions-danger, .dfx-actions-list .dfx-actions-danger svg { color: var(--fm-err); }

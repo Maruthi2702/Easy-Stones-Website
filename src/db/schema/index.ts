@@ -21,3 +21,4 @@ export * from './lambdaRuntime.ts';
 export * from './visitComments.ts';
 export * from './emailLog.ts';
 export * from './weeklyReport.ts';
+export * from './reportsToLog.ts';
